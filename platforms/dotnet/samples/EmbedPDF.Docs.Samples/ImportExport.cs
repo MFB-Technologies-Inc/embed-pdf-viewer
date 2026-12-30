@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using EmbedPDF;
@@ -65,6 +66,47 @@ public static class ImportExport
             // With a field, the annotation came in and only that field was left out.
             var field = entry.TryGetProperty("field", out var name) ? name.GetString() : null;
             Console.WriteLine(field is null ? $"left out an annotation: {reason}" : $"left out {field}: {reason}");
+        }
+        #endregion
+    }
+
+    #region text-key
+    static string? KeyOf(AnnotationRef annotation) => annotation is AnnotationRef.ObjectNumber number
+        ? FormattableString.Invariant($"{number.Page.PageObjectNumber}-{number.AnnotObjectNumber}")
+        : null; // an Index ref doesn't last, so it gets no key
+
+    static AnnotationRef RefOf(string key)
+    {
+        var parts = key.Split('-');
+        return new AnnotationRef.ObjectNumber(
+            new PageRef(int.Parse(parts[0], CultureInfo.InvariantCulture)),
+            int.Parse(parts[1], CultureInfo.InvariantCulture));
+    }
+    #endregion
+
+    public static async Task OwnChanges(
+        PdfViewer viewer, DocumentInfo document, Func<SyncKey, SyncKey?, AnnotationInfo, Task> save, Func<SyncKey, Task> remove, CancellationToken stop)
+    {
+        #region own-changes
+        var sync = viewer.GetClientSync(document); // opened with Sync = OpenSync.Client
+        using var annotations = await viewer.GetAnnotationAsync(document);
+
+        await foreach (var change in await sync.ObserveChangesAsync(stop))
+        {
+            foreach (var record in change.Records)
+            {
+                if (record.Key is not { } key) continue;
+                if (record.Deleted)
+                {
+                    await remove(key);
+                }
+                else if (await sync.RefOfAsync(key, stop) is { } changed && await annotations.GetAsync(changed, stop) is { } info)
+                {
+                    // For a reply or a member of a group, the annotation it belongs to.
+                    var parent = info.InReplyTo is { } above ? await sync.KeyOfAsync(above, stop) : null;
+                    await save(key, parent, info); // the annotation as it is now
+                }
+            }
         }
         #endregion
     }

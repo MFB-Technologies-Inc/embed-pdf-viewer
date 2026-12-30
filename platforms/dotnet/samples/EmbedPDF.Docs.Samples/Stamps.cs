@@ -20,6 +20,21 @@ public static class Stamps
         return stamp;
     }
 
+    public static async Task PageAsStamp(
+        PdfViewer viewer, DocumentInfo source, PageRef from, AnnotationCapability annotations, PageRef page)
+    {
+        #region page-as-stamp
+        using var pageEdit = await viewer.GetPageEditAsync(source);
+        var onePage = await pageEdit.ExtractAsync([from]);
+
+        using var drafts = annotations.GetDrafts();
+        await drafts.PlaceStampAsync(
+            new AnnotationStampSource(onePage),
+            new AnnotationStampPlacement(page, new PdfPoint(200, 300)),
+            targetWidth: 150);
+        #endregion
+    }
+
     public static async Task Change(AnnotationCapability annotations, AnnotationRef stamp)
     {
         #region change-stamp
@@ -79,7 +94,7 @@ public static class Stamps
         #endregion
     }
 
-    public static async Task Marks(StampCapability stamps, ReadOnlyMemory<byte> logoPng)
+    public static async Task Marks(StampCapability stamps, ReadOnlyMemory<byte> logoPng, ReadOnlyMemory<byte> sealPdf)
     {
         #region marks
         var library = await stamps.CreateLibraryAsync("My marks");
@@ -97,6 +112,10 @@ public static class Stamps
             Mark = new StampMark.Ink([[new(0, 12), new(8, 20), new(24, 0)]], Color: "#006400", StrokeWidth: 2.5),
         });
         await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Logo", Source = logoPng });
+
+        // As marks: the same picture, and the second page of a longer PDF.
+        await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Mark", Mark = new StampMark.Image(logoPng) });
+        await stamps.CreateAssetAsync(new StampAddAssetInput { LibraryId = library, Label = "Seal", Mark = new StampMark.Pdf(sealPdf, PageIndex: 1) });
 
         var pdf = await stamps.ExportLibraryAsync(library);
         #endregion
@@ -166,6 +185,50 @@ public static class Stamps
             // The folder couldn't be read, so nothing came back. The files are still there: don't write over them.
             Console.WriteLine($"your saved stamps couldn't be loaded, and new ones won't be kept: {failure.Message}");
         }
+        #endregion
+        return saving;
+    }
+
+    public static async Task<Registration> StampCommand(PdfViewer viewer, CommandsCapability commands, StampCapability stamps)
+    {
+        #region stamp-command
+        var registration = await commands.RegisterAsync(new CommandDefinition("stamp:check", "Check")
+        {
+            Handler = new CommandHandler(
+                run: async context =>
+                {
+                    var document = (await viewer.GetDocumentsAsync()).FirstOrDefault(open => open.Id == context.DocumentId);
+                    if (document is not null) await stamps.ArmAsync("marks:Check", document);
+                },
+                active: context => context.DocumentId is { } id
+                    && JsonNode.Parse(context.AppStateJson) is JsonObject state
+                    && (string?)state["armed"]?[id] == "marks:Check"),
+        });
+        #endregion
+        return registration;
+    }
+
+    public static async Task StampCommandState(CommandsCapability commands, StampCapability stamps, CancellationToken stop)
+    {
+        #region stamp-command-state
+        var state = new JsonObject { ["armed"] = new JsonObject() };
+        await foreach (var change in stamps.ObserveEvents(stop))
+        {
+            if (change is StampEvent.ArmChanged armed)
+            {
+                state["armed"]![armed.DocumentId] = armed.Asset?.Id;
+                await commands.SetAppStateAsync(state.ToJsonString());
+            }
+        }
+        #endregion
+    }
+
+    public static async Task<Registration> ShipLibrary(StampCapability stamps, FileStampLibraryStore store, ReadOnlyMemory<byte> shipped)
+    {
+        #region ship-library
+        await stamps.RestoreAsync(store); // your users' own libraries
+        await stamps.ImportLibraryAsync(shipped, new StampImportOptions { Id = "standard" });
+        var saving = await stamps.PersistAsync(store, except: ["standard"]);
         #endregion
         return saving;
     }
@@ -246,6 +309,15 @@ public static class Stamps
             Icon = AnnotationFileAttachmentIcon.PushPin,
             Color = new AnnotationColor(29, 78, 216),
         });
+        #endregion
+    }
+
+    public static async Task RenameFile(AnnotationCapability annotations, AnnotationRef attachment)
+    {
+        #region rename-file
+        await annotations.UpdateAsync(attachment, """
+            {"file": {"name": "totals.csv", "mimeType": "text/csv", "description": "Third quarter"}}
+            """);
         #endregion
     }
 

@@ -58,6 +58,33 @@ public static class Annotations
         #endregion
     }
 
+    public static async Task MarkSegments(AnnotationCapability annotations, SelectionCapability selection)
+    {
+        #region mark-segments
+        foreach (var page in await selection.GetSelectedPagesAsync())
+        {
+            var segments = await selection.GetSegmentsAsync(page); // empty until the page's text is loaded
+            if (segments.Count == 0) continue;
+            await annotations.CreateAsync(new HighlightAnnotationDraft([.. segments.Select(segment => segment.Quad)]), page);
+        }
+        #endregion
+    }
+
+    public static async Task KeepWords(AnnotationCapability annotations, SelectionCapability selection)
+    {
+        #region keep-words
+        var words = await selection.CanCopyAsync() ? await selection.ReadTextAsync() : null;
+
+        using var drafts = annotations.GetDrafts();
+        var marks = await drafts.CreateFromSelectionAsync(ToolId.Highlight);
+        if (words is not null && marks.Count > 0)
+        {
+            // All the words go on the first mark when the selection runs over several pages.
+            await annotations.UpdateAsync(marks[0], new HighlightAnnotationPatch { Contents = words });
+        }
+        #endregion
+    }
+
     public static async Task SuggestReplacement(AnnotationCapability annotations, string replacement)
     {
         #region suggest-replacement
@@ -74,6 +101,48 @@ public static class Annotations
                 break; // Once is enough when the selection runs over two pages.
             }
         }
+        #endregion
+    }
+
+    public static async Task SuggestFromCode(
+        AnnotationCapability annotations, PageRef page, PdfPoint after, PdfQuad oldText, string newWords)
+    {
+        #region suggest-from-code
+        // An insertion: a caret centered on the place, at the bottom of the line.
+        await annotations.CreateAsync(
+            new CaretAnnotationDraft(new PdfRect(after.X - 4, after.Y - 8, 8, 8)) { Contents = "not " },
+            page);
+
+        // A replacement: a caret with the new words after the old ones, and the old ones struck out.
+        var end = oldText.LowerRight;
+        var caret = await annotations.CreateAsync(
+            new CaretAnnotationDraft(new PdfRect(end.X - 4, end.Y - 8, 8, 8))
+            {
+                Intent = AnnotationCaretIntent.Replace,
+                Contents = newWords,
+            },
+            page);
+        await annotations.CreateAsync(
+            new StrikeoutAnnotationDraft([oldText])
+            {
+                Intent = AnnotationStrikeoutIntent.StrikeoutTextEdit,
+                Common = new AnnotationCommonFields
+                {
+                    Reply = new AnnotationReply(caret) { Type = AnnotationReplyType.Group },
+                },
+            },
+            page);
+        #endregion
+    }
+
+    public static async Task InkHighlighter(
+        AnnotationCapability annotations, PageRef page, IReadOnlyList<IReadOnlyList<PdfPoint>> strokes)
+    {
+        #region ink-highlighter
+        await annotations.CreateAsync(
+            new InkAnnotationDraft(strokes) { Intent = AnnotationInkIntent.InkHighlight },
+            page,
+            new AnnotationCreateOptions { Tool = ToolId.InkHighlight }); // its color, width and Multiply
         #endregion
     }
 
@@ -173,6 +242,25 @@ public static class Annotations
         #endregion
     }
 
+    public static async Task LiveList(
+        AnnotationCapability annotations, Action<IReadOnlyList<AnnotationInfo>> show, CancellationToken stop)
+    {
+        #region live-list
+        var changes = annotations.ObserveEvents(stop); // before the first read, so nothing falls between
+        await annotations.WhenSyncedAsync(stop);
+        show(await annotations.ListAsync(cancellationToken: stop));
+
+        await foreach (var change in changes)
+        {
+            if (change is AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted
+                or AnnotationEvent.Reordered or AnnotationEvent.Resynced)
+            {
+                show(await annotations.ListAsync(cancellationToken: stop));
+            }
+        }
+        #endregion
+    }
+
     public static async Task Update(AnnotationCapability annotations, AnnotationRef square)
     {
         #region update
@@ -185,6 +273,18 @@ public static class Annotations
         });
 
         await annotations.DeleteAsync(square);
+        #endregion
+    }
+
+    public static async Task ReadEditSend(AnnotationCapability annotations, AnnotationRef square)
+    {
+        #region read-edit-send
+        if (await annotations.GetAsync(square) is { } info)
+        {
+            var fields = JsonNode.Parse(info.FieldsJson)!;
+            fields["opacity"] = 0.5;
+            await annotations.UpdateAsync(square, fields.ToJsonString());
+        }
         #endregion
     }
 
@@ -255,6 +355,86 @@ public static class Annotations
         #endregion
     }
 
+    public static async Task<Registration> DuplicateCommand(PdfViewer viewer, CommandsCapability commands)
+    {
+        #region duplicate-command
+        var registration = await commands.RegisterAsync(new CommandDefinition("edit:duplicate", "Duplicate")
+        {
+            Shortcuts = ["Mod+D"], // Ctrl, or Cmd on a Mac
+            Handler = new CommandHandler(run: async context =>
+            {
+                var document = (await viewer.GetDocumentsAsync()).FirstOrDefault(open => open.Id == context.DocumentId);
+                if (document is null) return;
+                using var annotations = await viewer.GetAnnotationAsync(document);
+                using var selection = annotations.GetSelection();
+                if (await selection.CanDuplicateAsync()) await selection.DuplicateAsync();
+            }),
+        });
+        #endregion
+        return registration;
+    }
+
+    public static async Task LiveThreads(
+        AnnotationCapability annotations, Action<IReadOnlyList<AnnotationCommentThread>> showThreads, CancellationToken stop)
+    {
+        #region live-threads
+        using var threads = annotations.GetThreads();
+        var changes = annotations.ObserveEvents(stop); // before the first read, so nothing falls between
+        await annotations.WhenSyncedAsync(stop);
+        showThreads(await threads.GetThreadsAsync(stop));
+
+        await foreach (var change in changes)
+        {
+            if (change is AnnotationEvent.ThreadChanged or AnnotationEvent.Created or AnnotationEvent.Updated
+                or AnnotationEvent.Deleted or AnnotationEvent.Resynced)
+            {
+                showThreads(await threads.GetThreadsAsync(stop));
+            }
+        }
+        #endregion
+    }
+
+    public static async Task AnswerNotice(
+        AnnotationCapability annotations, string displayName, Action<string> notify, CancellationToken stop)
+    {
+        #region answer-notice
+        using var threads = annotations.GetThreads();
+        await foreach (var change in annotations.ObserveEvents(stop))
+        {
+            if (change is not AnnotationEvent.Created { Annotation: var answer } || answer.Author == displayName) continue;
+
+            // Only real replies: statuses and the members of a group name another annotation too.
+            if (await threads.GetThreadAsync(answer.AnnotationRef, stop) is { } thread
+                && thread.Root.Author == displayName
+                && thread.Replies.Any(reply => reply.AnnotationRef == answer.AnnotationRef))
+            {
+                notify($"{answer.Author ?? "Someone"} answered: {answer.Contents}");
+            }
+        }
+        #endregion
+    }
+
+    public static async Task VerdictCommands(
+        PdfViewer viewer, CommandsCapability commands, DocumentInfo document, Func<bool> done, Func<string, Task> setVerdict)
+    {
+        #region verdict-commands
+        var approve = await commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
+        {
+            Handler = new CommandHandler(run: _ => setVerdict("approved"), enabled: _ => done()),
+        });
+
+        var requestChanges = await commands.RegisterAsync(new CommandDefinition("review:request-changes", "Request changes")
+        {
+            Handler = new CommandHandler(run: async _ =>
+            {
+                await setVerdict("changes-requested");
+                using var interaction = await viewer.GetInteractionAsync(document);
+                if (await interaction.CanUseToolAsync(ToolId.Note)) await interaction.ActivateToolAsync(ToolId.Note);
+            }),
+        });
+        #endregion
+    }
+
     public static async Task Comments(AnnotationCapability annotations)
     {
         #region threads
@@ -290,6 +470,24 @@ public static class Annotations
         {
             await threads.SetStatusAsync(comment, AnnotationThreadStatus.Accepted);
             await threads.SetMarkedAsync(comment, true);
+        }
+        #endregion
+    }
+
+    public static async Task OwnReply(AnnotationCapability annotations, AnnotationRef comment)
+    {
+        #region own-reply
+        if (await annotations.GetAsync(comment) is { } parent)
+        {
+            await annotations.CreateAsync(
+                new NoteAnnotationDraft(new PdfRect(parent.Rect.X + parent.Rect.Width, parent.Rect.Y, 20, 20))
+                {
+                    Contents = "See page 4",
+                    Icon = AnnotationNoteIcon.Comment,
+                    Color = new AnnotationColor(120, 200, 120),
+                    Common = new AnnotationCommonFields { Reply = new AnnotationReply(comment) },
+                },
+                parent.Page);
         }
         #endregion
     }
@@ -501,6 +699,35 @@ public static class Annotations
         #endregion
     }
 
+    public static async Task<bool> AnnotationButton(
+        AnnotationCapability annotations, InteractionCapability interaction, PageRef page, PdfPoint point,
+        IReadOnlySet<AnnotationRef> buttons, Func<AnnotationRef, Task> press)
+    {
+        #region annotation-button
+        if (await interaction.GetActiveToolIdAsync() == ToolId.Pan
+            && await annotations.HitTestAsync(page, point) is { } hit
+            && buttons.Contains(hit.AnnotationRef))
+        {
+            await press(hit.AnnotationRef);
+            return true;
+        }
+
+        return false;
+        #endregion
+    }
+
+    public static async Task HideWhileDragging(
+        InteractionCapability interaction, Action<bool> setDragging, CancellationToken stop)
+    {
+        #region hide-while-dragging
+        await foreach (var change in interaction.ObserveEvents(stop))
+        {
+            if (change is InteractionEvent.GestureStarted) setDragging(true);
+            if (change is InteractionEvent.GestureEnded or InteractionEvent.GestureCancelled) setDragging(false);
+        }
+        #endregion
+    }
+
     public static async Task AnnotationMenu(
         AnnotationCapability annotations, StageCapability stage,
         Action<AnnotationInfo, PdfRect> showMenu, Action hideMenu, CancellationToken stop)
@@ -544,6 +771,28 @@ public static class Annotations
                 hideCard();
             }
         }
+        #endregion
+    }
+
+    public static async Task ReplyBadges(
+        AnnotationCapability annotations, StageCapability stage, Action<IReadOnlyList<(int Count, PdfRect Place)>> show)
+    {
+        #region reply-badges
+        using var threads = annotations.GetThreads();
+        var badges = new List<(int Count, PdfRect Place)>();
+        foreach (var thread in await threads.GetThreadsAsync())
+        {
+            // Only the pages on screen need badges.
+            if (thread.Replies.Count > 0
+                && await annotations.GetAsync(thread.Root.AnnotationRef) is { } root
+                && await stage.IsPageVisibleAsync(root.Page)
+                && await stage.PageRectToViewportAsync(root.Page, root.Rect) is { } place)
+            {
+                badges.Add((thread.Replies.Count, place));
+            }
+        }
+
+        show(badges);
         #endregion
     }
 

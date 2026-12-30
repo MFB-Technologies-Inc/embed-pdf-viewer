@@ -25,6 +25,36 @@ public sealed class AppCommandsPlatform(
 }
 #endregion
 
+#region ruler-tool
+/// <summary>Measures along a drag, in page points, while the ruler tool is active.</summary>
+public sealed class RulerHandler(SynchronizationContext ui, Action<PageRef, PdfPoint, PdfPoint> show, Action hide) : IInteractionHandler
+{
+    PointerPageHit? start;
+
+    public bool EnabledFor(InteractionTool tool) => tool.Enables.Contains("app-ruler");
+
+    public bool OnDown(PointerSample sample)
+    {
+        start = sample.Page;
+        return start is not null;
+    }
+
+    public void OnMove(PointerSample sample)
+    {
+        // The pointer can be over another page, or over none.
+        if (start is { } from && sample.Page is { } to && to.Page == from.Page)
+        {
+            ui.Post(_ => show(from.Page, from.Point, to.Point), null);
+        }
+    }
+
+    // The line stays after the drag. A cancelled one takes it away.
+    public void OnUp(PointerSample sample) => OnMove(sample);
+
+    public void OnCancel(PointerSample sample) => ui.Post(_ => hide(), null);
+}
+#endregion
+
 #region panel-props
 public sealed record CommentsProps(string? ThreadId);
 
@@ -55,7 +85,7 @@ public sealed class PinHandler(SynchronizationContext ui, Action<PageRef, PdfPoi
 
 public static class CommandsAndPanels
 {
-    public static async Task Pin(InteractionCapability interaction, PinHandler handler)
+    public static async Task RegisterPin(InteractionCapability interaction, PinHandler handler)
     {
         #region register-tool
         ToolId pin = "pin";
@@ -70,6 +100,81 @@ public static class CommandsAndPanels
         tool.Dispose();
         #endregion
     }
+
+    #region show-pins
+    public sealed record Pin(PageRef Page, PdfPoint Point);
+
+    static async Task FollowPinsAsync(
+        StageCapability stage, Func<IReadOnlyList<Pin>> pins, Action<IReadOnlyList<PdfPoint>> show, CancellationToken stop)
+    {
+        // Call PlaceAsync once more yourself when a pin is dropped: that doesn't move the camera.
+        var events = stage.ObserveEvents(stop);
+        await PlaceAsync();
+        await foreach (var change in events)
+        {
+            if (change is StageEvent.CameraChanged) await PlaceAsync();
+        }
+
+        async Task PlaceAsync()
+        {
+            var visible = (await stage.GetVisiblePagesAsync(stop)).Select(page => page.Page).ToHashSet();
+            var placed = new List<PdfPoint>();
+            foreach (var pin in pins().Where(pin => visible.Contains(pin.Page)))
+            {
+                if (await stage.PageToViewportAsync(pin.Page, pin.Point, stop) is { } point) placed.Add(point);
+            }
+            show(placed);
+        }
+    }
+    #endregion
+
+    public static async Task PinCommand(PdfViewer viewer, CommandsCapability commands, I18nCapability i18n)
+    {
+        #region tool-command
+        await i18n.AddTranslationsAsync("en", new Dictionary<string, string> { ["commands.tool.pin"] = "Drop a pin" });
+
+        await commands.RegisterAsync(new CommandDefinition("app:pin", "Drop a pin")
+        {
+            Shortcuts = ["P"],
+            Handler = new CommandHandler(run: async context =>
+            {
+                var documents = await viewer.GetDocumentsAsync();
+                if (documents.FirstOrDefault(document => document.Id == context.DocumentId) is not { } document) return;
+                using var interaction = await viewer.GetInteractionAsync(document);
+                await interaction.ActivateToolAsync("pin");
+            }),
+        });
+        #endregion
+    }
+
+    #region shortcut-text
+    static string ShortcutText(string shortcut)
+    {
+        // The key itself can be a plus, as in "Mod++".
+        var end = shortcut.Length > 1 ? shortcut.LastIndexOf('+', shortcut.Length - 2) + 1 : 0;
+        var modifiers = shortcut[..end].Split('+', StringSplitOptions.RemoveEmptyEntries);
+        var key = shortcut[end..] switch
+        {
+            "ArrowLeft" => "←",
+            "ArrowRight" => "→",
+            "NumpadAdd" => "Num +",
+            "NumpadSubtract" => "Num -",
+            var other => other,
+        };
+        // A Mac menu puts the signs in this order, whatever order the shortcut has.
+        const string macOrder = "⌃⌥⇧⌘";
+        return OperatingSystem.IsMacOS()
+            ? string.Concat(modifiers
+                .Select(name => name switch { "Mod" or "Meta" => '⌘', "Shift" => '⇧', "Alt" => '⌥', _ => '⌃' })
+                .OrderBy(sign => macOrder.IndexOf(sign))) + key
+            : string.Join("+", modifiers.Select(name => name == "Mod" ? "Ctrl" : name).Append(key));
+    }
+    #endregion
+
+    public static string Tooltip(string shortcut) => ShortcutText(shortcut);
+
+    public static Task ShowPins(StageCapability stage, Func<IReadOnlyList<Pin>> pins, Action<IReadOnlyList<PdfPoint>> show, CancellationToken stop) =>
+        FollowPinsAsync(stage, pins, show, stop);
 
     public static async Task Install(IStandardCommandsPlatform platform)
     {
@@ -119,6 +224,25 @@ public static class CommandsAndPanels
         }
     }
     #endregion
+
+    #region modes
+    static readonly Dictionary<string, string[]> Modes = new()
+    {
+        ["read"] = ["zoom:out", "zoom:in", "tool:pointer", "tool:pan"],
+        ["review"] = ["tool:pointer", "tool:highlight", "tool:ink", "history:undo", "history:redo"],
+    };
+
+    static async Task<IReadOnlyList<ResolvedCommand>> SwitchModeAsync(
+        string mode, CommandsCapability commands, InteractionCapability interaction, DocumentInfo document)
+    {
+        await interaction.ActivateDefaultToolAsync();
+        var bar = await Task.WhenAll(Modes[mode].Select(id => commands.ResolveAsync(id, document)));
+        return [.. bar.OfType<ResolvedCommand>().Where(command => command.Visible)];
+    }
+    #endregion
+
+    public static Task<IReadOnlyList<ResolvedCommand>> Mode(string mode, CommandsCapability commands, InteractionCapability interaction, DocumentInfo document) =>
+        SwitchModeAsync(mode, commands, interaction, document);
 
     public static Task Toolbar(PdfViewer viewer, CommandsCapability commands, DocumentInfo document, Action<IReadOnlyList<ResolvedCommand>> show, CancellationToken stop) =>
         FollowToolbarAsync(viewer, commands, document, show, stop);
@@ -228,6 +352,30 @@ public static class CommandsAndPanels
 
         // When the feature goes away. The command goes with it.
         registration.Dispose();
+        #endregion
+    }
+
+    public static async Task ToolCursor(InteractionCapability interaction)
+    {
+        #region tool-cursor
+        await interaction.SetToolCursorAsync(ToolId.Ink, new Dictionary<string, string> { ["crosshair"] = "my-pen" });
+        #endregion
+    }
+
+    public static async Task PrintCommand(CommandsCapability commands, Func<string?, Task> printAsync)
+    {
+        #region print-command
+        await commands.RegisterAsync(
+            new CommandDefinition("document:print", "Print")
+            {
+                Icon = "print",
+                Shortcuts = ["Mod+P"],
+                Categories = ["document"],
+                Handler = new CommandHandler(
+                    run: context => printAsync(context.DocumentId),
+                    enabled: context => context.DocumentId is not null),
+            },
+            replace: true);
         #endregion
     }
 

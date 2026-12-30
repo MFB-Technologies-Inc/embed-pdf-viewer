@@ -16,23 +16,41 @@ through them the way a find bar does:
 Each <xref:EmbedPDF.SearchHit> has its page and its `Segments`, one for each line the match covers,
 in page space and ready to draw over a render. Draw a box for each segment. `Bounds` is the one
 rectangle around them all: right for scrolling to a hit, but on a match that wraps it also covers
-the words between the two halves.
+the words between the two halves. `Start` is the [position](#select-from-code) of its first character on
+the page and `Count` how many it covers. A selection of those characters, or a highlight made from the
+hit, has the same segments, so they line up.
 
 The search is the document's one current search: a new `SearchAsync` replaces the last one's hits,
 and <xref:EmbedPDF.SearchCapability.GetActiveHitAsync*> is the hit the find bar is on. The first hit
 becomes the active one without moving the view, so call `RevealActiveHitAsync` to scroll to it.
 `NextHitAsync`, `PreviousHitAsync` and `GoToHitAsync` scroll to the hit they land on, when the
-viewer has the `Stage` plugin.
+viewer has the `Stage` plugin. An empty text clears the search, so a find bar can pass on whatever is
+typed.
 
 When you want every match without touching that state, for an index or an export, use
 <xref:EmbedPDF.SearchCapability.FindAllAsync*>. Here `search` is the capability from above:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#find-all)]
 
+`SearchAsync` returns when the scan ends. Its `Status` is `Complete`, `Superseded` when a newer search
+replaced it, or `Cancelled`, and only with `Complete` is `HitCount` the document's whole count. A
+search that fails throws.
+
+A find bar that opens again can read all it shows from the capability:
+
+| Read | What it gives |
+|---|---|
+| `GetQueryAsync` | The current search with its options, or `null` |
+| `GetStatusAsync` | `Idle`, `Searching`, `Complete`, `Cancelled` or `Error` |
+| `GetActiveHitIndexAsync` | The active hit's place for a "3 of 12", from 0, or `null` when none is active |
+| `GetHitCountAsync` | How many hits so far, in the document or on one page |
+| `GetErrorAsync` | Why the last search failed |
+
 > [!NOTE]
 > A hit's `Snippet`, the text around the match, needs the `doc.text.copy` permission. By default a
 > document that forbids copying gives you hits without snippets. Pass `ContentInclusion.Always`
-> and the same document throws `permission-denied` instead.
+> and the same document throws `permission-denied` instead. Show the count and the place in a find bar
+> then, not a list of empty rows.
 
 ### Search options
 
@@ -46,7 +64,7 @@ of <xref:EmbedPDF.SearchQuery>, all off by default:
 | `MatchCase` | `total` finds `Total` | Letter case has to match |
 | `WholeWord` | `rate` finds `corporate` | The match has to be a word of its own |
 | `MatchDiacritics` | `resume` finds `résumé` | Accents have to match |
-| `IgnoreWhitespace` | Any run of spaces or line breaks counts as one space | Spaces don't count at all, so `net income` finds `netincome` |
+| `IgnoreWhitespace` | Any run of spaces or line breaks counts as one space | Spaces don't count at all, so `net income` finds `netincome`, and `invoice` finds the `i n v o i c e` of a spaced heading or a scan |
 | `Regex` | The text is what to find | The text is a pattern |
 
 Because a line break counts as a space, a phrase is found when it wraps onto the next line. The
@@ -74,8 +92,19 @@ To fill a results panel, ask for the pages that have hits:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#hits-by-page)]
 
-Hits arrive page by page while a search runs. <xref:EmbedPDF.SearchCapability.GetProgressAsync*>
-says how many pages are done, and `ObserveEvents` has a `ProgressChanged` event to redraw on.
+Hits arrive page by page while a search runs, and it takes a few pages at a time, so rendering and other
+calls go on meanwhile. <xref:EmbedPDF.SearchCapability.GetProgressAsync*>
+says how many pages are done, and `ObserveEvents` tells you when to redraw:
+
+| Event | When | Carries |
+|---|---|---|
+| `Started` | A search begins, also the one that follows an edit | `Query` |
+| `ProgressChanged` | A few more pages are done, or the count goes back for a new search | `PagesSearched`, `PageCount`, `HitCount` |
+| `Completed` | Every page is done | `HitCount` |
+| `Cancelled` | A search stopped before its end | `Reason`: `Superseded` by a newer one, `Cancelled`, or `Cleared` |
+| `Failed` | A search failed | `Error` |
+| `ActiveHitChanged` | Another hit is the active one, or none is | `Index`, `Hit` |
+
 <xref:EmbedPDF.SearchCapability.CancelAsync*> stops the scan and keeps the hits it found, while
 `ClearAsync` drops them. The search starts at the page the stage shows and wraps around, and
 `GetHitsAsync` keeps that order. Pass `from` to start at another page.
@@ -90,10 +119,14 @@ suggest how. Here `page` is a page you're drawing, and `fill` is your own drawin
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#hit-colors)]
 
 The suggestion is `#ffd500` for a hit and `#ff9632` for the active one, multiplied over the page so
-the text stays readable. The same settings hold where a hit lands when the view scrolls to it: 35%
+the text stays readable. On a dark page or scan a multiplied color disappears: fill with a translucent
+one there, without blending. The same settings hold where a hit lands when the view scrolls to it: 35%
 of the way down, smoothly. Change either with
 <xref:EmbedPDF.SearchCapability.UpdateSettingsAsync*>. The settings belong to the viewer, so they
-apply to every document in it.
+apply to every document in it. This jumps to a hit instead of gliding, and for one call pass a
+<xref:EmbedPDF.SearchRevealOptions> to the method that moves:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#jump-to-hit)]
 
 Your user can tap a hit to make it the active one. `tap` is the point in your viewport and `stage`
 the document's <xref:EmbedPDF.StageCapability>:
@@ -115,7 +148,11 @@ page space:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#selection)]
 
 `GetRectsAsync` gives you the selection's rectangles on one page, in page space, to highlight.
-Read the selected text with `ReadTextAsync`.
+Read the selected text with `ReadTextAsync`, which is empty when nothing is selected.
+
+A point just beside a letter still counts as on it, up to about three quarters of the height of the
+page's letters. Farther from any text, the calls at a point answer `false`. `IsOverTextAsync` is that
+check by itself, for a text cursor under the mouse.
 
 > [!IMPORTANT]
 > Call <xref:EmbedPDF.SelectionCapability.EnsureLoadedAsync*> for a page before you ask what is at a
@@ -127,9 +164,14 @@ Read the selected text with `ReadTextAsync`.
 > `GetSelectedPagesAsync` leaves out the ones that aren't loaded. Otherwise
 > `CreateFromSelectionAsync` and the redaction capability's `MarkSelectionAsync` make no mark. Reading the
 > text needs no loading.
+>
+> A page's text stays loaded until the page changes, so call it each time: a second call costs nothing.
+> `IsLoadedAsync` says whether it's there.
 
 `SelectLineAtAsync` takes a whole line, which is what a triple click usually does. The colors are
-yours to draw: `GetSettingsAsync` has a `Color`, and `null` there means your own accent color.
+yours to draw: `GetSettingsAsync` has a `Color`, and `null` there means your own accent color. The
+settings also have a color and a CSS shadow for the touch handles you draw, in `Handles`, and how far a
+press moves before it selects, `DragThresholdPx`, 4 by default.
 
 A search hit selects as a text range. Here `search` and `selection` are the two capabilities for
 the same document:
@@ -140,6 +182,24 @@ the same document:
 > For a find bar bound to your UI, <xref:EmbedPDF.Models.SearchModel> wraps the search capability
 > with the text, the summary ("3 of 12") and the commands a view binds to. See
 > [Binding the models to your UI](binding-models.md).
+
+To read a hit's own text and leave the selection alone, read its range:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#hit-text)]
+
+### Read and keep the selection
+
+| Read | What it gives |
+|---|---|
+| `HasSelectionAsync` | Whether text is selected, to enable a Copy or a Highlight button |
+| `IsSelectingAsync` | Whether a drag is going on, to keep a menu away until it ends |
+| `GetRangeAsync` | Where it starts and ends. Keep it, and `SelectAsync` with a `SelectionInput.Range` of it selects the same text again |
+| `GetSnapshotAsync` | The `Range`, the first and last character as `Start` and `End`, the `Direction` your user dragged in, and the segments of each page as `Pages` |
+
+`ClearAsync` drops the selection, also for someone who may not select, and so does selecting an empty
+range. `ObserveEvents` raises `Changed`, with the `Range` and its `Pages`, for every step of a drag,
+[`Committed`](#show-a-menu-beside-the-selection) with the `Range` at its end, and `Cleared` when the
+selection goes away, also by a click beside the text.
 
 ### Select by dragging
 
@@ -176,10 +236,24 @@ handle can be dragged past the other.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Text.cs#select-from-code)]
 
-Positions count the page's characters as the engine reads them, from 0. They aren't offsets into
-the string `ReadTextAsync` returns, so don't cut that string with them. To get part of a page's
-text, read a smaller range. To select across pages, pass a `SelectionInput.Range` with a start on
+Positions count the page's characters as the engine reads them, from 0. A range's `End` is one past
+the last character, so from `new(page, 0)` to `new(page, 40)` is the characters 0 to 39. A
+`SelectionInput.Span` takes a start and a count instead.
+
+Positions aren't offsets into
+the string `ReadTextAsync` returns, so don't cut that string with them. An emoji is one position and two
+`char`s, a line break is two positions and one `char`, and a character without a Unicode text has a
+position and adds nothing. A word split by a hyphen at the end of a line reads whole, while a selection
+or a hit over it covers the hyphen. To get part of a page's
+text, read a smaller range. The other way doesn't exist in the viewer either: when you search the
+string yourself, you can't select or mark what you found. `TextGeometry` in [the engine
+reader](engine-reader.md#coordinates-and-indexes), a separate package, converts both ways. To select across pages, pass a `SelectionInput.Range` with a start on
 one page and an end on another.
+
+No call gives the position at a point, the word around a position, or how many characters a page has. To
+get a position, call `SelectWordAtAsync` at the point and read `GetRangeAsync`. For the box of one
+character, select it and take the `Start` of `GetSnapshotAsync`. The engine reader has [every character's
+box](engine-reader.md#coordinates-and-indexes).
 
 ### Show a menu beside the selection
 
@@ -190,7 +264,9 @@ one page and an end on another.
 `Committed` is raised once, when a drag, a double click or a triple click ends. A selection made
 from code raises only `Changed`. The anchor is the page where the selection ends and the rectangle
 around the selected text there, in page space.
-<xref:EmbedPDF.StageCapability.PageRectToViewportAsync*> turns it into a place in your view.
+<xref:EmbedPDF.StageCapability.PageRectToViewportAsync*> turns it into a place in your view. Put the menu
+above or below the rectangle, so it doesn't cover the text, inside the viewport, and clear of the touch
+handles you draw.
 
 To make the selection a highlight, underline or strikeout that stays in the file, see [Mark
 text](annotations.md#mark-text).
@@ -215,7 +291,8 @@ whole document, go page by page. `output` is any `TextWriter`:
 
 `SelectAllAsync` and `ReadTextAsync` would give you the same text as one string, at the cost of
 holding all of it and of replacing what the user had selected. The text is in the file's own
-order, which for most files is reading order. A scanned page has no text until something recognizes
+order, which for most files is reading order. Lines end in `\n`, never `\r\n`, and so do pages in a range
+over several. A scanned page has no text until something recognizes
 it, and reads as an empty string.
 
 If you only read files and never show them, [the engine reader](engine-reader.md) does this with

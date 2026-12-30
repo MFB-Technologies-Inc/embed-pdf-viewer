@@ -29,6 +29,23 @@ that failed, not the engine.
 > its `Error` says why. You'll find it in <xref:EmbedPDF.PdfViewer.GetDocumentsAsync*>, and
 > <xref:EmbedPDF.PdfViewer.CloseAsync*> removes it.
 
+### An Open button
+
+`pickPdf` is your framework's file dialog, filtered to `*.pdf`, and returns `null` when your user
+cancels. `showError` shows a message:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#open-button)]
+
+When the dialog gives you a stream and no path, call `OpenAsync` with it. A document with a password
+opens as `Locked`, so [ask for it](#open-a-password-protected-document) next.
+
+For PDFs dropped on your window, take the paths from your framework's drop event. Each one that opens
+gets a tab, and `showError` gets the others:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#drop)]
+
+### Whose document it is
+
 What a person may do in the document, and whose name goes on their annotations, comes from the
 viewer's options rather than from the open. For another scope or another person, make another
 viewer. See [Permissions](permissions.md).
@@ -39,7 +56,8 @@ Every open reads the whole file before the first page shows. There's no way to o
 file, or to show pages while the rest of a URL still downloads. The engine keeps its own copy of
 the bytes for as long as the document is open, so a 100 MB file takes about 100 MB of native
 memory, plus your array until you let go of it. Your edits and the rendered pages come on top of
-that. Closing the document frees the engine's copy.
+that. Closing the document frees the engine's copy. The viewer sets no limit on open documents, so
+memory is what limits them.
 
 A save returns the whole file as one `byte[]` too; there's no call that writes to a stream.
 [Known gaps](known-gaps.md#output) lists the other limits on output.
@@ -123,11 +141,13 @@ Until it's unlocked, the document has no pages, <xref:EmbedPDF.PdfViewer.AllowsA
 `false`, and a save or a plugin call throws `not-ready`. On
 <xref:EmbedPDF.PdfViewer.ObserveDocumentEvents*> it arrives as
 <xref:EmbedPDF.DocumentEvent.Locked>, whose `PasswordProvided` is `true` when the open had a
-password and it was wrong.
+password and it was wrong. It can't say which of the two passwords is missing, so word your prompt for
+either.
 
 A PDF can have two passwords. The user password opens it with [the restrictions its author
 set](permissions.md#the-pdfs-own-restrictions), and the owner password opens it without them. Either
-one unlocks the document, and nothing in the API says which it was. To go from the user password to
+one unlocks the document, and nothing in the API says which it was. Ask `AllowsAsync` afterwards what the
+person may do. To go from the user password to
 the owner password, close the document and open it again: <xref:EmbedPDF.PdfViewer.UnlockAsync*>
 throws `invalid-input` for a document that's already open.
 
@@ -154,13 +174,19 @@ For a tab bar, list the documents in tab order, and move, rename or activate the
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#tabs)]
 
 <xref:EmbedPDF.PdfViewer.SwapAsync*> swaps two tabs and
-<xref:EmbedPDF.PdfViewer.SetDocumentOrderAsync*> sets the whole order. `RenameAsync` changes only
+<xref:EmbedPDF.PdfViewer.SetDocumentOrderAsync*> sets the whole order, from a list with every open
+document in it once. `GetDocumentCountAsync` counts the tabs, loading, locked and failed ones too, and
+`HasDocumentAsync` asks for one by its id. `RenameAsync` changes only
 the tab's name, not the file's.
+
+While it loads, a tab can have a temporary `Id`, such as `pending:2`. It gets its real one when it's
+open, and no event links the two, so read `GetDocumentsAsync` again on every document event instead of
+updating a list by `Id`.
 
 Each document keeps its own zoom, scroll position, selection, search and undo history, so a
 person who switches tabs comes back to where they were. When the active tab changes, also because
 it closed, <xref:EmbedPDF.DocumentEvent.ActiveChanged> says which one is active now, or `null` when
-none is left.
+none is left. It doesn't say which one was left, so remember the last id if you need it.
 
 A <xref:EmbedPDF.Models.PdfReaderModel> shows one document. For panes with tabs of their own, see
 [Show documents side by side](commands-and-panels.md#show-documents-side-by-side).
@@ -181,8 +207,8 @@ Pick the <xref:EmbedPDF.SaveMode> by what the document carries and who gets the 
 
 | `SaveMode` | What you get | When |
 |---|---|---|
-| `Incremental` | The original bytes, untouched, with your changes added at the end. | The default. Every existing signature stays valid. |
-| `Rewrite` | A new file, written from the document as it is now. | After you remove something that mustn't be read again, with the exceptions below, or for a smaller file. A signed document refuses it with `permission-denied`. |
+| `Incremental` | The original bytes, untouched, with your changes added at the end. The faster one, because it writes only those. | The default. Every existing signature stays valid. |
+| `Rewrite` | A new file, written from the document as it is now. | After you remove something that mustn't be read again, with the exceptions below. It leaves out earlier versions, but isn't always smaller. A signed document refuses it with `permission-denied`. |
 
 > [!WARNING]
 > An incremental save still holds everything you removed. Redacted text, a deleted attachment, a
@@ -205,13 +231,29 @@ A save doesn't end the editing. The document stays open with its undo history, a
 stack: each one appends everything changed since the open to the bytes you opened, not to the file
 you saved last. The file does grow by one revision each time you open it, edit it and save it
 incrementally. A document you haven't edited saves incrementally as the exact bytes you opened, unless
-the file has stray bytes before its `%PDF-` header: the save leaves those out. A rewrite gives other
+the file has stray bytes before its `%PDF-` header: the save leaves those out. The same goes for a change
+you took back, such as an annotation added and deleted again, but some leave a few hundred bytes behind,
+such as a text box, a page turn, a title, an attachment or a bookmark. A rewrite gives other
 bytes each time, so don't compare files to find out whether something changed.
 
 Nothing saves on its own, and the viewer never writes back to the file, stream or URL a document
 came from: edits you don't save are gone when the document closes. `SaveAsync` and
 `SaveLayerAsync` both return a `byte[]`, and your app sends it to wherever the document lives, on
 disk or on your server.
+
+### Save as
+
+A document opened from bytes has no `Name` unless you gave it one, and a name can lack `.pdf` or hold
+characters a file can't have. This makes one to propose. `askWhere` is your framework's save
+dialog, `null` when it's canceled, and `unsaved` [counts the
+edits](#know-when-theres-something-to-save):
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save-as)]
+
+Ask before you save, as this does, so that a canceled dialog leaves the changes counted as unsaved.
+From then on, save to the path it returns, also when the user closes the document. The old one still
+holds the file they wanted to keep. When the dialog gives you a stream instead of a path, write the
+bytes to it. You then have no `WriteWholeAsync` to protect the old file.
 
 ### Save only the edits
 
@@ -223,7 +265,9 @@ made from. Here `original` is the bytes `document` was opened from:
 
 It's smaller than a full save when you keep the original anyway. The cost is that the artifact is
 useless without that original, so store the two together. Any other base, a saved copy of the same
-document included, throws `invalid-input` and leaves a failed tab. The restored document starts
+document included, throws `invalid-input` and leaves a failed tab. It always needs an artifact, so
+someone who hasn't edited yet gets the original, with `OpenAsync`. Two documents over one original each
+keep their own copy of it in memory. The restored document starts
 with an empty undo history, and a protected original needs its password in the options again.
 
 ### Finish what's in progress
@@ -251,25 +295,65 @@ file unless they're finished first:
 
 There's no unsaved-changes flag. <xref:EmbedPDF.PdfViewer.ObserveStateRevisions*> isn't one, because
 a scroll is a revision too. Neither is `CanUndoAsync` on the history capability, which stays `true`
-after a save. Count the edits yourself, from the events of the plugins you install:
+after a save. Count the edits yourself, from the events of the plugins you install. A shape or text
+counts once it's finished. One that's still being drawn counts only when `SettleAsync` looks for it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-changes)]
 
-Before you close, finish what's still in progress. `askToDropShape` is your own prompt, and returns
-`true` to close without the shape:
+An edit's event comes only once the engine has made the edit, so right after one `HasChanges` can
+still be `false`. That's what `SettleAsync` is for: the engine takes calls in order, so by the time a
+save returns, the events of every edit before it are in the stream. It waits as long as the engine is
+busy, also with another document of the same viewer. An [import](import-export.md#limits) there can
+hold it up until the import is done, so show that something is going on. In one test that was 10
+seconds for 1,600 annotations spread over 14 pages, and a minute with all of them on one page. When
+`CanDownloadAsync` answers `false`, nothing can be saved and `SettleAsync` throws, so close without
+asking.
 
-[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#ready-to-close)]
+Ask before you close, and ask again until everything is in the file. `askToSave` is your own prompt.
+It gets what went wrong the last time, or `null`. `hasUnsentText` says whether an editor of your own,
+such as a box over a form field, holds text you haven't sent yet or the form refused:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#may-close)]
+
+A polygon that still waits for a click, or a stroke whose pen is still down, is never finished or
+dropped for the user. The question comes back after the save, and they can go back and finish it, or
+close without it.
 
 Start following right after the open, since it sees only changes made from then on. Here
-`annotations`, `form` and `history` are the document's capabilities, `closeRequested` returns when the
-user closes the window, and `askToSave` is a prompt of yours too:
+`annotations`, `form`, `history` and `interaction` are the document's capabilities, `sendText` sends
+the text of your own editors, and `showError` shows why a save failed. The document then stays open,
+with its changes still unsaved. `closeRequested` returns when the user closes the window. Keep the
+window from taking input from then on, except while the user is back in the document. Still pass on the
+release or cancel of a pointer that's already down. An edit made after the last check is lost with the
+document:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#follow-changes)]
 
+`HasChangesChanged` is for a dot in the window's title. `showUnsaved` is your own, and `ui` your UI
+thread's `SynchronizationContext`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#unsaved-dot)]
+
+A Save button can follow the same event, but then it's off while someone is still drawing or typing.
+Leave it on if they should be able to save halfway.
+
+To keep the document on your server, save with a function that sends the bytes. `address` is where the
+file lives:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save-to-server)]
+
+`UnsavedChanges` counts the changes as saved only after the function returns, so a failed upload leaves
+`HasChanges` at `true` and can be tried again. The next save waits for this one, which is why the time
+limit matters. `HttpClient` gives up after 100 seconds unless you set its `Timeout`, and the upload is
+part of that, so raise it for large files.
+
 Pass the `ObserveEvents` stream of every other plugin that edits as well: outline, attachments,
-metadata, measurement, redaction and signatures. Always pass the history's: undoing a deleted
-annotation or form field raises no other event that says so. Undoing back to the saved state counts
-as a change too, so the prompt can come up with nothing new to save.
+metadata, measurement, redaction and signatures. Always pass the interaction's, which tells when the
+pen is down, and the history's: undoing a deleted annotation or form field raises no other event that
+says so. Undoing back to the saved state counts as a change too, so the prompt can come up with
+nothing new to save. So do the edits your own code makes,
+and those an [opening action](actions.md#opening-and-closing-actions) makes, such as a form reset, or a
+script when you [run scripts](actions.md#run-document-javascript).
 
 The outline reports edits only once it's loaded, so call `EnsureLoadedAsync` on it before you follow
 it.
@@ -277,11 +361,6 @@ it.
 Four calls change the file without an event you can count: `UpdateWidgetAsync`, `RepairAsync` and
 `ReorderCalculationsAsync` on the form capability, and `AddValidationInfoAsync` on the signature
 capability. Call `MarkChanged` after each.
-
-A drawing or text that's still in progress raises no event until it's committed, which is why the
-example finishes it before it reads `HasChanges`. A shape that waits for a click never raises one, so
-`HasChanges` can't warn about it. Text in an editor of your own isn't known to the
-viewer at all: send it first.
 
 ## Print
 
@@ -307,6 +386,16 @@ and has no password, so delete the file afterwards as the example does. To print
 render the pages with `IncludeAnnotations = ContentInclusion.Never`. Form fields have [a setting of
 their own](rendering.md#annotations-and-form-fields).
 
+This is the second way in code. `paper` is the printable area in points, and `printPage` draws a
+picture on the next sheet of your framework's print document:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#print-pictures)]
+
+A page larger than the paper is drawn at the paper's size, so a poster costs no more memory than a
+letter. A Letter page at 300 dpi still takes 34 MB, which is why it holds one at a time. The pictures show
+the layers that are on for the screen: a watermark meant only for paper is missing, and one meant only
+for the screen is there.
+
 For a print button inside the PDF itself, see
 [Handle web links, alerts and printing](actions.md#handle-web-links-alerts-and-printing).
 
@@ -315,7 +404,8 @@ For a print button inside the PDF itself, see
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#close)]
 
 Closing a document ends its event streams and makes the capabilities you took for it stop
-working. Closing every document leaves the viewer running, ready for the next open. Disposing the
+working. Closing it a second time does nothing. Closing every document leaves the viewer running, ready
+for the next open. Disposing the
 viewer closes everything and shuts the engine down.
 
 Unsaved edits are gone when a document closes, and the viewer doesn't ask.

@@ -15,6 +15,14 @@ options work as an object initializer on <xref:EmbedPDF.PdfViewerOptions>, if yo
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Plugins.cs#initializer)]
 
+Some settings go in the options, and the rest are changed through the plugin once the viewer runs. This
+sets up a reader with two pages side by side, colors of its own and a yellow highlighter. It installs
+no `Form` or `Redaction`, turns one command off and adds another. `approve` is your code:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Plugins.cs#several)]
+
+[Settings](concepts.md#settings) says what each plugin lets you change.
+
 Install only what you call. Asking for a plugin you left out throws
 <xref:EmbedPDF.PdfException> with `unsupported`, even for a document that's closed or still
 loading, so a capability you hold always has its plugin.
@@ -29,6 +37,11 @@ and `document` an open document:
 
 The capability is `IDisposable`. Disposing it releases its native handle and nothing else, so
 take one when you need it and dispose it when you're done.
+
+Every plugin follows the same pattern: take the capability, change its settings, listen, call it and
+read its state. This is all of it for `Search`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Plugins.cs#one-plugin)]
 
 ## What each plugin gives you
 

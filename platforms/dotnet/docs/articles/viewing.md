@@ -31,9 +31,24 @@ also holds up to two pages, or two spreads, on each side of the viewport, for yo
 that's partly in view, and in a grid sometimes pages just beside the view. `ScreenX` and `ScreenY`
 are the page's top left in the viewport.
 
+These are all the pages you ever draw, so showing a thousand pages costs no more than showing ten. Drop
+your view of a page that leaves the list. `IsPageVisibleAsync` answers for one page, and is `true` for
+the ones kept ready too, so check `VisibleRect` for what a person sees. `GetPageFrameAsync` gives a
+page's place in the layout on screen or not, but in a `Paged` view only for a page it shows, and
+`GetViewportSizeAsync` the size you reported last.
+
 `ObserveEvents` tells you when to draw again: `CameraChanged` on every frame of a scroll or a zoom,
 and `MotionEnded` when an animation or a glide comes to rest. A wheel or a plain drag ends without
 one, so start expensive work, such as a sharp render, after a short pause in `CameraChanged`.
+`IsMovingAsync` says whether an animation or a glide runs, and `StopMotionAsync` stops it where it is.
+
+| Event | Carries |
+|---|---|
+| `PageChanged` | `Page`, `PageIndex` and `PreviousPageIndex` |
+| `ZoomChanged` | `Level`, `PreviousLevel` and `Mode` |
+| `CameraChanged`, `MotionEnded` | `Camera`, the position and the zoom |
+| `ViewportChanged` | The new `Size` you reported |
+| `SettingsChanged` | All the `Settings` now, and in `Changed` the ones that differ. A responsive rule raises it too |
 
 ## Layout
 
@@ -65,8 +80,14 @@ left, set `Direction` to `Rtl`: spreads, horizontal layouts and grids run from t
 
 In a paged view, a drag that pushes 60 units past the page's edge turns the page, and so does a
 fast flick. Only a gesture that starts at that edge turns: zoomed in, the first drag stops at the
-edge and the next one turns the page. One gesture turns one page. Set `TurnGestures` to `false` to
+edge and the next one turns the page. One gesture turns one page. A push sideways turns too, the other
+way round with `Rtl`. Forward lands at the top of the next page and back at the bottom of the one
+before. Set `TurnGestures` to `false` to
 leave turning to your buttons.
+
+For a presentation, show each page whole and in the middle. `FitAlign` is at the center already:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#presentation)]
 
 `WheelByAsync` turns pages the same way, once for each push of the wheel, and a pause of 200 ms ends
 a push. So don't add page turning of your own to the wheel. `TurnGestures` turns this off too.
@@ -80,6 +101,27 @@ a push. So don't add page turning of your own to the wheel. `TurnGestures` turns
 | `PageFrame` | Room beside each page for something you draw, such as a page number | None |
 | `Bounded` | Whether scrolling stops at the edges of the content | `true` |
 
+The fits keep `Padding` free around the page. With `Bounded` off your user can scroll the pages out of
+sight, so offer `ResetViewAsync`, which goes to page 1 and keeps the zoom mode.
+
+A bar of yours that floats over the pages covers the end of the last one. Raise `Padding` by the
+bar's height so your user can scroll clear of it, at the cost of the same space on the other three
+sides. Or report a viewport that ends where the bar begins.
+
+To hide such a bar while someone reads, show it when the camera moves and hide it after a pause. `Pause`
+is a small timer of your own, and `barHasFocus` is whether the keyboard is in the bar:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#pause)]
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#quiet-bar)]
+
+`PageFrame` is in viewport units and stays the same at every zoom, so a label keeps its size. The room
+counts as part of the page: a fit leaves space for it, and going to a page shows it. It lies outside
+the page's box, which starts at `ScreenX` and `ScreenY` and is `Transform.ViewWidth` by `ViewHeight`.
+This puts a number under every page, where `drawText` is your own drawing call:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#page-numbers)]
+
 ### Alignment
 
 | Setting | Decides | Default |
@@ -89,6 +131,13 @@ a push. So don't add page turning of your own to the wheel. `TurnGestures` turns
 | `ZoomAlign` | The point that stays put when a button changes the zoom | Center |
 | `AnchorAlign` | The point that stays put when the viewport or the layout changes | Start |
 
+Each has an `X` and a `Y`: the start, the center or the end, and in all but `FitAlign` also a fraction
+from 0 to 1. `ArrivalAlign` can leave an axis alone too, with `StageArrivalAlignValue.Keep`, so someone
+who reads the left column stays in it. To set it for one move, pass it in the
+<xref:EmbedPDF.StageGoToOptions>, beside `Behavior` and `Viewpoint`:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#keep-column)]
+
 ### Narrow and wide windows
 
 A responsive rule applies settings while the viewport's size matches it. The stage comes with one,
@@ -97,9 +146,21 @@ so repeat it if you want to keep it:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#responsive)]
 
+A rule can ask for `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight` and `Orientation`, and matches
+when all the ones you set do. The limits themselves are included, and a square viewport is
+`Portrait`. For any other condition, call `UpdateSettingsAsync` yourself.
+
 When two rules that match set the same thing, the later one wins. A matching rule also wins over
-`UpdateSettingsAsync` on the settings it names. `GetSettingsAsync` returns what's in force. To
+`UpdateSettingsAsync` on the settings it names, and over `FitWidthAsync` and the other fits when it
+names `Zoom`. A rule acts when the viewport starts or stops matching it, not on every resize, so a
+zoom your user pinches to stays until then. `GetSettingsAsync` returns what's in force. To
 have rules from the start, put them in `StageConfig.Responsive`; an empty list is no rules.
+
+Your own panels can follow the same limit. Give the rule a `Name`, and on
+`StageEvent.ViewportChanged` ask `MatchesRuleAsync("wide")`, or `GetActiveRulesAsync` for every name
+that matches, to choose between a side panel and a sheet. Lay that side panel over the pages. One
+that takes its width from them makes the viewport narrower, which can end the match and start it
+again, over and over.
 
 There's no way to lock a setting against your own code or a user's command. If a layout is fixed
 in your app, don't show the controls that change it.
@@ -110,11 +171,22 @@ in your app, don't show the controls that change it.
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#zoom)]
 
+The buttons step through 5, 10, 15, 20, 25, 33.3, 50, 66.7, 75, 100, 125, 150, 200, 300, 400, 600,
+800, 1200, 1600, 2400, 3200, 4800 and 6400%, and skip a step within 5% of the zoom you have. The list
+is fixed. For steps of your own use `ZoomByAsync`. `CanZoomOutAsync` is the check for the minus button.
+
 `FitWidthAsync`, `FitPageAsync`, `FitAllAsync` and `FitAutomaticAsync` are modes, not one-time
-moves: they hold until something sets a level. Automatic, the default, fits the width but doesn't
+moves: they hold until something sets a level. In a `Paged` view they fit the page or spread it shows,
+and in a scroll of mixed sizes the largest one. `FitAllAsync` fits everything the layout holds, so in a
+scroll that's every page at once. Automatic, the default, fits the width but doesn't
 enlarge a page past its real size. `DoubleTapZoomAsync` is the double tap a phone reader has. It
 steps through the automatic zoom, the page's full width where that is larger, and 2.5 times the
 automatic zoom, and then starts over.
+
+`ZoomToAsync` takes a mode as well as a level, so one menu can hold both. `addItem` is your own, and
+gets the text, whether it's the current choice, and what a click does:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#zoom-menu)]
 
 `MinZoom` and `MaxZoom` limit the level. They default to `0.05` and `64`, which are also the
 furthest they go. [A zoom box](#zoom-to-a-box) ignores both and stops only at those two. A high
@@ -140,8 +212,13 @@ yourself, in viewport units. `drawBox` is your own drawing call:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#zoom-box)]
 
 With `EndZoomDragAsync(zoomOut: true)`, for a held modifier key, a click without a box zooms one
-step out. A box zooms in either way. The `ZoomBox` setting suggests the box's colors, where `null`
-means your accent color.
+step out. A box zooms in either way: it's made as large as fits, in the middle of the view, and the move
+glides or jumps as `ScrollBehavior` says. On a touch screen, let one finger draw the box and keep two
+for scrolling and zooming.
+
+The `ZoomBox` setting suggests the box's colors, where `null` means your accent color: an edge in it,
+and a fill of it at 8%. A look you set replaces the whole one, so a `Fill` or `Stroke` you leave out
+follows the accent again.
 
 ## Move through the pages
 
@@ -149,7 +226,8 @@ means your accent color.
 
 An index past the end goes to the last page, and a negative one throws `invalid-input`. With a
 spread, next and previous move a whole spread while it fits in the viewport, and one page when
-you're zoomed in further. Moves are animated unless you pass `StageScrollBehavior.Instant` or set
+you're zoomed in further. `CanGoNextAsync` and `CanGoPreviousAsync` count the same way, so the last two
+pages side by side have no next one. Moves are animated unless you pass `StageScrollBehavior.Instant` or set
 `ScrollBehavior`; honor the system's reduced-motion setting there. Two moves don't follow it:
 `DoubleTapZoomAsync` always animates, and going to a search hit follows the `Reveal` setting of
 <xref:EmbedPDF.SearchCapability.UpdateSettingsAsync*>.
@@ -158,10 +236,33 @@ To show one place on a page, such as a comment, reveal it. `area` is a rectangle
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#reveal)]
 
+With only a page, `RevealAsync` scrolls as little as it takes to show the whole page, and does nothing
+when all of it is in view. That suits a strip that follows the reader. A page taller than the viewport
+goes to its top, and in a `Paged` view the call goes to the page. Pick the zoom by what you show: `FitWidth` for a passage, `Fit` for a tall box,
+`FitHeight` for a whole column, `Level` for a zoom of your choice, and `Keep` for something small, such
+as a word. An anchor can also be a word: `Start`, `Center`, `End`, or `Keep` to scroll only as far as
+needed.
+
+This is a list of places beside the pages, with the chosen one marked. `mark` draws your frame over the
+page, as [the overlay](#pointer-touch-and-wheel) does:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#places)]
+
+Reveal from the click, not from a change of the choice, or a second click on the same place does
+nothing.
+
 A PDF describes a place as a destination, which is what outline entries and links hold.
-<xref:EmbedPDF.StageCapability.GoToDestinationAsync*> takes any kind of them:
+<xref:EmbedPDF.StageCapability.GoToDestinationAsync*> takes any kind of them, in page space (a
+destination another tool gave you is in [the file's own numbers](concepts.md#the-files-own-numbers)):
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#destination)]
+
+The kinds are `Xyz` for a point, `Fit`, `FitH` and `FitV` for a page or its width or height from a
+place, and `FitR` for a rectangle. PDF has three more, `FitB`, `FitBH` and `FitBV`, for the page's
+content, and the stage treats those as `Fit`, `FitH` and `FitV`. A contents list of your own can mix
+them, for a document whose pages you know:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#contents)]
 
 ### Show the current page
 
@@ -170,15 +271,35 @@ A PDF describes a place as a destination, which is what outline entries and link
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#page-label)]
 
 After a scroll, the current page is the one nearest the middle of the viewport, not the topmost.
-After you go to a page, it's that page. In a spread it can be either of the pair, and
-`GetCurrentItemPagesAsync` has both. If your app adds or removes pages, read the count again on
+After you go to a page, it's that page. It changes while the pages still scroll, not only at the end. In
+a spread it can be either of the pair, and
+`GetCurrentItemPagesAsync` has both. `GetCurrentPagesAsync` has both only while the spread fits, and
+the one you're on when you're zoomed in, which suits a label such as "4-5 of 12".
+`GetCurrentPageAsync` gives the page's ref, which the page and annotation calls take, or `null` before
+there are pages. If your app adds or removes pages, read the count again on
 <xref:EmbedPDF.DocumentEvent.PagesChanged> too: the stage raises no `PageChanged` for that. When the
 last pages go, the position can stay past the end until the next scroll, so don't show one above the
 count. `ZoomChanged` is the event for a zoom box. A model bound to your UI has the same page as
 `StageReaderModel.PageIndex`.
 
+For a field that takes a page number, and both pages of a spread, `typed` is what your user entered:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#page-field)]
+
+To count which pages people view, wait a moment, so a page that only scrolls past doesn't count. `Pause`
+is [the timer from above](#spacing), and `viewed` your counter:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#count-views)]
+
 Some files name their pages "iv" or "A-1". The viewer packages don't have those labels, only the
 position. [The engine reader](engine-reader.md) reads them, as `PageInfo.Label`.
+
+### Screen readers
+
+The packages give you pictures of the pages, which say nothing to a screen reader. Give your page
+area an accessible name, announce the page on `PageChanged`, and offer the page's text, [read without
+selecting it](text.md#read-a-pages-text), as the accessible text. That read needs `doc.text.copy`, so
+a document that forbids copying has no text to offer.
 
 ### Keyboard
 
@@ -194,7 +315,8 @@ keyboard](commands-and-panels.md#handle-the-keyboard).
 This turns every page on screen and never touches the file. The stage only reports the turn: draw
 each page's picture turned by its `Transform.Rotation` degrees clockwise, which holds the page's own
 rotation as well. `RotateViewByAsync` turns one quarter
-at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the file, see
+at a time: `90` is clockwise and `-90` counterclockwise. `GetViewRotationAsync` reads the turn, and
+`ViewRotation` in the stage's settings opens every document turned. To turn a page in the file, see
 [Edit pages](document-structure.md#edit-pages).
 
 ## Pointer, touch and wheel
@@ -205,7 +327,17 @@ at a time: `90` is clockwise and `-90` counterclockwise. To turn a page in the f
 
 To place something over a page, such as a comment's marker or [a menu beside an
 annotation](annotations.md#show-a-menu-beside-an-annotation), `PageRectToViewportAsync` maps a
-rectangle. The answers hold until the next camera change.
+rectangle. What it returns includes the page's turn and the view's, so your marker needs none of its
+own. The answers hold until the next camera change.
+
+In a scroll these two answer for every page, with a place outside the viewport for one that's far away. In
+a `Paged` view they give `null` for a page that isn't shown. `ViewportToPageAsync` maps a point the
+other way onto a page you name, and gives `null` for any page that isn't in the list of visible ones.
+
+To draw something of your own on every page, map it again each time the camera moves. `boxes` are
+rectangles in page space, and `draw` replaces what you drew before:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#overlay)]
 
 For a wheel or a trackpad, `deltaX` and `deltaY` are viewport units and `zooms` is whether your
 user holds the zoom key:
@@ -216,12 +348,18 @@ The sign is the same as for `PanBy`, how far the pages move, so scrolling down i
 frameworks report the opposite sign. When the call answers `false`, let the event go on to the
 scroll view around yours. Set `ScrollChaining` to `false` to keep every wheel event.
 
+The push that reaches the end is kept to its last event, and only the next one answers `false`. So does a
+sideways wheel when the pages have no room to that side. A `Paged` view turns its pages first. Keep a
+finger that goes down on the pages with them until it lifts: don't pass its drag on to a scroll view
+around them.
+
 A finger drags the pages between a begin and an end. `deltas` are its moves and `velocity` its
 speed when it lifts:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#drag)]
 
-A pinch is the same bracket around `ZoomAround`, with the change in scale since the last event.
+A pinch is the same bracket around `ZoomAround`, with the change in scale since the last event. To let
+two fingers move the pages as well, also call `PanBy` with the movement of the point between them.
 `PanBy` and `ZoomAround` return at once and report a failure through
 <xref:EmbedPDF.PdfViewer.ObserveReportedErrors*>.
 
@@ -264,7 +402,10 @@ the registration for as long as the tool should work.
 
 The `Interaction`, `PanFallback` and `ZoomGestures` settings are for your view to read. The stage
 stores them and changes nothing itself, so a view that wants no pinch checks `ZoomGestures` and
-doesn't report the pinch.
+doesn't report the pinch. When `Interaction` is `false`, don't send the pointer to the tools. That
+suits a view that should only scroll, where a drag then neither selects nor draws. When `PanFallback`
+is `false`, a drag that starts beside the pages shouldn't scroll while another tool is active: pass
+the setting to `RegisterScrollHandlerAsync` as `panFallback`.
 
 ### Scrollbars
 
@@ -273,7 +414,10 @@ length of your track and `top` where the user dragged the thumb:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#scrollbar)]
 
-Hide it when `ScrollableY` is `false`.
+Hide it when `ScrollableY` is `false`. In a long document this thumb gets too small to grab, so give it a
+smallest height and take the difference off the track. A press in the track beside it moves one screen:
+`ScrollBy` with a `Top` of plus or minus `ClientHeight`. `ScrollBy` and `ScrollToAsync` jump unless you
+pass `Smooth`. To fade the bar out, wait for [a pause](#spacing) in `CameraChanged`.
 
 ## Restore a reading position
 
@@ -294,11 +438,26 @@ page 1. The position is a fraction of the page as it's turned on screen, so it s
 size but only the same turn. If your user can turn the view, save `GetViewRotationAsync` too, and set
 it with `SetViewRotationAsync` before you restore the place.
 
+`GetCameraAsync` and `SetCamera` read and set the exact position and zoom. They depend on the window's
+size, so don't store them.
+
 `GetViewStateAsync` and `ApplyViewStateAsync` carry every setting as well, to move a view within
-one run of your app. For a rule that applies to every file, such as opening at the last page,
+one run of your app. The [responsive rules](#narrow-and-wide-windows) apply on top of it, so a rule that
+matches now can win over the zoom you stored. For a rule that applies to every file, such as opening at the last page,
 <xref:EmbedPDF.StageCapability.ProvideInitialViewAsync*> asks your provider when the document is
 first placed. The provider runs on the viewer's own thread, so it must answer from what it already
 has and never wait for the viewer.
+
+## A quiet reader
+
+For an app that only shows documents, start with the settings. This one allows reading, searching and
+copying, shows two pages side by side, and one on a narrow window:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Viewing.cs#quiet-reader)]
+
+Draw the pages and one small bar over them, with [the current page](#show-the-current-page), [two
+zoom buttons](#zoom) and [a find bar](binding-models.md#bind-a-find-bar). Nothing here can change the
+document, so you need no save button and no question before closing.
 
 ## Two views of one document
 

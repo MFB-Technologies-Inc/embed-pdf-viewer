@@ -60,6 +60,16 @@ throws a <xref:EmbedPDF.PdfException> whose code is `unsupported`, so install wh
 one document, including each plugin's accessor. The accessor returns a capability, such as
 <xref:EmbedPDF.SearchCapability>, that you dispose when you're done with it.
 
+### Change it and save a copy
+
+This finds the first `invoice`, highlights it and writes a new file. Put it below the two lines at the
+top of `Program.cs`, in place of the rest:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/GettingStarted.cs#marked-copy)]
+
+The file you opened stays as it was. [Opening and saving](opening-and-saving.md#save) has the two kinds
+of save, and how to replace a file safely.
+
 ## 3. Draw the page
 
 `rendered` is the page the previous step rendered. Its image is a <xref:EmbedPDF.PixelBuffer>:
@@ -146,6 +156,26 @@ dotnet run --project EmbedPDF.Sample.Console -p:EmbedPdfVersion=0.0.0-dotnet.12 
 ```
 
 Each step prints a line that starts with `PASS`.
+
+## Test your code
+
+A test uses the viewer as your app does, with no window. The test project gets the native library with
+`EmbedPDF`, from a reference of its own or through your app's project. Create a viewer in each test with
+`await using` and `PdfViewer.CreateAsync`, and open a small PDF from bytes. Each viewer has an engine of
+its own, so tests can run side by side.
+
+## Change something
+
+| To change | Go to |
+|---|---|
+| Your views' colors and theme | [Theme your views](commands-and-panels.md#theme-your-views) |
+| The layout, the spacing or the zoom | [Viewing](viewing.md#layout) |
+| The color of search hits or selected text | [Settings](concepts.md#settings) |
+| Which commands and tools a person has | [Turn commands off](commands-and-panels.md#turn-commands-off), [permissions](permissions.md#choose-a-scope) |
+| A command, or one of your own | [Add your own command](commands-and-panels.md#add-your-own-command) |
+| A tool, or one of your own | [Drawing tools](drawing-tools.md#change-what-a-tool-draws), [make a tool](drawing-tools.md#make-a-tool) |
+| Your panels, dialogs and menus | [Track open panels](commands-and-panels.md#track-open-panels) |
+| The words and the language | [Translate your interface](commands-and-panels.md#translate-your-interface) |
 
 ## Next steps
 

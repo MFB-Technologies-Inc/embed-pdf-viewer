@@ -23,10 +23,15 @@ With no filter, `ExportAsync` takes every annotation. Form fields aren't annotat
 them out without a word, and a field's ref throws `not-found`. With `refs` or `pages` it takes what
 either one names, and an empty list names nothing. A selection brings what it needs: a comment
 brings its replies, a reply brings the comments above it, and an annotation and its popup come
-together. A page or annotation the document doesn't have throws.
+together. A page or annotation the document doesn't have throws. Replies can't be left out: delete the
+ones you don't want after the import. The call first waits for changes on their way to the document,
+text being typed included, so the last edit is in the bundle.
 
 The bundle is JSON text, and you can store it as it is. Treat it as opaque: it's the engine's
-format, with a version in it, and an import checks all of it.
+format, with a version in it, and an import checks all of it. A version it doesn't know throws
+`invalid-input`, and so does a drawing or a file that was changed, is missing or that no annotation in the
+bundle uses. Nothing promises that a later release reads today's bundles, so keep the PDF too. A drawing
+or file is in the bundle once, however many annotations use it.
 
 ## Import
 
@@ -59,7 +64,8 @@ document to import into, `from` a page of the bundle and `to` a page of the targ
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#map-pages)]
 
-Every page an annotation is on, or a link in it points to, needs a match, or the import throws. The
+Every page an annotation is on, or a link in it points to, needs a match, or the import throws
+`invalid-input` and names the page. A `to` page this document doesn't have throws `not-found`. The
 annotation keeps its distance from the page's top left corner. An import doesn't move or scale it to
 fit a page of another size.
 
@@ -76,8 +82,8 @@ in jobs you trust, such as loading from your own database.
 
 With `"stamp"`, each annotation is a new one: it gets a new name and today's date, and the names in
 the bundle are left behind. It needs only the permission to create annotations. Use it when a user
-pastes. Here `source` and `target` are the capabilities of two documents and `selected` the refs to
-copy:
+pastes. An attached file keeps its own dates either way. Here `source` and `target` are the capabilities
+of two documents and `selected` the refs to copy:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#paste)]
 
@@ -100,6 +106,12 @@ doesn't keep annotations from someone who may download. A call without its permi
 An import is one undo step: one undo removes everything it added, and a redo brings it back. That's
 right for a paste. When your app loads stored annotations by itself, pass `"history": false`, or the
 user's first undo takes them all away.
+
+A thread that was changed or answered since stays whole, and counts as one in `Skipped` of
+<xref:EmbedPDF.HistoryEvent.Undone>. A redo gives the same refs, so those you stored stay good. Undoing a
+restoring import needs `doc.annotate.modify` and `doc.annotate.import`.
+
+An import raises one `Created` for each annotation, so redraw a list once, when `ImportAsync` returns.
 
 ## What an import leaves out
 
@@ -127,14 +139,19 @@ an annotation that's already there, and a new reply to one is left out with it, 
 A stamping import gives out new names, so doing that twice makes two copies.
 
 An import redraws each annotation from its data, and only stamps keep their original drawing. A
-highlight or a text box another app drew can look a little different afterwards.
+highlight or a text box another app drew can look a little different afterwards. `Rect` is worked out
+again too and can differ a little, and so is a measurement's label, which another app may have rounded
+differently.
+
+When `DroppedJson` is empty, exporting the copy gives the same data and files again. Only the refs
+differ, and with `"stamp"` the names, the author and the dates.
 
 ## Limits
 
 A bundle holds at most 10,000 annotations, 2,000 pages and 2,000 files or images, 16 MiB of
 annotation JSON and 50 MiB in all, and an image in it at most 40 million pixels. The same limits
-apply to an export and an import, and past one the call throws and names the limit. Export fewer
-pages at a time to stay under them. They can't be changed.
+apply to an export, an import and `DuplicateAsync`, and past one the call throws and names the limit.
+Export fewer pages at a time to stay under them. They can't be changed.
 
 > [!IMPORTANT]
 > An import gets slow long before the limit, and the viewer's other calls wait for it, those on other
@@ -167,7 +184,7 @@ Store each annotation as it changes when your database needs rows to query. List
 |---|---|
 | `Created`, `Updated` | The annotation it carries, as it is now. |
 | `Deleted` | Remove each of its `Refs`, replies and popups included. |
-| `Reordered` | The page's new order, if you keep one. |
+| `Reordered` | The page's new order, if you keep one. `Order` is all of it, from the back to the front, as `ListAsync` gives it. |
 | `Resynced` | Compare your rows with `ListAsync` for its `Pages`, or for all of them when it's `null`. It comes after a load, a redaction, or an undo or redo that brings annotations back, instead of an event per annotation. |
 
 Deleting a page takes its annotations with it and raises no annotation event. Listen for
@@ -181,9 +198,27 @@ holds while the document is open, so don't store it. The annotation gets an obje
 change, delete or reorder one of the page's `Index` annotations and save the file. Adding another
 annotation isn't enough.
 
+The type has no text form for a database key or a URL. Two numbers make one, such as `12-87`, unique in
+one document:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#text-key)]
+
 > [!NOTE]
 > The events don't say whether a change was made here or arrived through
 > [sync](sync.md). An app that writes every event to a server would write other people's edits back.
+
+With sync in client order, take this user's own edits from
+<xref:EmbedPDF.DocumentSync.Client.ObserveChangesAsync*> instead, which leaves out what came in
+through `ApplyAsync`. `save` and `remove` stand for your database:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#own-changes)]
+
+A deletion has a record for the annotation alone. Its replies, and the members of its group, go
+with it but get no record, and an undo sends only the annotation again. So keep their rows with the
+parent's key. Let `remove` mark a row as deleted instead of dropping it, and add a marked row when
+there's none, because the comment may have come with the PDF. `save` takes the mark away. Leave out
+the rows under a marked one, at every level. A parent without any row wasn't deleted by this user:
+it came with the PDF, or somebody else made it.
 
 Use [sync](sync.md) when several people edit at once, or when the rows have to be applied to a PDF
 again. It gives each annotation a key that's the same on every copy, carries deletions, and lets
