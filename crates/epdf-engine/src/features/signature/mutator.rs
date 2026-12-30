@@ -31,13 +31,14 @@ use crate::identity::PageRef;
 use crate::mutation::MutationMeta;
 use crate::session::document::{DocumentSession, WriteStamp};
 
+use super::protection::{derive_protection, field_lock_for};
 use super::reader::{
     loaded_bytes, read_contents_at, read_revisions, read_signatures_from_model, read_snapshot,
     resolve_field, version, with_signature_model,
 };
 use super::types::{
     BaseVersionInfo, DigestAlgorithm, DocumentProtection, DocumentVersionRef, FieldLockAction,
-    FieldLockSpec, FormWidget, SignatureCoverage, SignatureDto, SignatureKind,
+    FieldLockSpec, FieldSignatureLock, FormWidget, SignatureCoverage, SignatureDto, SignatureKind,
     SignatureSignerInput,
 };
 
@@ -91,8 +92,8 @@ pub struct MarkBytes<'a> {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignaturePrepareInput {
-    /// The field to sign. A document timestamp may leave it out: the engine
-    /// then makes one for it on the candidate (ba5f54d5f).
+    /// The field to sign. Left out, the engine makes one for the signing on
+    /// the candidate, whatever its kind.
     #[serde(default)]
     pub field: Option<FormFieldRef>,
     #[serde(default)]
@@ -125,8 +126,8 @@ pub struct SignaturePrepared {
     pub sub_filter: String,
     pub expected_version: DocumentVersionRef,
     pub expires_at: Option<String>,
-    /// The field the engine made for a document timestamp prepared with no
-    /// `field`, by its name; absent when a `field` was given (ba5f54d5f).
+    /// The field the engine made for a signing prepared with no `field`, by
+    /// its name; absent when a `field` was given.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<FormFieldRef>,
 }
@@ -177,8 +178,7 @@ pub struct SignatureCancelResult {
 pub struct PendingSigning {
     prepared: SignaturePrepared,
     field_object_number: u32,
-    /// The field was made on the candidate, for a document timestamp that
-    /// named none.
+    /// The field was made on the candidate, for a signing that named none.
     made_field: bool,
     saved: SavedCandidate,
     contents_offset: u64,
@@ -208,8 +208,8 @@ impl SigningState {
     }
 
     /// The object number of the field the parked signing goes in, on the
-    /// candidate: the one asked for, or the one made for a document
-    /// timestamp prepared with no field.
+    /// candidate: the one asked for, or the one made for a signing prepared
+    /// with no field.
     pub fn pending_field_object_number(&self) -> Option<u32> {
         self.pending.as_ref().map(|p| p.field_object_number)
     }
@@ -516,6 +516,10 @@ fn default_lock(
 /// ([`default_lock`]): the rest of its group, and the fields anyone fills in
 /// that hold a value; a field that carries its own `/Lock` signs with that
 /// lock alone.
+///
+/// With no field named, one is made on the candidate, so it joins the
+/// document with the signature, in one revision. That takes `doc.sign`
+/// itself, not the right to sign a group's fields.
 pub fn prepare(
     session: &DocumentSession,
     input: &SignaturePrepareInput,
@@ -530,13 +534,6 @@ pub fn prepare(
         ));
     }
     let kind = input.kind.unwrap_or(SignatureKind::Signature);
-    if input.field.is_none() && kind != SignatureKind::Timestamp {
-        return Err(EngineError::with_message(
-            EngineErrorCode::InvalidArg,
-            "a signature needs a `field`: only a document timestamp (`kind: 'timestamp'`) can be given one by the engine",
-        )
-        .with_details(serde_json::json!({ "field": "field" })));
-    }
     let loaded = session.document()?.document();
     // None: the field is made on the candidate, below.
     let field = input.field.as_ref().map(|f| resolve_field(loaded, f)).transpose()?;
@@ -544,8 +541,8 @@ pub fn prepare(
         Some(field) => group_of_field(session, field.field_object_number)?,
         None => None,
     };
-    // A timestamp with no field is the document's to sign, not a group's: a
-    // caller whose signing is narrowed to a group's fields still adds it,
+    // A signing with no field is the document's, not a group's: a
+    // caller whose signing is narrowed to a group's fields still makes it,
     // when they hold `doc.sign` (`authorizeCapability`).
     if field.is_some() {
         authority.require_field_write(group_id.as_deref(), FieldWriteAction::Sign)?;
@@ -568,7 +565,7 @@ pub fn prepare(
         return Err(refused(if field.is_some() {
             "the signature field has no widget to carry an appearance"
         } else {
-            "a timestamp with a field of its own shows nowhere, so it carries no appearance"
+            "a signing with no `field` shows nowhere, so it carries no appearance"
         }));
     }
     let algorithm = input.digest.unwrap_or(DigestAlgorithm::Sha256);
@@ -593,13 +590,20 @@ pub fn prepare(
         )));
     }
     let contents_size = contents_size as u64;
+    let signatures = with_signature_model(loaded, read_signatures_from_model)?;
+    if let Some(field) = &field {
+        assert_not_locked(&signatures, &signatures[field.index as usize].field_name)?;
+    }
     let expected_version = version_ref(session, version(session)?.sha256);
 
     let candidate = open_candidate(session)?;
     let made = match &field {
         Some(_) => None,
-        None => Some(create_timestamp_field(&candidate)?),
+        None => Some(create_signing_field(&candidate, kind)?),
     };
+    if let Some((_, name)) = &made {
+        assert_not_locked(&signatures, name)?;
+    }
     let field_object_number = match (&field, &made) {
         (Some(field), _) => field.field_object_number,
         (None, Some(made)) => made.0,
@@ -712,8 +716,8 @@ pub fn complete(
             format!("no pending signing '{}'", input.signing_id),
         ));
     };
-    // The right `prepare` took: the document's for a field made for a
-    // timestamp, else the field's.
+    // The right `prepare` took: the document's for a field made for the
+    // signing, else the field's.
     if pending.made_field {
         authority.require(DocCapability::DocSign)?;
     } else {
@@ -1017,82 +1021,121 @@ fn assert_sealed_signature(
     })
 }
 
-/// `EPDF_FORMFIELD_FAMILY_SIGNATURE`'s creatable family, and the widget
-/// subtype (`FPDF_ANNOT_WIDGET`).
-const TIMESTAMP_WIDGET_SUBTYPE: i32 = 20;
-/// How many names are tried before giving up: `Timestamp1` to `Timestamp64`.
-const MAX_TIMESTAMP_NAMES: u32 = 64;
+/// `FPDF_ANNOT_WIDGET`.
+const WIDGET_SUBTYPE: i32 = 20;
+/// How many names are tried. Each try looks through the form, which anyone
+/// may have made: without a limit, a large one could keep the engine busy for
+/// as long as it likes.
+const MAX_NAMES: u32 = 1000;
 /// `FPDF_ANNOT_APPEARANCEMODE_NORMAL`.
 const NORMAL_APPEARANCE: i32 = 0;
 
-/// `createTimestampField` (`internal/timestampField.ts`, b1293b16b): make the
-/// field a document timestamp goes in, on the candidate: a signature field
-/// with a name no other field has, and one widget of no size on the first
-/// page, set to print and locked, with no appearance. The live document gets
-/// it when the signing completes, in the same revision as the timestamp.
-/// Answers its object number and name.
-fn create_timestamp_field(candidate: &Document) -> Result<(u32, String), EngineError> {
-    for attempt in 1..=MAX_TIMESTAMP_NAMES {
-        let name = format!("Timestamp{attempt}");
-        // 0: the next free object number. A name another field has is refused.
-        let Some(field_object_number) =
-            candidate.create_field(pdfium::CreatableFieldFamily::Signature, &name, 0)
-        else {
-            continue;
-        };
-        let widget_object_number = {
-            let annotation =
-                candidate.create_annotation_raw(0, TIMESTAMP_WIDGET_SUBTYPE, 0).ok_or_else(
-                    || refused("the document has no first page to put the timestamp field on"),
-                )?;
-            crate::features::annotation::write::primitives::set_rect(
-                &annotation,
-                crate::geom::PdfRect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
-            )?;
-            // print (bit 3) and locked (bit 8); the rest keep their bit.
-            let mut flags = [None; 10];
-            flags[2] = Some(true);
-            flags[7] = Some(true);
-            crate::features::annotation::write::primitives::set_flags(&annotation, &flags)?;
-            annotation.object_number()
-        };
-        let attached = widget_object_number > 0
-            && candidate
-                .attach_widget(field_object_number, widget_object_number, "", None, 0)
-                .unwrap_or(false);
-        if !attached {
-            return Err(EngineError::with_message(
-                EngineErrorCode::Unknown,
-                "the timestamp field could not be given its widget",
-            ));
-        }
-        remove_timestamp_appearance(candidate, widget_object_number)?;
-        return Ok((field_object_number, name));
-    }
-    Err(refused(format!(
-        "the engine could not make a field for the timestamp: no name from Timestamp1 to Timestamp{MAX_TIMESTAMP_NAMES} could be used"
-    )))
+/// `createSigningField` (`internal/signingField.ts`): make the field a
+/// signing with no field of its own goes in, on the candidate: a signature
+/// field with a name no other field has, and one widget of no size on the
+/// first page, set to print and locked. That is how Acrobat and pyHanko make
+/// the field of a document timestamp: it shows nowhere and nothing can move
+/// it. The document gets the field when the signing completes, in the same
+/// revision as the signature.
+///
+/// The field and its widget are one object. A validator that judges what was
+/// added to a certified document may look for the signature on the annotation
+/// in the page's `/Annots`; DSS does, and given a widget apart from its field
+/// it warns of changes the certification doesn't allow.
+///
+/// A name is taken by a field of any kind, or by a group of fields
+/// (`Signature1.date`). Answers the field's object number and its name.
+fn create_signing_field(
+    candidate: &Document,
+    kind: SignatureKind,
+) -> Result<(u32, String), EngineError> {
+    let object_number = create_hidden_widget(candidate)?;
+    let name = make_signature_field(candidate, object_number, kind)?;
+    remove_widget_appearance(candidate, object_number)?;
+    Ok((object_number, name))
 }
 
-/// `removeAppearance`: take away the appearance the widget was given when
-/// its field adopted it. A widget of no size draws nothing.
-fn remove_timestamp_appearance(candidate: &Document, widget: u32) -> Result<(), EngineError> {
+/// `createHiddenWidget`: a widget of no size on the first page, not a
+/// field's yet.
+fn create_hidden_widget(candidate: &Document) -> Result<u32, EngineError> {
+    // 0: the next free object number.
+    let annotation = candidate
+        .create_annotation_raw(0, WIDGET_SUBTYPE, 0)
+        .ok_or_else(|| refused("the document has no first page to put the signature field on"))?;
+    crate::features::annotation::write::primitives::set_rect(
+        &annotation,
+        crate::geom::PdfRect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
+    )?;
+    // print (bit 3) and locked (bit 8); the rest keep their bit.
+    let mut flags = [None; 10];
+    flags[2] = Some(true);
+    flags[7] = Some(true);
+    crate::features::annotation::write::primitives::set_flags(&annotation, &flags)?;
+    Ok(annotation.object_number())
+}
+
+/// `makeSignatureField`: turn the widget into a signature field, under the
+/// first free name.
+fn make_signature_field(
+    candidate: &Document,
+    widget_object_number: u32,
+    kind: SignatureKind,
+) -> Result<String, EngineError> {
+    let (prefix, kind) = match kind {
+        SignatureKind::Signature => ("Signature", "signature"),
+        SignatureKind::Timestamp => ("Timestamp", "timestamp"),
+    };
+    (1..=MAX_NAMES)
+        .map(|number| format!("{prefix}{number}"))
+        // A name another field has is refused, and nothing is written.
+        .find(|name| {
+            candidate.create_merged_field(
+                pdfium::CreatableFieldFamily::Signature,
+                name,
+                widget_object_number,
+                "",
+            )
+        })
+        .ok_or_else(|| {
+            refused(format!(
+                "the engine could not make a field for the {kind}: the document refused {MAX_NAMES} names for it"
+            ))
+        })
+}
+
+/// `removeAppearance`: take away the appearance the widget was given when it
+/// became a field. A widget of no size draws nothing, and Acrobat and pyHanko
+/// give the widget of a document timestamp none.
+fn remove_widget_appearance(candidate: &Document, widget: u32) -> Result<(), EngineError> {
     let annotation = candidate
         .raw_annotation_index_by_object_number(0, widget)
         .and_then(|index| candidate.raw_annotation(0, index))
         .ok_or_else(|| {
             EngineError::with_message(
                 EngineErrorCode::Unknown,
-                "the timestamp widget is not on its page",
+                "the widget of the signature field is not on its page",
             )
         })?;
     if !annotation.remove_appearance(NORMAL_APPEARANCE) {
         return Err(EngineError::with_message(
             EngineErrorCode::Unknown,
-            "the timestamp widget kept its appearance",
+            "the widget of the signature field kept its appearance",
         ));
     }
     Ok(())
+}
+
+/// `assertNotLocked`: refuse to sign the field called `field_name` when a
+/// signature locked it. The runtime refuses it too, and can't say why. A lock
+/// on names (`all`, or `exclude`) also covers a field made after it.
+fn assert_not_locked(signatures: &[SignatureDto], field_name: &str) -> Result<(), EngineError> {
+    let protection = derive_protection(signatures);
+    let Some(lock) = field_lock_for(&protection, field_name) else { return Ok(()) };
+    let locker = &signatures[lock.signature_index as usize].field_name;
+    Err(refused(format!(
+        "the signature in \"{locker}\" locked the field \"{field_name}\", so it can't be signed"
+    ))
+    .with_details(serde_json::json!({ "lockedBy": FieldSignatureLock::of(lock) })))
 }
 
 #[cfg(test)]

@@ -877,24 +877,410 @@ fn a_document_timestamp_needs_no_field_and_the_engine_makes_one() {
     assert_eq!(next["result"]["result"]["field"], fqn("Timestamp2"), "{next}");
 }
 
+// ── a signature with no field (#1289) ────────────────────────────────────
+
+/// The form `doc` holds now.
+fn form_of(host: &mut Host, doc: &str) -> Value {
+    let mut form = sig_call(host, json!({ "kind": "forms.list", "docId": doc }));
+    if form.get("snapshot").is_some() { form["snapshot"].take() } else { form }
+}
+
+/// The names of the fields `doc` holds now.
+fn names_of(host: &mut Host, doc: &str) -> Vec<String> {
+    let form = form_of(host, doc);
+    let name = |field: &Value| field["name"].as_str().unwrap().to_owned();
+    form["fields"].as_array().unwrap().iter().map(name).collect()
+}
+
+/// `signed(doc, input)`: prepare and complete, answering the signature made.
+fn signed(host: &mut Host, doc: &str, input: Value) -> Value {
+    let completed = sign(host, doc, input);
+    assert_eq!(completed["result"]["status"], json!("completed"), "{completed}");
+    completed["result"]["signature"].clone()
+}
+
+/// `signatures.prepare`'s whole answer.
+fn prepared(host: &mut Host, doc: &str, input: Value) -> Value {
+    let request = json!({ "kind": "signatures.prepare", "docId": doc, "input": input });
+    envelope(host, request, Vec::new())
+}
+
+fn cancel(host: &mut Host, doc: &str, prepared: &Value) {
+    let signing_id = &prepared["result"]["result"]["signingId"];
+    let request = json!({ "kind": "signatures.cancel", "docId": doc, "signingId": signing_id });
+    assert_eq!(sig_call(host, request)["result"]["status"], json!("cancelled"));
+}
+
+/// The judgement of everything that came after the signature `index`.
+fn verdict_since(host: &mut Host, doc: &str, index: &Value) -> Value {
+    let input = json!({ "since": { "signatureIndex": index } });
+    let request = json!({ "kind": "signatures.analyze", "docId": doc, "input": input });
+    sig_call(host, request)["analysis"]["verdict"].clone()
+}
+
+fn create_field(host: &mut Host, doc: &str, draft: Value) -> Value {
+    let op_id = format!("create-{}", draft["name"].as_str().unwrap());
+    let request =
+        json!({ "kind": "forms.createField", "docId": doc, "opId": op_id, "draft": draft });
+    envelope(host, request, Vec::new())
+}
+
+fn open_unsigned(host: &mut Host) -> String {
+    sig_open_fixture(host, &format!("{FIX}/unsigned_sigfield.pdf")).0
+}
+
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:855
 #[test]
-fn only_a_document_timestamp_may_leave_the_field_out() {
+fn sign_a_signature_needs_no_field_either_the_engine_makes_one_that_shows_nowhere() {
     let mut host = Host::new();
-    let (doc, _) = sig_open_fixture(&mut host, &format!("{FIX}/unsigned_sigfield.pdf"));
-    let refused = envelope(
-        &mut host,
-        json!({ "kind": "signatures.prepare", "docId": doc, "input": {} }),
-        Vec::new(),
+    let doc = open_unsigned(&mut host);
+    let before = names_of(&mut host, &doc);
+    let acme = json!({ "signer": { "name": "Acme Ltd" } });
+    let cancelled = prepared(&mut host, &doc, acme.clone());
+    assert_eq!(cancelled["result"]["result"]["subFilter"], json!("ETSI.CAdES.detached"));
+    assert_eq!(cancelled["result"]["result"]["field"], fqn("Signature1"), "{cancelled}");
+    cancel(&mut host, &doc, &cancelled);
+    assert_eq!(names_of(&mut host, &doc), before);
+
+    let seal = signed(&mut host, &doc, acme);
+    assert_eq!(seal["fieldName"], json!("Signature1"), "{seal}");
+    assert_eq!(seal["kind"], json!("signature"));
+    assert_eq!(seal["signed"], json!(true));
+    assert_eq!(seal["coverage"], json!("whole-revision"));
+    // One revision holds the field and the signature.
+    assert_eq!(seal["revisionIndex"], json!(1));
+    assert_eq!(seal["signer"]["name"], json!("Acme Ltd"));
+    let form = form_of(&mut host, &doc);
+    let of_seal = |w: &&Value| w["ref"]["objectNumber"] == seal["widget"]["objectNumber"];
+    let widget = form["widgets"].as_array().unwrap().iter().find(of_seal).expect("its widget");
+    assert_eq!(widget["rect"]["width"].as_f64(), Some(0.0), "{widget}");
+    assert_eq!(widget["rect"]["height"].as_f64(), Some(0.0), "{widget}");
+    assert_eq!(
+        (&widget["print"], &widget["locked"], &widget["hidden"]),
+        (&json!(true), &json!(true), &json!(false))
     );
-    assert_eq!(refused["error"]["code"], json!("InvalidArg"), "{refused}");
-    assert_eq!(refused["error"]["details"]["field"], json!("field"), "{refused}");
-    let drawn = envelope(
+
+    // The next one gets the next name, and a document timestamp one of its own.
+    assert_eq!(signed(&mut host, &doc, json!({}))["fieldName"], json!("Signature2"));
+    let stamp = signed(&mut host, &doc, json!({ "kind": "timestamp" }));
+    assert_eq!(stamp["fieldName"], json!("Timestamp1"));
+    let made = ["Signature1", "Signature2", "Timestamp1"].map(str::to_owned);
+    assert_eq!(names_of(&mut host, &doc), [&before[..], &made[..]].concat());
+    assert_eq!(verdict_since(&mut host, &doc, &seal["index"]), json!("permitted"));
+}
+
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:895
+#[test]
+fn sign_the_field_made_takes_a_name_nothing_in_the_form_has() {
+    let mut host = Host::new();
+    let doc = open_unsigned(&mut host);
+    // By fields of any kind, and by a group of fields that has no field of
+    // that name itself.
+    for number in 1..=20 {
+        let draft = if number % 10 == 0 {
+            json!({ "kind": "signature", "name": format!("Signature{number}") })
+        } else {
+            let date = if number % 2 == 0 { ".date" } else { "" };
+            json!({ "kind": "text", "name": format!("Signature{number}{date}") })
+        };
+        let created = create_field(&mut host, &doc, draft);
+        assert!(created.get("error").is_none(), "{created}");
+    }
+    let made = prepared(&mut host, &doc, json!({}));
+    assert_eq!(made["result"]["result"]["field"], fqn("Signature21"), "{made}");
+    cancel(&mut host, &doc, &made);
+}
+
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:915
+#[test]
+fn sign_a_certification_that_allows_signing_refuses_a_new_field_and_takes_a_seal() {
+    let mut host = Host::new();
+    let (doc, _) = sig_open_fixture(&mut host, &format!("{FIX}/signed_certified.pdf"));
+    let refused = create_field(&mut host, &doc, json!({ "kind": "signature", "name": "seal" }));
+    assert_eq!(refused["error"]["code"], json!("ProtectedDocument"), "{refused}");
+    let seal = signed(&mut host, &doc, json!({}));
+    assert_eq!(seal["signed"], json!(true), "{seal}");
+    assert_eq!(verdict_since(&mut host, &doc, &json!(0)), json!("permitted"));
+}
+
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:930
+#[test]
+fn sign_a_document_is_certified_with_no_field_and_sealed_after_that() {
+    for permission in [2, 3] {
+        let mut host = Host::new();
+        let doc = open_unsigned(&mut host);
+        let certify = json!({ "certify": { "permission": permission } });
+        let certified = signed(&mut host, &doc, certify);
+        assert_eq!(certified["fieldName"], json!("Signature1"), "{certified}");
+        assert_eq!(certified["docMdp"], json!(permission), "{certified}");
+        let list = sig_list(&mut host, json!({ "kind": "signatures.list", "docId": doc }));
+        assert_eq!(
+            list["protection"]["certification"],
+            json!({ "signatureIndex": certified["index"], "permission": permission })
+        );
+        assert_eq!(signed(&mut host, &doc, json!({}))["fieldName"], json!("Signature2"));
+        assert_eq!(verdict_since(&mut host, &doc, &certified["index"]), json!("permitted"));
+    }
+}
+
+// A validator that judges the changes to a certified document looks for the
+// signature on the annotation in the page's /Annots. DSS warns when that is a
+// widget apart from its field.
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:951
+#[test]
+fn sign_the_field_made_is_one_object_with_its_widget_also_on_a_certified_document() {
+    let mut host = Host::new();
+    let doc = open_unsigned(&mut host);
+    let made = [
+        json!({ "certify": { "permission": 2 } }),
+        json!({ "signer": { "name": "Acme Ltd" } }),
+        json!({ "kind": "timestamp" }),
+    ]
+    .map(|input| signed(&mut host, &doc, input));
+    let names = made.each_ref().map(|signature| signature["fieldName"].as_str().unwrap());
+    assert_eq!(names, ["Signature1", "Signature2", "Timestamp1"]);
+    assert_eq!(verdict_since(&mut host, &doc, &made[0]["index"]), json!("permitted"));
+
+    let saved = sig_call_bytes(
         &mut host,
-        json!({ "kind": "signatures.prepare", "docId": doc,
-            "input": { "kind": "timestamp", "appearance": { "pdf": { "payload": 0 } } } }),
-        vec![fixture("unsigned_sigfield.pdf")],
+        json!({ "kind": "document.saveBuffer", "docId": doc, "mode": "incremental" }),
     );
-    assert_eq!(drawn["error"]["code"], json!("SignatureRefused"), "{drawn}");
+    let reopened = sig_open_fixture_bytes(&mut host, "one-object", saved);
+    for id in [&doc, &reopened] {
+        let form = form_of(&mut host, id);
+        for signature in &made {
+            let named = |field: &&Value| field["name"] == signature["fieldName"];
+            let field = form["fields"].as_array().unwrap().iter().find(named).expect("the field");
+            let number = &signature["widget"]["objectNumber"];
+            assert!(number.is_u64(), "{signature}");
+            assert_eq!(&field["ref"]["objectNumber"], number, "{field}");
+            let widgets = field["widgets"].as_array().unwrap();
+            assert_eq!(widgets.len(), 1, "{field}");
+            assert_eq!(&widgets[0]["ref"]["objectNumber"], number, "{field}");
+        }
+    }
+    assert_eq!(verdict_since(&mut host, &reopened, &made[0]["index"]), json!("permitted"));
+}
+
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:986
+#[test]
+fn sign_a_field_an_earlier_signature_locked_is_refused_and_so_is_one_made_after_it() {
+    for (lock, every_new_field) in [
+        (json!({ "action": "all", "fields": [] }), true),
+        (json!({ "action": "exclude", "fields": ["sig"] }), true),
+        (json!({ "action": "include", "fields": ["other"] }), false),
+    ] {
+        let mut host = Host::new();
+        let doc = open_unsigned(&mut host);
+        create_field(&mut host, &doc, json!({ "kind": "signature", "name": "other" }));
+        let first = signed(&mut host, &doc, json!({ "field": fqn("sig"), "lock": lock }));
+        let mut refusal = |input: Value, name: &str| {
+            let answer = prepared(&mut host, &doc, input);
+            let Some(error) = answer.get("error") else {
+                cancel(&mut host, &doc, &answer);
+                return false;
+            };
+            assert_eq!(error["code"], json!("SignatureRefused"), "{answer}");
+            assert_eq!(
+                error["message"],
+                json!(format!(
+                    "the signature in \"sig\" locked the field \"{name}\", so it can't be signed"
+                ))
+            );
+            assert_eq!(
+                error["details"],
+                json!({ "lockedBy": { "signatureIndex": first["index"], "source": "fieldmdp" } })
+            );
+            true
+        };
+        assert!(refusal(json!({ "field": fqn("other") }), "other"), "{lock}");
+        assert_eq!(refusal(json!({}), "Signature1"), every_new_field, "{lock}");
+        let stamp = json!({ "kind": "timestamp" });
+        assert_eq!(refusal(stamp, "Timestamp1"), every_new_field, "{lock}");
+    }
+}
+
+// ts: packages/engine/core/src/conformance/runSignatureConformance.ts:1021
+#[test]
+fn sign_a_signing_with_no_field_carries_no_mark_and_takes_doc_sign() {
+    let mut host = Host::new();
+    let doc = open_unsigned(&mut host);
+    // A field of no size shows nowhere: there is nothing to draw an
+    // appearance in.
+    for kind in ["signature", "timestamp"] {
+        let drawn = envelope(
+            &mut host,
+            json!({ "kind": "signatures.prepare", "docId": doc,
+                "input": { "kind": kind, "appearance": { "pdf": { "payload": 0 } } } }),
+            vec![fixture("signature_artwork.pdf")],
+        );
+        assert_eq!(drawn["error"]["code"], json!("SignatureRefused"), "{kind}: {drawn}");
+        assert_eq!(
+            drawn["error"]["message"],
+            json!("a signing with no `field` shows nowhere, so it carries no appearance")
+        );
+    }
+    let list = sig_list(&mut host, json!({ "kind": "signatures.list", "docId": doc }));
+    assert_eq!(list["signatures"].as_array().unwrap().len(), 1, "{list}");
+
+    // The right to sign a group's fields isn't the right to add one.
+    let mut signer = Host::new();
+    let doc = sig_open_fixture_with(
+        &mut signer,
+        &format!("{FIX}/unsigned_sigfield.pdf"),
+        json!({ "scope": ["doc.open", "doc.forms.read", "fields:sign:group=buyer"],
+            "identity": {} }),
+    );
+    let mut sealed = Host::new();
+    let (certified, _) = sig_open_fixture(
+        &mut sealed,
+        &format!("{FIX}/signature-long-term/ours-certified-p1-b-t.pdf"),
+    );
+    for kind in ["signature", "timestamp"] {
+        let refused = prepared(&mut signer, &doc, json!({ "kind": kind }));
+        assert_eq!(refused["error"]["code"], json!("Forbidden"), "{kind}: {refused}");
+        let refused = prepared(&mut sealed, &certified, json!({ "kind": kind }));
+        assert_eq!(refused["error"]["code"], json!("ProtectedDocument"), "{kind}: {refused}");
+    }
+}
+
+/// `formOf`: a document of one page whose form holds `entries`, each at the
+/// top.
+fn form_holding(entries: &[String]) -> Vec<u8> {
+    let kids: Vec<String> = (0..entries.len()).map(|i| format!("{} 0 R", i + 5)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".to_owned(),
+        format!("<< /Fields [{}] >>", kids.join(" ")),
+    ];
+    objects.extend_from_slice(entries);
+    pdf_of(&objects)
+}
+
+/// `nameGiven`: the name a signing of `kind` gets in a form that holds
+/// `count` entries named `<prefix>1` onwards, or the refusal.
+fn name_given(kind: &str, prefix: &str, count: usize, rest: &str) -> Result<Value, Value> {
+    let entries: Vec<String> =
+        (1..=count).map(|i| format!("<< /T ({prefix}{i}) {rest} >>")).collect();
+    let mut host = Host::new();
+    let doc = sig_open_fixture_bytes(&mut host, "field-names", form_holding(&entries));
+    let mut answer = prepared(&mut host, &doc, json!({ "kind": kind }));
+    match answer.get_mut("error") {
+        Some(error) => Err(error.take()),
+        None => Ok(answer["result"]["result"]["field"].take()),
+    }
+}
+
+// ts: packages/engine/main/test/signing-field-names.test.ts:43
+#[test]
+fn a_group_of_fields_holds_its_name_also_when_it_is_empty() {
+    for (kind, prefix) in [("signature", "Signature"), ("timestamp", "Timestamp")] {
+        let given = name_given(kind, prefix, 70, "/Kids []");
+        assert_eq!(given, Ok(fqn(&format!("{prefix}71"))));
+    }
+}
+
+// ts: packages/engine/main/test/signing-field-names.test.ts:54
+#[test]
+fn the_engine_stops_looking_for_a_name_after_1000_of_them() {
+    assert_eq!(name_given("signature", "Signature", 999, "/FT /Tx"), Ok(fqn("Signature1000")));
+    for (kind, prefix) in [("signature", "Signature"), ("timestamp", "Timestamp")] {
+        let refused = name_given(kind, prefix, 1000, "/FT /Tx").unwrap_err();
+        assert_eq!(refused["code"], json!("SignatureRefused"), "{refused}");
+        assert_eq!(
+            refused["message"],
+            json!(format!(
+                "the engine could not make a field for the {kind}: the document refused 1000 \
+                 names for it"
+            ))
+        );
+    }
+}
+
+// The second half of the upstream test, that a key of your own cannot
+// timestamp, is `epdf-signature-core`'s
+// `a_document_timestamp_with_a_raw_key_is_refused_before_prepare`.
+// ts: packages/core/signature/test/collect.test.ts:497
+#[test]
+fn with_no_field_a_key_of_your_own_signs() {
+    let mut host = Host::new();
+    let doc = open_unsigned(&mut host);
+    let (made, digest) =
+        sig_prepare(&mut host, json!({ "kind": "signatures.prepare", "docId": doc, "input": {} }));
+    let cms = test_cms(&digest);
+    let completed = sig_call_with_payload(
+        &mut host,
+        json!({ "kind": "signatures.complete", "docId": doc,
+            "input": { "signingId": made["signingId"],
+                "expectedVersion": made["expectedVersion"] } }),
+        cms.clone(),
+    );
+    let signature = &completed["result"]["signature"];
+    assert_eq!(signature["kind"], json!("signature"), "{completed}");
+    assert_eq!(signature["fieldName"], json!("Signature1"), "{completed}");
+    let contents = sig_call_bytes(
+        &mut host,
+        json!({ "kind": "signatures.contents", "docId": doc, "ref": fqn("Signature1") }),
+    );
+    assert_eq!(contents, cms);
+}
+
+/// What a refused signing may not move: the form, the signatures, the
+/// version and the unsaved edits.
+fn facts(host: &mut Host, doc: &str) -> Value {
+    let version = sig_call(host, json!({ "kind": "document.version", "docId": doc }));
+    let list = sig_list(host, json!({ "kind": "signatures.list", "docId": doc }));
+    let annotations = sig_call(host, json!({ "kind": "annotations.list", "docId": doc }));
+    json!([form_of(host, doc), version, list, annotations])
+}
+
+#[test]
+fn a_refused_signing_with_no_field_leaves_the_document_and_the_pending_signing_as_they_were() {
+    let mut host = Host::new();
+    let doc = open_unsigned(&mut host);
+    signed(
+        &mut host,
+        &doc,
+        json!({ "field": fqn("sig"), "lock": { "action": "exclude", "fields": ["Timestamp1"] } }),
+    );
+    // An unsaved edit: the candidate is a layer over the same base then.
+    let page =
+        sig_call(&mut host, json!({ "kind": "pages.list", "docId": doc }))["pages"][0]["ref"]
+            .clone();
+    let note = json!({ "kind": "annotations.create", "docId": doc, "opId": "note", "page": page,
+        "draft": { "subtype": "text", "contents": "unsaved",
+            "rect": { "x": 20, "y": 20, "width": 20, "height": 20 } } });
+    let created = envelope(&mut host, note, Vec::new());
+    assert!(created.get("error").is_none(), "{created}");
+
+    // Refused on the candidate, after its field was made.
+    let before = facts(&mut host, &doc);
+    for _ in 0..2 {
+        let refused = prepared(&mut host, &doc, json!({}));
+        assert_eq!(refused["error"]["code"], json!("SignatureRefused"), "{refused}");
+        assert_eq!(refused["error"]["details"]["lockedBy"]["signatureIndex"], json!(0));
+        assert!(refused.get("event").is_none(), "{refused}");
+        assert_eq!(facts(&mut host, &doc), before);
+    }
+
+    // Nothing was parked: the name the lock leaves open is signed next. A
+    // refusal while that one is pending leaves it pending.
+    let stamp = prepared(&mut host, &doc, json!({ "kind": "timestamp" }));
+    assert_eq!(stamp["result"]["result"]["field"], fqn("Timestamp1"), "{stamp}");
+    let second = prepared(&mut host, &doc, json!({}));
+    assert_eq!(second["error"]["code"], json!("SigningPending"), "{second}");
+    assert_eq!(facts(&mut host, &doc), before);
+    let done = sig_call_with_payload(
+        &mut host,
+        json!({ "kind": "signatures.complete", "docId": doc,
+            "input": { "signingId": stamp["result"]["result"]["signingId"],
+                "expectedVersion": stamp["result"]["result"]["expectedVersion"] } }),
+        PLACEHOLDER_CMS.to_vec(),
+    );
+    assert_eq!(done["result"]["signature"]["fieldName"], json!("Timestamp1"), "{done}");
+    let added = names_of(&mut host, &doc);
+    assert!(!added.iter().any(|name| name == "Signature1"), "{added:?}");
 }
 
 // ── the visual fill is the signer's to place (ceeb36bae) ─────────────────
@@ -986,7 +1372,7 @@ fn without_last_line_ending(bytes: &[u8]) -> Vec<u8> {
 
 #[test]
 fn sign_a_file_that_ends_at_eof_with_no_line_ending_is_signed() {
-    // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:908
+    // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:1090
     // Many files end right after `%%EOF`. The update a signature appends
     // starts on a line of its own, so the file keeps its revisions and the
     // signature seals the last one.
@@ -1013,7 +1399,7 @@ fn sign_a_file_that_ends_at_eof_with_no_line_ending_is_signed() {
 
 #[test]
 fn sign_a_saved_edit_of_such_a_file_keeps_its_revisions_and_is_signed_after() {
-    // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:944
+    // ts: packages/engine/core/src/conformance/runSignatureConformance.ts:1126
     let source = without_last_line_ending(&fixture("unsigned_sigfield.pdf"));
     let mut host = Host::new();
     let doc = sig_open_fixture_bytes(&mut host, "bare-eof-edit", source.clone());
