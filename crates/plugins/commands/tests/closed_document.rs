@@ -6,6 +6,7 @@
 use std::rc::{Rc, Weak};
 use std::sync::LazyLock;
 
+use epdf_kernel::engine::{DocumentHandle, Engine, EngineCall};
 use epdf_kernel::{AnyPlugin, Kernel, KernelOptions, OpenOptions, OpenSource, Token, define, rt};
 use epdf_plugin_commands::*;
 use epdf_ui_core::shortcuts::KeyStroke;
@@ -31,6 +32,21 @@ fn def(id: &str) -> CommandDef {
     CommandDef { id: id.into(), label: Some(id.into()), ..CommandDef::default() }
 }
 
+/// The fake engine, which calls a document opened without an id `document-0`.
+struct NamesDocuments(AsEngine);
+
+impl Engine for NamesDocuments {
+    fn open(&self, mut input: Value, options: Option<Value>) -> EngineCall<Rc<dyn DocumentHandle>> {
+        if input["id"].is_null() {
+            input["id"] = json!("document-0");
+        }
+        self.0.open(input, options)
+    }
+    fn destroy(&self) -> EngineCall<()> {
+        self.0.destroy()
+    }
+}
+
 struct Rig {
     kernel: Kernel,
     commands: CommandsCapability,
@@ -45,7 +61,7 @@ fn started(config: CommandsConfig) -> Rig {
         .map(|id| (id, json!({ "pages": [], "security": { "allows": "*" } })))
         .collect();
     let kernel = Kernel::new(
-        Rc::new(AsEngine(FakeEngine::new(json!({ "documents": documents })))),
+        Rc::new(NamesDocuments(AsEngine(FakeEngine::new(json!({ "documents": documents }))))),
         vec![notes_plugin(), commands_plugin(config)],
         KernelOptions::default(),
     )
@@ -185,11 +201,15 @@ fn lets_the_plugins_go_of_a_document_that_got_its_own_id() {
         OpenSource::Input(json!({ "kind": "bytes", "bytes": { "$bytes": "" } })),
         OpenOptions::default(),
     );
-    // The fake engine has no document under a made-up id, so the open may fail; its tab stays.
-    let _ = settle(&opened);
-    for id in rig.kernel.store().core().order.clone() {
-        rig.close(&id);
-    }
+    assert_eq!(rig.commands.retained_documents(), 1, "read under the temporary id");
+    settle(&opened).expect("opened");
+    assert_eq!(*seen.borrow(), ["pending:1"]);
+    assert_eq!(rig.kernel.store().core().order, ["document-0"]);
+    // Only what was read under the document's own id is left.
+    assert_eq!(rig.commands.retained_documents(), 1);
+    let notes = rig.notes("document-0");
+    rig.close("document-0");
+    assert!(notes.upgrade().is_none());
     assert_eq!(rig.commands.retained_documents(), 0);
 }
 
