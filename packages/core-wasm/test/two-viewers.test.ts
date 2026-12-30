@@ -5,6 +5,8 @@
 import { afterEach, beforeAll, expect, test } from 'vitest';
 import { createLocalEngine } from '@embedpdf/engine';
 import type { Kernel } from '@embedpdf/core';
+import { CommandsToken } from '@embedpdf/plugin-commands';
+import { I18nToken } from '@embedpdf/plugin-i18n';
 import { StampToken } from '@embedpdf/plugin-stamp';
 
 import { WasmKernel, set_host_bytes_source, set_host_release } from '../wasm-node/epdf_web.js';
@@ -79,4 +81,34 @@ test('a viewer starts again after another one on the page went away', async () =
   await first.destroy();
   await start();
   expect(second.capability(StampToken).listLibraries()).toEqual([]);
+});
+
+test("a viewer's translator stays its own while another one reads its own", async () => {
+  const [first, second] = [await start(), await start()];
+  const mine = first.capability(I18nToken);
+  const translate = mine.getTranslator();
+  const theirs = second.capability(I18nToken).getTranslator();
+  // A change drops the answers kept for the reads.
+  first.capability(CommandsToken).disableCategory('none');
+  expect(mine.getTranslator()).toBe(translate);
+  expect(second.capability(I18nToken).getTranslator()).toBe(theirs);
+  // More answers than the bridge keeps, so the next read is decoded anew.
+  for (let i = 0; i < 4200; i++) mine.hasKey(`key-${i}`);
+  first.capability(CommandsToken).disableCategory('other');
+  const again = mine.getTranslator();
+  expect(again).toBe(translate);
+  expect(again('none.such', { fallback: 'words' })).toBe('words');
+});
+
+test("a viewer's commands print the same after another viewer starts", async () => {
+  const first = await start();
+  const commands = first.capability(CommandsToken);
+  commands.updateSettings({
+    commands: [{ id: 'mine', label: 'Mine', labelParams: () => ({}), run: () => {} }],
+  });
+  const before = commands.getSettings().commands;
+  expect(Object.keys(before[0]!)).toContain('labelParams');
+  await start();
+  commands.disableCategory('none');
+  expect(Object.keys(commands.getSettings().commands[0]!)).toEqual(Object.keys(before[0]!));
 });

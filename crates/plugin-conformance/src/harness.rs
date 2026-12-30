@@ -284,6 +284,8 @@ pub type ReleaseFn = Rc<dyn Fn(&str)>;
 pub(crate) struct Inner {
     pub entry: RefCell<Entry>,
     pub refs: RefCell<RefTable>,
+    /// The refs [`Harness::register_fn_of`] handed out, by their value.
+    pub shared_refs: RefCell<Vec<(*const (), u32)>>,
     pub promises: RefCell<PromiseTable>,
     pub tokens: RefCell<HashMap<String, AnyToken>>,
     pub fake: RefCell<Option<Rc<FakeEngine>>>,
@@ -348,6 +350,7 @@ impl Harness {
         Harness(Rc::new(Inner {
             entry: RefCell::new(Entry::default()),
             refs: RefCell::new(refs),
+            shared_refs: RefCell::default(),
             promises: RefCell::new(promises),
             tokens: RefCell::new(tokens),
             fake: RefCell::new(None),
@@ -500,6 +503,28 @@ impl Harness {
             }
         };
         json!({ "$ref": id })
+    }
+
+    /// `make()` as a ref, one per value on this harness: asked again for the
+    /// value at `of` (its `Rc`'s address) while the caller still holds the
+    /// ref, the same one. `make`'s function must hold that value, so its
+    /// address isn't another's while the ref is there. On a live harness it
+    /// prints as `{"$ref": n, "reusable": true}`, which tells the shim that
+    /// this id is named again.
+    pub fn register_fn_of<T: ?Sized>(&self, of: *const T, make: impl FnOnce() -> RefFn) -> Value {
+        let of = of.cast::<()>();
+        let mut shared = self.0.shared_refs.borrow_mut();
+        shared.retain(|(_, id)| self.ref_fn(*id as usize).is_some());
+        let id = match shared.iter().find(|(held, _)| *held == of) {
+            Some((_, id)) => *id,
+            None => {
+                let printed = self.register_fn(make());
+                let id = printed["$ref"].as_u64().expect("register_fn prints an id") as u32;
+                shared.push((of, id));
+                id
+            }
+        };
+        if self.is_live() { json!({ "$ref": id, "reusable": true }) } else { json!({ "$ref": id }) }
     }
 
     /// The function [`register_fn`](Self::register_fn) numbered `id`;

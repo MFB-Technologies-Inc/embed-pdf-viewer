@@ -102,32 +102,21 @@ impl LoaderRef {
 
 thread_local! {
     static LOADER_REFS: RefCell<Vec<LoaderRef>> = const { RefCell::new(Vec::new()) };
-
-    /// The function last handed out for a translator, so `getTranslator()`
-    /// answers the same function until the translator changes, as the
-    /// TypeScript one does: a selector over it compares by identity.
-    static TRANSLATOR_FN: std::cell::RefCell<Option<(Translator, Value)>> =
-        const { std::cell::RefCell::new(None) };
 }
 
-/// `translator` as a function the caller can call with `(key, options)`.
+/// `translator` as a function the caller can call with `(key, options)`: the
+/// same function until the translator changes, as the TypeScript one is, since
+/// a selector over it compares by identity.
 fn translator_fn(translator: Translator, h: &Harness) -> Value {
-    TRANSLATOR_FN.with(|cached| {
-        if let Some((held, value)) = &*cached.borrow()
-            && Rc::ptr_eq(held, &translator)
-        {
-            return value.clone();
-        }
+    h.register_fn_of(Rc::as_ptr(&translator), || {
         let call = translator.clone();
-        let value = h.register_fn(Rc::new(move |args: Vec<Value>| {
+        Rc::new(move |args: Vec<Value>| {
             let key = args.first().and_then(Value::as_str).unwrap_or_default();
             match options(args.get(1)) {
                 Ok(options) => Outcome::Returned(json!(call(key, options.as_ref()))),
                 Err(error) => Outcome::Threw(error),
             }
-        }));
-        *cached.borrow_mut() = Some((translator, value.clone()));
-        value
+        })
     })
 }
 

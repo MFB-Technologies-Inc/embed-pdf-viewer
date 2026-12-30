@@ -17,7 +17,7 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, Kernel, KernelOptions, is_undefined, undefined};
@@ -104,14 +104,14 @@ thread_local! {
     /// Removers kept by `remember` uses, per case (`build` resets it), as
     /// the generator's factory keeps them.
     static REMEMBERED: RefCell<HashMap<String, Rc<dyn Fn()>>> = RefCell::new(HashMap::new());
-    /// Each definition decoded in this case, with how it prints. Holding
-    /// the `Rc` keeps its address from being reused while it is a key.
-    static PRINTED: RefCell<Vec<(Rc<CommandDef>, Value)>> = const { RefCell::new(Vec::new()) };
+    /// Each definition decoded on this thread, with how it prints, while
+    /// somebody holds it: two live kernels have theirs here side by side. The
+    /// `Weak` keeps its address from being reused while it is a key.
+    static PRINTED: RefCell<Vec<(Weak<CommandDef>, Value)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn reset_case() {
     REMEMBERED.with(|r| r.borrow_mut().clear());
-    PRINTED.with(|p| p.borrow_mut().clear());
 }
 
 // ── printing ──────────────────────────────────────────────────────────────────
@@ -185,7 +185,9 @@ fn printed_from_def(def: &CommandDef) -> Value {
 
 fn print_def(def: &Rc<CommandDef>) -> Value {
     PRINTED
-        .with(|p| p.borrow().iter().find(|(d, _)| Rc::ptr_eq(d, def)).map(|(_, v)| v.clone()))
+        .with(|p| {
+            p.borrow().iter().find(|(d, _)| d.as_ptr() == Rc::as_ptr(def)).map(|(_, v)| v.clone())
+        })
         .unwrap_or_else(|| printed_from_def(def))
 }
 
@@ -440,7 +442,11 @@ pub fn decode_def(value: &Value, h: Option<&Harness>) -> Result<Rc<CommandDef>, 
         label_params: func("labelParams").map(|(spec, h)| label_params(spec, h)),
         run: func("run").map(|(spec, h)| run(spec, h)),
     });
-    PRINTED.with(|p| p.borrow_mut().push((def.clone(), printed_from_vector(value))));
+    PRINTED.with(|p| {
+        let mut printed = p.borrow_mut();
+        printed.retain(|(def, _)| def.strong_count() > 0);
+        printed.push((Rc::downgrade(&def), printed_from_vector(value)));
+    });
     Ok(def)
 }
 
