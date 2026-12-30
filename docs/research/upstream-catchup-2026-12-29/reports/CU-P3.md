@@ -42,8 +42,10 @@ may fill in.
 - `alert` and `print` get the origin that caused a calculation, a format script or a focus script. It was always
   `User`. A document that opens, a page that shows or a pointer that passes no longer prints or submits through a
   calculation under the default policy, and an opening document shows no message that way either.
-- When the engine refuses a value after its scripts ran, the calculations run again without showing their message,
-  submitting or printing a second time. For a value that was sent before its scripts ran, they can still ask twice.
+- When the engine refuses a value after its scripts ran, the calculations run again, and what they ask for
+  then counts for `Lifecycle`. Under the default policy the viewer shows no second message and doesn't print or submit
+  again. An app's own `ActionUiHandler` is still asked for the message, the print or the page, with `Lifecycle` as the
+  origin. For a value that was sent before its scripts ran, they can still ask twice.
 - `FormHandle.subscribe_submits` is new. While someone listens, a submit counts as taken: a submit with no handler
   ends `executed`, where it was `blocked` with `no-submit-sink`.
 - A script's `setFocus()` follows the `goto` rule and may be refused, with a `ui-effect-suppressed` diagnostic. Under

@@ -74,8 +74,8 @@ scripts with the opening `off`. Those scripts have no effects now, so the tests 
   prelude. `this.pageNum` is the page that shows, or the script's own page without a Stage. It was always 0 in an
   action's script. In a form field's scripts it was the page of the field the value was written to, also in the
   calculations that followed. A batch of values, a reset or a script's write has no such field: there it was the page of
-  the first field in the calculation order that the form still has, else of the form's first field. Without a Stage all
-  of this still holds.
+  the first field in the calculation order that the form still has, else of the form's first field. For a field's
+  scripts this still holds without a Stage.
   `field.page` is the page of the field's widget, or a list with several; it was `undefined`. `getAnnot()` and
   `getAnnots()` also find the annotations of the page that shows, take their arguments in order or as one object, and
   `getAnnot()` without a page answers `null` with an `unsupported-api` diagnostic.
