@@ -2,7 +2,7 @@
 
 `ViewerHost::set_platform` takes one optional `ViewerPlatform` that opens addresses, saves files, picks files and shows
 alerts. `ViewerHost::save_document` saves and waits until the app stored the file. Native signing has claims and
-signatures without a field. `CU-H-D1` to `CU-H-D10` in `decisions-native.md` give the reasons.
+signatures without a field. `CU-H-D1` to `CU-H-D12` in `decisions-native.md` give the reasons.
 
 This is the Rust side. The Swift, Kotlin and .NET packages don't pass any of it on yet.
 
@@ -27,8 +27,9 @@ An app that sets only the handlers it has today sees the same calls as before. T
 - `set_commands_platform`, `set_signature_signer`, `sign` and `finish` have one more argument, with a default.
 - The text of `unsupported` for a save or a pick that nobody does names the native ways to set one.
 
-A `StandardCommandsPlatform` whose methods throw still ends the kernel's thread, as before: its methods have no error
-to return.
+An app sees two changes in what happens. A `StandardCommandsPlatform` whose method throws fails its command, and the
+document stays unsaved. It used to end the viewer, or on .NET to count as saved. And `ActionUiSupport` has `open_uri`,
+`true` by default, for a handler that opens no addresses to say so.
 
 ## Open
 

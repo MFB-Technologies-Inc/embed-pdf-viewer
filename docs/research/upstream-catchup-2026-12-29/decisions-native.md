@@ -24,7 +24,10 @@ that call with the platform that began it, and the answer counts.
 `open_uri` and `alert` each have one thread, so their calls keep their order. `save_file` and `pick_file` get a
 thread per call, because either may wait for the user. A member may block on a viewer call. One wait can't end:
 `save_file` waiting for another save of the same document, because saves of one document take turns. The trait's
-doc comment says so. The cost is up to two threads that live as long as the platform, and one more per open dialog.
+doc comment says so. A call of `open_uri` or `alert` that still waits its turn when the platform or the viewer goes
+away is dropped, and the viewer reports it while it lives. The cost: an app that swaps platforms while a message
+shows loses the ones behind it. Another cost is up to two
+threads that live as long as the platform, and one more per open dialog.
 
 ### CU-H-D4: only `saved()` counts as saved
 
@@ -37,8 +40,12 @@ doc comment says so. The cost is up to two threads that live as long as the plat
 | answers twice | the first answer | as the first answer says |
 
 The bytes leave the `HostTable` before the app is called, so none of these can leave them there. A completion that
-is kept and never answered holds up the next save of that document. There is no timeout, because a dialog may stay
-open for an hour.
+is kept and never answered holds up the next save of that document, `document:download` too, as upstream. There is no
+timeout, because a dialog may stay open for an hour. Cancelling that save, closing the document and setting another
+platform don't end it. A save that waits can be cancelled itself, and closing the document cancels it. Answering, dropping the completion and shutting the viewer down do. A document opened
+again has a new id here, so it doesn't wait. `ViewerHost::save` gives the bytes all the while, and leaves the document
+unsaved. `only_an_answer_lets_the_next_save_of_a_document_run` in `crates/epdf-viewer-host/tests/platform.rs` holds all
+of this.
 
 ### CU-H-D5: a picked file is in the `HostTable` under both names
 
@@ -52,7 +59,9 @@ is released.
 `ViewerPlatform`. But that trait also carries the clipboard, and an app that wants only that would swallow every
 download. `set_commands_platform(platform, saves_files)` has the flag for it, `true` by default.
 `save_document` is new, so nobody relies on it: it asks the `ViewerPlatform` first, and the old handler without
-one. The old handler can't say that it failed, so what it gets counts as saved.
+one. What the old handler returns from counts as saved.
+
+When the old handler goes away while a download's file is being made, the `ViewerPlatform` gets the file.
 
 ### CU-H-D7: "nobody saves files" names what a native app can do
 
@@ -63,7 +72,8 @@ say it in its own words, and by default the text is the kernel's. Rust only.
 
 Upstream returns the same `uri` status whether or not the app's `openUri` got the address. A native app that opens
 every `Uri` it hears about would open it twice. `OpenedUri` is the last case of the native enum, and `Uri` means
-what it meant: nobody opened it. The kernel's `LinkActivation::Uri` carries `opened`, which its JSON leaves out, so
+what it meant: nobody opened it. "Opened" means handed over: a failure after that is reported, not returned. The
+address is the text as the file writes it, and the platform gets the absolute one. The kernel's `LinkActivation::Uri` carries `opened`, which its JSON leaves out, so
 the vectors are unchanged. Its field is `address`: a field named `uri` beside the case `Uri` doesn't compile in the
 generated C# (`CS8866`). The cost: an exhaustive `switch` over the enum needs a new case.
 
@@ -85,3 +95,17 @@ With no `field` the engine makes one that shows nowhere. There is no field group
 `crates/plugins/signature/src/write/sign.rs` asks for `doc.sign` before the key or the engine is asked. The engine
 refuses a `mark` on it. `SignaturePrepared` has gained `field`, the one that was made, so an app can name it before
 it seals. `finish` with no field still means the first field left to sign.
+
+### CU-H-D11: the commands platform can fail
+
+`save_file`, `copy_text` and `copy_image` of `StandardCommandsPlatform` return `Result<(), HostError>`. Without one, a
+Kotlin exception ended the kernel's thread, and .NET logged the exception and the save counted as stored. Now the command
+fails with the app's error, and the document stays unsaved. `SaveSnapshot` in `crates/plugins/render/src/commands.rs`
+returns a `Result` for the same reason, as what `saveFile` throws rejects `snapshot:save` upstream. The cost: code that
+calls these members itself has to handle an error, and `HostError` can't say that the user cancelled.
+
+### CU-H-D12: an action handler says whether it opens addresses
+
+`ActionUiSupport` has `open_uri`, `true` by default and last in the record, so positional C# calls keep their meaning. A
+handler that an app installs only to print would take every address of its document and keep it from the
+`ViewerPlatform`. With `open_uri` false the address goes to the handler before it, and then to the platform.
