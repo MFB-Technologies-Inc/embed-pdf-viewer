@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use epdf_acrojs::ScriptUiEffect;
@@ -129,6 +129,47 @@ fn an_adapter_that_removes_itself_keeps_the_request_it_runs() {
     assert_eq!(take(&log), ["second opens https://a.test", "first shows Hello"]);
     // Running the disposer again takes out nobody else.
     dispose(&slot);
+    asks(&actions, hello(), ActionOrigin::User);
+    assert_eq!(take(&log), ["first shows Hello"]);
+}
+
+/// An adapter whose handlers come and go is read at each call: without the one a request needs, the
+/// request goes on to the adapter before it. Reading it may take it out.
+#[test]
+fn an_adapter_that_follows_is_asked_for_the_handlers_it_has_now() {
+    let (_kernel, actions, log) = viewer();
+    let _before = actions.set_ui_adapter(Some(adapter(&log, "first", || {})));
+    let latest: Rc<RefCell<ActionUiAdapter>> = Rc::default();
+    let (reads, slot) = (latest.clone(), Slot::default());
+    let (me, leaves) = (slot.clone(), Rc::new(Cell::new(false)));
+    let leaving = leaves.clone();
+    let remove = actions.follow_ui_adapter(Rc::new(move || {
+        if leaving.get() {
+            dispose(&me);
+        }
+        reads.borrow().clone()
+    }));
+    *slot.borrow_mut() = Some(remove);
+
+    let open = || website(&actions, "https://a.test", ActionOrigin::User);
+    open();
+    *latest.borrow_mut() = (*adapter(&log, "second", || {})).clone();
+    open();
+    asks(&actions, hello(), ActionOrigin::User);
+    latest.borrow_mut().open_uri = None;
+    open();
+    assert_eq!(
+        take(&log),
+        [
+            "first opens https://a.test",
+            "second opens https://a.test",
+            "second shows Hello",
+            "first opens https://a.test",
+        ]
+    );
+    leaves.set(true);
+    asks(&actions, hello(), ActionOrigin::User);
+    take(&log);
     asks(&actions, hello(), ActionOrigin::User);
     assert_eq!(take(&log), ["first shows Hello"]);
 }

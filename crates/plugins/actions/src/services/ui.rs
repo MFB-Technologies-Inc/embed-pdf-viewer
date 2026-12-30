@@ -40,13 +40,21 @@ pub(crate) enum UiEffectOutcome {
     Nobody,
 }
 
+/// An app's adapter: as it was given, or as it reads at each call.
+#[derive(Clone)]
+pub(crate) enum Installed {
+    Fixed(Rc<ActionUiAdapter>),
+    /// See [`ActionsController::follow_ui_adapter`](crate::ActionsController::follow_ui_adapter).
+    Following(Rc<dyn Fn() -> ActionUiAdapter>),
+}
+
 /// What was installed with `set_ui_adapter`. An id each, so installing one
 /// adapter twice makes two.
 #[derive(Default)]
 struct Installs {
     next: Cell<u64>,
     /// Newest first.
-    own: RefCell<Vec<(u64, Rc<ActionUiAdapter>)>>,
+    own: RefCell<Vec<(u64, Installed)>>,
     /// One per `set_ui_adapter(None)` still in force: the viewer's own way is
     /// off while there is one.
     turned_off: RefCell<Vec<u64>>,
@@ -69,7 +77,7 @@ impl ActionUi {
         ActionUi { cx, ports, installs: Rc::default() }
     }
 
-    pub(crate) fn install(&self, adapter: Rc<ActionUiAdapter>) -> Disposer {
+    pub(crate) fn install(&self, adapter: Installed) -> Disposer {
         let id = self.installs.id();
         self.installs.own.borrow_mut().insert(0, (id, adapter));
         let installs = Rc::downgrade(&self.installs);
@@ -104,7 +112,12 @@ impl ActionUi {
         &self,
         handler: impl Fn(&ActionUiAdapter) -> Option<H>,
     ) -> Option<H> {
-        self.installs.own.borrow().iter().find_map(|(_, adapter)| handler(adapter))
+        // Not under the borrow: reading one that follows runs the app's code.
+        let installed = self.installs.own.borrow().clone();
+        installed.iter().find_map(|(_, adapter)| match adapter {
+            Installed::Fixed(adapter) => handler(adapter),
+            Installed::Following(read) => handler(&read()),
+        })
     }
 
     fn turned_off(&self) -> bool {
