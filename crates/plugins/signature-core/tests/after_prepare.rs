@@ -42,6 +42,7 @@ fn counting(signed: Rc<Cell<u32>>) -> SignerPort {
         certificate_chain: vec![fixture("certs", "leaf", None)],
         algorithm: RawAlgorithm::RsaPkcs1,
         hash: Digest::Sha256,
+        claimed_attributes: Vec::new(),
         sign: Rc::new(move |data: Vec<u8>| {
             signed.set(signed.get() + 1);
             let key = PrivateKey::from_pkcs8_der(&fixture("keys", "leaf", Some("pkcs8"))).unwrap();

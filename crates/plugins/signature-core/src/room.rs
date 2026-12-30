@@ -39,6 +39,8 @@ const LARGEST_ROOM: f64 = 4.0 * 1024.0 * 1024.0;
 /// authority's `maxCmsBytes`, or 10 KB. The sum is rounded up to 4096, and
 /// is never less than the default: the engine's, or 16384 with a timestamp
 /// authority. When the signature's size isn't known, the default stands.
+/// `claims` is the attribute the signing states ([`crate::cms::claims_attribute`]),
+/// which a raw key's CMS is measured with.
 /// `None` is the engine's default.
 ///
 /// A raw key whose signature can't fit the room the call asks for is
@@ -52,12 +54,13 @@ pub fn room_for(
     profile: CompletionProfile,
     timestamp_authority: Option<&CmsSigner>,
     contents_size_bytes: Option<&Value>,
+    claims: Option<&[u8]>,
 ) -> Result<Option<Value>, Error> {
     let signature_size = match (key, profile) {
         (SignerPort::Cms(cms), _) => declared_size(cms)?,
         (SignerPort::Raw(_), CompletionProfile::Timestamp) => None,
         (SignerPort::Raw(raw), CompletionProfile::Signature(profile)) => {
-            measured_size(raw, profile)?
+            measured_size(raw, profile, claims)?
         }
     };
     let token_size = match timestamp_authority {
@@ -135,10 +138,14 @@ fn declared_size(signer: &CmsSigner) -> Result<Option<f64>, Error> {
     Ok(Some(size))
 }
 
-/// `measuredSize`: the size of the CMS `key` makes, with the longest
-/// signature it gives: the key itself isn't asked. `None` when its
+/// `measuredSize`: the size of the CMS `key` makes, stating `claims`, with
+/// the longest signature it gives: the key itself isn't asked. `None` when its
 /// certificate doesn't say how long that is.
-fn measured_size(key: &RawSigner, profile: Profile) -> Result<Option<f64>, Error> {
+fn measured_size(
+    key: &RawSigner,
+    profile: Profile,
+    claims: Option<&[u8]>,
+) -> Result<Option<f64>, Error> {
     let Some(signature_length) = longest_signature_of(key)? else { return Ok(None) };
     let signing_time = match profile {
         // `new Date().toISOString()`, which throws past the `Date` range.
@@ -155,6 +162,7 @@ fn measured_size(key: &RawSigner, profile: Profile) -> Result<Option<f64>, Error
         key.algorithm,
         signature_length,
         signing_time.as_deref(),
+        claims,
     )?;
     Ok(Some(size as f64))
 }

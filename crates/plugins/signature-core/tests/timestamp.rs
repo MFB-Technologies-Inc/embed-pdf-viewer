@@ -55,6 +55,7 @@ fn leaf_signer() -> RawSigner {
         certificate_chain: vec![fixture("certs", "leaf", None)],
         algorithm: RawAlgorithm::RsaPkcs1,
         hash: Digest::Sha256,
+        claimed_attributes: Vec::new(),
         sign: Rc::new(|data: Vec<u8>| Promise::resolved(pkcs1_sha256(&data))),
     }
 }
@@ -326,6 +327,7 @@ fn a_document_timestamp_prepares_without_a_sub_filter_and_installs_the_token() {
         }),
         hash: None,
         max_cms_bytes: None,
+        claimed_attributes: Vec::new(),
     };
     let result =
         block_on(sign(doc.clone(), timestamp_input(), SignerPort::Cms(authority))).unwrap();
@@ -376,6 +378,7 @@ fn a_gate_refusal_is_a_signature_refused_engine_error_and_cancels() {
         sign: Rc::new(|_| Promise::resolved(fixture("cms", "rsaCades", None))),
         hash: None,
         max_cms_bytes: None,
+        claimed_attributes: Vec::new(),
     };
     let error = block_on(sign(doc.clone(), timestamp_input(), SignerPort::Cms(wrong))).unwrap_err();
     assert_eq!(error.name, "EngineError");

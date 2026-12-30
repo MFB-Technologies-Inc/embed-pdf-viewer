@@ -188,6 +188,7 @@ fn cms_key(on_sign: impl Fn() + 'static) -> SigningKey {
         }),
         hash: None,
         max_cms_bytes: None,
+        claimed_attributes: Vec::new(),
     }))
 }
 
@@ -823,6 +824,7 @@ fn a_document_timestamp_from_add_validation_info_is_judged_by_timestamp_trust() 
             sign: Rc::new(move |_: CmsSignRequest| Promise::resolved(token.clone())),
             hash: None,
             max_cms_bytes: None,
+            claimed_attributes: Vec::new(),
         };
         let unseen = Rc::new(std::cell::Cell::new(0));
         let config = SignatureConfig {

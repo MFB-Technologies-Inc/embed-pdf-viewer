@@ -19,10 +19,19 @@ a source answers (`qualification.rs`). Verdicts name the signer, the source that
 save would do (`verdict.rs`). The whole document gets one verdict (`document_verdict.rs`), and a
 certificate's subject and holder name are read as upstream reads them (`signers.rs`).
 
-All 740 cases in the eleven `vectors/core/signature-*.json` files replay identically
+The 2026-12-29 catch-up ports claimed attributes at upstream `b220b1d59a` (`claims.rs`): facts the
+holder of a raw key states inside a CAdES signature, such as an email address, a text or bytes.
+`RawSigner::claimed_attributes` states them, and `ParsedCms::claimed_attributes` reads them back. A
+claim is the signer's word. A valid signature proves which key stated it, not that it is true, and
+no verdict looks at it. Claims that can't be read are left out with a
+`claimed_attributes_problem`, and the signature verifies as it would without them.
+`der::der_problem` is upstream's strict reader of DER, which each stated value has to pass.
+
+All 945 cases in the thirteen `vectors/core/signature-*.json` files replay identically
 (`cargo test -p epdf-signature-core`): 215 parse cases, 97 for verify, build and the gate, 103 for
-trust, 51 for anchors and trust ports, 10 for path limits, 37 for qualified status, 134 for
-signing, validation and the document verdict over a document, 37 for the signers, 17 for the
+trust, 51 for anchors and trust ports, 11 for path limits, 37 for qualified status, 134 for
+signing, validation and the document verdict over a document, 193 for the claims functions and the
+strict DER reader, 11 for signing with claims, 37 for the signers, 17 for the
 timestamp and revocation clients over a scripted transport, 11 for revocation answers, long-term
 validation and collecting, and 28 for trusted timestamps, attaching, issuer fetching and answers
 branch by branch.
@@ -161,6 +170,16 @@ These are recorded rather than fixed; the TypeScript is the oracle.
 - An ECDSA hash shorter than half the curve's field (SHA-256 over P-521) is left-padded before
   `verify_prehash`, which is what WebCrypto's integer conversion does; the `ecdsa` crate would
   otherwise refuse it.
+
+### From the 2026-12-29 catch-up
+
+`CmsSigner` has a `claimed_attributes` that has to stay empty, and `sign()` refuses one that isn't
+(CU-S1-D1). Whether a claim can be written is asked of `asn1js::from_ber` alone, without upstream's
+comparison of the re-encoded bytes (CU-S1-D2). `der_problem` and `splice::read_element` keep open
+elements in a list, where upstream recurses and throws a `RangeError` on a value nested deep enough
+(CU-S1-D3). `add_unsigned_attribute` refuses a CMS with a child that reaches past its parent
+(CU-S1-D5). All four are in
+`docs/research/upstream-catchup-2026-12-29/decisions-sigcore.md`.
 
 ### From the 2026-12-18 trust catch-up
 

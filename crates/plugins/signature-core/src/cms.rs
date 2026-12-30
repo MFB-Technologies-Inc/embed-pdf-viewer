@@ -4,8 +4,11 @@ use std::rc::Rc;
 
 use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
+use serde_json::json;
 
+use crate::asn1js;
 use crate::cert::Certificate;
+use crate::claims::{ClaimedAttribute, claims_attribute_der};
 use crate::crypto;
 use crate::der;
 use crate::oids::{self, Digest};
@@ -164,6 +167,11 @@ pub struct RawSigner {
     pub certificate_chain: Vec<Vec<u8>>,
     pub algorithm: RawAlgorithm,
     pub hash: Digest,
+    /// Facts the holder of the key states, as part of what is signed: for
+    /// `ETSI.CAdES.detached` only, and empty for none. A reader learns that
+    /// this key signed them, not that they are true. `sign()` reads them
+    /// once, when the signing starts.
+    pub claimed_attributes: Vec<ClaimedAttribute>,
     pub sign: Rc<dyn Fn(Vec<u8>) -> Promise<Vec<u8>>>,
 }
 
@@ -256,8 +264,48 @@ pub fn signed_attributes_of(mut attributes: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     attributes
 }
 
-/// `buildDetachedCms`.
+/// `claimsAttribute`: the signed attribute (its DER) that states `claims`
+/// in a signature of `profile`, or `None` when there are none. `InvalidArg`
+/// for claims that can't be written, and for any in a signature that isn't
+/// CAdES.
+pub fn claims_attribute(
+    claims: &[ClaimedAttribute],
+    profile: Profile,
+) -> Result<Option<Vec<u8>>, Error> {
+    let Some(der) = claims_attribute_der(claims)? else { return Ok(None) };
+    let refused = |message: &str| {
+        Error::engine("InvalidArg", message)
+            .with("details", json!({ "field": "claimedAttributes" }))
+    };
+    if profile != Profile::CadesB {
+        return Err(refused("`claimedAttributes` need the subFilter 'ETSI.CAdES.detached'"));
+    }
+    // Upstream reads the attribute with asn1js to write it, and refuses one
+    // that comes out different. A strict DER value comes out as it went in,
+    // so what is left to refuse is what asn1js doesn't read: a value nested
+    // too deep, or of too many elements.
+    match asn1js::from_ber(&der) {
+        asn1js::Verdict::Accepted => Ok(Some(der)),
+        asn1js::Verdict::Refused => {
+            Err(refused("a value in `claimedAttributes` has a type that cannot be written"))
+        }
+        asn1js::Verdict::Throws(error) => Err(error),
+    }
+}
+
+/// `buildDetachedCms`: a detached CMS over a digest, signed by a raw key,
+/// stating what the key's holder claims.
 pub async fn build_detached_cms(input: BuildInput) -> Result<Vec<u8>, Error> {
+    let claims = claims_attribute(&input.signer.claimed_attributes, input.profile)?;
+    build_cms_stating(claims, input).await
+}
+
+/// `buildCmsStating`: [`build_detached_cms`] with the claims already read
+/// from the key ([`claims_attribute`]). The key's own are not looked at.
+pub async fn build_cms_stating(
+    claims: Option<Vec<u8>>,
+    input: BuildInput,
+) -> Result<Vec<u8>, Error> {
     if input.digest.len() != input.hash.size() {
         return Err(Error::new(format!(
             "digest is {} bytes; {} needs {}",
@@ -287,6 +335,7 @@ pub async fn build_detached_cms(input: BuildInput) -> Result<Vec<u8>, Error> {
         algorithm: input.signer.algorithm,
         signing_time: input.signing_time.as_deref(),
         certificate_hash,
+        claims: claims.as_deref(),
     })?;
     let raw = (input.signer.sign)(der::set(&draft.attributes)).await?;
     Ok(draft.with_signature(raw))
@@ -294,8 +343,8 @@ pub async fn build_detached_cms(input: BuildInput) -> Result<Vec<u8>, Error> {
 
 /// `detachedCmsSize`: the size of the CMS [`build_detached_cms`] makes for a
 /// signer with `certificate_chain` and `algorithm`, and a raw signature of
-/// `signature_length` bytes. Nothing is signed or hashed: the sizes don't
-/// depend on the values.
+/// `signature_length` bytes, stating `claims` ([`claims_attribute`]).
+/// Nothing is signed or hashed: the sizes don't depend on the values.
 pub fn detached_cms_size(
     hash: Digest,
     profile: Profile,
@@ -303,6 +352,7 @@ pub fn detached_cms_size(
     algorithm: RawAlgorithm,
     signature_length: usize,
     signing_time: Option<&str>,
+    claims: Option<&[u8]>,
 ) -> Result<usize, Error> {
     let draft = draft_cms(DraftInput {
         digest: &vec![0; hash.size()],
@@ -312,6 +362,7 @@ pub fn detached_cms_size(
         algorithm,
         signing_time,
         certificate_hash: (profile == Profile::CadesB).then(|| vec![0; 32]),
+        claims,
     })?;
     // Every bit set: an ECDSA number then takes its longest DER, with a
     // leading zero.
@@ -329,6 +380,8 @@ struct DraftInput<'a> {
     /// The SHA-256 of the signer's certificate, for CAdES-B's
     /// signing-certificate-v2.
     certificate_hash: Option<Vec<u8>>,
+    /// The DER of the attribute that states the claims.
+    claims: Option<&'a [u8]>,
 }
 
 /// `draftCms`: the CMS up to its signature, the signed attributes the key
@@ -374,6 +427,7 @@ fn draft_cms(input: DraftInput) -> Result<Draft, Error> {
             der::sequence(&[der::sequence(&[ess_cert_id])]),
         ));
     }
+    attributes.extend(input.claims.map(<[u8]>::to_vec));
     Ok(Draft {
         attributes: signed_attributes_of(attributes),
         hash: input.hash,

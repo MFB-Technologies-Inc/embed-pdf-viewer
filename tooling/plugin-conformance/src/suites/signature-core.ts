@@ -38,6 +38,8 @@ import {
   buildDetachedCms,
   certificateCommonName,
   certificateSubject,
+  claimedEmailAddress,
+  claimedText,
   createTestCertificateAuthority,
   createTestSigner,
   createTestTimestampAuthority,
@@ -1750,7 +1752,10 @@ const authority = await withWebCrypto(() => {}, async () => {
   // Made last, so every answer above keeps its bytes: the signer withdrawn a minute before
   // the day, as upstream's `signature.test.ts:2254` revokes it.
   ca.revoke(good, { at: new Date(JAN_2026 - 60_000), reason: 'key-compromise' });
-  return { ...made, ocspRevoked: await ocspFor(good.certificate) };
+  const ocspRevoked = await ocspFor(good.certificate);
+  // The signer once more, stating who it signs for.
+  const claimedAttributes = [claimedEmailAddress('marcus@example.com'), claimedText('1.3.6.1.4.1.32473.2', 'Finance')];
+  return { ...made, ocspRevoked, cmsClaiming: await cmsBy({ ...good, claimedAttributes }) };
 });
 const $bytesOf = (b64text: string) => bytesOf(b64text);
 const ltvTrust = { anchors: { $fn: 'trust.anchors', resolves: [$b(b64(authority.root))] } };
@@ -1866,6 +1871,10 @@ const stamp = (over: Partial<Parameters<typeof buildTestToken>[0]> = {}) =>
   buildTestToken({ digest: sha256(goodSignatureValue), authority: tsaRaw(), genTime: new Date(TOKEN_TIME), ...over });
 const sigToken = await stamp();
 const cmsStamped = addUnsignedAttribute(authority.cmsGood, timestampTokenAttribute(sigToken));
+const cmsClaimingStamped = addUnsignedAttribute(
+  authority.cmsClaiming,
+  timestampTokenAttribute(await stamp({ digest: sha256(signatureValueOf(parseCmsInternal(authority.cmsClaiming).signerInfo)) })),
+);
 /**
  * The long-term fixtures `signature-plugin.ts` reuses: the authority's root, its signer and the
  * timestamp authority's certificate (base64), its OCSP answers for the signer (good, and once
@@ -2173,6 +2182,10 @@ const longTermCases2: ScenarioCase[] = [
     call('validateSignatures', 'd', { trust: tsTrust('tsa') }),
     call('validateSignatures', 'd', { trust: tsTrust('tsa'), validationTime: { kind: 'now' } }),
   ], ltvDoc(cmsStamped, stored({ ocspResponses: [authority.ocspGood] }))),
+  scenario('lt-timestamped-enabled-claims', 'A signature that states claims, with a trusted timestamp and a stored answer good at its time: long-term enabled, and the claims come back.', [
+    call('validateSignatures', 'd', { trust: tsTrust('tsa') }),
+    call('validateSignatures', 'd', { trust: tsTrust('tsa'), validationTime: { kind: 'now' } }),
+  ], ltvDoc(cmsClaimingStamped, stored({ ocspResponses: [authority.ocspGood] }))),
   scenario('lt-timestamped-no-answer', 'A trusted timestamp with nothing stored: no answer for the signer at that time.', [
     call('validateSignatures', 'd', { trust: tsTrust('tsa') }),
   ], ltvDoc(cmsStamped, stored())),

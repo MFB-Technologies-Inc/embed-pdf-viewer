@@ -232,6 +232,7 @@ impl Issuer {
             certificate_chain,
             algorithm: RawAlgorithm::RsaPkcs1,
             hash: Digest::Sha256,
+            claimed_attributes: Vec::new(),
             sign: Rc::new(move |data: Vec<u8>| {
                 let hash = Digest::Sha256.hash(&data);
                 Promise::resolved(private.sign(Pkcs1v15Sign::new::<sha2::Sha256>(), &hash).unwrap())

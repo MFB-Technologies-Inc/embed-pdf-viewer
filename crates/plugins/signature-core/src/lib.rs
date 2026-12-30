@@ -5,6 +5,8 @@
 //!   reads it, refusals and all.
 //! - [`cms`]: verify its signature ([`cms::verify_cms_signature`]) and build
 //!   one around a raw signature ([`cms::build_detached_cms`]).
+//! - [`claims`]: what the holder of a key states inside a signature, written
+//!   and read. A claim is the signer's word, and no verdict checks it.
 //! - [`gate`]: the check between a signer's answer and `signatures.complete`,
 //!   for a PDF signature's CMS or a document timestamp's RFC 3161 token.
 //! - [`timestamp`]: an RFC 3161 token's TSTInfo, read and built.
@@ -33,6 +35,7 @@ pub mod anchors;
 pub mod asn1js;
 pub mod attach;
 pub mod cert;
+pub mod claims;
 pub mod cms;
 pub mod collect;
 pub mod crypto;
@@ -69,6 +72,10 @@ pub use anchors::{
     TrustedCertificate, combine_trust, trusted_certificates,
 };
 pub use attach::attach_signature_timestamp;
+pub use claims::{
+    ClaimedAttribute, ClaimedAttributesProblem, EMAIL_ADDRESS_OID, claimed_bytes, claimed_bytes_of,
+    claimed_email_address, claimed_text, claimed_text_of,
+};
 pub use cms::{
     BuildInput, Cryptography, Profile, RawAlgorithm, RawSigner, build_detached_cms,
     verify_cms_signature,

@@ -8,6 +8,8 @@ pub const CONTENT_TYPE: &str = "1.2.840.113549.1.9.3";
 pub const MESSAGE_DIGEST: &str = "1.2.840.113549.1.9.4";
 pub const SIGNING_TIME: &str = "1.2.840.113549.1.9.5";
 pub const SIGNING_CERTIFICATE_V2: &str = "1.2.840.113549.1.9.16.2.47";
+/// ETSI `signer-attributes-v2`: what the holder of the key states (EN 319 122-1).
+pub const SIGNER_ATTRIBUTES_V2: &str = "0.4.0.19122.1.1";
 pub const TIMESTAMP_TOKEN: &str = "1.2.840.113549.1.9.16.2.14";
 /// id-ct-TSTInfo: the content of an RFC 3161 timestamp token.
 pub const TST_INFO: &str = "1.2.840.113549.1.9.16.1.4";

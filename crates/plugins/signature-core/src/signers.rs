@@ -106,6 +106,7 @@ pub fn web_crypto_signer(
         certificate_chain,
         algorithm,
         hash,
+        claimed_attributes: Vec::new(),
         sign: Rc::new(move |data| {
             let params = match algorithm {
                 RawAlgorithm::RsaPss => json!({ "name": "RSA-PSS", "saltLength": hash.size() }),
@@ -552,7 +553,7 @@ pub async fn create_test_timestamp_authority(
         })
     });
     Ok(TestTimestampAuthority {
-        signer: CmsSigner { sign, hash: None, max_cms_bytes: None },
+        signer: CmsSigner { sign, hash: None, max_cms_bytes: None, claimed_attributes: Vec::new() },
         certificate: authority.certificate,
     })
 }
@@ -688,5 +689,5 @@ pub fn remote_signer(
     sign: Rc<dyn Fn(CmsSignRequest) -> Promise<Vec<u8>>>,
     max_cms_bytes: Option<f64>,
 ) -> CmsSigner {
-    CmsSigner { sign, hash: None, max_cms_bytes }
+    CmsSigner { sign, hash: None, max_cms_bytes, claimed_attributes: Vec::new() }
 }

@@ -14,9 +14,7 @@ use epdf_kernel::rt::Promise;
 use epdf_kernel::store::{SliceJson, SliceReducer, SliceState};
 use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, Error};
-use plugin_conformance::{
-    Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome, not_ported,
-};
+use plugin_conformance::{Answer, Callback, FunctionTable, Harness, HarnessPlugin, Outcome};
 use rsa::pkcs8::DecodePrivateKey as _;
 use rsa::{Pkcs1v15Sign, PrivateKey};
 use serde_json::{Map, Value, json};
@@ -27,6 +25,10 @@ use crate::anchors::{
 };
 use crate::attach::attach_signature_timestamp;
 use crate::cert::Certificate;
+use crate::claims::{
+    ClaimedAttribute, claimed_bytes, claimed_bytes_of, claimed_email_address, claimed_text,
+    claimed_text_of, claims_attribute_der, read_claims,
+};
 use crate::cms::{
     BuildInput, Profile, RawAlgorithm, RawSigner, build_detached_cms, verify_cms_signature,
 };
@@ -84,8 +86,25 @@ fn digest_named(name: &str) -> Result<Digest, Error> {
 
 // ── function cases ───────────────────────────────────────────────────────────
 
-fn claims_not_ported(what: &str) -> Out {
-    Err(not_ported("CU-S1", what))
+fn list<T>(value: Option<&Value>, item: impl Fn(&Value) -> T) -> Vec<T> {
+    value.and_then(Value::as_array).into_iter().flatten().map(item).collect()
+}
+
+/// A `ClaimedAttribute` as a vector writes one.
+fn claim(value: &Value) -> ClaimedAttribute {
+    ClaimedAttribute {
+        oid: text(value.get("oid").unwrap_or(&Value::Null)).to_string(),
+        values: list(value.get("values"), bytes),
+    }
+}
+
+/// A key's `claimedAttributes`: empty when it has none.
+pub fn claimed_attributes_of(key: &Value) -> Vec<ClaimedAttribute> {
+    list(key.get("claimedAttributes"), claim)
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
 }
 
 pub fn functions() -> FunctionTable {
@@ -99,16 +118,31 @@ pub fn functions() -> FunctionTable {
         ("certificateCommonName", |a: &[Value]| -> Out {
             Ok(certificate_common_name(&bytes(&a[0]))?.map_or(Value::Null, Value::String))
         }),
-        ("claimedEmailAddress", |_: &[Value]| -> Out {
-            claims_not_ported("claimedEmailAddress()")
+        ("claimedEmailAddress", |a: &[Value]| -> Out {
+            Ok(claimed_email_address(text(&a[0]))?.to_json())
         }),
-        ("claimedText", |_: &[Value]| -> Out { claims_not_ported("claimedText()") }),
-        ("claimedBytes", |_: &[Value]| -> Out { claims_not_ported("claimedBytes()") }),
-        ("claimedTextOf", |_: &[Value]| -> Out { claims_not_ported("claimedTextOf()") }),
-        ("claimedBytesOf", |_: &[Value]| -> Out { claims_not_ported("claimedBytesOf()") }),
-        ("claimsAttributeDer", |_: &[Value]| -> Out { claims_not_ported("claimsAttributeDer()") }),
-        ("readClaims", |_: &[Value]| -> Out { claims_not_ported("readClaims()") }),
-        ("derProblem", |_: &[Value]| -> Out { claims_not_ported("derProblem()") }),
+        ("claimedText", |a: &[Value]| -> Out {
+            Ok(claimed_text(text(&a[0]), text(&a[1]))?.to_json())
+        }),
+        ("claimedBytes", |a: &[Value]| -> Out {
+            Ok(claimed_bytes(text(&a[0]), &bytes(&a[1]))?.to_json())
+        }),
+        ("claimedTextOf", |a: &[Value]| -> Out { Ok(json!(claimed_text_of(&claim(&a[0])))) }),
+        ("claimedBytesOf", |a: &[Value]| -> Out {
+            Ok(claimed_bytes_of(&claim(&a[0])).map_or(Value::Null, |b| bytes_json(&b)))
+        }),
+        ("claimsAttributeDer", |a: &[Value]| -> Out {
+            let der = claims_attribute_der(&list(a.first(), claim))?;
+            Ok(der.map_or(Value::Null, |der| bytes_json(&der)))
+        }),
+        ("readClaims", |a: &[Value]| -> Out {
+            let (claims, problem) = read_claims(&list(a.first(), |v| list(Some(v), bytes)));
+            Ok(json!({
+                "claimedAttributes": claims.iter().map(|c| c.to_json()).collect::<Vec<_>>(),
+                "claimedAttributesProblem": problem.map(|p| p.name()),
+            }))
+        }),
+        ("derProblem", |a: &[Value]| -> Out { Ok(json!(der::der_problem(&bytes(&a[0])))) }),
     ]
 }
 
@@ -290,9 +324,6 @@ fn scripted(h: &Harness, spec: &Value, args: Vec<Value>) -> Promise<Value> {
 }
 
 fn raw_signer(h: &Harness, value: &Value) -> Result<RawSigner, Error> {
-    if value.get("claimedAttributes").is_some() {
-        return Err(not_ported("CU-S1", "a key's claimedAttributes"));
-    }
     let spec = value.get("sign").cloned().unwrap_or(Value::Null);
     let callback = h.callback(&spec);
     Ok(RawSigner {
@@ -308,6 +339,7 @@ fn raw_signer(h: &Harness, value: &Value) -> Result<RawSigner, Error> {
         )
         .ok_or_else(|| Error::new("[signature-core] unknown raw algorithm"))?,
         hash: digest_named(value.get("hash").and_then(Value::as_str).unwrap_or_default())?,
+        claimed_attributes: claimed_attributes_of(value),
         sign: Rc::new(move |data| {
             answer(callback.call(vec![bytes_json(&data)])).map(|v| Ok(bytes(&v)))
         }),
@@ -322,6 +354,7 @@ fn cms_signer(h: &Harness, value: &Value) -> CmsSigner {
         }),
         hash: value.get("hash").and_then(Value::as_str).and_then(Digest::from_name),
         max_cms_bytes: max_cms_bytes(value),
+        claimed_attributes: claimed_attributes_of(value),
     }
 }
 
@@ -1450,6 +1483,25 @@ impl HarnessPlugin for SignatureHarness {
     }
 }
 
+/// A raw signer over a PKCS#8 RSA key (its DER), RSASSA-PKCS1-v1_5 with
+/// SHA-256, that states nothing. For engine tests that sign without a
+/// host's WebCrypto.
+pub fn test_raw_signer(private_key: &[u8], certificate_chain: Vec<Vec<u8>>) -> RawSigner {
+    let key = PrivateKey::from_pkcs8_der(private_key).expect("a PKCS#8 RSA key");
+    RawSigner {
+        certificate_chain,
+        algorithm: RawAlgorithm::RsaPkcs1,
+        hash: Digest::Sha256,
+        claimed_attributes: Vec::new(),
+        sign: Rc::new(move |message: Vec<u8>| {
+            match key.sign(Pkcs1v15Sign::new::<sha2::Sha256>(), &Digest::Sha256.hash(&message)) {
+                Ok(signature) => Promise::resolved(signature),
+                Err(e) => Promise::rejected(Error::new(e.to_string())),
+            }
+        }),
+    }
+}
+
 /// A CADES-B detached CMS over `digest` (SHA-256), signed with a PKCS#8
 /// PEM RSA key and carrying one PEM certificate. For engine tests that seal
 /// a prepared signing with the CMS this crate builds, without a kernel.
@@ -1462,18 +1514,7 @@ pub fn test_cms_over_digest(
         let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
         STANDARD.decode(body).expect("PEM base64")
     };
-    let key = PrivateKey::from_pkcs8_der(&pem_body(private_key_pem)).expect("a PKCS#8 RSA key");
-    let signer = crate::cms::RawSigner {
-        certificate_chain: vec![pem_body(certificate_pem)],
-        algorithm: crate::cms::RawAlgorithm::RsaPkcs1,
-        hash: Digest::Sha256,
-        sign: std::rc::Rc::new(move |message: Vec<u8>| {
-            match key.sign(Pkcs1v15Sign::new::<sha2::Sha256>(), &Digest::Sha256.hash(&message)) {
-                Ok(signature) => Promise::resolved(signature),
-                Err(e) => Promise::rejected(Error::new(e.to_string())),
-            }
-        }),
-    };
+    let signer = test_raw_signer(&pem_body(private_key_pem), vec![pem_body(certificate_pem)]);
     let build = crate::cms::build_detached_cms(crate::cms::BuildInput {
         digest: digest.to_vec(),
         hash: Digest::Sha256,

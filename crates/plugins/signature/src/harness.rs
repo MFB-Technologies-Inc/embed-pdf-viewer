@@ -39,6 +39,7 @@ use epdf_kernel::{
 };
 use epdf_plugin_annotation::write::stamps::StampInput;
 use epdf_plugin_annotation::{ANNOTATION, AnnotationCapability};
+use epdf_signature_core::claims::ClaimedAttribute;
 use epdf_signature_core::transport::HttpTransport;
 use epdf_signature_core::{
     CmsSignRequest, CmsSigner, Digest, QualificationRequest, RawAlgorithm, RawSigner, Requested,
@@ -176,6 +177,25 @@ fn install_console(h: &Harness) -> Rc<ConsoleGuard> {
 
 // ── ports ─────────────────────────────────────────────────────────────────────
 
+/// A key's `claimedAttributes`: empty when it has none.
+fn claimed_attributes_of(key: &Value) -> Vec<ClaimedAttribute> {
+    let claims = key.get("claimedAttributes").and_then(Value::as_array);
+    claims
+        .into_iter()
+        .flatten()
+        .map(|claim| ClaimedAttribute {
+            oid: claim.get("oid").and_then(Value::as_str).unwrap_or_default().to_string(),
+            values: claim
+                .get("values")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(bytes)
+                .collect(),
+        })
+        .collect()
+}
+
 fn port_from(sign: Callback, value: &Value) -> Result<SignerPort, Error> {
     if value.get("kind").and_then(Value::as_str) == Some("cms") {
         return Ok(SignerPort::Cms(CmsSigner {
@@ -184,6 +204,7 @@ fn port_from(sign: Callback, value: &Value) -> Result<SignerPort, Error> {
             }),
             hash: None,
             max_cms_bytes: max_cms_bytes_of(value),
+            claimed_attributes: claimed_attributes_of(value),
         }));
     }
     Ok(SignerPort::Raw(RawSigner {
@@ -200,6 +221,7 @@ fn port_from(sign: Callback, value: &Value) -> Result<SignerPort, Error> {
         .ok_or_else(|| Error::new("[signature harness] unknown raw algorithm"))?,
         hash: Digest::from_name(value.get("hash").and_then(Value::as_str).unwrap_or_default())
             .ok_or_else(|| Error::new("[signature harness] unknown hash"))?,
+        claimed_attributes: claimed_attributes_of(value),
         sign: Rc::new(move |data: Vec<u8>| {
             answer(sign.call(vec![Bytes(data).to_json()])).map(|v| Ok(bytes(&v)))
         }),
@@ -367,6 +389,7 @@ fn cms_signer(sign: Callback, spec: &Value) -> CmsSigner {
         }),
         hash: None,
         max_cms_bytes: max_cms_bytes_of(spec),
+        claimed_attributes: claimed_attributes_of(spec),
     }
 }
 

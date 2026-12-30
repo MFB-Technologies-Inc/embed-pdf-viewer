@@ -50,6 +50,7 @@ fn leaf_signer(chain: Vec<Vec<u8>>) -> RawSigner {
         certificate_chain: chain,
         algorithm: RawAlgorithm::RsaPkcs1,
         hash: Digest::Sha256,
+        claimed_attributes: Vec::new(),
         sign: Rc::new(|data: Vec<u8>| {
             let key = PrivateKey::from_pkcs8_der(&fixture("keys", "leaf", Some("pkcs8"))).unwrap();
             let hash = Digest::Sha256.hash(&data);
@@ -87,6 +88,7 @@ fn a_raw_key_is_measured_as_it_signs() {
                 signer.algorithm,
                 256,
                 signing_time,
+                None,
             )
             .unwrap();
             assert_eq!(measured, cms.len(), "{} certificates, {}", chain.len(), profile.name());
@@ -150,10 +152,12 @@ fn a_pkcs7_measurement_past_the_date_range_throws_as_to_iso_string_does() {
     rt::reset();
     rt::advance(8.64e15 + 1.0);
     let key = SignerPort::Raw(leaf_signer(vec![fixture("certs", "leaf", None)]));
-    let error = room_for(&key, CompletionProfile::Signature(Profile::Pkcs7), None, None)
+    let error = room_for(&key, CompletionProfile::Signature(Profile::Pkcs7), None, None, None)
         .expect_err("the measurement throws");
     assert_eq!((error.name.as_str(), error.message.as_str()), ("RangeError", "Invalid time value"));
     // The CAdES profile carries no signing time and is measured as ever.
-    assert!(room_for(&key, CompletionProfile::Signature(Profile::CadesB), None, None).is_ok());
+    assert!(
+        room_for(&key, CompletionProfile::Signature(Profile::CadesB), None, None, None).is_ok()
+    );
     rt::reset();
 }

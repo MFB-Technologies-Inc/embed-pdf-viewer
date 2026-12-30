@@ -8,6 +8,9 @@
 //! The writer builds the handful of shapes `pkijs` writes, byte for byte:
 //! DER lengths, SETs in the order given (asn1js never sorts a SET), and an
 //! INTEGER written from bytes exactly as given.
+//!
+//! [`der_problem`] is the strict reader (`cms/der.ts`): what in a value is
+//! not DER.
 
 use epdf_kernel::Error;
 
@@ -34,6 +37,8 @@ pub struct Node {
     /// 0 universal, 1 application, 2 context-specific, 3 private.
     pub class: u8,
     pub constructed: bool,
+    /// The type's number, or `u32::MAX` for one that no `u32` holds: no type
+    /// this package knows has either.
     pub tag: u32,
     /// The whole element as it arrived: header, content, end-of-contents.
     pub raw: Vec<u8>,
@@ -169,7 +174,7 @@ fn read(bytes: &[u8], start: usize, depth: usize) -> Option<(Node, usize)> {
         loop {
             let b = *bytes.get(at)?;
             at += 1;
-            tag = tag.checked_mul(128)?.checked_add(u32::from(b & 0x7f))?;
+            tag = tag.saturating_mul(128).saturating_add(u32::from(b & 0x7f));
             if b & 0x80 == 0 {
                 break;
             }
@@ -855,6 +860,345 @@ pub fn cms_time(ms: f64) -> Vec<u8> {
 /// pkijs's `Time` writes the same two types as `cmsTime`.
 pub fn x509_time(ms: f64) -> Vec<u8> {
     cms_time(ms)
+}
+
+// ── texts ────────────────────────────────────────────────────────────────────
+
+/// `TextEncodingName` (`cms/text.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextEncoding {
+    Ascii,
+    Utf8,
+    Utf16Be,
+}
+
+/// `TEXT_ENCODINGS`: the encoding of the ASN.1 text whose tag is `tag`.
+pub(crate) fn text_encoding(tag: u8) -> Option<TextEncoding> {
+    match tag {
+        // UTF8String.
+        0x0c => Some(TextEncoding::Utf8),
+        // NumericString, PrintableString, IA5String and VisibleString.
+        0x12 | 0x13 | 0x16 | 0x1a => Some(TextEncoding::Ascii),
+        // BMPString.
+        0x1e => Some(TextEncoding::Utf16Be),
+        _ => None,
+    }
+}
+
+/// `decodeText`: `None` for bytes that aren't this encoding. A byte order
+/// mark is part of the text.
+pub(crate) fn decode_text(encoding: TextEncoding, bytes: &[u8]) -> Option<String> {
+    match encoding {
+        TextEncoding::Ascii if !bytes.is_ascii() => None,
+        TextEncoding::Ascii | TextEncoding::Utf8 => {
+            std::str::from_utf8(bytes).ok().map(str::to_string)
+        }
+        TextEncoding::Utf16Be => {
+            let (pairs, []) = bytes.as_chunks::<2>() else { return None };
+            let units: Vec<u16> = pairs.iter().map(|&pair| u16::from_be_bytes(pair)).collect();
+            String::from_utf16(&units).ok()
+        }
+    }
+}
+
+// ── the strict reader ────────────────────────────────────────────────────────
+
+/// What is wrong with the content of a primitive value of universal type
+/// `number`, or `None`. `Err` for a type that has no rule (`CONTENT_RULES`).
+fn content_problem(number: f64, content: &[u8]) -> Result<Option<String>, ()> {
+    // `number` is whole: a tag number read octet by octet.
+    let number = if number <= 30.0 { number as u8 } else { return Err(()) };
+    let fixed = |problem: Option<&str>| Ok(problem.map(str::to_string));
+    match number {
+        1 => fixed((!matches!(content, [0x00 | 0xff])).then_some("a boolean that is not 00 or ff")),
+        // An enumerated value is written as an integer.
+        2 | 10 => fixed(integer_problem(content)),
+        3 => fixed(bit_string_problem(content)),
+        // An octet string holds any bytes.
+        4 => Ok(None),
+        5 => fixed((!content.is_empty()).then_some("a null with content")),
+        // An object identifier and a relative one.
+        6 | 13 => fixed(identifier_problem(content)),
+        12 | 18 | 19 | 22 | 26 | 30 => {
+            let encoding = text_encoding(number).ok_or(())?;
+            let is_text = decode_text(encoding, content)
+                .is_some_and(|text| text.chars().all(|c| text_holds(number, c)));
+            Ok((!is_text).then(|| format!("bytes that are no text of universal type {number}")))
+        }
+        23 | 24 => fixed((!is_time(content, number == 24)).then_some("a time that is not one")),
+        _ => Err(()),
+    }
+}
+
+fn integer_problem(content: &[u8]) -> Option<&'static str> {
+    match content {
+        [] => Some("an integer of no bytes"),
+        [0x00, second, ..] if second & 0x80 == 0 => Some("an integer with a spare leading byte"),
+        [0xff, second, ..] if second & 0x80 != 0 => Some("an integer with a spare leading byte"),
+        _ => None,
+    }
+}
+
+/// The first byte counts the bits at the end that are not used; those are
+/// zero.
+fn bit_string_problem(content: &[u8]) -> Option<&'static str> {
+    match content {
+        [0, ..] => None,
+        [unused @ 1..=7, .., last] => (last & ((1 << unused) - 1) != 0)
+            .then_some("a bit string with an unused bit that is set"),
+        _ => Some("a bit string with a wrong count of unused bits"),
+    }
+}
+
+/// Numbers in groups of seven bits: every byte but the last of a number has
+/// its high bit set.
+fn identifier_problem(content: &[u8]) -> Option<&'static str> {
+    if content.is_empty() {
+        return Some("an object identifier of no bytes");
+    }
+    let mut started = false;
+    for &octet in content {
+        if !started && octet == 0x80 {
+            return Some("an object identifier with a spare leading byte");
+        }
+        started = octet & 0x80 != 0;
+    }
+    started.then_some("an object identifier that stops inside a number")
+}
+
+/// Whether universal text type `number` has the character `c`.
+fn text_holds(number: u8, c: char) -> bool {
+    match number {
+        // NumericString and PrintableString.
+        18 => c.is_ascii_digit() || c == ' ',
+        19 => c.is_ascii_alphanumeric() || " '()+,-./:=?".contains(c),
+        // VisibleString.
+        26 => (' '..='~').contains(&c),
+        // BMPString: two bytes a character, so none that takes a surrogate
+        // pair.
+        30 => (c as u32) <= 0xffff,
+        _ => true,
+    }
+}
+
+/// A time of a day that exists, to the second, in UTC: `YYMMDDhhmmssZ`, or
+/// `generalized`, `YYYYMMDDhhmmssZ` with a fraction that doesn't end in 0.
+fn is_time(content: &[u8], generalized: bool) -> bool {
+    let year_digits = if generalized { 4 } else { 2 };
+    let Some((digits, rest)) = content.split_at_checked(year_digits + 10) else { return false };
+    if !digits.iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let ends = match rest {
+        [b'Z'] => true,
+        [b'.', fraction @ .., b'1'..=b'9', b'Z'] if generalized => {
+            fraction.iter().all(u8::is_ascii_digit)
+        }
+        _ => false,
+    };
+    let number = |digits: &[u8]| digits.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0'));
+    let (year, rest) = digits.split_at(year_digits);
+    // Two digits of a year say 1950 to 2049. Read as 20xx, each keeps its
+    // leap days.
+    let year = if generalized { number(year) } else { 2000 + number(year) };
+    let fields: Vec<i64> = rest.as_chunks::<2>().0.iter().map(|pair| number(pair)).collect();
+    let [month, day, hour, minute, second] = fields[..] else { return false };
+    if !ends || !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 59 {
+        return false;
+    }
+    let days =
+        days_from_civil(year + month / 12, month % 12 + 1, 1) - days_from_civil(year, month, 1);
+    (1..=days).contains(&day)
+}
+
+/// One element as the strict reader sees it: where it starts, where its
+/// content starts, and where it ends.
+struct StrictElement {
+    universal: bool,
+    /// A JavaScript number: a long tag loses precision, as upstream's does.
+    number: f64,
+    constructed: bool,
+    start: usize,
+    content: usize,
+    end: usize,
+}
+
+/// `readElement` (`cms/der.ts`): the element at `start`, which must end by
+/// `limit`, or what is wrong with its header.
+fn read_strict(bytes: &[u8], start: usize, limit: usize) -> Result<StrictElement, String> {
+    let problem = |what: &str| Err(format!("{what} at byte {start}"));
+    if start >= limit {
+        return problem("nothing");
+    }
+    let first = bytes[start];
+    let mut at = start + 1;
+    let mut number = f64::from(first & 0x1f);
+    if first & 0x1f == 0x1f {
+        number = 0.0;
+        if bytes.get(at) == Some(&0x80) {
+            return problem("a tag with a spare leading byte");
+        }
+        loop {
+            if at >= limit {
+                return problem("a tag runs past the end");
+            }
+            let next = bytes[at];
+            at += 1;
+            number = number * 128.0 + f64::from(next & 0x7f);
+            if next & 0x80 == 0 {
+                break;
+            }
+        }
+        if number < 31.0 {
+            return problem("a tag below 31 in the long form");
+        }
+    }
+    if at >= limit {
+        return problem("no length");
+    }
+    let length_byte = bytes[at];
+    at += 1;
+    if length_byte == 0x80 {
+        return problem("an indefinite length");
+    }
+    let mut length = usize::from(length_byte);
+    if length_byte > 0x80 {
+        let count = usize::from(length_byte & 0x7f);
+        if count > limit - at {
+            return problem("a length runs past the end");
+        }
+        if bytes[at] == 0 {
+            return problem("a length with a spare leading byte");
+        }
+        // Past what an address holds, a length is past the end too.
+        length = bytes[at..at + count].iter().fold(0usize, |length, &octet| {
+            length.checked_mul(256).map_or(usize::MAX, |n| n.saturating_add(usize::from(octet)))
+        });
+        at += count;
+        if length < 0x80 {
+            return problem("a short length in the long form");
+        }
+    }
+    if length > limit - at {
+        return problem("content runs past the end");
+    }
+    Ok(StrictElement {
+        universal: first >> 6 == UNIVERSAL,
+        number,
+        constructed: first & 0x20 != 0,
+        start,
+        content: at,
+        end: at + length,
+    })
+}
+
+/// A constructed element whose members are being read.
+struct OpenElement {
+    start: usize,
+    at: usize,
+    end: usize,
+    is_set: bool,
+    /// The member read last, by its offsets.
+    last: Option<(usize, usize)>,
+    /// Two members of a set are out of order. Said once every member is
+    /// read, so a problem inside a later one is named first.
+    out_of_order: bool,
+}
+
+/// `derProblem` (`cms/der.ts`): what makes `bytes` not one DER value, or
+/// `None` when it is one.
+///
+/// [`from_ber`] and OpenSSL also read the looser encodings, so reading back
+/// what was written never shows the difference; a strict reader refuses
+/// them, and PAdES asks for DER in a signature's `/Contents`. This checks
+/// that every length is definite and in its shortest form, that no string
+/// or number is built of parts, that the members of a set are in ascending
+/// order, and that each value is one its type can hold. A universal type
+/// with no rule here is a problem too, so nothing passes unchecked. It does
+/// not look inside an octet string or a bit string, and can't tell what a
+/// value under a tag of its own is.
+///
+/// The bytes may be anybody's. Open elements are kept in a list and not on
+/// the stack, so no depth of nesting overflows it.
+pub fn der_problem(bytes: &[u8]) -> Option<String> {
+    let root = match read_strict(bytes, 0, bytes.len()) {
+        Ok(root) => root,
+        Err(problem) => return Some(problem),
+    };
+    if root.end != bytes.len() {
+        return Some(format!("{} bytes after the value", bytes.len() - root.end));
+    }
+    let mut open: Vec<OpenElement> = Vec::new();
+    match opened(bytes, &root) {
+        Ok(element) => open.extend(element),
+        Err(problem) => return Some(problem),
+    }
+    while let Some(element) = open.last_mut() {
+        if element.at >= element.end {
+            if element.out_of_order {
+                return Some(format!(
+                    "the members of a set out of order at byte {}",
+                    element.start
+                ));
+            }
+            open.pop();
+            continue;
+        }
+        let member = match read_strict(bytes, element.at, element.end) {
+            Ok(member) => member,
+            Err(problem) => return Some(problem),
+        };
+        if element.is_set
+            && let Some((start, end)) = element.last
+            && bytes[start..end] > bytes[member.start..member.end]
+        {
+            element.out_of_order = true;
+        }
+        element.last = Some((member.start, member.end));
+        element.at = member.end;
+        match opened(bytes, &member) {
+            Ok(inner) => open.extend(inner),
+            Err(problem) => return Some(problem),
+        }
+    }
+    None
+}
+
+/// `elementProblem` up to an element's members: `Some` when it has members
+/// left to read, `Err` for what is wrong with it.
+fn opened(bytes: &[u8], element: &StrictElement) -> Result<Option<OpenElement>, String> {
+    let &StrictElement { universal, number, constructed, start, content, end } = element;
+    let built_of_members = number == f64::from(SEQUENCE) || number == f64::from(SET);
+    if !constructed {
+        if !universal {
+            return Ok(None);
+        }
+        if built_of_members {
+            return Err(format!("a sequence or set that is not built of members at byte {start}"));
+        }
+        return match content_problem(number, &bytes[content..end]) {
+            Ok(None) => Ok(None),
+            Ok(Some(problem)) => Err(format!("{problem} at byte {start}")),
+            Err(()) => Err(format!(
+                "a value of universal type {}, which has no rule here, at byte {start}",
+                crate::number_text(number)
+            )),
+        };
+    }
+    if universal && !built_of_members {
+        return Err(format!(
+            "a value of universal type {} built of parts at byte {start}",
+            crate::number_text(number)
+        ));
+    }
+    Ok(Some(OpenElement {
+        start,
+        at: content,
+        end,
+        is_set: universal && number == f64::from(SET),
+        last: None,
+        out_of_order: false,
+    }))
 }
 
 /// A malformed-input error shaped like asn1js's.
