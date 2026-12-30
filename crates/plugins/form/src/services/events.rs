@@ -70,7 +70,8 @@ hooks! {
     /// `onValidationRejected`: the form's own validation refused a value.
     on_validation_rejected => validation_rejected;
     /// `onSubmitted`: the form was submitted, with the values and the address it names. Nothing was
-    /// sent. The address is the PDF author's: check it before you send anything there.
+    /// sent yet, and a submit handler or the document's home may still take it. The
+    /// address is the PDF author's: check it before you send anything there.
     on_submitted => submitted;
     /// `onResynced`: the whole form was read.
     on_resynced => resynced;

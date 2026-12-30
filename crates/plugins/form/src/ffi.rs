@@ -1940,7 +1940,7 @@ pub trait FormEventListener: Send + Sync {
 }
 
 /// The form as a submit button, an action or a script of the document submitted it. Nothing was
-/// sent.
+/// sent yet.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FormSubmission {
     /// The fields and their values.
@@ -1973,7 +1973,9 @@ impl FormSubmission {
 /// Receives the submits of one document's form. Called on the viewer's thread: return quickly.
 #[uniffi::export(with_foreign)]
 pub trait FormSubmitListener: Send + Sync {
-    /// The form was submitted. Nothing was sent: what to do with it is yours.
+    /// The form was submitted, and its values are in. This listener is only told: a submit handler
+    /// or the document's home may take the same submit after it, and may fail. The `submit-form`
+    /// rule of the actions policy decides which submits arrive.
     fn on_submitted(&self, submission: FormSubmission);
     /// The document closed: no submit follows.
     fn on_end(&self);
@@ -2070,7 +2072,9 @@ impl FormHandle {
             .await
     }
     /// Send a widget's pointer or focus event to the actions plugin, which runs the widget's
-    /// actions for it.
+    /// actions for it. When the cursor goes from one widget to another, send the `Blur` of the
+    /// first before the `Focus` of the second, and wait for each call: a `Focus` ends what the
+    /// plugin remembers about who moved the cursor, so a `Blur` after it counts as the user's.
     pub async fn notify_widget_event(
         &self,
         field: FormFieldRef,
@@ -2932,8 +2936,8 @@ impl FormHandle {
         subscription
     }
 
-    /// Listens to this document's form events, submits apart (`subscribe_submits`), until you cancel the returned subscription or the
-    /// document closes.
+    /// Listens to this document's form events until you cancel the returned subscription or the
+    /// document closes. Submits come through `subscribe_submits`.
     pub fn subscribe(&self, listener: Arc<dyn FormEventListener>) -> Arc<Subscription> {
         let (subscription, slot) = Subscription::pending(self.post.clone());
         self.cap.fire(move |c| {
