@@ -85,14 +85,15 @@ export function rehydrate(member: string, value: unknown): unknown {
  *  upstream's `PreparedPrint`: its `quality` is read each time, as printing can change it. Once
  *  the kernel is `gone`, the print is over as one that was destroyed, and keeps what it last was. */
 export function preparedPrint(value: unknown, gone: () => boolean): unknown {
-  const live = value as Obj & {
-    quality(): unknown;
+  const { qualityNow, ...live } = value as Obj & {
+    quality: unknown;
+    qualityNow(): unknown;
     print(options?: unknown): Promise<void>;
     destroy(): void;
   };
-  let quality = live.quality();
+  let { quality } = live;
   const read = () => {
-    if (!gone()) quality = live.quality();
+    if (!gone()) quality = qualityNow();
     return quality;
   };
   return {
@@ -105,9 +106,8 @@ export function preparedPrint(value: unknown, gone: () => boolean): unknown {
         const error = new PluginError('invalid-input', 'documents', 'this print was disposed');
         return Promise.reject(error);
       }
-      const printing = live.print(options);
-      printing.then(read, read);
-      return printing;
+      // A promise of its own, so one that fails with nobody waiting is reported.
+      return live.print(options).finally(read);
     },
     destroy: () => {
       if (!gone()) live.destroy();

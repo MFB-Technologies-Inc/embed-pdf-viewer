@@ -228,6 +228,46 @@ describe('releasing JavaScript functions Rust has dropped', () => {
   });
 });
 
+describe('a finished print', () => {
+  test.each(['stage', 'stagePdf'] as const)(
+    'through %s leaves nothing behind once its document closed',
+    async (member) => {
+      const staged = async () => ({ print: async () => {}, destroy: () => {} });
+      const printer = { stage: staged, [member]: staged };
+      const engine = createLocalEngine({ runtime: { prefer: 'wasm' } });
+      const k = createKernel({ engine, plugins: [], printer });
+      kernel = k;
+      await k.start();
+      await k.documents.open({ kind: 'bytes', id: 'a', bytes: bytes.slice() }, {
+        scope: ['*'],
+      } as never);
+      const counted = () => {
+        const { fns, heldFns, refs, hosts } = kernelCounts(k);
+        return { fns, heldFns, refs, hosts };
+      };
+      await collectUntil(() => false);
+      const before = counted();
+      // In functions of their own, so nothing here outlives them.
+      const signalled = async (signal?: AbortSignal) => {
+        await k.documents.print('a', { signal });
+        const prepared = await k.documents.preparePrint('a', { signal });
+        await prepared.print({ signal });
+        prepared.destroy();
+      };
+      const late = new AbortController();
+      const printAll = async () => {
+        for (let i = 0; i < 5; i++) await signalled();
+        for (let i = 0; i < 5; i++) await signalled(late.signal);
+      };
+      await printAll();
+      await k.documents.close('a');
+      await collectUntil(() => false);
+      // The document's own bytes went with it.
+      expect(counted()).toEqual({ ...before, hosts: before.hosts - 1 });
+    },
+  );
+});
+
 describe('a closed document', () => {
   test('gives its images back once its capabilities are collected', async () => {
     const bridges: EngineBridge[] = [];

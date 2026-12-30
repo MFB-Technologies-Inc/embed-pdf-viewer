@@ -29,6 +29,11 @@ interface RefSheet {
   widthPt: number;
   heightPt: number;
 }
+interface RefSheets {
+  pages: RefSheet[];
+  /** Lets go of the pictures. */
+  onRead(): void;
+}
 interface RefStage {
   name: string;
   aborted?: { reason: unknown };
@@ -67,8 +72,8 @@ async function callPrinter<T>(
   { name, aborted, onAbort }: RefStage,
   ready: () => T | Promise<T>,
   call: (what: T, options: { name: string; signal?: AbortSignal }) => Promise<StagedPrint>,
-) {
-  if (!onAbort) return stagedPrint(await call(await ready(), { name }));
+): Promise<StagedPrint> {
+  if (!onAbort) return call(await ready(), { name });
   const controller = new AbortController();
   let waiting: { reason: unknown } | undefined;
   let called = false;
@@ -84,23 +89,8 @@ async function callPrinter<T>(
   called = true;
   const staging = call(what, { name, signal: controller.signal });
   if (waiting) controller.abort(waiting.reason);
-  return stagedPrint(await staging);
+  return staging;
 }
-
-/** The sheets as a printer gets them, each picture a `Blob`. */
-const sheetsOf = (sheets: RefSheet[]) =>
-  Promise.all(
-    sheets.map(async ({ image, widthPt, heightPt }) => ({
-      image: await image.blob(),
-      widthPt,
-      heightPt,
-    })),
-  );
-
-const stagedPrint = (staged: StagedPrint) => ({
-  print: () => ended(staged.print()),
-  destroy: () => void staged.destroy(),
-});
 
 export class AppFunctionPins {
   private readonly pins = new Map<Setting | 'platform', WeakMap<object, Fn>>();
@@ -204,13 +194,13 @@ export class AppFunctionPins {
           return now ? this.pin('printer', now) : null;
         }
         case 'stage':
-          return callPrinter(
+          return this.staged(
             options as RefStage,
-            () => sheetsOf(what as RefSheet[]),
+            () => this.sheetsOf(what as RefSheets),
             (sheets, given) => printer.stage(sheets, given),
           );
         case 'stagePdf':
-          return callPrinter(
+          return this.staged(
             options as RefStage,
             () => what as Uint8Array,
             (pdf, given) => printer.stagePdf!(pdf, given),
@@ -219,6 +209,32 @@ export class AppFunctionPins {
           throw new Error(`[core-wasm] the printer has no ${String(member)}`);
       }
     };
+  }
+
+  /** What the printer got ready, as the kernel holds it. A printer that is done only once the kernel
+   *  is gone hears `destroy()` all the same: what it staged is still there. */
+  private async staged<T>(...args: Parameters<typeof callPrinter<T>>) {
+    const staged = await callPrinter(...args);
+    return {
+      print: () => ended(staged.print()),
+      destroy: this.wire.outliving(() => void staged.destroy()),
+    };
+  }
+
+  /** The sheets as a printer gets them, each picture a `Blob`, which leaves the kernel's own free
+   *  to go. */
+  private async sheetsOf({ pages, onRead }: RefSheets) {
+    try {
+      return await Promise.all(
+        pages.map(async ({ image, widthPt, heightPt }) => ({
+          image: await image.blob(),
+          widthPt,
+          heightPt,
+        })),
+      );
+    } finally {
+      if (!this.wire.gone) onRead();
+    }
   }
 
   /**

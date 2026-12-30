@@ -476,6 +476,21 @@ export class Wire {
     this.attached = rust;
   }
 
+  /** Whether the kernel is freed. */
+  get gone(): boolean {
+    return this.dead;
+  }
+
+  /** Functions the kernel still calls when it is freed (`outliving`). */
+  private readonly teardowns = new WeakSet<Fn>();
+
+  /** `teardown`, which the kernel can also call once it is freed: work it began before may end
+   *  after it, and what that made has to be let go of. */
+  outliving(teardown: () => void): Fn {
+    this.teardowns.add(teardown);
+    return teardown;
+  }
+
   /** The kernel, for an explicit call: throws once it is freed, rather than
    *  letting wasm-bindgen answer with a null pointer. */
   get rust(): RustKernel {
@@ -489,7 +504,7 @@ export class Wire {
     this.dead = true;
     for (const detach of this.settingsAbortListeners) detach();
     this.settingsAbortListeners.clear();
-    this.fns.clear();
+    for (const [id, fn] of this.fns) if (!this.teardowns.has(fn)) this.fns.delete(id);
     this.fnIds.clear();
     this.unswept.clear();
     this.inFlight.clear();
@@ -734,8 +749,8 @@ export class Wire {
 
   /** `release_js`: no callback in the kernel holds function `id` any more. */
   readonly releaseJs = (id: string): void => {
-    if (this.dead) return;
     const n = Number(id);
+    if (this.dead) return void this.fns.delete(n);
     if (this.inFlight.has(n)) return;
     const fn = this.fns.get(n);
     if (!fn) {
@@ -749,7 +764,12 @@ export class Wire {
 
   /** `call_js`: a `$fn` callback's call from the kernel. */
   readonly callJs = (id: string, argsJson: string): unknown => {
-    if (this.dead) throw new Error(DESTROYED);
+    if (this.dead) {
+      const teardown = this.fns.get(Number(id));
+      if (!teardown || !this.teardowns.has(teardown)) throw new Error(DESTROYED);
+      teardown();
+      return this.encode(undefined);
+    }
     // A callback from inside a kernel call: the store may have moved since
     // anything was cached, with its notification still to come.
     this.sync();
@@ -1414,7 +1434,7 @@ export class Wire {
         member === 'loadLocale'
           ? (value) => value
           : member === 'preparePrint'
-            ? (value) => preparedPrint(this.decode(value), () => this.dead)
+            ? (value) => preparedPrint(this.decode(value), () => this.gone)
             : undefined,
       );
       for (const signal of signals) {

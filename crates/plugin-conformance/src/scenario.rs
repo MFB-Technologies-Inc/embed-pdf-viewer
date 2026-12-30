@@ -427,15 +427,16 @@ fn print_options(value: Option<&Value>, h: &Harness) -> PrintOptions {
     PrintOptions { pages, include_annotations, on_progress, ..Default::default() }
 }
 
-/// A `PreparedPrint` for a live caller: `quality`, `print` and `destroy` each as a ref, which it
-/// makes the object from.
+/// A `PreparedPrint` for a live caller, which makes the object from it: `quality` as it is now,
+/// and `qualityNow`, `print` and `destroy` each as a ref.
 fn live_print(prepared: PreparedPrint, h: &Harness) -> Value {
     let (page_count, needs_tap) = (prepared.page_count(), prepared.needs_tap());
     let (reads, prints) = (prepared.clone(), prepared.clone());
     json!({
         "pageCount": page_count,
         "needsTap": needs_tap,
-        "quality": h.register_fn(Rc::new(move |_| Outcome::Returned(reads.quality().to_json()))),
+        "quality": prepared.quality().to_json(),
+        "qualityNow": h.register_fn(Rc::new(move |_| Outcome::Returned(reads.quality().to_json()))),
         "print": h.register_fn(Rc::new(move |args| {
             let printed = with_call_signal(arg(&args, 0), |signal| prints.print(Some(signal)));
             Outcome::Promise(printed.convert(|_| Ok(undefined())))

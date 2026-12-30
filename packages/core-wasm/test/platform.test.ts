@@ -879,6 +879,62 @@ describe.each(['ts', 'rust'] satisfies Which[])('the platform of the %s kernel',
       });
     });
 
+    test('that failed and nobody awaited is an unhandled rejection, one time', async () => {
+      const outOfPaper = () => Promise.reject(new Error('out of paper'));
+      const k = await boot(which, {
+        printer: { stage: async () => ({ print: outOfPaper, destroy: () => {} }) },
+      });
+      await open(k);
+      const prepared = await k.documents.preparePrint();
+      const unhandled: string[] = [];
+      const listeners = process.listeners('unhandledRejection');
+      process.removeAllListeners('unhandledRejection');
+      process.on('unhandledRejection', (error) => unhandled.push((error as Error).message));
+      try {
+        void prepared.print();
+        await settle();
+        expect(unhandled).toEqual(['out of paper']);
+        await ended(() => prepared.print());
+        await settle();
+        expect(unhandled).toHaveLength(1);
+      } finally {
+        process.removeAllListeners('unhandledRejection');
+        for (const listener of listeners) process.on('unhandledRejection', listener);
+      }
+    });
+
+    test.each([
+      ['stage', 'after the kernel is gone'],
+      ['stage', 'while the kernel goes'],
+      ['stagePdf', 'after the kernel is gone'],
+      ['stagePdf', 'while the kernel goes'],
+    ] as const)('whose %s ends %s is got ready, and over', async (member, when) => {
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const destroy = vi.fn();
+      let staged: (() => void) | undefined;
+      const stages = () =>
+        new Promise<typeof STAGED>((done) => (staged = () => done({ ...STAGED, destroy })));
+      const k = await boot(which, { printer: { stage: stages, [member]: stages } });
+      await open(k);
+      const preparing = k.documents.preparePrint();
+      await vi.waitFor(() => expect(staged).toBeDefined());
+      const gone = k.destroy();
+      if (when === 'after the kernel is gone') await gone;
+      staged!();
+      const prepared = await preparing;
+      await gone;
+      await settle();
+      expect(prepared.quality).toMatchObject({ kind: member === 'stage' ? 'images' : 'pdf' });
+      expect(prepared.pageCount).toBe(1);
+      expect(destroy).toHaveBeenCalledTimes(1);
+      prepared.destroy();
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(await ended(() => prepared.print())).toMatchObject({ code: 'invalid-input' });
+      expect(errors.mock.calls).toEqual([]);
+      expect(warnings.mock.calls).toEqual([]);
+    });
+
     test('keeps the printer it started with, behind a prop that got another one', async () => {
       const follow = createAppFunctionsFollower();
       const log: string[] = [];

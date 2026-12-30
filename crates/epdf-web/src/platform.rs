@@ -24,7 +24,7 @@ use epdf_kernel::fetch::HostFetch;
 use epdf_kernel::platform::{HostPlatform, PickFileRequest, PickedFile, SaveFile, Unwaited};
 use epdf_kernel::print::{HostPrinter, PrintSheet, StageOptions, StagedPrint};
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{Error, Kernel, Promise, undefined};
+use epdf_kernel::{Error, Kernel, Promise};
 use plugin_conformance::platform::{app_function, file_to_json, picked, request_to_json, unwaited};
 use plugin_conformance::{Answer, Callback, Harness, Outcome};
 use serde_json::{Value, json};
@@ -137,8 +137,8 @@ impl JsPrinter {
     ) -> Promise<Rc<dyn StagedPrint>> {
         let mut stage = json!({ "name": options.name });
         if let Some(signal) = &options.signal {
-            if signal.aborted() {
-                stage["aborted"] = json!({ "reason": given_reason(signal) });
+            if let Some(reason) = signal.reason() {
+                stage["aborted"] = json!({ "reason": given_reason(&reason) });
             }
             stage["onAbort"] = on_abort(&self.harness, signal);
         }
@@ -155,15 +155,15 @@ impl JsPrinter {
     }
 }
 
-/// What the app aborted `signal` with: a call's signal aborts with an error
+/// What the app aborted a call with: the call's signal aborts with an error
 /// that has it as `reason` (`with_call_signal`).
-fn given_reason(signal: &AbortSignal) -> Value {
-    let given = signal.reason().and_then(|error| error.member("reason").cloned());
-    given.or_else(|| signal.reason_value()).unwrap_or_else(undefined)
+fn given_reason(error: &Error) -> Value {
+    error.member("reason").cloned().unwrap_or_else(|| error.to_canonical())
 }
 
 /// `signal` as a ref that calls the function it is given once it aborts, with
-/// the reason.
+/// the reason. The listener has no hold on the signal that keeps it: one that
+/// never aborts would never let go of either.
 fn on_abort(h: &Harness, signal: &AbortSignal) -> Value {
     let (harness, signal) = (h.clone(), signal.clone());
     h.register_fn(Rc::new(move |args: Vec<Value>| {
@@ -171,13 +171,14 @@ fn on_abort(h: &Harness, signal: &AbortSignal) -> Value {
             return Outcome::undefined();
         };
         let listener = harness.callback(spec);
-        if signal.aborted() {
-            let _ = listener.call(vec![given_reason(&signal)]);
-        } else {
-            let heard = signal.clone();
-            signal.on_abort(Rc::new(move |_| {
-                let _ = listener.call(vec![given_reason(&heard)]);
-            }));
+        let tell = move |error: &Error| {
+            let _ = listener.call(vec![given_reason(error)]);
+        };
+        match signal.reason() {
+            Some(error) => tell(&error),
+            None => {
+                signal.on_abort(Rc::new(tell));
+            }
         }
         Outcome::undefined()
     }))
@@ -193,14 +194,17 @@ impl HostPrinter for JsPrinter {
         sheets: Vec<PrintSheet>,
         options: StageOptions,
     ) -> Promise<Rc<dyn StagedPrint>> {
-        let pages = sheets
+        let pages: Vec<_> = sheets
             .iter()
             .map(|s| json!({ "image": s.image, "widthPt": s.width_pt, "heightPt": s.height_pt }))
             .collect();
-        let staged = self.staged("stage", Value::Array(pages), &options);
-        // The pin has read each picture into a `Blob` of its own by then.
-        staged.on_settle(move |_| sheets.iter().for_each(|sheet| release_host(&sheet.image)));
-        staged
+        // The pin calls it once it has read each picture into a `Blob` of its own.
+        let sheets = RefCell::new(sheets);
+        let on_read = self.harness.register_fn(Rc::new(move |_| {
+            sheets.take().iter().for_each(|sheet| release_host(&sheet.image));
+            Outcome::undefined()
+        }));
+        self.staged("stage", json!({ "pages": pages, "onRead": on_read }), &options)
     }
 
     fn prints_pdf(&self) -> bool {
