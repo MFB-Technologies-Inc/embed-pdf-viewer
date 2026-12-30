@@ -104,3 +104,38 @@ large file isn't copied on its way out. Whoever takes the file hands a host's va
 `SaveFile` and `PickFile` return a `Promise`, as `HostFetch` does. In TypeScript one that throws before it returns
 a promise is caught without a microtask turn; here it takes one. No vector sees the difference. The cost is that
 one turn, for a function that throws synchronously.
+
+### CU-K4-D1: a wrap gets `saving` as a plain `bool`
+
+Upstream calls an `aroundDownload` wrap with `(read, { saving })`. Here it is
+`Fn(DownloadRead, bool)`, since the options hold one member. The cost: a second member changes the type of every
+wrap. Only the actions plugin and the tests register one today.
+
+### CU-K4-D2: the kernel gives back a file that nobody took
+
+JavaScript forgets a file whose save was stopped. A host here holds its bytes until `release_host`. So the kernel
+remembers the files the engine makes for one download or save (`MadeFiles` in `crates/epdf-kernel/src/save.rs`),
+and gives them back when the read is cancelled, the document closes, a wrap fails, or the app's saver went away
+meanwhile. That covers a file that arrives late, too. From the hand-over on the bytes belong to who saves them, as
+`CU-K3-D5` says, and that holds when the save fails or the user cancels. The costs: a saver that fails and forgets
+its file keeps the bytes in the host's table, and so does a wrap that reads twice and returns one of the two.
+
+On a native host the file is `{"$hostBytes": n}`, which `release_host` ignored until now. It frees that entry as
+it frees a picture's (`crates/epdf-viewer-host/src/host_table.rs`).
+
+### CU-K4-D3: a native host's platform saves files and nothing else, until CU-H
+
+`document:download` saves through the kernel now, so a native viewer needs a `HostPlatform`. `NativePlatform` in
+`crates/epdf-viewer-host/src/commands.rs` is one: its `save_file` calls the app's
+`StandardCommandsPlatform.save_file`, and its other four methods answer `None`, which is what the kernel did
+without a platform. That app function returns nothing, so every native save counts as `saved`. This includes the
+one with no commands platform set, which saves nothing and still clears the unsaved mark. The command did both
+before. CU-H can refuse it instead once its platform says whether it saves files.
+
+### CU-K4-D4: `run_document_verb` still hangs around a save
+
+Issue #218 is a different door. A download or a save inside `run_document_verb(Save, ..)` waits for the queue
+that its own caller holds. A temporary test ran both after this task, and neither had settled when the runtime ran out of work.
+Upstream does the same, so nothing changed there. What this task does settle is the reverse:
+`a_download_inside_save_file_returns` reads the document inside the app's save function, with the actions plugin
+installed. The cost: an app has to know the difference until #218 is fixed.

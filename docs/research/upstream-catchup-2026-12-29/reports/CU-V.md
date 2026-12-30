@@ -280,16 +280,15 @@ None.
 
 ## CU-K4: save, download and a closed print dialog (#1309, #1333)
 
+Done: `kernel/save.json.zst` replays 25 of 25, `plugins/actions-save.json.zst` 5 of 5, and
+`document-download-the-viewers-way` in `plugins/commands/lists.json.zst` is green.
+
 The harness has no printer, so everything #1333 changed is a Rust test. The app's printer
 (`print.test.ts:401` to `:463`) came with CU-K3.
 
 ### Red cases
 
-`vectors/kernel/save.json.zst`, 25 of 25: `the-host-saves-the-document`, `the-app-saves-the-document`, `one-saves-own-save-file`, `nobody-saves-the-document`, `a-save-that-may-not-run`, `a-save-passes-the-mode-on`, `what-a-save-runs`, `a-save-file-reads-the-document-again`, `a-download-during-a-save`, `a-download-that-ends-after-the-save`, `a-download-that-ends-after-the-document-closed`, `a-follow-up-that-fails`, `a-save-that-fails`, `a-save-the-user-cancels`, `a-saver-that-goes-while-the-file-is-made`, `a-change-while-the-file-is-on-its-way`, `a-change-what-follows-the-save-makes`, `two-saves-of-one-document`, `two-saves-across-a-reopen`, `saves-of-two-documents`, `stopping-a-save-that-waits`, `stopping-a-save-whose-file-is-made`, `a-signal-once-the-file-is-handed-over`, `closing-stops-a-save-whose-file-is-made`, `closing-lets-a-handed-over-save-end`.
-
-`vectors/plugins/actions-save.json.zst`, 5 of 5: `a-save-runs-will-save-and-did-save`, `a-link-works-while-the-file-is-on-its-way`, `the-app-reads-the-document-again-while-it-saves`, `a-save-that-failed-runs-no-did-save`, `a-save-though-its-actions-fail`.
-
-`vectors/plugins/commands/lists.json.zst`, 1 case: `document-download-the-viewers-way`.
+None.
 
 ### Upstream tests no vector carries
 
