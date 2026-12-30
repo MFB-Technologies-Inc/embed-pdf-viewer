@@ -57,3 +57,17 @@ has no effect, `getSettings()` doesn't list them, and native apps still have no 
 `test:csp` in `packages/rust-viewer-bundle` puts the bundle where the viewer's build goes and runs
 `packages/viewer/main/test/strict-csp.test.ts` unchanged. A copy of the test would drift. The cost: it refuses to run
 while `packages/viewer/main/dist` exists, and it isn't part of CI.
+
+### CU-W-D9: a custom printer doesn't hear an abort that comes after `preparePrint()` resolved
+
+The bridge forwards an app's signal while the call runs, and takes its listener off when the call settles
+(`packages/core-wasm/src/proxy.ts:1452`). Upstream gives the printer the signal itself, so there it can still abort
+between `preparePrint(id, { signal })` and `print()`. Keeping the listener would hold the signal for as long as the app
+holds the prepared print. The cost: an app that wants to cancel late has to call the prepared print's `destroy()`, or
+give `print()` a signal.
+
+### CU-W-D10: a kernel freed while a print is staged again rejects that print
+
+A prepared print is staged again when its document changed since. If the app frees the kernel during that, the Rust
+bridge rejects `print()`, and upstream resolves it. Nothing was printed, so we kept the rejection. The cost: an app that
+tears its viewer down in the middle of a print has a rejection to catch.

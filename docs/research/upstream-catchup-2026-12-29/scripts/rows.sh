@@ -10,6 +10,8 @@
 #                   ones that went away, and each row and package that passes fewer tests or skips
 #                   more. A run of all rows, and --compare, list the rows only <label> has as well
 #   JOBS=<n>        cargo build jobs, default 6: more has run the linker out of memory
+#   CARGO_PROFILE_DEV_DEBUG=<level>  default 0: set what the target folder was built with, or cargo
+#                   builds everything again
 #
 # In the arm64 dev container, after .devcontainer/setup.py. Logs in /workspaces/logs/<label>/:
 #   <row>.log          raw output, with - for / and : in the row's name
@@ -145,7 +147,8 @@ run_rows() {
   export PDF_RUNTIME_LIB_DIR=$W/packages/engine/runtime/build/libpdfium
   export LD_LIBRARY_PATH=$PDF_RUNTIME_LIB_DIR/$ARCH/lib
   export CARGO_TARGET_DIR=$T CARGO_BUILD_JOBS=${JOBS:-6} CARGO_INCREMENTAL=0
-  export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+  export CARGO_PROFILE_DEV_DEBUG=${CARGO_PROFILE_DEV_DEBUG:-0}
+  export CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-$CARGO_PROFILE_DEV_DEBUG}
 
   { git rev-parse HEAD; date -u +%FT%TZ; echo "before:"; git status --short; } > "$OUT/head.txt"
   for r in "${ROWS[@]}"; do
