@@ -385,6 +385,23 @@ fn snapshot_json(h: &Harness, snapshot: Option<&Snapshot>) -> Value {
     })
 }
 
+/// `getSnapshot()` of a live harness: a function for the picture, and the
+/// snapshot's `number`, so that one snapshot read twice is one answer. A
+/// promise is a new one at each read, and a selector over it never stopped
+/// rendering. `packages/core-wasm/src/rehydrate.ts` makes the promise.
+fn live_snapshot_json(h: &Harness, snapshot: Option<&Snapshot>) -> Value {
+    let Some(snapshot) = snapshot else { return Value::Null };
+    let image = snapshot.image.clone();
+    json!({
+        "page": snapshot.page.to_json(),
+        "rect": to_value(&snapshot.rect),
+        "number": snapshot.number,
+        "image": h.register_fn(Rc::new(move |_| {
+            Outcome::Promise(image.convert(|image| Ok(to_value(image))))
+        })),
+    })
+}
+
 fn appearance_options(options: Option<&Value>) -> Result<AppearancesOptions, Error> {
     let family = from_value::<AppearanceFamily>(member(options, "family").unwrap_or(&Value::Null))?;
     let items = member(options, "items")
@@ -580,7 +597,10 @@ impl Render {
                 hook(h, present(args, 0), move |f| cap.on_render_failed(f))
             }
             "canSnapshot" => Outcome::Returned(json!(cap.can_snapshot())),
-            "getSnapshot" => Outcome::Returned(snapshot_json(h, cap.get_snapshot().as_ref())),
+            "getSnapshot" => {
+                let json = if h.is_live() { live_snapshot_json } else { snapshot_json };
+                Outcome::Returned(json(h, cap.get_snapshot().as_ref()))
+            }
             "clearSnapshot" => {
                 cap.clear_snapshot();
                 Outcome::undefined()

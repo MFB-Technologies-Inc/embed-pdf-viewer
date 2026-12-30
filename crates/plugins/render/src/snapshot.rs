@@ -6,7 +6,7 @@
 //! hub when there is one: [`connect_snapshots`] registers the tool and its
 //! handler.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use epdf_geometry::{PageRotation, Point, Rect, rect_from_corners};
@@ -85,11 +85,17 @@ pub(crate) struct Snapshots {
     pub(crate) changed: EventHookSource<SnapshotChangedEvent>,
     held: RefCell<Option<Snapshot>>,
     stop_picture: RefCell<Option<AbortSignal>>,
+    taken: Cell<u64>,
 }
 
 impl Snapshots {
     pub(crate) fn new(changed: EventHookSource<SnapshotChangedEvent>) -> Self {
-        Snapshots { changed, held: RefCell::new(None), stop_picture: RefCell::new(None) }
+        Snapshots {
+            changed,
+            held: RefCell::new(None),
+            stop_picture: RefCell::new(None),
+            taken: Cell::new(0),
+        }
     }
 }
 
@@ -173,7 +179,9 @@ impl Core {
             };
             this.render_page(PageArg::Ref(page), options).reaction().await
         });
-        let held = Snapshot { page, rect, image };
+        let number = self.snapshots.taken.get() + 1;
+        self.snapshots.taken.set(number);
+        let held = Snapshot { page, rect, image, number };
         *self.snapshots.held.borrow_mut() = Some(held.clone());
         self.set_snapshot_box(Some(SnapshotBox {
             from: Point { x: rect.x, y: rect.y },
