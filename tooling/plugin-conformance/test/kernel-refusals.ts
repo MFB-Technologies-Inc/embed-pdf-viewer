@@ -204,9 +204,12 @@ export const expectedRefusals: Readonly<Record<string, readonly string[]>> = {
   ],
   // `src/suites/kernel-documents.ts`.
   'reopen-after-a-ready-document': ['4:PluginError:instance-closed:a was closed'],
-  'reopen-after-a-loading-document': ['3:PluginError:operation-cancelled:operation cancelled'],
+  'reopen-after-a-loading-document': ['4:PluginError:operation-cancelled:operation cancelled'],
   'reopen-after-a-failed-document': ['2:PluginError:operation-failed:network down'],
   'reopen-after-an-awaited-close': ['1:PluginError:operation-failed:network down'],
+  'reopen-after-an-awaited-close-of-a-loading-document': [
+    '3:PluginError:operation-cancelled:operation cancelled',
+  ],
   'a-second-reopen-is-refused': ['4:PluginError:conflict:document already open: a'],
   'closing-the-one-that-waits': ['4:PluginError:operation-cancelled:operation cancelled'],
   'the-one-that-waits-leaves-its-id-to-the-next': [

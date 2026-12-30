@@ -2417,9 +2417,9 @@ const scriptCases: ScenarioCase[] = [
     snapshot: snap,
   },
   {
-    name: 'script-print-obeys-the-print-policy',
+    name: 'script-print-goes-to-the-adapter-for-every-origin',
     covers:
-      "A script's print() is gated by the print policy row for the dispatch origin: under the defaults a lifecycle script's print is blocked before the adapter, and a user script's still prints.",
+      "With no printer in the kernel, a script's print() goes to the adapter for a lifecycle script as for a user's: the print policy row holds on the printer's path only (#1324).",
     plugins: current.plugins(
       JS_OFF({ sandbox: { builds: [{ run: [out({ uiEffects: [{ type: 'print' }] })] }] } }),
     ),
