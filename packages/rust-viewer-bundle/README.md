@@ -25,6 +25,10 @@ console.log('Rust viewer from', buildInfo.commit);
 Give `#viewer` a height. `createViewer` takes every `EmbedPDF.init` option (`theme`, `disable`,
 `readOnly`, `documents`, `onReady`, ...).
 
+An `<embedpdf-viewer src="/report.pdf">` in the page's HTML works too, once the page imports the
+bundle. The import starts loading the kernel right away, so a page that shows no viewer still
+downloads it. If the kernel can't load, the console says why, and the next `createViewer` tries again.
+
 Assets resolve relative to the bundle (`new URL(..., import.meta.url)`), so Vite, webpack 5 and
 Rspack emit them into the app's build, and a plain `<script type="module">` works when `dist/` is
 served as a folder. If a bundler loses them, copy `dist/` to a static path and pass
@@ -43,6 +47,9 @@ pnpm --filter @mfb/embedpdf-rust-viewer pack:tarball   # -> packages/rust-viewer
 check (`packages/viewer/main/test/strict-csp.test.ts`) on the built bundle, in Chromium. The policy
 is the one the viewer publishes, unchanged: `script-src` needs `'wasm-unsafe-eval'` for the kernel's
 wasm as it does for PDFium's.
+
+`pnpm --filter @mfb/embedpdf-rust-viewer test:browser` opens the built bundle in Chromium, with an
+element in the HTML and with `createViewer`.
 
 `build:all` needs the devcontainer's toolchain (wasm-bindgen-cli 0.2.127, binaryen 133) and
 `.devcontainer/setup.sh` to have run. Bump `version` before each tarball you hand out, so installs

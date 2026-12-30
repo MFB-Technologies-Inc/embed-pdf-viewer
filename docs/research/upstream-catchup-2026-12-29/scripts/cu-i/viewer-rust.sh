@@ -24,10 +24,9 @@ if [[ ! -e $OUT/dist-rust/embedpdf.js ]]; then
   # <embedpdf-viewer src> already in the page mounts at once. Both are dynamic imports, so that no
   # chunk they share is this entry, which waits for them.
   cat > "$B/src/cu-i-kernel.ts" <<'TS'
-import { initWasm } from '@embedpdf/core-wasm/browser';
-import { installHosts } from './hosts';
+import { initKernel } from './index';
 
-export const ready = initWasm().then(installHosts);
+export const ready = initKernel();
 TS
   names=$(tr '\n' ' ' < "$V/dist/embedpdf.js" | grep -oE 'export ?\{[^}]*\}' | tail -1 | grep -oE '[A-Za-z_$][A-Za-z0-9_$]* ?[,}]' |
     tr -d ' ,}' | grep -v '^default$' | paste -sd,)

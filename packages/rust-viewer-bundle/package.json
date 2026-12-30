@@ -24,6 +24,7 @@
     "build": "rimraf dist && vite build",
     "build:all": "pnpm --filter @embedpdf/example-rust-kernel-eval bootstrap && pnpm --filter @embedpdf/default-signature-fonts build && pnpm --filter @embedpdf/core-wasm build:wasm && pnpm run build",
     "pack:tarball": "pnpm run build && node scripts/pack.mjs",
+    "test:browser": "node --test test/html-element.test.mjs",
     "test:csp": "node scripts/strict-csp.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

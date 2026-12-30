@@ -9,12 +9,17 @@
  *
  * The snippet door (`packages/viewer/main/src/doors/snippet.ts`) with
  * `@embedpdf/core` and `@embedpdf/plugin-*` redirected to the Rust kernel by
- * this package's Vite config. The kernel's wasm and its hosts are set up once,
- * before the first element mounts, as `examples/rust-kernel-eval` does.
+ * this package's Vite config.
+ *
+ * Loading the door defines `<embedpdf-viewer>`, and one that is already in the
+ * page's HTML mounts at once. So the kernel's wasm and its hosts come first,
+ * and the door after them, in an import of its own. Both start as this module
+ * loads, so an element in the HTML needs no code. The cost: a page that imports
+ * the bundle and shows no viewer has downloaded the kernel.
  */
 import { kernelCounts } from '@embedpdf/core-wasm';
 import { initWasm } from '@embedpdf/core-wasm/browser';
-import EmbedPDF, { type InitOptions } from '../../viewer/main/src/doors/snippet';
+import type { InitOptions } from '../../viewer/main/src/doors/snippet';
 import { installHosts } from './hosts';
 
 declare const __BUILD_INFO__: {
@@ -27,20 +32,43 @@ declare const __BUILD_INFO__: {
 /** The commit this bundle was built from. */
 export const buildInfo = __BUILD_INFO__;
 
-let ready: Promise<void> | undefined;
+/** `first`'s promise, shared until it rejects: the next call then tries again. */
+function once<T>(first: () => Promise<T>): () => Promise<T> {
+  let running: Promise<T> | undefined;
+  return () => {
+    running ??= first().catch((error: unknown) => {
+      running = undefined;
+      throw error;
+    });
+    return running;
+  };
+}
 
 /** Load the Rust kernel's wasm and install its hosts. Idempotent; `createViewer` calls it. */
-export function initKernel(): Promise<void> {
-  ready ??= initWasm().then(installHosts);
-  return ready;
-}
+export const initKernel: () => Promise<void> = once(() => initWasm().then(installHosts));
+
+/** The door, which defines the element: never before the kernel is there to build with. */
+const openDoor = once(async () => {
+  await initKernel();
+  return (await import('../../viewer/main/src/doors/snippet')).default;
+});
 
 /** `EmbedPDF.init` on the Rust kernel: create an <embedpdf-viewer>, configure it, append it to `target`. */
 export async function createViewer(options: InitOptions) {
-  await initKernel();
+  const EmbedPDF = await openDoor();
   // Page geometry through the Rust engine core linked into the PDFium payload;
   // the engine falls back to TypeScript on a payload built without it.
-  return EmbedPDF.init({ ...options, engine: options.engine ?? { rustRouting: { rustReads: true } } });
+  return EmbedPDF.init({
+    ...options,
+    engine: options.engine ?? { rustRouting: { rustReads: true } },
+  });
+}
+
+// For the elements in the page's HTML. On a server there are none.
+if (typeof customElements !== 'undefined') {
+  openDoor().catch((error: unknown) => {
+    console.error('[embedpdf] the Rust kernel failed to load, so no viewer can start:', error);
+  });
 }
 
 /** Live sizes of the kernel's tables, for chasing leaks from the console. */
@@ -52,4 +80,4 @@ export { kernelCounts };
  * core-signature.ts`: each returns a description the Rust signature plugin builds its own port
  * from.
  */
-export { combineTrust, trustedCertificates } from '../../viewer/main/src/doors/snippet';
+export { combineTrust, trustedCertificates } from '../../core-wasm/src/redirect/core-signature';
