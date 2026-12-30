@@ -120,8 +120,9 @@ export interface EngineBridge {
    *  [`hostBytes`] is what Rust actually calls; this is the same lookup,
    *  scoped to one bridge, for this bridge's own callers. */
   hostBytes(n: number): Uint8Array;
-  /** Keep a live value in the host table; answers its `n`. */
-  hold(value: unknown): number;
+  /** Keep a live value in the host table; answers its `n`. Releasing it releases `nested`, ids
+   *  held for it, too. */
+  hold(value: unknown, nested?: readonly number[]): number;
   /** Let go of host value `n`, and of every entry its encoding held for its
    *  own members (a rendered image's `$hostBytes` and `transform`): marked
    *  now, deleted on the next macrotask (see the release site for why). Throws for an id this bridge does not hold, and
@@ -178,6 +179,7 @@ const MARKS = [
   'byteLength',
   'bytes',
   'error',
+  'file',
   'fn',
   'function',
   'host',
@@ -678,10 +680,10 @@ export function createEngineBridge(engine: Engine): EngineBridge {
   /** A live value's host id to the ids its encoding held for its own
    *  members (a rendered image's `$hostBytes`, its `transform`), so
    *  releasing the value releases those too. */
-  const nestedHosts = new Map<number, number[]>();
+  const nestedHosts = new Map<number, readonly number[]>();
   let disposed = false;
 
-  const hold = (value: unknown): number => {
+  const hold = (value: unknown, nested?: readonly number[]): number => {
     const n = nextHostId++;
     // An in-flight engine call can settle after `dispose()`: the encode
     // that follows still calls `hold` for whatever live values the result
@@ -693,6 +695,7 @@ export function createEngineBridge(engine: Engine): EngineBridge {
     if (disposed) return n;
     allHosts.set(n, value);
     ownHosts.add(n);
+    if (nested) nestedHosts.set(n, nested);
     return n;
   };
   const host = (n: number): unknown => {

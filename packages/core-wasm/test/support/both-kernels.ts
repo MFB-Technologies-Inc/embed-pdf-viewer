@@ -77,12 +77,16 @@ const BASE: readonly PluginName[] = [
   'signature',
 ];
 
+/** What `createKernel` takes beside the engine and the plugins. */
+export type KernelOptions = Omit<Parameters<typeof createUpstreamKernel>[0], 'engine' | 'plugins'>;
+
 /** A started kernel with interaction, annotation, form, history, metadata and signature, and
  *  with the plugins in `more`. */
 export async function bootKernel(
   which: Which,
   engine: Engine,
   more: readonly PluginName[] = [],
+  options: KernelOptions = {},
 ): Promise<Kernel> {
   if (which === 'rust') {
     rust.setWasmKernel(WasmKernel);
@@ -91,7 +95,7 @@ export async function bootKernel(
   }
   const create = which === 'rust' ? rust.createKernel : createUpstreamKernel;
   const plugins = [...BASE, ...more].map((name) => PLUGINS[name][which]() as unknown as Plugin);
-  const kernel = create({ engine, plugins });
+  const kernel = create({ engine, plugins, ...options });
   await kernel.start();
   return kernel;
 }

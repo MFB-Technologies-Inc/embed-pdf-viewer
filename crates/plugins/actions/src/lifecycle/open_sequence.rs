@@ -25,6 +25,7 @@ use crate::dispatch::fold::fold_steps;
 use crate::host_contract::PageStateReport;
 use crate::lifecycle::opening::opening_context;
 use crate::services::policy::Rule;
+use crate::services::ui::Installed;
 use crate::services::{Diagnose, DiagnosticPlace, get, str_of, truthy};
 
 /// What a document names to open on.
@@ -235,6 +236,18 @@ impl ActionsCapability {
     /// Installing an adapter also starts the document's opening actions.
     pub fn set_ui_adapter(&self, adapter: Option<Rc<ActionUiAdapter>>) -> Disposer {
         let Some(adapter) = adapter else { return self.0.ui.turn_off() };
+        self.install_ui(Installed::Fixed(adapter))
+    }
+
+    /// [`set_ui_adapter`](Self::set_ui_adapter) for an adapter whose handlers
+    /// come and go while it is installed: `read` answers the ones it has now,
+    /// at each call. The TypeScript reads every adapter so, as its members may
+    /// be getters.
+    pub fn follow_ui_adapter(&self, read: Rc<dyn Fn() -> ActionUiAdapter>) -> Disposer {
+        self.install_ui(Installed::Following(read))
+    }
+
+    fn install_ui(&self, adapter: Installed) -> Disposer {
         let remove = self.0.ui.install(adapter);
         self.note_someone();
         remove

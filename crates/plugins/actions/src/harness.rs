@@ -316,8 +316,12 @@ fn ui_adapter(spec: &Value, h: &Harness) -> Option<Rc<ActionUiAdapter>> {
     if spec.is_null() {
         return None;
     }
-    let member = |key: &str| spec.get(key).map(|s| h.callback(s));
-    Some(Rc::new(ActionUiAdapter {
+    Some(Rc::new(adapter_of(|key| spec.get(key).map(|s| h.callback(s)))))
+}
+
+/// The adapter whose handler of each name is what `member` answers for it.
+fn adapter_of(member: impl Fn(&str) -> Option<Callback>) -> ActionUiAdapter {
+    ActionUiAdapter {
         open_uri: member("openUri").map(|callback| {
             Rc::new(move |uri: &str, options: &UriOptions| {
                 ignored(callback.call(vec![json!(uri), to_json(options)]))
@@ -338,7 +342,19 @@ fn ui_adapter(spec: &Value, h: &Harness) -> Option<Rc<ActionUiAdapter>> {
                 ignored(callback.call(vec![json!(page), to_json(ctx)]))
             }) as Rc<dyn Fn(f64, &ActionUiContext) -> Result<(), Error>>
         }),
-    }))
+    }
+}
+
+/// An adapter a live host gives as one function, which answers the handlers
+/// it has now, each as `{"$fn"}`.
+fn followed_adapter(reader: Callback, h: &Harness) -> Rc<dyn Fn() -> ActionUiAdapter> {
+    let h = h.clone();
+    Rc::new(move || match reader.call(Vec::new()) {
+        Answer::Returns(now) => {
+            adapter_of(|key| now.get(key).filter(|s| s.get("$fn").is_some()).map(|s| h.callback(s)))
+        }
+        _ => ActionUiAdapter::default(),
+    })
 }
 
 fn executor(callback: Callback) -> ActionExecutor {
@@ -514,7 +530,13 @@ fn call_actions(
         }
         "canDispatch" => Outcome::Returned(json!(cap.can_dispatch(&decoded(args, 0)?))),
         "setUiAdapter" => {
-            disposer_ref(h, cap.set_ui_adapter(ui_adapter(arg(args, 0).unwrap_or(&Value::Null), h)))
+            let adapter = arg(args, 0).unwrap_or(&Value::Null);
+            let remove = if adapter.get("$fn").is_some() {
+                cap.follow_ui_adapter(followed_adapter(h.callback(adapter), h))
+            } else {
+                cap.set_ui_adapter(ui_adapter(adapter, h))
+            };
+            disposer_ref(h, remove)
         }
         "runDocumentVerb" => {
             let verb: DocumentVerb = decoded(args, 0)?;

@@ -1717,7 +1717,7 @@ impl Inner {
             let layers = this.print_layers_of(&session.id(), &options);
             let name = session.name.borrow().clone().unwrap_or_else(|| "document".into());
             let job = PrintJob { handle, pages, layers, name, options };
-            job.progress(0);
+            job.progress(0)?;
             let staged = match quality {
                 PrintQuality::Images { dpi } => stage_pictures(&job, &printer, dpi).await?,
                 PrintQuality::Pdf => match stage_pdf_copy(&job, &printer).await {
@@ -3348,10 +3348,9 @@ struct PrintJob {
 }
 
 impl PrintJob {
-    fn progress(&self, pages_rendered: usize) {
-        if let Some(on_progress) = &self.options.on_progress {
-            on_progress(PrintProgress { pages_rendered, page_count: self.pages.len() });
-        }
+    fn progress(&self, pages_rendered: usize) -> Result<(), Error> {
+        let Some(on_progress) = &self.options.on_progress else { return Ok(()) };
+        on_progress(PrintProgress { pages_rendered, page_count: self.pages.len() })
     }
 
     fn stage_options(&self) -> StageOptions {
@@ -3395,19 +3394,21 @@ async fn stage_pdf_copy(
     )
     .await?;
     let staged = printer.stage_pdf(pdf, job.stage_options()).await?;
-    job.progress(job.pages.len());
+    job.progress(job.pages.len())?;
     Ok(staged)
 }
 
 /// `stagePictures`: a picture of each page, drawn by the print rules at
 /// `dpi`. The TypeScript awaits the image's `blob()` as one more turn; the
-/// engine here answers the PNG itself.
+/// engine here answers the PNG itself. A picture the host holds is the
+/// printer's from `stage()` on, which hands it back; one that no printer gets,
+/// as a later page failed or the print was cancelled, goes back here.
 async fn stage_pictures(
     job: &PrintJob,
     printer: &Rc<dyn HostPrinter>,
     dpi: crate::print::PrintDpi,
 ) -> Result<Rc<dyn StagedPrint>, Error> {
-    let mut sheets = Vec::with_capacity(job.pages.len());
+    let mut sheets = UnstagedSheets(Vec::with_capacity(job.pages.len()));
     for page in &job.pages {
         let pon = PageRef::from_json(&page_ref_of(page)).map(|r| r.page_object_number);
         let options = job.with_layers(serde_json::json!({
@@ -3415,21 +3416,33 @@ async fn stage_pictures(
             "viewport": { "kind": "dpi", "dpi": dpi },
             "format": "png",
         }));
+        // One that arrives when the print is over goes back as well.
+        let drawn = MadeFiles::default();
         let image = crate::cancellable::cancellable(
             "documents",
             job.options.signal.clone(),
-            job.handle.call("page.render.image", pon, vec![options]),
+            drawn.making(job.handle.call("page.render.image", pon, vec![options])),
         )
-        .await?;
+        .await
+        .inspect_err(|_| drawn.give_back())?;
         let size = |axis: &str| page.get("size").and_then(|s| s.get(axis)).and_then(Value::as_f64);
-        sheets.push(PrintSheet {
+        sheets.0.push(PrintSheet {
             image,
             width_pt: size("width").unwrap_or(0.0),
             height_pt: size("height").unwrap_or(0.0),
         });
-        job.progress(sheets.len());
+        job.progress(sheets.0.len())?;
     }
-    printer.stage(sheets, job.stage_options()).await
+    printer.stage(std::mem::take(&mut sheets.0), job.stage_options()).await
+}
+
+/// Pictures drawn for a printer that does not have them yet.
+struct UnstagedSheets(Vec<PrintSheet>);
+
+impl Drop for UnstagedSheets {
+    fn drop(&mut self) {
+        self.0.iter().for_each(|sheet| crate::bytes::release_host(&sheet.image));
+    }
 }
 
 /// `restage(as, signal)`: stage the print again, as `quality`, in place of

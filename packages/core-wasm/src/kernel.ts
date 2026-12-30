@@ -22,6 +22,8 @@ import type {
   GlobalState,
   HostClock,
   HostFetch,
+  HostPlatform,
+  HostPrinter,
   Kernel,
   KernelStatus,
   PluginScope,
@@ -30,11 +32,13 @@ import type {
   Unsubscribe,
 } from '@embedpdf/core';
 import { PluginError, toPluginError } from '@embedpdf/core';
+import { AppFunctionPins } from './app-functions';
 import { createEngineBridge, type EngineBridge } from './engine-bridge';
 import { plainChangedKeys } from './literal-keys';
 import { hostsNextFrame, isRustPlugin, type RustPluginDef } from './plugins';
 import { rusty, toError, Wire, type RustKernelClass } from './proxy';
 import { carriedSettings } from './rehydrate';
+import { withStampFonts } from './stamp-fonts';
 import { appSync } from './sync';
 
 /** One frame at 60 Hz: the most often store listeners hear of changes. */
@@ -82,6 +86,7 @@ const liveKernels = new Set<Kernel>();
 /** Live entries in every table this session's memory tasks are chasing, for
  *  `kernel` (built by [`createKernel`]; defaults to the sole live kernel,
  *  throwing if there is none or more than one): the harness's
+ *  `appFunctions` (the app's functions the settings hold),
  *  `refs`/`promises`/`heldFns` (the `$fn` ids some Rust callback still
  *  holds), `described` capabilities, `aborts`, `tokens` (the token names
  *  the harness knows), the engine bridge's
@@ -148,16 +153,21 @@ function withReleaseImage(config: unknown, bridge: EngineBridge): unknown {
 
 /** What the Rust kernel calls to download a URL source
  *  (`crates/epdf-web/src/fetch.rs`): one `fetch(url, { signal })` with the
- *  host's `fetch`, else the global one read at the call, as the TypeScript
+ *  app's `fetch` when the kernel names its pin (`appFetch`), else the host's, else the global one read at the call, as the TypeScript
  *  kernel's `fetchUrlSource` does. It answers the response's `ok` and
  *  `status`, the file on demand, and an `abort` the kernel calls when the
  *  tab closes. The file stays here: the kernel gets it as the bridge's
  *  `$host` (which `engine.open` decodes and the kernel releases), plus its
  *  first bytes for the PDF header check. */
-export function urlFetch(bridge: EngineBridge, hostFetch: HostFetch | undefined) {
-  return (url: string) => {
+export function urlFetch(
+  bridge: EngineBridge,
+  hostFetch: HostFetch | undefined,
+  appFetch?: (pin: string) => HostFetch | undefined,
+) {
+  return (url: string, pin?: string) => {
     const controller = new AbortController();
-    const fetchFile = hostFetch ?? (globalThis as { fetch?: HostFetch }).fetch;
+    const given = pin === undefined ? undefined : appFetch?.(pin);
+    const fetchFile = given ?? hostFetch ?? (globalThis as { fetch?: HostFetch }).fetch;
     const answer = Promise.resolve().then(() => {
       if (!fetchFile) return undefined;
       // Called as a plain function: the browser's own `fetch` refuses any other `this`.
@@ -190,8 +200,12 @@ export function createKernel(opts: {
    *  animate on (else the hosts' `scheduler`, `setHosts`): the Rust kernel
    *  keeps its own timers. */
   clock?: HostClock;
-  /** Kept for the signature: the Rust kernel prints nothing. */
-  printer?: unknown;
+  /** The page's way out of the viewer, such as `browserPlatform()` of `@embedpdf/web`: which
+   *  addresses open, and how one opens, a file is saved, one is picked and a message shows. */
+  platform?: HostPlatform;
+  /** Where prints go, such as `browserPrinter()` of `@embedpdf/web`. Without one, and without a
+   *  `printer` among the settings, nothing prints. */
+  printer?: HostPrinter;
   /** How a `{ kind: 'url' }` source downloads: `fetch`'s own shape, called
    *  with the URL and the document's cancel `signal`. Default: the global
    *  `fetch`. The Rust kernel downloads under the loading tab through it
@@ -214,6 +228,9 @@ export function createKernel(opts: {
 
   const bridge = createEngineBridge(engine as never);
   const wire = new Wire(bridge);
+  const pins = new AppFunctionPins(bridge, wire);
+  const stampFonts = rustPlugins.find((p) => p.stampFonts)?.stampFonts;
+  if (stampFonts) wire.stampFonts = withStampFonts(engine, stampFonts);
   const configOf = (p: RustPluginDef): unknown => {
     if (p.$rust === 'render') return withReleaseImage(p.config, bridge);
     return p.$rust === 'i18n' ? wire.i18nSettings(p.config) : p.config;
@@ -224,7 +241,8 @@ export function createKernel(opts: {
     try {
       // Read once: a getter may answer only once, and the rights are in it.
       const given = carriedSettings(opts.settings);
-      const settings = given === undefined ? undefined : JSON.stringify(wire.encode(given));
+      const settings =
+        given === undefined ? undefined : JSON.stringify(wire.encode(pins.crossing(given)));
       const clock = opts.clock;
       const nextFrame = clock?.nextFrame
         ? (run: (timeMs: number) => void) => clock.nextFrame!(run)
@@ -236,7 +254,8 @@ export function createKernel(opts: {
         wire.releaseJs,
         settings,
         nextFrame,
-        urlFetch(bridge, opts.fetch),
+        urlFetch(bridge, opts.fetch, (pin) => pins.fetchOf(pin)),
+        pins.host(opts.platform, opts.printer),
       );
     } catch (error) {
       throw toError(error);
@@ -298,7 +317,7 @@ export function createKernel(opts: {
       token === 'i18n'
         ? wire.decodeI18nSettings(settings)
         : token === undefined
-          ? appSync(wire.decode(settings))
+          ? pins.own(appSync(wire.decode(settings)))
           : wire.decode(settings);
     return {
       getSettings: () => {
@@ -317,7 +336,7 @@ export function createKernel(opts: {
           token === 'i18n'
             ? wire.i18nSettings(changes)
             : token === undefined
-              ? carriedSettings(changes)
+              ? pins.crossing(carriedSettings(changes))
               : changes,
         );
         rusty(() => wire.rust.update_settings(token, JSON.stringify(encoded ?? {})));

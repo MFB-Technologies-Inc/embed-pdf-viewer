@@ -38,6 +38,9 @@
 //! document closes, its capabilities leave the memo and their refs are
 //! unpinned, so they release like any other; the texts they described to
 //! wait in [`WasmKernel::take_evicted`] for the shim to drop its proxies.
+//! A workspace capability's view of a document belongs to no document's
+//! life: the shim holds its proxy weakly and hands the text back with
+//! [`WasmKernel::release_capability`] once nobody has it.
 //!
 //! Every export's body runs as a [`runtime::entry`], so the kernel's queue
 //! drains and its timers stay armed once the outermost one returns.
@@ -57,6 +60,8 @@ use std::rc::Rc;
 use std::sync::Once;
 
 use epdf_kernel::fetch::HostFetch;
+use epdf_kernel::platform::HostPlatform;
+use epdf_kernel::print::HostPrinter;
 use epdf_kernel::settings::{Settings, SettingsChanged};
 use epdf_kernel::types::PluginScope;
 use epdf_kernel::{
@@ -71,6 +76,7 @@ use crate::adapters::adapters;
 use crate::clock::PageClock;
 use crate::engine::{EngineBridge, JsEngine, on_sync_failure};
 use crate::fetch::JsFetch;
+use crate::platform::{JsFunctions, JsPlatform, JsPrinter, pin_at};
 use crate::runtime::{self, entry, js_to_error, js_to_value, value_to_js};
 use crate::sync::{JsConnections, document_connection};
 use epdf_kernel::sync_connection::ViewerSync;
@@ -234,6 +240,17 @@ fn thenable(value: &JsValue) -> Option<js_sys::Promise> {
     then.is_function().then(|| js_sys::Promise::resolve(value))
 }
 
+/// The viewer's `settings` with the app's own connection and functions as
+/// they crossed in, or `None` when they hold none.
+fn app_settings(
+    connections: &JsConnections,
+    functions: &JsFunctions,
+    settings: &Value,
+) -> Option<Value> {
+    let connected = connections.app_setting(settings);
+    functions.app_settings(connected.as_ref().unwrap_or(settings)).or(connected)
+}
+
 /// A capability's description, with the capability that owns the address
 /// it is keyed by.
 struct Described {
@@ -257,21 +274,25 @@ struct Memo {
 }
 
 impl Memo {
-    /// Drop every description of a capability of document `doc`, and unpin
-    /// its refs.
-    fn evict(&self, doc: &str) {
-        let gone: Vec<Described> = {
+    /// Take the descriptions `gone` names out, and unpin their refs.
+    fn take(&self, gone: impl Fn(&Described) -> bool) -> Vec<Described> {
+        let taken: Vec<Described> = {
             let mut described = self.described.borrow_mut();
-            let keys: Vec<*const ()> = described
-                .iter()
-                .filter(|(_, entry)| entry.doc.as_deref() == Some(doc))
-                .map(|(key, _)| *key)
-                .collect();
+            let keys: Vec<*const ()> =
+                described.iter().filter(|(_, entry)| gone(entry)).map(|(key, _)| *key).collect();
             keys.iter().filter_map(|key| described.remove(key)).collect()
         };
-        for entry in &gone {
+        for entry in &taken {
             entry.refs.iter().for_each(|id| self.harness.unpin_ref(*id));
         }
+        taken
+    }
+
+    /// Drop every description of a capability of document `doc`. The kernel
+    /// opens another document under the id only once this one's `closed`
+    /// event is over, so none of them is that one's.
+    fn evict(&self, doc: &str) {
+        let gone = self.take(|entry| entry.doc.as_deref() == Some(doc));
         self.evicted.borrow_mut().extend(gone.into_iter().map(|entry| entry.text));
     }
 }
@@ -318,6 +339,12 @@ pub struct WasmKernel {
     /// The connection the app registered with the kernel, which a reset
     /// brings back.
     registered_sync: Option<ViewerSync>,
+    /// The app's functions JavaScript gave, by pin (`crate::platform`).
+    functions: Rc<JsFunctions>,
+    /// The ones it registered with the kernel, by setting.
+    registered_functions: HashMap<&'static str, Value>,
+    /// What downloads a URL, for a `fetch` the app gives later.
+    fetch_url: Option<js_sys::Function>,
 }
 
 #[wasm_bindgen]
@@ -331,8 +358,11 @@ impl WasmKernel {
     /// `next_frame` is `createKernel`'s `clock.nextFrame`, the frames
     /// plugins animate on (`PageClock`); without it they skip animation.
     /// `fetch_url` downloads a `{ kind: 'url' }` source ([`JsFetch`]);
-    /// without it, a URL source fails `unsupported`.
+    /// without it, a URL source fails `unsupported`. `host_json` is what the
+    /// page gives beside them, each a pin (`crate::platform`): `{"platform":
+    /// {"$fn"}, "printer": {"$fn"}}`, either left out where it has none.
     #[wasm_bindgen(constructor)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         plugins_json: &str,
         engine: JsValue,
@@ -341,6 +371,7 @@ impl WasmKernel {
         settings_json: Option<String>,
         next_frame: Option<js_sys::Function>,
         fetch_url: Option<js_sys::Function>,
+        host_json: Option<String>,
     ) -> Result<WasmKernel, JsValue> {
         report_panics();
         // Before anything can schedule a timer.
@@ -354,11 +385,13 @@ impl WasmKernel {
                 settings_json.as_deref(),
                 next_frame,
                 fetch_url,
+                host_json.as_deref(),
             )
             .map_err(|e| thrown(&e))
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build(
         plugins_json: &str,
         engine: JsValue,
@@ -367,6 +400,7 @@ impl WasmKernel {
         settings_json: Option<&str>,
         next_frame: Option<js_sys::Function>,
         fetch_url: Option<js_sys::Function>,
+        host_json: Option<&str>,
     ) -> Result<WasmKernel, Error> {
         let adapters = adapters();
         let mut tokens: HashMap<String, AnyToken> = HashMap::new();
@@ -405,21 +439,37 @@ impl WasmKernel {
             plugins.push(adapter.build(factory, &config, &harness)?);
         }
 
+        let host = host_json
+            .map(serde_json::from_str::<Value>)
+            .transpose()
+            .map_err(|e| Error::named("TypeError", format!("malformed host: {e}")))?
+            .unwrap_or_default();
+        let mut registered = settings_json
+            .map(serde_json::from_str::<Value>)
+            .transpose()
+            .map_err(|e| Error::named("TypeError", format!("malformed viewer settings: {e}")))?;
+        let functions = Rc::new(JsFunctions::default());
+        let app_functions = registered
+            .as_mut()
+            .map(|settings| functions.registered(settings, &harness, fetch_url.as_ref()))
+            .unwrap_or_default();
+
         let options = KernelOptions {
             report: Some(Rc::new(|error: &Error| {
                 console_error("[kernel]", &runtime::error_to_js(error))
             })),
             on_dispatch: None,
             release_closed_sessions: true,
-            printer: None,
-            fetch: fetch_url.map(|f| Rc::new(JsFetch(f)) as Rc<dyn HostFetch>),
-            ..KernelOptions::default()
+            printer: pin_at(&host, "printer", &harness)
+                .map(|pin| Rc::new(JsPrinter::new(pin, &harness)) as Rc<dyn HostPrinter>),
+            fetch: fetch_url
+                .clone()
+                .map(|fetch| Rc::new(JsFetch::of_host(fetch)) as Rc<dyn HostFetch>),
+            platform: pin_at(&host, "platform", &harness)
+                .map(|pin| Rc::new(JsPlatform(pin)) as Rc<dyn HostPlatform>),
+            app_functions,
         };
         let bridge: EngineBridge = engine.unchecked_into();
-        let registered = settings_json
-            .map(serde_json::from_str::<Value>)
-            .transpose()
-            .map_err(|e| Error::named("TypeError", format!("malformed viewer settings: {e}")))?;
         // A document's own connection in its open options, read by the
         // documents adapter (`Harness::open_options`).
         let reader_bridge = bridge.clone();
@@ -442,6 +492,7 @@ impl WasmKernel {
         if let Some(sync) = &registered_sync {
             connections.note(sync, &kernel.sync_setting(sync));
         }
+        let registered_functions = functions.note_registered(&kernel);
         // The capability `kernel.capability(DocumentsToken)` answers, so the
         // two describe as one proxy with one set of pinned refs.
         let documents = kernel.capability_any(DOCUMENTS.any(), None)?;
@@ -481,6 +532,9 @@ impl WasmKernel {
             connections,
             settings_depth: Cell::new(0),
             registered_sync,
+            functions,
+            registered_functions,
+            fetch_url,
         })
     }
 
@@ -503,6 +557,15 @@ impl WasmKernel {
             let texts = std::mem::take(&mut *self.memo.evicted.borrow_mut());
             Value::from(texts).to_string()
         })
+    }
+
+    /// Forget the capability described as `text`, whose refs are then no
+    /// longer pinned: nobody in JavaScript holds the object made from it any
+    /// more. For a workspace capability's view of a document, which no
+    /// document's close evicts: there is one for each id somebody asked for,
+    /// open or not. Asked for again, it is described anew.
+    pub fn release_capability(&self, text: &str) {
+        entry(|| drop(self.memo.take(|entry| entry.text == text)))
     }
 
     /// `kernel.capability(token, documentId?)`, described. Throws the
@@ -558,7 +621,7 @@ impl WasmKernel {
             Ok(match token_name {
                 None => {
                     let settings = self.kernel.get_settings();
-                    let app = self.connections.app_setting(&settings);
+                    let app = app_settings(&self.connections, &self.functions, &settings);
                     app.as_ref().unwrap_or(&settings).to_string()
                 }
                 Some(name) => {
@@ -605,6 +668,9 @@ impl WasmKernel {
                         self.connections.note(&connection, &handle);
                         changes["sync"] = handle;
                     }
+                    // So are the app's own functions.
+                    let fetch_url = self.fetch_url.as_ref();
+                    self.functions.enter(&mut changes, &self.kernel, &self.harness, fetch_url);
                     self.settings_write(|| self.kernel.update_settings(&changes));
                 }
                 Some(name) => {
@@ -652,10 +718,11 @@ impl WasmKernel {
             };
             let harness = self.harness.clone();
             let connections = self.connections.clone();
+            let functions = self.functions.clone();
             let off = source.on(move |event: &SettingsChanged| {
                 let view = match token_name.as_deref() {
                     Some(name) => harness.settings_view(name, &event.settings),
-                    None => connections.app_setting(&event.settings),
+                    None => app_settings(&connections, &functions, &event.settings),
                 };
                 let text = json!({
                     "settings": view.as_ref().unwrap_or(&event.settings),
@@ -961,6 +1028,7 @@ impl WasmKernel {
             counts["aborts"] = json!(self.aborts.borrow().len());
             counts["subscriptions"] = json!(self.subscriptions.borrow().len());
             counts["syncConnections"] = json!(self.connections.count());
+            counts["appFunctions"] = json!(self.functions.count());
             counts["tokens"] = json!(self.harness.token_count());
             counts.to_string()
         })
@@ -994,8 +1062,8 @@ impl WasmKernel {
     }
 
     /// Run a viewer settings write, then, once the outermost one is done,
-    /// let go of the connections neither the viewer's settings nor the
-    /// registered ones name.
+    /// let go of the connections and functions neither the viewer's settings
+    /// nor the registered ones name.
     fn settings_write(&self, write: impl FnOnce()) {
         self.settings_depth.set(self.settings_depth.get() + 1);
         write();
@@ -1004,6 +1072,7 @@ impl WasmKernel {
         if depth == 0 {
             let keep = [self.kernel.viewer_sync(), self.registered_sync.clone()];
             self.connections.keep_only(&keep);
+            self.functions.keep_only(&self.kernel.get_settings(), &self.registered_functions);
         }
     }
 

@@ -8,5 +8,6 @@ pub mod clock;
 pub mod engine;
 pub mod exports;
 pub mod fetch;
+pub mod platform;
 pub mod runtime;
 pub mod sync;

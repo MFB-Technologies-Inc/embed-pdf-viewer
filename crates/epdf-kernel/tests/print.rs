@@ -104,7 +104,13 @@ impl DocumentHandle for Doc {
                     pon.unwrap(),
                     args[0]
                 ));
-                Promise::resolved(json!({ "png": pon }))
+                // One document's pictures stay with the host.
+                let held = self.id == "hosted";
+                Promise::resolved(if held {
+                    json!({ "$host": pon })
+                } else {
+                    json!({ "png": pon })
+                })
             }
             "pages.extract" => {
                 self.log.borrow_mut().push(format!("{}:extract {} {}", self.id, args[0], args[1]));
@@ -445,7 +451,10 @@ fn a_print_stages_pictures_and_prints_inside_every_around_print_wrap() {
     let options = PrintOptions {
         pages: Some(vec![PageRef::new(7), PageRef::new(3)]),
         include_annotations: Some(false),
-        on_progress: Some(Rc::new(move |p| seen.borrow_mut().push(p))),
+        on_progress: Some(Rc::new(move |p| {
+            seen.borrow_mut().push(p);
+            Ok(())
+        })),
         signal: None,
     };
     let prepared = run(rig.kernel.documents().prepare_print(None, options)).unwrap();
@@ -621,6 +630,41 @@ fn a_print_cancelled_before_the_dialog_rejects_operation_cancelled() {
     );
     assert_eq!(error.member("cause"), Some(&json!("stop")));
     assert!(take(&rig.log).is_empty());
+}
+
+/// A picture the host holds is the printer's to hand back once it got it; one that no printer gets
+/// goes back at once.
+#[test]
+fn pictures_no_printer_gets_go_back_to_the_host() {
+    let log: Log = Rc::default();
+    let rig = rig(&log, Some(printer(&log)), vec![]);
+    let released: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let back = released.clone();
+    epdf_kernel::bytes::set_host_releaser(Some(Rc::new(move |value: &Value| {
+        back.borrow_mut().push(value.clone());
+    })));
+    open(&rig.kernel, "hosted");
+    let signal = AbortSignal::new();
+    let cancel = signal.clone();
+    let stopped = PrintOptions {
+        signal: Some(signal),
+        on_progress: Some(Rc::new(move |progress: PrintProgress| {
+            if progress.pages_rendered == 1 {
+                cancel.abort_value(Error::abort(Some(json!("stop"))), json!("stop"));
+            }
+            Ok(())
+        })),
+        ..Default::default()
+    };
+    let error = run(rig.kernel.documents().prepare_print(None, stopped)).unwrap_err();
+    assert_eq!(code(&error), "operation-cancelled", "{error:?}");
+    // The second page's picture arrives when the print is over.
+    assert_eq!(released.take(), [json!({ "$host": 3 }), json!({ "$host": 7 })]);
+
+    run(rig.kernel.documents().prepare_print(None, PrintOptions::default())).unwrap();
+    assert!(take(&rig.log).iter().any(|line| line.starts_with("stage sheets")));
+    assert_eq!(released.take(), Vec::<Value>::new());
+    epdf_kernel::bytes::set_host_releaser(None);
 }
 
 #[test]
