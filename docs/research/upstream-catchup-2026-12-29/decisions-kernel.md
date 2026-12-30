@@ -128,9 +128,16 @@ it frees a picture's (`crates/epdf-viewer-host/src/host_table.rs`).
 `document:download` saves through the kernel now, so a native viewer needs a `HostPlatform`. `NativePlatform` in
 `crates/epdf-viewer-host/src/commands.rs` is one: its `save_file` calls the app's
 `StandardCommandsPlatform.save_file`, and its other four methods answer `None`, which is what the kernel did
-without a platform. That app function returns nothing, so every native save counts as `saved`. This includes the
-one with no commands platform set, which saves nothing and still clears the unsaved mark. The command did both
-before. CU-H can refuse it instead once its platform says whether it saves files.
+without a platform.
+
+With no commands platform set, `save_file` answers `None` too. The kernel then refuses the save as `unsupported`
+before it makes the file, and the unsaved mark stays, as upstream. Until now `document:download` reported
+`executed` there, saved nothing and cleared the mark. The command still shows as enabled, because upstream's
+`enabled` asks only `canDownload()`. A file whose bytes the host no longer holds fails with `operation-failed`.
+
+The costs: an app that runs the command without a platform now gets an error, and the three wrappers' docs say
+so. The app's `save_file` returns nothing, so a file it got counts as saved even when the app failed to store it.
+That is CU-H's to change. `snapshot:save` without a platform still saves nothing and says it ran, until CU-P4.
 
 ### CU-K4-D4: `run_document_verb` still hangs around a save
 
