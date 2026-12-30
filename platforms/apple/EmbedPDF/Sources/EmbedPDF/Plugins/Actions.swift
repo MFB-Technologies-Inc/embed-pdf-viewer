@@ -63,7 +63,13 @@ public typealias ActionsJavaScriptConfig = EmbedPDFBindings.ActionsJavaScriptCon
 public typealias ActionsScriptBudget = EmbedPDFBindings.ActionsScriptBudget
 /// The rules, one ``ActionPolicyRow`` per kind of action: go to a page,
 /// viewer actions (`named`), show or hide a field, reset a form,
-/// JavaScript, open a website (`uri`), print, and submit a form.
+/// JavaScript, open a website (`uri`), print, submit a form, and show a
+/// script's message (`alert`).
+///
+/// > Note: Handlers of yours aren't always bound by a row. An
+/// > ``ActionUiHandler`` gets every alert and page change a script asks for, and
+/// > every print. The `alert` row decides for the ``ViewerAlertPresenter``, and
+/// > the `goto` row for the stage.
 public typealias ActionPolicy = EmbedPDFBindings.ActionPolicy
 /// One kind of action's rule for each way it can start: a click by the
 /// user, the pointer moving over something (`hover`), or the document
@@ -75,16 +81,21 @@ public typealias ActionPolicyPatch = EmbedPDFBindings.ActionPolicyPatch
 /// The origins one ``ActionPolicyPatch`` row changes; a `nil` origin keeps
 /// its rule.
 public typealias PartialActionPolicyRow = EmbedPDFBindings.PartialActionPolicyRow
-/// What the policy does with an action: run it (`.allow`), hand it to your
-/// UI handler or submit handler, which decides (`.adapter`), don't run it
-/// and report it in the events (`.report`), or don't run it (`.block`).
+/// What the policy does with an action: run it (`.allow`, and `.adapter`,
+/// which does the same), don't run it and report it in the events (`.report`),
+/// or don't run it (`.block`). An address, a print and a submit run by going to
+/// your app.
 public typealias ActionPolicyDecision = EmbedPDFBindings.ActionPolicyDecision
 /// A change to the trigger gates: only the families you name change.
 public typealias TriggerGates = EmbedPDFBindings.TriggerGates
 /// When a document's opening actions run: `.auto` waits for the first
-/// sign of a person, a UI handler installed or a first user dispatch;
+/// sign that someone is looking, which is the stage showing a page, a UI
+/// handler installed or a first user dispatch, whichever comes first;
 /// `.headless` runs them as the document opens, for an app without a
 /// stage; `.off` never runs them.
+///
+/// The page your app or the user chose by then stays, and so does a place you
+/// restored: the opening's own page change does nothing then.
 public typealias OpenSequence = EmbedPDFBindings.OpenSequence
 /// An action tree as the engine read it from the PDF: `{root, incomplete,
 /// warnings}` as JSON. It's passed back exactly as read, never reshaped.
@@ -189,7 +200,7 @@ public typealias OpenSequenceCompleted = EmbedPDFBindings.OpenSequenceCompleted
 public typealias ScriptDiagnostic = EmbedPDFBindings.ScriptDiagnostic
 /// Why a ``ScriptDiagnostic`` was reported: a network call blocked, an
 /// unsupported API, a field value refused, a script error, or a UI effect
-/// suppressed, such as an alert with no handler for it.
+/// suppressed, such as a page change after the user chose a page.
 public typealias ScriptDiagnosticCode = EmbedPDFBindings.ScriptDiagnosticCode
 /// A script that failed: the kind of failure, its message, and its stack
 /// when the engine gave one.
@@ -219,19 +230,34 @@ public typealias ActionExecutor = EmbedPDFBindings.ActionExecutor
 public typealias ActionExecutorCompletion = EmbedPDFBindings.ActionExecutorCompletion
 /// The UI a document's actions reach: opening a website or an email
 /// address, printing, a script's alert, and a script's page change.
-/// Install one with `ActionsCapability.setUIHandler(_:support:)`.
+/// Install one with `ActionsCapability.setUIHandler(_:support:)`. For
+/// addresses and alerts alone you don't need one: a ``ViewerURIOpener`` and a
+/// ``ViewerAlertPresenter`` serve every document of the viewer.
+///
+/// `print` gets each print a script asks for, whatever the policy's `print` row
+/// says, also one nobody asked for. A person asked for it when `context.origin`
+/// and `context.phase` are both `.user`. No context means the document's own
+/// Print action, which the `print` row already let through: print it. An
+/// `alert` too has a person behind it only when both are `.user`.
 ///
 /// Each member is called on the viewer's kernel thread and must return at
 /// once: arrange the UI on the main actor and return. A throw goes into the
 /// dispatch that asked, as that action's failure.
 ///
-/// > Important: `openUri` gets a URI that passed the scheme allowlist
-/// > (http, https, mailto, tel), but the document supplied it. Treat it as
+/// > Important: `openUri` gets a whole address that passed the scheme
+/// > allowlist (http, https, mailto, tel), `https://www.example.com` where the
+/// > PDF says `www.example.com`. But the document supplied it. Treat it as
 /// > untrusted.
 public typealias ActionUiHandler = EmbedPDFBindings.ActionUiHandler
-/// Which optional members your ``ActionUiHandler`` implements. Without
-/// `alert`, a script's alert is suppressed with a diagnostic; without
-/// `gotoPage`, a script's page change is. Both are `true` by default.
+/// Which optional members your ``ActionUiHandler`` implements: `alert`,
+/// `gotoPage` and `openUri`, all `true` by default. What a handler leaves out
+/// goes to the one installed before it, and then the viewer's own way: a page
+/// change to the stage, and an address or an alert to the platform set with
+/// `PDFViewer.setPlatform(_:)`.
+///
+/// > Important: Say `openUri: false` in a handler that is there for something
+/// > else, such as `print`. It would take every address otherwise, and your
+/// > ``ViewerURIOpener`` would get none.
 public typealias ActionUiSupport = EmbedPDFBindings.ActionUiSupport
 /// The origin and script phase a UI request from a script carries.
 public typealias ActionUiContext = EmbedPDFBindings.ActionUiContext
@@ -497,7 +523,20 @@ public struct ActionsCapability: Sendable {
     Registration(handle: try await bridged { try await handle.registerExecutor(actionType: actionType, executor: executor) })
   }
 
-  /// `nil` uninstalls. Installing one releases an `auto` open sequence.
+  /// Installs a UI handler for this document, on top of the ones before it.
+  ///
+  /// Handlers stack: each request goes to the newest one that takes it, so
+  /// unregister the one you replace. Installing one starts an `.auto` open
+  /// sequence that hasn't run yet.
+  ///
+  /// - Parameters:
+  ///   - handler: The handler, called on the kernel thread. `nil` takes out
+  ///     every handler and also turns the viewer's own way off, until you
+  ///     unregister what this call returns. A platform set with
+  ///     ``PDFViewer/setPlatform(_:)`` still gets addresses and alerts.
+  ///   - support: Which of its members the handler implements.
+  /// - Returns: A registration that takes this handler out.
+  /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func setUIHandler(_ handler: (any ActionUiHandler)?, support: ActionUiSupport = ActionUiSupport())
     async throws(PDFError) -> Registration
   {

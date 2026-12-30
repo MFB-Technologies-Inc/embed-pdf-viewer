@@ -227,8 +227,8 @@ actions plugin and a JavaScript engine (see <doc:LinksAndActions>), and with
 A refused value comes back with the status `.rejected`. The old value stands, and
 `.validationRejected` names the field. Without JavaScript, its `messages` has a reason to show: the date or time doesn't
 fit its format. With JavaScript on, don't show `messages`. It's usually empty, and otherwise holds technical notes, such
-as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your ``ActionUiHandler``
-(<doc:LinksAndActions>), so show a text of your own.
+as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your ``ActionUiHandler``,
+or to your ``ViewerAlertPresenter`` when there is none (<doc:LinksAndActions>), so show a text of your own.
 
 A script with an error in it doesn't stop the write. A broken rule accepts any value, and a broken calculation leaves
 the old total. The error arrives only as `.scriptDiagnosticReported` on the `events` of ``ActionsCapability``.

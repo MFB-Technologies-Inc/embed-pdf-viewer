@@ -493,6 +493,16 @@ public final class FormLayerModel {
     return try await signature.sign(input, with: signer)
   }
 
+  /// ``sign(_:with:)``, with facts the key's holder states in the signature:
+  /// see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+  public func sign(
+    _ input: SignatureSignInput, with signer: any SignatureSigner, claims: any SignatureClaimsProvider
+  ) async throws(PDFError) -> SignatureCompletion {
+    let signature = try signaturePlugin()
+    try await commitBeforeSigning()
+    return try await signature.sign(input, with: signer, claims: claims)
+  }
+
   /// ``commitDrafts()``, then `SignatureCapability.finish(_:with:)`, so
   /// what is sealed is the text on screen. Nothing is signed when a draft
   /// does not land, and its text comes back, unless its page unloaded or the
@@ -507,6 +517,17 @@ public final class FormLayerModel {
     let signature = try signaturePlugin()
     try await commitBeforeSigning()
     return try await signature.finish(options ?? SignatureFinishOptions(), with: signer)
+  }
+
+  /// ``finish(_:with:)``, with facts the key's holder states in the signature:
+  /// see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+  public func finish(
+    _ options: SignatureFinishOptions? = nil, with signer: any SignatureSigner,
+    claims: any SignatureClaimsProvider
+  ) async throws(PDFError) -> SignatureFinishResult {
+    let signature = try signaturePlugin()
+    try await commitBeforeSigning()
+    return try await signature.finish(options ?? SignatureFinishOptions(), with: signer, claims: claims)
   }
 
   private func signaturePlugin() throws(PDFError) -> SignatureCapability {

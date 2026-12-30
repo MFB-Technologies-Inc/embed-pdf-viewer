@@ -91,7 +91,7 @@ missing. Some call back into your app through a protocol you implement or one th
 | view-manager | `viewManager()` | ``PDFViewer/viewManager()`` | | |
 | shell | `shell()` | ``PDFViewer/shell(for:)`` | | |
 | i18n | `i18n(_:)` | ``PDFViewer/i18n()`` | | ``LocaleLoader``, or ``BundleLocaleLoader`` |
-| commands | `commands()` | ``PDFViewer/commands()`` | | ``CommandHandler``, ``StandardCommandsPlatform`` |
+| commands | `commands()` | ``PDFViewer/commands()`` | | ``CommandHandler``, ``StandardCommandsPlatform``. Files go to a ``ViewerFileSaver`` |
 | actions | `actions(_:)` | ``PDFViewer/actions(for:)`` | | ``ActionExecutor``, and a script engine such as ``JavaScriptCoreEngineFactory`` |
 | signature | `signature(_:)` | ``PDFViewer/signatures(for:)`` | form | a signer such as ``KeychainSigner``, ``TrustAnchors``, ``URLSessionSignatureTransport`` |
 

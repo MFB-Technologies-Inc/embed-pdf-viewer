@@ -160,15 +160,16 @@ buttons over the reader, as the menu below does.
 ## Pick a file for a tap
 
 The `.stamp` and `.attachment` tools ask for a file when nothing is armed. The viewer has no file
-picker of its own: without yours, the tap does nothing. Install one with
-``AnnotationCapability/setFilePicker(_:)``:
+picker of its own: without yours, the tap does nothing. Install one for a document with
+``AnnotationCapability/setFilePicker(_:)``, or one for every document with a ``ViewerFilePicker``
+(<doc:LinksAndActions>). A document's own goes first:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/PickAFileToPlace")
 
 A `nil` answer places nothing, and so does a file that arrives after the user switched tools. The
 ``AnnotationFilePromptRequest`` holds the `toolId`, the `subtype`, the types to `accept`, and the `page` and `point` of the
 tap, so you can answer each tool in its own way, such as with a picture library of yours for `stamp`.
-`setFilePicker(nil)` takes the picker away again.
+`setFilePicker(nil)` takes the document's picker away again, and the ``ViewerFilePicker`` is asked from then on, if you set one.
 
 ## Preview before placing
 

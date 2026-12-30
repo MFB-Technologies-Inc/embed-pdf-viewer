@@ -53,7 +53,8 @@ actions plugin none of them runs, and a link is only reported to you.
   With `openSequence` alone, showing a page can still reset the form.
 - With `javascript` on, scripts can read the user's name and ID, and a form can send them along. Replace them as
   <doc:LinksAndActions> shows.
-- Check every `.uri` before you open it, and show the user the address.
+- Check every `.uri` before you open it, and show the user the address. A ``ViewerURIOpener`` gets only `http`, `https`,
+  `mailto` and `tel`, but the address is still the document's.
 - Don't send a Submit to the address in the file. Compare it with your own list.
 - Narrow the scope to what the screen does. <doc:Permissions> has the names.
 - Don't write an attachment out and open it by its name. The name comes from the file too.

@@ -9,17 +9,23 @@ import UIKit
 import AppKit
 #endif
 
-// Called on the viewer's kernel thread, so each method returns at once.
-final class AppCommandsPlatform: StandardCommandsPlatform {
+/// Stores what the commands save. What it throws, the command throws.
+struct FolderSaver: ViewerFileSaver {
   let folder: URL
-  init(folder: URL) { self.folder = folder }
 
-  func saveFile(bytes: Data, fileName: String, contentType: String) {
-    let file = folder.appending(path: fileName)
-    Task.detached {
-      // The name is the document's own, so never write over a file that's already there.
-      do { try bytes.write(to: file, options: .withoutOverwriting) } catch { print("Not saved:", error) }
-    }
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // The name comes from the document, so keep its last part only, and never write over a file.
+    let name = URL(fileURLWithPath: file.name).lastPathComponent
+    try file.bytes.write(to: folder.appending(path: name), options: .withoutOverwriting)
+    return .saved
+  }
+}
+
+/// The clipboard. Called on the viewer's kernel thread, so each method returns at once.
+final class Clipboard: StandardCommandsPlatform {
+  // Never called, because of `savesFiles: false` below.
+  func saveFile(bytes: Data, fileName: String, contentType: String) throws {
+    throw HostError.Failed(detail: "This only copies")
   }
 
   func copyText(text: String, completion: StandardCommandCompletion) {
@@ -53,7 +59,8 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().selection().history()
     .commands().standardCommands([.selection, .history, .document]))
-viewer.setCommandsPlatform(AppCommandsPlatform(folder: .documentsDirectory))
+try viewer.setPlatform(FolderSaver(folder: .documentsDirectory))
+viewer.setCommandsPlatform(Clipboard(), savesFiles: false)
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
 

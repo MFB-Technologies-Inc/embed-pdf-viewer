@@ -32,6 +32,12 @@ can't, like the network transport and the signer.
 - ``URLSessionDocumentFetcher``
 - ``DocumentInfo``
 - ``SaveMode``
+- ``SaveOutcome``
+- ``ViewerPlatform``
+- ``ViewerFileSaver``
+- ``ViewerFilePicker``
+- ``ViewerURIOpener``
+- ``ViewerAlertPresenter``
 - ``DocumentPermission``
 - ``DocumentProtection``
 - ``DocumentSync``
@@ -141,6 +147,9 @@ can't, like the network transport and the signer.
 - ``SignatureCapability``
 - ``KeychainSigner``
 - ``KeychainSignerError``
+- ``SignatureClaims``
+- ``SignatureClaimedAttribute``
+- ``SignatureClaimsProvider``
 - ``TrustAnchors``
 - ``URLSessionSignatureTransport``
 

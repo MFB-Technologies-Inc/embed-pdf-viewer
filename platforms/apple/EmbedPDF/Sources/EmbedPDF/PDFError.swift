@@ -50,8 +50,10 @@ public struct PDFError: Error, Sendable, Equatable {
     /// `permission-denied`: the scope, the document's permissions or its
     /// password refused it (a wrong `unlock` password is this).
     public static let permissionDenied = Code("permission-denied")
-    /// `unsupported`: the plugin isn't in the `ViewerConfig`, or the engine
-    /// can't do it.
+    /// `unsupported`: the plugin isn't in the `ViewerConfig`, the engine
+    /// can't do it, or nobody saves or picks a file: set a
+    /// ``ViewerFileSaver`` or a ``ViewerFilePicker`` with
+    /// ``PDFViewer/setPlatform(_:)``.
     public static let unsupported = Code("unsupported")
     /// `not-found`: no such document, page, annotation or other resource.
     public static let notFound = Code("not-found")

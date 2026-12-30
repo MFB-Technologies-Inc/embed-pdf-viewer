@@ -49,6 +49,7 @@ point and follows it, or answers `nil`. ``LinkCapability/resolve(_:)`` says what
 | `.revealed` | the stage moved to a place in the document | nothing |
 | `.destination` | a place in the document, with no stage to move | go there yourself |
 | `.uri` | an address | check it, then open it |
+| `.openedUri` | your ``ViewerURIOpener`` was given the address | nothing, or it opens twice |
 | `.named` | a viewer action such as `NextPage` | do it, or ignore it |
 | `.reported` | another file, a program or a script | show it, or ignore it |
 | `.dispatched` | the actions plugin took it | see its events |
@@ -72,6 +73,25 @@ set the `uri` row of the policy below to `.block`.
 
 An address with a scheme of your own, such as `acme:invoice/42`, never reaches `openUri`. On a link you can read it from
 `targetJson` on `.activated`, below. A button or bookmark with one only gives a `blocked` diagnostic.
+
+### Open addresses in one place
+
+A ``ViewerURIOpener`` opens the addresses of links, bookmarks and actions, in every document of the viewer. Set it with
+``PDFViewer/setPlatform(_:)`` before you open one:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SetAPlatform")
+
+The viewer passes on only `http`, `https`, `mailto` and `tel`, and always a whole address: `www.example.com` arrives as
+`https://www.example.com`. Any other address without a scheme is refused and answers `.reported`. The PDF still wrote what
+you get, so ask before you open it.
+
+Exactly one side opens an address. With an opener, `activate` returns `.openedUri` and
+``LinkCapability/events`` reports the same, so a handler you have for `.uri` stays quiet. The `address` in it is the
+text of the PDF, to show or to count, never to open. It also doesn't say that the address opened: when your opener throws,
+``PDFViewer/observeReportedErrors()`` has an `openUri failed` without your error's text, so log that yourself.
+
+The viewer keeps the object until you set another or destroy the viewer. If the object holds the viewer, hold it `weak`,
+or neither goes away.
 
 A tap follows a link under the `pointer`, `pan` and `form-fill` tools, and under a tool of yours that
 enables `link-nav`. A link carried by another annotation, such as a stamp, is the exception: under a tool that can
@@ -131,16 +151,20 @@ Whatever touches the world outside the page asks your ``ActionUiHandler``:
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/HandleActions")
 
 The handler's methods run on the viewer's kernel thread. Hand the work to the main actor and return.
-Set it for each document you open. `ActionUiSupport` says which of `alert` and `gotoPage` you
-implement. With either `false`, what a script asks for there is dropped, and no diagnostic says so.
+Set it for each document you open. `ActionUiSupport` says which of `openUri`, `alert` and `gotoPage` you
+implement, all of them unless you say otherwise. What you leave out goes to the handler you set before this one, and then the viewer's own
+way: a page change to the stage, an address or an alert to the platform you set with ``PDFViewer/setPlatform(_:)``. Say
+`openUri: false` in a handler that is only there to print, or it takes every address and your ``ViewerURIOpener`` gets none.
 
 `openUri` gets the address and its options: `isMap`, for a link that wants the point that was clicked, and `origin`,
-what set it off. It doesn't get the document, so keep that in the handler you make for each one. A second
-``ActionsCapability/setUIHandler(_:support:)`` replaces the first from the next action on. Unregistering the first
-afterwards leaves the second in place.
+what set it off. It doesn't get the document, so keep that in the handler you make for each one. Handlers
+stack: a second ``ActionsCapability/setUIHandler(_:support:)`` goes in front of the first and doesn't replace it, so unregister the
+one you're done with. Passing `nil` takes out all of them, and also turns the viewer's own way off until you unregister what that call
+returned. A platform still gets addresses and alerts then. Your ``ActionSubmitHandler`` is different: there's one, a second replaces it, and `nil` takes
+it away.
 
-Here the address has been checked: only `http`, `https`, `mailto` and `tel` get through, trimmed. One
-with no scheme passes as it is, so the sample puts `https:` in front of the two forms that name a website. The PDF still wrote it.
+Here the address has been checked: only `http`, `https`, `mailto` and `tel` get through, and always whole. `www.example.com`
+and `//example.com` arrive with `https:` in front, and any other address without a scheme is refused. The PDF still wrote it.
 Ask before you open it.
 
 An alert's `message`, and the `title` in its options, are the document's words. Show them as plain text, in a dialog that
@@ -149,10 +173,10 @@ wait for your alert, so queue them: a second one can arrive while the first is o
 
 | The document wants to | It reaches | Turn it off with |
 |---|---|---|
-| Open a website | `openUri`, or `.uri` for a plain link | `.block` in the `uri` row, and nothing done for `.uri` |
-| Print | `print` | `.block` in the `print` row, or a scope without `doc.print` |
+| Open a website | `openUri` or your ``ViewerURIOpener``, or `.uri` for a plain link without one | `.block` in the `uri` row, no opener, and nothing done for `.uri` |
+| Print | `print` | A scope without `doc.print`, or no handler that prints. `.block` in the `print` row stops a Print action, not a script |
 | Submit a form | Your ``ActionSubmitHandler`` | No handler, or `.block` in the `submitForm` row |
-| Show a script's alert | `alert` | `ActionUiSupport(alert: false)`, or no JavaScript |
+| Show a script's alert | `alert`, or your ``ViewerAlertPresenter`` | `ActionUiSupport(alert: false)` and `.block` in the `alert` row, or no JavaScript |
 | Act as it opens | Nothing of yours: it runs by itself | An `openSequence` of `.off` |
 
 ### The policy
@@ -163,10 +187,11 @@ something (`hover`), or a page or the document opening, closing or saving (`life
 | Action | `user` | `hover` | `lifecycle` |
 |---|---|---|---|
 | `goto`, `named`, `hide`, `resetForm`, `javascript` | `.allow` | `.allow` | `.allow` |
-| `uri` | `.adapter` | `.report` | `.report` |
-| `print`, `submitForm` | `.adapter` | `.block` | `.block` |
+| `uri` | `.allow` | `.report` | `.report` |
+| `print`, `submitForm` | `.allow` | `.block` | `.block` |
+| `alert`, a script's message | `.allow` | `.allow` | `.report` |
 
-`.allow` runs it, `.adapter` hands it to your app, `.report` only says so in a diagnostic, and
+`.allow` runs it, `.adapter` does the same, `.report` only says so in a diagnostic, and
 `.block` does nothing, silently. JavaScript is allowed here but still off: scripts need an
 engine first, as "Scripts" below explains.
 
@@ -175,13 +200,18 @@ A script's own requests don't all follow the table:
 | A script asks to | What decides |
 |---|---|
 | Submit the form | The `submitForm` row |
-| Print | The `print` row for the script of an action. A form field's own script needs only `doc.print` |
-| Show an alert or go to a page | Nothing: every request reaches your handler |
+| Print | Your handler's `print`. It gets every request, whatever the `print` row says, once `doc.print` is allowed |
+| Show an alert | Your handler's `alert`, which gets every one. Without it the `alert` row, and then your ``ViewerAlertPresenter`` |
+| Go to a page | Your handler's `gotoPage`, which gets every one. Without it the `goto` row, and then the stage |
 | Hide or reset fields | The `javascript` row that let the script run, not `hide` or `resetForm` |
 
-So an alert can come up as the document opens or the pointer moves. The sample above ignores the ones whose
-`origin` isn't `.user`. A field's own script that runs because someone entered a value counts as `.user`. Those scripts,
+So with a handler an alert can come up as the document opens or the pointer moves. The sample above ignores the ones whose
+`origin` or `phase` isn't `.user`: a person asked only when both are. A field's own script that runs because someone entered a value counts as `.user`, and one that
+runs because the document changed the value counts as `.lifecycle`. Those scripts,
 which calculate, check and format fields, run whatever the `javascript` row says, once scripts are on.
+
+Without a handler that has `alert`, a message the row stops with `.report` gives a `blocked` diagnostic, and one it lets
+through that nobody shows gives `noAdapter`.
 
 Some never run, and no policy changes that: starting a program, opening another PDF or an embedded
 one, playing a sound or a movie, and importing data. They come back `.blocked`.
@@ -200,11 +230,11 @@ A submission is the exception, as "Submit" below explains.
 
 ### Actions that run by themselves
 
-`openSequence` decides when the document's own open actions run. `.auto`, the default, waits for your
-first ``ActionsCapability/setUIHandler(_:support:)`` or the first click, and runs them before a save,
-a print or ``ActionsCapability/prepareClose()`` if neither has happened. `.headless` runs them at open,
+`openSequence` decides when the document's own open actions run. `.auto`, the default, waits for the first sign that someone
+is looking: the stage shows a page, you call ``ActionsCapability/setUIHandler(_:support:)``, or the user clicks, whichever is first.
+It runs them before a save, a print or ``ActionsCapability/prepareClose()`` if none has happened. `.headless` runs them at open,
 and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
-still works. `document: false` doesn't stop the open actions: only an `openSequence` of `.off` does.
+still works. `document: false` stops the open actions too, and the actions of a page that opens still run.
 
 The document goes to its opening page first, and then runs its other open actions. They run once. What a rule stopped
 then doesn't run when you loosen the rule, only when the document is opened again. You can change `openSequence` with
@@ -212,21 +242,25 @@ then doesn't run when you loosen the rule, only when the document is opened agai
 counts as run. An opening script
 that fills a field is an edit like any other, so a document can have unsaved changes before anyone touched it.
 
-A shipping label that prints itself needs the `lifecycle` column opened for printing, and your UI handler set right after the
-open. Add `javascript`, as "Scripts" below shows, when a script does the printing:
+A shipping label prints itself with a Print action or with a script. For an action, open the `lifecycle` column for
+printing:
 
 ```swift
 ActionsConfig(policy: ActionPolicyPatch(print: PartialActionPolicyRow(lifecycle: .adapter)))
 ```
 
+A script needs `javascript`, as "Scripts" below shows, and no rule: its request always reaches your handler, with the origin
+`.lifecycle`. So a `print` that checks for `.user` drops it. Let `.lifecycle` through there, and print when there's no context at all, because
+that's a Print action the policy already allowed.
+
 Every document that viewer opens can then print by itself, so use it only for files of your own.
 
-> Important: A document can name the page it opens at, and going there is part of the open actions. With `.auto`
-> that can come after your app has restored the reader's place, when you set the UI handler or at the first click,
-> and it moves the view away. Read ``ActionsCapability/events`` into a constant, then set the handler, wait
-> for `.openSequenceCompleted` on that stream, and restore the place. The event comes once, so a stream you ask for
-> afterwards can miss it. `.off` avoids it too, but skips the document's other
-> open actions.
+> Important: The open actions run once, and a print with no handler is lost. Set the handler before the stage
+> shows a page: open the document, set the handler, and only then show the reader. A `PDFReaderModel` shows
+> its document by itself, so open such a file with a ``PDFViewer`` and a `StageReaderModel` of your own.
+
+A document can name the page it opens at, and going there is part of the open actions. A page that your app or the user
+chose by then stays, and so does a place you restored. The document's page change is then `.inert`.
 
 For the actions a document attaches to closing or saving, call ``ActionsCapability/prepareClose()``
 before you close it. ``PDFViewer/save(_:mode:)`` runs the save actions itself, before and after.
@@ -249,7 +283,7 @@ The actions run as `lifecycle` in the policy. Don't do this beside the stage plu
 
 What you do for the first page depends on `openSequence`, so that the document's own open actions come first:
 
-- `.auto`: reporting a page doesn't start them. Read ``ActionsCapability/events`` into a constant, set the UI handler,
+- `.auto`: without the stage, reporting a page doesn't start them. Read ``ActionsCapability/events`` into a constant, set the UI handler,
   wait for `.openSequenceCompleted` on that stream, and then report the page. Without a handler, that event waits for the
   user's first click, a save, a print or ``ActionsCapability/prepareClose()``.
 - `.headless`: the viewer runs the first page's `.open` actions itself. Report only `.visible` for that page, or they
@@ -279,7 +313,8 @@ handler, or set `submitForm` to `.block` in the policy.
 ### Print
 
 The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
-document's own print actions before and after it. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system. Call that one
+document's own print actions before and after it. The method has a context only for a script's request. A person asked when its `origin` and
+`phase` are both `.user`. Without a context it's a Print action that the policy let through, so print. <doc:OpeningAndSaving> shows how to hand the saved PDF to the system. Call that one
 function from here, from your own button and from the `document:print` command you register (<doc:Commands>).
 
 ### Run, preview or replace an action
@@ -319,6 +354,15 @@ back, so replace `goto` or `reset-form` only for the life of the document.
 This logs what didn't run. An action stopped by `.block` isn't in it, so look for `.blocked` steps in `.executed` as well:
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/TryARule", slice: "log")
+
+### Read the submits as a stream
+
+``FormCapability/submissions`` gives the same submits as an `AsyncStream`:
+
+@Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadSubmissions")
+
+While something reads it, a submit counts as taken: the action is `.executed`, and no `noSubmitSink` tells you that nobody
+sent it. An ``ActionSubmitHandler`` still gets every submit too, so send from one of the two.
 
 ## Scripts
 
@@ -379,8 +423,9 @@ database, give scripts something else:
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ScriptIdentity")
 
 An ``ActionsScriptIdentity`` counts from the next script that runs, in every document of the viewer, those you open
-later included. You can set it only once a document is open, so with an `openSequence` of `.headless` the first
-document's opening scripts can still read the values in the table. A member you leave out keeps the value from the
+later included. You can set it only once a document is open, so the first
+document's opening scripts can still read the values in the table: with an `openSequence` of `.headless` always, and with `.auto` when the
+stage shows a page before you set it. A member you leave out keeps the value from the
 table, so pass an empty string to hide one. `clearIdentity: true` in the patch goes back to
 the table.
 

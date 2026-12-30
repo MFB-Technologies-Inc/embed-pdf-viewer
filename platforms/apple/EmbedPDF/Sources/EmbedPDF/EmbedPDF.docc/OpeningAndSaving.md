@@ -14,7 +14,8 @@ Each open makes a tab in the viewer and returns its ``DocumentInfo``. A tab is l
 ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
 ``PDFViewer/documents()`` lists them beside the ready ones. The viewer makes up the `id`, and no open takes one of
 yours, so keep a table from your own key to the `id` if you need one. Take the `id` from the ``DocumentInfo`` the open returns:
-while a tab loads, ``PDFViewer/documents()`` can list it under a temporary one. Its `pageCount` is 0 until it's ready.
+while a tab loads, ``PDFViewer/documents()`` can list it under a temporary one. ``PDFViewer/documentEvents`` then has
+`.idChanged(documentId:previousDocumentId:)` before `.opened`, for what you kept under the old one. Its `pageCount` is 0 until it's ready.
 
 There are three ways in:
 
@@ -148,6 +149,21 @@ on memory for the open document and the saved copy at the same time.
 A password-protected document stays protected in both modes, with the same password. The package has
 no call that adds, changes or removes a password.
 
+### Save through your app
+
+``PDFViewer/save(_:mode:)`` gives you bytes and never learns what became of them. ``PDFViewer/saveDocument(_:mode:)`` hands
+them to a ``ViewerFileSaver`` of yours, and returns what that answers, `.saved` or `.cancelled`:
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SaveThroughTheApp")
+
+Set the saver with ``PDFViewer/setPlatform(_:)`` before you open a document. The `document:download` command uses the same one
+(<doc:Commands>). Return `.cancelled` when the user cancels. Whatever you throw fails the save, a time limit of your own included: `saveDocument` throws
+it with its message, and the document keeps its unsaved changes. Without a saver, or a commands platform that saves, it throws ``PDFError/Code/unsupported``.
+
+Saves of one document take turns, so two never finish in the wrong order. The cost is that each waits for the one before, without a time limit: a
+`saveFile(_:context:)` that never ends holds up every later `saveDocument` of that document. ``PDFViewer/save(_:mode:)`` doesn't wait for it.
+Cancelling the task stops the save only until your saver has the file.
+
 ### Finish what's in progress
 
 Both saves first wait for the changes already on their way to the engine, such as an undo you just
@@ -190,6 +206,9 @@ What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)`
 the flag alone. It finishes that input, waits for edits that are still running and compares, at the cost of a save, so it needs the
 ``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
 Text in an editor of your own is yours to send first.
+
+A save has to clear the flag whoever asks for it. The sample's `save(_:to:)` does, and its `TrackedSaver` passes ``PDFViewer/saveDocument(_:mode:)`` and
+the `document:download` command through it. The cost is that those two make the PDF twice. Without such a saver the flag stays set after them.
 
 Hand its answer to a dialog when the user closes a document:
 
@@ -280,6 +299,8 @@ when those matter.
 ## Close
 
 ``PDFViewer/close(_:)`` closes one tab in any state; closing a loading tab cancels its load.
+A ``PDFViewer/save(_:mode:)`` or ``PDFViewer/saveLayer(_:)`` that still runs finishes and returns its bytes. So does a
+``PDFViewer/saveDocument(_:mode:)`` whose file your saver already has; one that still waits its turn is cancelled.
 Unsaved edits are gone, and the tab's capabilities throw ``PDFError/Code/instanceClosed`` from
 then on. Closing a tab that's already closed does nothing. ``PDFViewer/closeAll()`` closes every tab in order.
 

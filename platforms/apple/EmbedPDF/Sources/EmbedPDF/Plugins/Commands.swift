@@ -103,7 +103,17 @@ public typealias CommandExecutionFailure = EmbedPDFBindings.CommandExecutionFail
 /// <doc:Commands> article lists each one's command ids.
 public typealias StandardCommandList = EmbedPDFBindings.StandardCommandList
 /// The clipboard and a file for the user: what the standard commands need
-/// from the app. Called on the viewer's kernel thread.
+/// from the app.
+///
+/// Every member is called on the viewer's kernel thread. Return at once, and
+/// never wait there for a call to the viewer, which would never end. Throw
+/// `HostError.Failed(detail:)` to fail the command with that text.
+///
+/// Returning from `saveFile(bytes:fileName:contentType:)` counts as saved. When
+/// it throws, the command fails and the document keeps its unsaved changes. For
+/// a save that takes long, or that the user may cancel, use a
+/// ``ViewerFileSaver``, and set this platform with
+/// `setCommandsPlatform(_:savesFiles:)` and `savesFiles: false`.
 public typealias StandardCommandsPlatform = EmbedPDFBindings.StandardCommandsPlatform
 /// The answer to one copy from a ``StandardCommandsPlatform``: call
 /// `finish()`, or `fail(_:)` with the error.
@@ -525,9 +535,22 @@ extension PDFViewer {
 
   /// The clipboard and file parts of the standard commands
   /// (`ViewerConfig.standardCommands`). Read when a command runs; with
-  /// `nil`, a copy fails with `invalid-input`, and `document:download` and
-  /// `snapshot:save` with `unsupported`.
+  /// `nil`, a copy fails with `invalid-input`. `document:download` and
+  /// `snapshot:save` then go to the ``ViewerFileSaver`` set with
+  /// ``setPlatform(_:)``, and fail with `unsupported` when there's none either.
   public func setCommandsPlatform(_ platform: (any StandardCommandsPlatform)?) {
-    host.setCommandsPlatform(platform: platform)
+    setCommandsPlatform(platform, savesFiles: true)
+  }
+
+  /// ``setCommandsPlatform(_:)`` for a platform that may be there for the
+  /// clipboard alone.
+  ///
+  /// - Parameters:
+  ///   - platform: The commands platform, or `nil` to take it away.
+  ///   - savesFiles: Whether its `saveFile(bytes:fileName:contentType:)` gets
+  ///     the files. With `false` it's never called, and the
+  ///     ``ViewerFileSaver`` set with ``setPlatform(_:)`` gets them.
+  public func setCommandsPlatform(_ platform: (any StandardCommandsPlatform)?, savesFiles: Bool) {
+    host.setCommandsPlatform(platform: platform, savesFiles: savesFiles)
   }
 }

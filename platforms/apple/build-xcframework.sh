@@ -330,6 +330,7 @@ FIXTURES=(
   packages/engine/main/test/fixtures/unsigned_sigfield.pdf
   packages/engine/main/test/fixtures/signature_artwork.pdf
   packages/engine/main/test/fixtures/signature-compat/keys/TEST-ONLY-*.pem
+  crates/plugins/acrojs/prelude.js
 )
 for tests in "${TEST_TARGETS[@]}"; do
   mkdir -p "$OUT/Tests/$tests/Fixtures"

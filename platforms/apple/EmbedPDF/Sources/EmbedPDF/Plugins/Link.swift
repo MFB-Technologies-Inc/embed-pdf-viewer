@@ -55,8 +55,11 @@ public typealias LinkResolution = EmbedPDFBindings.LinkResolution
 /// `.revealed` means the stage scrolled to the destination. `.destination`
 /// means there was no stage to scroll, so the ``PageDestination`` JSON is
 /// yours to show. `.uri` and `.named` are yours to carry out: the plugin
-/// never opens a URL. `.dispatched` means the link's action tree went to
-/// the actions plugin, and `.reported` is a target the plugin can't follow.
+/// never opens a URL. `.openedUri(address:)` means the ``ViewerURIOpener`` you
+/// set with `PDFViewer.setPlatform(_:)` was given the address, so don't open it
+/// again. The `address` is what the PDF says, and the opener got the whole one.
+/// `.dispatched` means the link's action tree went to the actions plugin, and
+/// `.reported` is a target the plugin can't follow.
 public typealias LinkActivation = EmbedPDFBindings.LinkActivation
 /// What ``LinkCapability/events`` delivers: `.activated` after any
 /// activation, and `.loaded` when a page's links were read.
@@ -74,8 +77,10 @@ public typealias LinkLoadedEvent = EmbedPDFBindings.LinkLoadedEvent
 /// `registerTapHandler()` has run. It keeps the viewer
 /// alive. After its document closes, every call throws `instance-closed`.
 ///
-/// The plugin never opens a URL. A `.uri` activation, returned or on
-/// `events`, is the app's to open.
+/// The plugin never opens a URL. A `.uri` activation is the app's to open. It's
+/// both returned and on `events`, so open it from one of the two. With a
+/// ``ViewerURIOpener`` set, the address goes there and the activation is
+/// `.openedUri(address:)`, which needs nothing from you.
 ///
 /// Targets cross as the engine's JSON: `LinkItem.targetJson` is the page-space
 /// `PageLinkTarget` record (`{"kind": "uri", "uri": …}`), and a
@@ -222,7 +227,7 @@ public struct LinkCapability: Sendable {
   /// Let taps on the interaction hub follow links, as the web's link
   /// anchors do: under a `link-nav` tool, a tap that goes down and up on one
   /// link activates it, and the outcome arrives on `events` (a `.uri` is
-  /// the app's to open). A reader that forwards its pointer samples with
+  /// the app's to open, an `.openedUri` isn't). A reader that forwards its pointer samples with
   /// `InteractionCapability.dispatchPointer` calls this once per document.
   /// A drag that starts on a link still scrolls.
   public func registerTapHandler() async throws(PDFError) -> Registration {

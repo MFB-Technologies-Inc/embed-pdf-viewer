@@ -86,7 +86,8 @@ public struct StageReaderView<PageOverlay: View>: View {
   ///
   /// `onLinkActivation` receives each of the model's
   /// ``StageReaderModel/linkActivations`` while the view is shown. Opening a
-  /// `.uri` is the app's job.
+  /// `.uri` is the app's job. An `.openedUri` is with the viewer's
+  /// `ViewerURIOpener` already.
   public init(
     model: StageReaderModel, @ViewBuilder pageOverlay: @escaping (StageVisiblePage) -> PageOverlay,
     overlayTakesTap: @escaping @MainActor (StageVisiblePage, CGPoint) -> Bool = { _, _ in false },

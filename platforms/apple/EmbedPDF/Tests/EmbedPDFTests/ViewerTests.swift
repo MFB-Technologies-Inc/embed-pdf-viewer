@@ -40,6 +40,36 @@ extension BaseSuite {
       expectNoDifference(documents.first?.error?.capability, "documents")
     }
 
+    /// The loading tab gets the document's own id before the tab is ready.
+    @Test func aDocumentThatGetsItsOwnIdSaysSoBeforeItOpens() async throws {
+      let viewer = try await started()
+      let events = viewer.documentEvents
+      let document = try await viewer.open(Fixture.data("report"))
+      var changed: [String] = []
+      for await event in events {
+        if case let .idChanged(documentId, previousDocumentId) = event {
+          #expect(documentId != previousDocumentId)
+          changed.append(documentId)
+        }
+        if case .opened = event { break }
+      }
+      expectNoDifference(changed, [document.id])
+      try await viewer.destroy()
+    }
+
+    /// `:self` means the signed-in user, and nobody is.
+    @Test func aScopeForOnesOwnAnnotationsNeedsAnIdentity() async throws {
+      for (identity, code) in [(nil, PDFError.Code.invalidInput), (SyncIdentity(userId: "ada"), nil)] {
+        let viewer = try PDFViewer(
+          ViewerConfigBuilder().scope(["doc.open", "annotations:update:self"]).identity(identity).build())
+        try await viewer.start()
+        var thrown: PDFError?
+        do { _ = try await viewer.open(Fixture.data("report")) } catch { thrown = error as? PDFError }
+        expectNoDifference(thrown?.code, code)
+        try await viewer.destroy()
+      }
+    }
+
     @Test func aFailedOpenAnnouncesTheTabsErrorWithItsCode() async throws {
       let viewer = try await started()
       let events = viewer.documentEvents

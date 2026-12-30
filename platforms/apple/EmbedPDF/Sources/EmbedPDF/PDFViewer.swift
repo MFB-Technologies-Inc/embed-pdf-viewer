@@ -343,7 +343,8 @@ public final class PDFViewer: Sendable {
   /// Closes the document's tab, whatever state it's in.
   ///
   /// Closing a loading tab cancels its load. Unsaved edits are gone: call
-  /// `save(_:mode:)` first to keep them. The tab's capabilities answer
+  /// `save(_:mode:)` first to keep them. A `save(_:mode:)` or
+  /// ``saveLayer(_:)`` that still runs finishes and returns its bytes. The tab's capabilities answer
   /// ``PDFError/Code/instanceClosed`` afterwards, and ``documentEvents``
   /// delivers `.closed`.
   ///
@@ -383,7 +384,7 @@ public final class PDFViewer: Sendable {
   }
 
   /// A fresh subscription to tab lifecycle events: opened, open failed,
-  /// locked, closed, active changed and pages changed.
+  /// locked, closed, active changed, pages changed and id changed.
   ///
   /// Each read of this property subscribes again, so every consumer gets its
   /// own stream. Subscribe before the call whose events you need. The stream

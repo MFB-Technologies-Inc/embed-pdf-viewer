@@ -109,7 +109,9 @@ final class RecordingUI: ActionUiHandler, @unchecked Sendable {
   func openUri(uri: String, options: ActionUriOptions) throws {
     lock.withLock { _opened.append(uri) }
   }
-  func print(context: ActionUiContext?) throws {}
+  private var _prints: [ActionUiContext?] = []
+  var prints: [ActionUiContext?] { lock.withLock { _prints } }
+  func print(context: ActionUiContext?) throws { lock.withLock { _prints.append(context) } }
   func alert(message: String, options: ActionAlertOptions) throws {}
   func gotoPage(page: Double, context: ActionUiContext) throws {}
 }

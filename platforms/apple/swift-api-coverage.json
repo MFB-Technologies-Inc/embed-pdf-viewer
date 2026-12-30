@@ -382,6 +382,14 @@
     },
     {
       "crate": "actions",
+      "path": "crates/plugins/actions/src/dispatch/dispatcher.rs",
+      "owner": "ActionsCapability",
+      "symbol": "dispatch_with",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "actions",
       "path": "crates/plugins/actions/src/lifecycle/document_events.rs",
       "owner": "ActionsCapability",
       "symbol": "run_document_verb",
@@ -410,7 +418,15 @@
     },
     {
       "crate": "actions",
-      "path": "crates/plugins/actions/src/lifecycle/page_lifecycle.rs",
+      "path": "crates/plugins/actions/src/lifecycle/open_sequence.rs",
+      "owner": "ActionsCapability",
+      "symbol": "follow_ui_adapter",
+      "exclusion": "Install an adapter whose handlers come and go, as TypeScript getters do. A Swift handler states its members once, with ActionUiSupport in setUIHandler.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/lifecycle/open_sequence.rs",
       "owner": "ActionsCapability",
       "symbol": "report_page_state",
       "exclusion": "Sibling scripting/lifecycle host port; actions owns this integration with form/annotation and native script factories.",
@@ -545,6 +561,22 @@
       "symbol": "register_form_focus",
       "exclusion": "Sibling scripting/lifecycle host port; actions owns this integration with form/annotation and native script factories.",
       "classification": "host-presentation"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/services/ports.rs",
+      "owner": "ActionsCapability",
+      "symbol": "register_page_navigator",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/services/ports.rs",
+      "owner": "ActionsCapability",
+      "symbol": "register_submit_announcer",
+      "exclusion": "Host lens the form plugin calls; apps read the submits with FormCapability.submissions.",
+      "classification": "host-integration"
     },
     {
       "crate": "annotation",
@@ -972,6 +1004,14 @@
     },
     {
       "crate": "annotation",
+      "path": "crates/plugins/annotation/src/read/render.rs",
+      "owner": "Core",
+      "symbol": "get_text_item",
+      "exclusion": "Annotation host rendering, text-editor or pointer/tool integration; the overlay items the native view paints hold the same item.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "annotation",
       "path": "crates/plugins/annotation/src/services/authority.rs",
       "owner": "Core",
       "symbol": "can_read",
@@ -1087,6 +1127,20 @@
       "path": "crates/plugins/annotation/src/services/file_picker.rs",
       "owner": "Core",
       "symbol": "set_file_picker_provider",
+      "export": {
+        "path": "crates/plugins/annotation/src/ffi/handle.rs",
+        "symbol": "set_file_picker"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Annotation.swift",
+        "symbol": "setFilePicker"
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/services/file_picker.rs",
+      "owner": "Core",
+      "symbol": "clear_file_picker_provider",
       "export": {
         "path": "crates/plugins/annotation/src/ffi/handle.rs",
         "symbol": "set_file_picker"
@@ -2191,6 +2245,14 @@
       "classification": "host-presentation"
     },
     {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/text_editing.rs",
+      "owner": "Core",
+      "symbol": "get_family_of_css",
+      "exclusion": "Maps a CSS font family to the document's own; Swift reads and writes families by name and has no CSS.",
+      "classification": "host-presentation"
+    },
+    {
       "crate": "attachment",
       "path": "crates/plugins/attachment/src/controller.rs",
       "owner": "AttachmentCapability",
@@ -2748,6 +2810,22 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Commands.swift",
         "symbol": "menuTarget"
       }
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "retained_documents",
+      "exclusion": "Test counter (`#[doc(hidden)]`, no export): how many documents something is kept for. Not a capability member.",
+      "classification": "internal-resource"
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "retained_families",
+      "exclusion": "Test counter (`#[doc(hidden)]`, no export): how many families' commands are kept. Not a capability member.",
+      "classification": "internal-resource"
     },
     {
       "crate": "commands",
@@ -3498,6 +3576,14 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/services/looks.rs",
+      "owner": "Core",
+      "symbol": "get_widget_font_css",
+      "exclusion": "A widget's font as CSS, for a web form layer; the native form layer uses the platform's own fonts.",
+      "classification": "host-presentation"
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/services/pictures.rs",
       "owner": "Core",
       "symbol": "get_appearance_epoch",
@@ -3901,6 +3987,14 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Form.swift",
         "symbol": "moveInGroup"
       }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/focus.rs",
+      "owner": "Core",
+      "symbol": "focus_for_script",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
     },
     {
       "crate": "form",
@@ -9271,6 +9365,20 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/write/place.rs",
+      "owner": "SignatureCapability",
+      "symbol": "reveal",
+      "export": {
+        "path": "crates/plugins/signature/src/ffi/mod.rs",
+        "symbol": "reveal"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Signature.swift",
+        "symbol": "reveal"
+      }
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/write/sign.rs",
       "owner": "SignatureCapability",
       "symbol": "sign",
@@ -9664,6 +9772,22 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Stage.swift",
         "symbol": "goToDestination"
       }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/navigation/reveal.rs",
+      "owner": "StageCapability",
+      "symbol": "reveal_for",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/navigation/reveal.rs",
+      "owner": "StageCapability",
+      "symbol": "is_in_view",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
     },
     {
       "crate": "stage",
@@ -10534,6 +10658,22 @@
         "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/Plugins/Stage.swift",
         "symbol": "placeInitial"
       }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/services/placement_latch.rs",
+      "owner": "StageCapability",
+      "symbol": "may_move_view",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/services/placement_latch.rs",
+      "owner": "StageCapability",
+      "symbol": "navigate_for",
+      "exclusion": "Host lens a sibling Rust plugin calls, inside the kernel; not part of the plugin's public contract.",
+      "classification": "host-integration"
     },
     {
       "exclusion": "Equivalent open settings representation; the complete mutable native subset uses typed settings/patch records and the same Rust owner.",
@@ -11966,53 +12106,11 @@
       "symbol": "save",
       "export": {
         "path": "crates/epdf-viewer-host/src/lib.rs",
-        "symbol": "save"
+        "symbol": "save_document"
       },
       "swift": {
-        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
-        "symbol": "save"
-      }
-    },
-    {
-      "crate": "epdf-kernel",
-      "path": "crates/epdf-kernel/src/kernel.rs",
-      "owner": "Documents",
-      "symbol": "save_with_signal",
-      "export": {
-        "path": "crates/epdf-viewer-host/src/lib.rs",
-        "symbol": "save"
-      },
-      "swift": {
-        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
-        "symbol": "save"
-      }
-    },
-    {
-      "crate": "epdf-kernel",
-      "path": "crates/epdf-kernel/src/kernel.rs",
-      "owner": "Documents",
-      "symbol": "save_layer",
-      "export": {
-        "path": "crates/epdf-viewer-host/src/documents.rs",
-        "symbol": "save_layer"
-      },
-      "swift": {
-        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
-        "symbol": "saveLayer"
-      }
-    },
-    {
-      "crate": "epdf-kernel",
-      "path": "crates/epdf-kernel/src/kernel.rs",
-      "owner": "Documents",
-      "symbol": "save_layer_with_signal",
-      "export": {
-        "path": "crates/epdf-viewer-host/src/documents.rs",
-        "symbol": "save_layer"
-      },
-      "swift": {
-        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
-        "symbol": "saveLayer"
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/ViewerPlatform.swift",
+        "symbol": "saveDocument"
       }
     },
     {
@@ -12204,6 +12302,116 @@
       "symbol": "viewer_sync",
       "exclusion": "The viewer's sync is fixed when the host is created (ViewerConfig.sync, set with ViewerConfigBuilder.sync(_:connect:)); the native host neither reads it back nor changes it later, as it treats scope.",
       "classification": "internal-resource"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "app_function_setting",
+      "exclusion": "Rust's settings form of the app's functions; native apps set them all with PDFViewer.setPlatform(_:), which ViewerHost turns into these.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_app_function",
+      "exclusion": "Rust's settings form of the app's functions; native apps set them all with PDFViewer.setPlatform(_:), which ViewerHost turns into these.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_app_functions",
+      "exclusion": "Rust's settings form of the app's functions; native apps set them all with PDFViewer.setPlatform(_:), which ViewerHost turns into these.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "app_functions",
+      "exclusion": "Rust's settings form of the app's functions; native apps set them all with PDFViewer.setPlatform(_:), which ViewerHost turns into these.",
+      "classification": "equivalent-representation"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "can_open_files",
+      "exclusion": "Whether the engine can open a file of the user's computer, which every native engine does: PDFViewer.open takes bytes.",
+      "classification": "host-integration"
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "save"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "save"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_with_signal",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "save"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "save"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_layer",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/documents.rs",
+        "symbol": "save_layer"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "saveLayer"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_layer_with_signal",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/documents.rs",
+        "symbol": "save_layer"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "saveLayer"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "on_id_changed",
+      "export": {
+        "path": "crates/epdf-viewer-host/src/lib.rs",
+        "symbol": "subscribe_documents"
+      },
+      "swift": {
+        "path": "platforms/apple/EmbedPDF/Sources/EmbedPDF/PDFViewer.swift",
+        "symbol": "documentEvents"
+      }
     }
   ],
   "kernel": {

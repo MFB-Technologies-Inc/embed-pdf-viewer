@@ -10,10 +10,41 @@ struct ReaderWithOwnFields: View {
   let data: Data
   // The form plugin without `.forms`, which would add the built-in `FormLayer`.
   @State private var reader = PDFReaderModel(configure: { $0.form(FormConfig()) })
+  @State private var cursor = CursorMoves()
 
   var body: some View {
-    PDFReaderView(model: reader) { page, session in OwnTextFields(page: page, session: session) }
+    PDFReaderView(model: reader) { page, session in
+      OwnTextFields(page: page, session: session, cursor: cursor)
+    }
       .task { await reader.open(data) }
+  }
+}
+
+/// Tells the form where the cursor is, one move at a time. Every page's fields share it, because the
+/// form has to hear that a field was left before it hears which one was entered.
+@MainActor
+final class CursorMoves {
+  private var current: (widget: AnnotationRef, leave: () async -> Void)?
+  private var last: Task<Void, Never>?
+
+  func entered(_ widget: AnnotationRef, tell: @escaping () async -> Void, leave: @escaping () async -> Void) {
+    // SwiftUI can report the field that was entered first.
+    if let current, current.widget != widget { left(current.widget) }
+    current = (widget, leave)
+    inOrder(tell)
+  }
+
+  func left(_ widget: AnnotationRef) {
+    guard let current, current.widget == widget else { return }
+    self.current = nil
+    inOrder(current.leave)
+  }
+
+  private func inOrder(_ work: @escaping () async -> Void) {
+    last = Task { [last] in
+      await last?.value
+      await work()
+    }
   }
 }
 
@@ -21,6 +52,7 @@ struct ReaderWithOwnFields: View {
 struct OwnTextFields: View {
   let page: StageVisiblePage
   let session: PDFReaderModel.Session
+  let cursor: CursorMoves
   @State private var form: FormCapability?
   @State private var items: [FormFillItem] = []
   @State private var mode: FormLayerMode = .fill
@@ -31,7 +63,7 @@ struct OwnTextFields: View {
         let scale = page.localRect(Rect(x: 0, y: 0, width: 1, height: 1), info: info).width
         ForEach(items.filter(isText), id: \.annotObjectNumber) { item in
           let box = page.localRect(item.bounds, info: info)
-          OwnTextField(item: item, form: form, scale: scale)
+          OwnTextField(item: item, form: form, cursor: cursor, scale: scale)
             // Laid out as the box is before its turn, then turned with it and with the page.
             .frame(width: item.frame.width * scale, height: item.frame.height * scale)
             .rotationEffect(.degrees(item.rotation + page.transform.rotation))
@@ -76,8 +108,11 @@ private struct OwnTextField: View {
 
   let item: FormFillItem
   let form: FormCapability
+  let cursor: CursorMoves
   let scale: CGFloat
   @State private var typed = ""
+  /// The value the form has.
+  @State private var written = ""
   @State private var isRefused = false
   @FocusState private var isFocused: Bool
 
@@ -108,16 +143,21 @@ private struct OwnTextField: View {
     .focused($isFocused)
     .onSubmit { Task { await write() } }
     .onChange(of: isFocused) { _, entered in
-      Task {
-        // Write first, so an action on leaving the field sees the new value.
-        if !entered { await write() }
-        if let widget = item.annotationRef {
-          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: entered ? .focus : .blur)
-        }
-      }
+      guard let widget = item.annotationRef else { return }
+      guard entered else { return cursor.left(widget) }
+      cursor.entered(
+        widget, tell: { try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: .focus) },
+        leave: {
+          // Write first, so an action on leaving the field sees the new value.
+          await write()
+          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: .blur)
+        })
     }
     // Another box of the field, a script or an undo can change the value.
-    .onChange(of: stored, initial: true) { if !isFocused { typed = stored } }
+    .onChange(of: stored, initial: true) {
+      written = stored
+      if !isFocused { typed = stored }
+    }
     .task(id: item.annotationRef) { await joinTabOrder() }
   }
 
@@ -126,7 +166,7 @@ private struct OwnTextField: View {
   }
 
   private func write() async {
-    guard typed != stored else { return }
+    guard typed != written else { return }
     do {
       let result = try await form.setValue(.value(value: typed.isEmpty ? nil : typed), for: item.fieldRef)
       isRefused = result.status == .rejected

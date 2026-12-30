@@ -139,3 +139,50 @@ final class UnsavedChanges {
     return (annotations, form)
   }
 }
+
+/// Clears the flag for `saveDocument(_:mode:)` and the `document:download` command too. Set it with
+/// `setPlatform(_:)`, and set `open` back to `nil` before you close: a session holds the viewer.
+@MainActor
+final class TrackedSaver: ViewerFileSaver {
+  var open: (session: PDFReaderModel.Session, url: URL, changes: UnsavedChanges)?
+
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    guard context.kind == .document, let open, context.documentId == open.session.document.id else {
+      throw PDFError(.unsupported, detail: "Only the open document is saved here")
+    }
+    // Not `file.bytes`: a change can land after they were made and before this call, and the flag
+    // couldn't tell. `save(_:to:)` looks at the document first and then makes the bytes again.
+    _ = try await open.changes.save(open.session, to: open.url)
+    return .saved
+  }
+}
+// snippet.hide
+
+let reader = PDFReaderModel(configure: {
+  $0.form(FormConfig()).commands().standardCommands([.document])
+})
+await reader.open(try Data(contentsOf: URL(fileURLWithPath: "Form.pdf")))
+guard case let .ready(session) = reader.phase else { fatalError("not open") }
+let changes = UnsavedChanges()
+let watching = Task { try await changes.observe(session) }
+let saver = TrackedSaver()
+let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+saver.open = (session, url, changes)
+try session.viewer.setPlatform(saver)
+try await Task.sleep(for: .milliseconds(300))
+let form = try await session.viewer.form(for: session.document)
+let text = try await form.fields().first { $0.name == "billing.name" }!
+for (value, viaCommand) in [("One", false), ("Two", true)] {
+  _ = try await form.setValue(.value(value: value), for: text.fieldRef)
+  try await Task.sleep(for: .milliseconds(100))
+  print("changed:", changes.hasChanges)
+  if viaCommand {
+    _ = try await session.viewer.commands().execute("document:download", document: session.document)
+  } else {
+    print(try await session.viewer.saveDocument(session.document))
+  }
+  print("after the save:", changes.hasChanges, try await changes.needsSaving(session))
+}
+watching.cancel()
+saver.open = nil
+try await session.viewer.destroy()
