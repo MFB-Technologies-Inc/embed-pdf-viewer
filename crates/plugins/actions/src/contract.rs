@@ -17,6 +17,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::ActionsCapability;
+use crate::host_contract::HostActionContext;
 
 /// `AnnotationRef`, as the engine wrote it.
 pub type AnnotationRef = Value;
@@ -944,9 +945,10 @@ pub enum ActionExecutorResult {
 
 /// One node of one registered type, executed in dispatch order. Executors
 /// never see the tree or the capability. `Err` is a synchronous throw; the
-/// promise may reject.
+/// promise may reject. The context also says what the action may do with the
+/// view (`HostActionExecutor`).
 pub type ActionExecutor =
-    Rc<dyn Fn(&PdfActionNode, &ActionContext) -> Result<Promise<ActionExecutorResult>, Error>>;
+    Rc<dyn Fn(&PdfActionNode, &HostActionContext) -> Result<Promise<ActionExecutorResult>, Error>>;
 
 /// Which kind of script asked for a UI effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

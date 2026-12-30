@@ -79,6 +79,36 @@ impl From<ActionContext> for StartedBy {
     }
 }
 
+/// `HostActionContext`: an action's context, with what the action may do with
+/// the view.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostActionContext {
+    #[serde(flatten)]
+    pub context: ActionContext,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<StartedView>,
+}
+
+impl std::ops::Deref for HostActionContext {
+    type Target = ActionContext;
+
+    fn deref(&self) -> &ActionContext {
+        &self.context
+    }
+}
+
+impl From<ActionContext> for HostActionContext {
+    fn from(context: ActionContext) -> Self {
+        HostActionContext { context, view: None }
+    }
+}
+
+impl From<HostActionContext> for StartedBy {
+    fn from(HostActionContext { context, view }: HostActionContext) -> Self {
+        StartedBy { view, ..context.into() }
+    }
+}
+
 /// `StartedBy['view']`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

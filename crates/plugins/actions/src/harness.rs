@@ -342,7 +342,7 @@ fn ui_adapter(spec: &Value, h: &Harness) -> Option<Rc<ActionUiAdapter>> {
 }
 
 fn executor(callback: Callback) -> ActionExecutor {
-    Rc::new(move |node: &Value, ctx: &ActionContext| {
+    Rc::new(move |node: &Value, ctx: &HostActionContext| {
         answer_to(callback.call(vec![node.clone(), to_json(ctx)]))
     })
 }

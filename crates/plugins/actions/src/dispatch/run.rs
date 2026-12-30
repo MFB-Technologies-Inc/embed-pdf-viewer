@@ -163,7 +163,7 @@ impl ActionsCapability {
         ctx: &ActionContext,
     ) -> Result<Promise<ActionExecutorResult>, Error> {
         match executor {
-            ExecutorKind::Registered(run) => run(node, ctx),
+            ExecutorKind::Registered(run) => run(node, &ctx.clone().into()),
             ExecutorKind::Script => {
                 Ok(Promise::spawn(self.clone().script_executor(node.clone(), ctx.clone())))
             }

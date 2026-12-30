@@ -299,7 +299,7 @@ impl ActionsHandle {
             .call(move |c| {
                 let settle_post = post.clone();
                 let run: plugin::ActionExecutor =
-                    Rc::new(move |node: &Value, ctx: &plugin::ActionContext| {
+                    Rc::new(move |node: &Value, ctx: &crate::HostActionContext| {
                         let (promise, resolver) = Promise::pending();
                         let completion = Arc::new(ActionExecutorCompletion {
                             settle: ForeignSettle::new(
@@ -310,7 +310,7 @@ impl ActionsHandle {
                         });
                         executor.execute(
                             Arc::new(PdfActionNode(node.clone())),
-                            ctx.into(),
+                            (&ctx.context).into(),
                             completion,
                         );
                         Ok(promise)
