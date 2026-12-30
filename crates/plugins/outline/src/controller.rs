@@ -21,10 +21,11 @@ use epdf_kernel::error::{code, plugin_error, to_plugin_error};
 use epdf_kernel::event_hook::EventHookSource;
 use epdf_kernel::geometry::PageRef;
 use epdf_kernel::mirror::{Fold, Load, Loaded, Mirror, MirrorChange, MirrorSpec, ResourceStatus};
+use epdf_kernel::platform::PlatformFunction;
 use epdf_kernel::plugin::{ConnectFn, Controller};
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{Error, Unsubscribe, undefined};
+use epdf_kernel::{Error, PLATFORM, Unsubscribe, undefined};
 use epdf_plugin_actions::{ACTIONS, ActionContext, ActionOrigin, ActionSource, ActionTriggerEvent};
 use epdf_plugin_i18n::{I18N, TranslateOptions};
 use epdf_plugin_link::{LINK, LinkActivation, LinkResolution, resolve_link_target};
@@ -276,8 +277,9 @@ impl Core {
         let Some(target) = item.get("target").filter(|t| truthy(Some(t))) else {
             return Ok(LinkActivation::None);
         };
-        // The link plugin opens websites through the framework; without it
-        // the caller is handed what it can't do itself.
+        // The link plugin opens a website the app's way or the framework's.
+        // Without it only the app's way is left, and the caller is handed the
+        // rest.
         if let Some(link) = self.cx.try_get(&LINK).ok().flatten() {
             return Ok(link.activate(target, None));
         }
@@ -292,7 +294,15 @@ impl Core {
                     LinkActivation::Revealed
                 }
             },
-            LinkResolution::Uri { uri } => LinkActivation::Uri { uri },
+            LinkResolution::Uri { uri } => {
+                let platform = self.cx.get(&PLATFORM)?;
+                let opens = || uri.as_str().is_some_and(|uri| platform.open_uri(uri));
+                if platform.is_replaced(PlatformFunction::OpenUri) && !opens() {
+                    LinkActivation::Reported { target: target.clone() }
+                } else {
+                    LinkActivation::Uri { uri }
+                }
+            }
             LinkResolution::Named { name } => LinkActivation::Named { name },
             LinkResolution::Reported { target } => LinkActivation::Reported { target },
         })
@@ -627,8 +637,10 @@ impl OutlineCapability {
     /// Follow an item as a click does, and return what happened at once (the
     /// user's gesture is still on the stack). An item with an `/A` action
     /// runs it through the actions plugin; else its target goes the way a
-    /// link's does: a page moves the main view, a website opens through the
-    /// link plugin. `not-found` for a ref the outline doesn't have.
+    /// link's does: a page moves the main view, and a website opens with the
+    /// viewer's own `open_uri`, or the framework's way through the link
+    /// plugin. Without either the answer is `Uri`, for the caller to open.
+    /// `not-found` for a ref the outline doesn't have.
     pub fn activate(&self, item_ref: &Value) -> Result<LinkActivation, Error> {
         self.0.activate(item_ref)
     }
