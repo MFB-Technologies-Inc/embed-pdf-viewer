@@ -1,7 +1,7 @@
 {
   "total": {
-    "replayLines": "75285/143381",
-    "unitOnlyLines": 49402,
+    "replayLines": "75253/143696",
+    "unitOnlyLines": 49404,
     "files": 779,
     "excludedFiles": 81
   },
@@ -10860,19 +10860,19 @@
       "unitOnlyLines": []
     },
     "crates/epdf-kernel/src/engine.rs": {
-      "replayLines": "48/120",
+      "replayLines": "45/190",
       "unitOnlyLines": [
-        "69-71",
-        "95-96",
-        "99",
-        "101",
-        "158-160",
-        "182-193",
-        "279-282",
-        "285-287",
-        "300-303",
-        "305",
-        "343-348"
+        "75-77",
+        "102",
+        "105",
+        "107",
+        "164-166",
+        "188-199",
+        "286-288",
+        "291-293",
+        "306-309",
+        "311",
+        "349-354"
       ]
     },
     "crates/epdf-kernel/src/error.rs": {
@@ -10967,7 +10967,7 @@
       ]
     },
     "crates/epdf-kernel/src/kernel.rs": {
-      "replayLines": "2283/3448",
+      "replayLines": "2279/3451",
       "unitOnlyLines": [
         "148",
         "240",
@@ -11048,11 +11048,14 @@
         "3571-3572",
         "3574",
         "3589-3591",
-        "3818-3820",
-        "3832-3834",
-        "3925",
-        "3951-3953",
-        "3967-3971"
+        "3765",
+        "3824-3826",
+        "3838-3840",
+        "3885",
+        "3906-3907",
+        "3931",
+        "3957-3959",
+        "3973-3977"
       ]
     },
     "crates/epdf-kernel/src/lanes.rs": {
@@ -11467,7 +11470,7 @@
       "unitOnlyLines": []
     },
     "crates/epdf-web/src/engine.rs": {
-      "replayLines": "0/327",
+      "replayLines": "0/330",
       "unitOnlyLines": []
     },
     "crates/epdf-web/src/exports.rs": {
@@ -11483,7 +11486,7 @@
       "unitOnlyLines": []
     },
     "crates/epdf-web/src/runtime.rs": {
-      "replayLines": "0/159",
+      "replayLines": "0/165",
       "unitOnlyLines": []
     },
     "crates/epdf-web/src/sync.rs": {
@@ -11870,7 +11873,7 @@
       "unitOnlyLines": []
     },
     "crates/plugins/annotation-core/src/font_css.rs": {
-      "replayLines": "36/77",
+      "replayLines": "36/83",
       "unitOnlyLines": [
         "65-73",
         "76-79"
@@ -12181,7 +12184,7 @@
       "unitOnlyLines": []
     },
     "crates/plugins/annotation-core/src/view.rs": {
-      "replayLines": "870/911",
+      "replayLines": "851/994",
       "unitOnlyLines": [
         "131-134",
         "307",
@@ -12294,7 +12297,7 @@
       "unitOnlyLines": []
     },
     "crates/plugins/annotation/src/read/render.rs": {
-      "replayLines": "259/381",
+      "replayLines": "255/443",
       "unitOnlyLines": [
         "120-126"
       ]
@@ -12375,7 +12378,7 @@
       ]
     },
     "crates/plugins/annotation/src/text_item.rs": {
-      "replayLines": "98/101",
+      "replayLines": "96/122",
       "unitOnlyLines": []
     },
     "crates/plugins/annotation/src/tools/behaviors.rs": {
@@ -12481,7 +12484,7 @@
       ]
     },
     "crates/plugins/annotation/src/write/text_editing.rs": {
-      "replayLines": "132/168",
+      "replayLines": "132/173",
       "unitOnlyLines": []
     },
     "crates/plugins/attachment/src/contract.rs": {
@@ -12934,7 +12937,7 @@
       ]
     },
     "crates/plugins/form/src/services/looks.rs": {
-      "replayLines": "86/172",
+      "replayLines": "86/178",
       "unitOnlyLines": [
         "93-96",
         "160-173",
@@ -13708,7 +13711,7 @@
       ]
     },
     "crates/plugins/render/src/contract.rs": {
-      "replayLines": "71/76",
+      "replayLines": "71/80",
       "unitOnlyLines": []
     },
     "crates/plugins/render/src/controller.rs": {
@@ -13803,7 +13806,7 @@
       ]
     },
     "crates/plugins/render/src/snapshot.rs": {
-      "replayLines": "189/200",
+      "replayLines": "189/246",
       "unitOnlyLines": []
     },
     "crates/plugins/render/src/strategy.rs": {
