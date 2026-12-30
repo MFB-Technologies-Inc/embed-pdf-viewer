@@ -78,19 +78,36 @@ Without the Stage, `auto` works as before. So `LinksAndActions.md:252-254`, `lin
 
 ### What a script asks for
 
-The receipt for the first five rows is `surface_script` in `crates/plugins/actions/src/scripting/surface.rs` with
-`crates/plugins/actions/src/services/ui.rs`.
+Receipts for the first five rows, by request:
+
+- A print from an action's script: `replay_external`, `crates/plugins/actions/src/scripting/executor.rs:181`, which calls
+  `fire_print_through_adapter` in `crates/plugins/actions/src/lifecycle/document_events.rs`. The document's own Print action
+  calls it too, without a context (`crates/plugins/actions/src/dispatch/run.rs:529`).
+- A print from a form field's script, and every alert and page change: `surface_script` in
+  `crates/plugins/actions/src/scripting/surface.rs`.
+- Who takes a request, and how handlers stack: `crates/plugins/actions/src/services/ui.rs`.
 
 | What the text must say | Apple | Android | .NET |
 |---|---|---|---|
-| The print handler gets every print a script asks for, whatever the `print` row says. It decides by `origin` and `phase`, both `User` for a person. | `LinksAndActions.md:178`, `LinksAndActions/HandleActions.swift:23-27` | `links-and-actions.md:334`, `links-and-actions.md:383`, `links-and-actions.md:410-412`, `LinksAndActions.kt:219-221` | `actions.md:349-350`, `Actions.cs:52-53` |
+| The print handler gets every print a script asks for, whatever the `print` row says. For a script's print it decides by `origin` and `phase`, both `User` for a person. No context means a Print action that the `print` row already let through: print it. `.block` in that row stops only such an action, not a script's print. | `LinksAndActions.md:153`, `LinksAndActions.md:178`, `LinksAndActions/HandleActions.swift:20` | `links-and-actions.md:334`, `links-and-actions.md:383`, `links-and-actions.md:410-412`, `LinksAndActions.kt:219-221` | `actions.md:349-350`, `Actions.cs:52-53` |
 | A page change that no handler takes goes to the Stage, under the `goto` rule. | `LinksAndActions.md:179`, `Plugins/Actions.swift:232-234` | `links-and-actions.md:335`, `links-and-actions.md:655`, `Actions.kt:444-446` | `actions.md:351` |
-| A handler that declares no `alert` passes the alert on, to an older handler and then to the viewer's own way. Only when nobody takes it is it dropped, with a `no-adapter` diagnostic. | `LinksAndActions.md:134-135`, `LinksAndActions.md:155`, `Plugins/Actions.swift:190-192`, `Plugins/Actions.swift:232-234` | `links-and-actions.md:327`, `links-and-actions.md:382`, `Actions.kt:444-446` | `actions.md:178`, `actions.md:219-220` (incomplete) |
+| A handler that declares no `alert` passes the alert on, to an older handler and then to the viewer's own way. With no handler that has `alert`, the `alert` row is asked first (`surface.rs:178-183`): `report` drops it with a `blocked` diagnostic, the default for an alert at opening, and `block` drops it without one. An alert that the row lets through and nobody takes gives `no-adapter`. | `LinksAndActions.md:134-135`, `LinksAndActions.md:155`, `Plugins/Actions.swift:190-192`, `Plugins/Actions.swift:232-234` | `links-and-actions.md:327`, `links-and-actions.md:382`, `Actions.kt:444-446` | `actions.md:178`, `actions.md:219-220` (incomplete) |
 | There is an `alert` row: `allow` for `user` and `hover`, `report` for `lifecycle`. It decides for the viewer's own way. An app's handler gets every alert. | `LinksAndActions.md:162-167`, `LinksAndActions.md:179`, `Plugins/Actions.swift:64-66` | `links-and-actions.md:282-289`, `links-and-actions.md:324-327`, `Actions.kt:104-105` | `actions.md:147-160` |
 | Handlers stack: a second one doesn't replace the first. `null` takes out all of them and turns the viewer's own way off until its registration is unregistered. | `LinksAndActions.md:138-140`, `Plugins/Actions.swift:500` | `links-and-actions.md:432-433`, `Actions.kt:707` | `actions.md:217-218`, `Plugins/Actions.cs:225` |
 | The default for `uri`, `print` and `submitForm` is `allow` for `user`, not `adapter` (`default_policy`, `crates/plugins/actions/src/services/policy.rs`). | `LinksAndActions.md:166-167` | `links-and-actions.md:288-289`, `links-and-actions.md:322`, "Leave the row on `ADAPTER`" | none: `actions.md:253-254` stays right |
 | `www.` and `//host` arrive as `https://…`. Any other address without a scheme is refused (`sanitize_external_uri`, `crates/plugins/actions/src/external_uri.rs`). | `LinksAndActions.md:142-143`, `LinksAndActions/HandleActions.swift:12-17` | `links-and-actions.md:427-430` | `actions.md:33-34` |
 | The alert of a calculation counts for what caused it, not for the person (`CU-P3.md`). | | | `actions.md:210-211` |
+
+What each sample handler must do. A check that reads `context?.origin == USER && context?.phase == USER` is wrong for a print:
+it ignores a person's click on a Print button, which comes without a context.
+
+| Handler | Now | Must |
+|---|---|---|
+| Android `LinksAndActions.kt:219-221`, and its copy at `links-and-actions.md:410-412` | prints every request | print when `context` is `null`, or when `origin` and `phase` are both `USER` |
+| .NET `Actions.cs:52-53` | shows the print dialog for every request | the same check. The `print-on-open` sample (`Actions.cs:217-230`) uses this handler too, and there the check would drop a print that an opening script asks for, so it needs a handler that prints that as well |
+| Apple `LinksAndActions/HandleActions.swift:20` | is empty, so it prints nothing | nothing for now. Once it prints, the same check with `nil` |
+| Apple `LinksAndActions/HandleActions.swift:21-25`, `alert` | checks only `origin` | check `phase` too. An alert always has both |
+| Apple `LinksAndActions/TryARule.swift:9` | logs every print | nothing: it only shows what arrives |
 
 ### Saving through the commands
 
