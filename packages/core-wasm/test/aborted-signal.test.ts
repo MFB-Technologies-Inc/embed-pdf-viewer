@@ -32,7 +32,14 @@ import { SignatureToken } from '@embedpdf/plugin-signature';
 import { StampToken } from '@embedpdf/plugin-stamp';
 
 import { kernelCounts } from '../src';
-import { bootKernel, ended, type Ended, type PluginName, type Which } from './support/both-kernels';
+import {
+  bootKernel,
+  ended,
+  type Ended,
+  type KernelOptions,
+  type PluginName,
+  type Which,
+} from './support/both-kernels';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEXT_PDF = resolve(here, '../../engine/main/test/fixtures/hello_world.pdf');
@@ -644,6 +651,14 @@ const openChanged = (kind: 'bytes' | 'layerBytes') => async (kernel: Kernel) => 
   expect(kernel.documents.get(DOCUMENT)).toMatchObject({ hasUnsavedChanges: true });
 };
 
+/** A host that saves a file and prints, each at the next turn. */
+const later = () => new Promise<void>((done) => setTimeout(done, 0));
+const HOST: KernelOptions = {
+  platform: { addressOf: () => null, openUri: () => {}, saveFile: later },
+  printer: { stage: () => later().then(() => ({ print: later, destroy: () => {} })) },
+};
+const openPlain = (kernel: Kernel) => kernel.documents.open(source(), { scope: ['*'] } as never);
+
 const DOCUMENTS_CALLS: Record<string, DocumentsCall> = {
   open: {
     call: (documents, signal) => documents.open(source(), { scope: ['*'], signal } as never),
@@ -663,22 +678,26 @@ const DOCUMENTS_CALLS: Record<string, DocumentsCall> = {
     call: (documents, signal) => documents.download(DOCUMENT, { signal }),
     before: openChanged('bytes'),
   },
+  save: {
+    call: (documents, signal) => documents.save(DOCUMENT, { signal }),
+    before: openChanged('bytes'),
+  },
+  preparePrint: {
+    call: (documents, signal) => documents.preparePrint(DOCUMENT, { signal }),
+    before: openPlain,
+  },
+  print: {
+    call: (documents, signal) => documents.print(DOCUMENT, { signal }),
+    before: openPlain,
+  },
   downloadLayer: {
     call: (documents, signal) => documents.downloadLayer(DOCUMENT, { signal }),
     before: openChanged('layerBytes'),
   },
 };
-/** A member of `documents` no row calls, with why. */
-const DOCUMENTS_SKIPPED: Record<string, string> = {
-  preparePrint:
-    'the browser gives the Rust kernel no printer, so it refuses `unsupported` before it looks ' +
-    'at the signal: crates/plugin-conformance/tests/kernel.rs has one',
-  print: 'as preparePrint',
-};
-
 /** Run on a kernel of its own: an aborted `retry` leaves a tab that no close removes. */
 async function withKernel<T>(which: Which, run: (kernel: Kernel) => Promise<T>): Promise<T> {
-  const kernel = await bootKernel(which, engine);
+  const kernel = await bootKernel(which, engine, [], HOST);
   try {
     return await run(kernel);
   } finally {
@@ -787,8 +806,9 @@ describe('the inventory', () => {
   const listed = CALLS.map(({ plugin, member }) => `${plugin}.${member}`);
 
   test('every member whose contract takes OperationOptions has a row or a reason', () => {
-    const members = signalledMembers();
-    expect(members).toHaveLength(new Set(members).size);
+    // A host contract may declare a member of the app's again, with more in its options
+    // (`actions.dispatch`): one function serves both, so one row does.
+    const members = new Set(signalledMembers());
     expect([...listed, ...Object.keys(SKIPPED)].sort()).toEqual([...members].sort());
   });
 
@@ -796,7 +816,7 @@ describe('the inventory', () => {
     const interfaces = interfacesOf(CORE_TYPES);
     const takesSignal = signalTaker(interfaces, ['OperationOptions', 'OpenDocumentOptions']);
     const { members } = interfaces.find(({ name }) => name.text === 'DocumentsCapability')!;
-    expect([...Object.keys(DOCUMENTS_CALLS), ...Object.keys(DOCUMENTS_SKIPPED)].sort()).toEqual(
+    expect(Object.keys(DOCUMENTS_CALLS).sort()).toEqual(
       members
         .filter(takesSignal)
         .map((member) => member.name!.getText())
