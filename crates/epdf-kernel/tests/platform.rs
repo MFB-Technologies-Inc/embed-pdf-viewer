@@ -752,3 +752,27 @@ fn a_dialog_the_user_closes_is_cancelled_and_any_other_error_is_a_failure() {
         assert_eq!(failure.message, "the disk is full");
     }
 }
+
+/// Rust only: a caller that has something else to do when nobody picks files learns so at once. A
+/// kernel without a host refuses, as the TypeScript's does.
+#[test]
+fn says_at_once_when_the_host_asks_for_no_file() {
+    let ask = |rig: &Rig| {
+        let platform = rig.kernel.capability(&PLATFORM, None).unwrap();
+        platform.ask_for_file(PickFileOptions::of(PickFileKind::STAMP))
+    };
+    let nobody = rig_with(
+        |log| Some(Host { does_nothing: true, ..Host::new(log) }),
+        AppFunctions::default(),
+    );
+    assert!(ask(&nobody).is_none());
+    assert_eq!(take(&nobody.log), ["host asked for a stamp"]);
+
+    let somebody = boot(AppFunctions::default());
+    let picked = run(ask(&somebody).expect("a pick")).unwrap();
+    assert_eq!(picked.map(|file| file.name).as_deref(), Some("contract.pdf"));
+
+    let hostless = rig_with(|_| None, AppFunctions::default());
+    let refused = run(ask(&hostless).expect("an answer")).unwrap_err();
+    assert_eq!(refused.plugin_code(), Some("unsupported"));
+}

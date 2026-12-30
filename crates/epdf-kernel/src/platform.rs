@@ -196,6 +196,9 @@ pub type SaveFile = Rc<dyn Fn(SavedFile, &SaveFileContext) -> Promise<()>>;
 
 /// `PickFile`: asks the user for a file the viewer needs, and answers it, or none when the user
 /// picks none. Rejecting with an `AbortError` counts as picking none too.
+///
+/// The answer can come after the document closed or the user moved on. Whoever asked still has the
+/// file then, and hands a host's bytes back as [`PlatformFile::bytes`] says.
 pub type PickFile = Rc<dyn Fn(PickFileRequest) -> Promise<Option<PickedFile>>>;
 
 /// `Alert`: shows a message of the document's. The document doesn't wait for it, so a second
@@ -289,6 +292,17 @@ pub(crate) fn hand_over(
 fn or_cancelled<T>(error: &Error, answer: T) -> Result<T, Error> {
     let failure = to_plugin_error(CAPABILITY, error);
     if failure.plugin_code() == Some(code::OPERATION_CANCELLED) { Ok(answer) } else { Err(failure) }
+}
+
+/// The refusal of a pick that nobody can ask the user for.
+fn nobody_picks() -> Promise<Option<PickedFile>> {
+    Promise::rejected(plugin_error(
+        code::UNSUPPORTED,
+        CAPABILITY,
+        "nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile",
+        None,
+        None,
+    ))
 }
 
 /// The name the platform's errors carry.
@@ -385,31 +399,30 @@ impl PlatformCapability {
     /// none when the user picked none; rejects when picking failed, and `unsupported` when nobody
     /// picks files.
     pub fn pick_file(&self, options: PickFileOptions) -> Promise<Option<PickedFile>> {
+        self.ask_for_file(options).unwrap_or_else(nobody_picks)
+    }
+
+    /// [`pick_file`](Self::pick_file) for a caller that has something else to do when nobody picks
+    /// files: none, at once, where the app gave no `pick_file` and its host has no way to ask. Rust
+    /// only: a TypeScript host without one refuses like a kernel without a host, which this one
+    /// still does.
+    pub fn ask_for_file(&self, options: PickFileOptions) -> Option<Promise<Option<PickedFile>>> {
         let PickFileOptions { kind, accept, tool } = options;
         // A document to open doesn't go into the one that shows, from which the user opens it.
         let document_id =
             if kind == PickFileKind::DOCUMENT { None } else { self.document_of(kind.as_str()) };
         let request = PickFileRequest { document_id, kind, accept, tool };
         let picking = match (self.shared.functions.pick_file(), &self.shared.host) {
-            (Some(pick_file), _) => Some(pick_file(request)),
-            (None, Some(host)) => host.pick_file(request),
-            (None, None) => None,
+            (Some(pick_file), _) => pick_file(request),
+            (None, Some(host)) => host.pick_file(request)?,
+            (None, None) => return Some(nobody_picks()),
         };
-        let Some(picking) = picking else {
-            return Promise::rejected(plugin_error(
-                code::UNSUPPORTED,
-                CAPABILITY,
-                "nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile",
-                None,
-                None,
-            ));
-        };
-        Promise::spawn(async move {
+        Some(Promise::spawn(async move {
             match picking.await {
                 Ok(picked) => Ok(picked),
                 Err(error) => or_cancelled(&error, None),
             }
-        })
+        }))
     }
 
     /// Show a message of the document's with the app's `alert` when it gave one, and the host's
