@@ -226,7 +226,8 @@ public sealed class ActionsCapability : IDisposable
     public async Task<Registration> SetUiHandlerAsync(IActionUiHandler? handler, ActionUiSupport? support = null, CancellationToken cancellationToken = default)
     {
         var adapter = handler is null ? null : new UiAdapter(handler, viewer.Mark);
-        var ffiSupport = new GA.ActionUiSupport((support ?? new ActionUiSupport()).Alert, (support ?? new ActionUiSupport()).GotoPage);
+        support ??= new ActionUiSupport();
+        var ffiSupport = new GA.ActionUiSupport(support.Alert, support.GotoPage, support.OpenUri);
         return new(await viewer.Run(() => handle.SetUiAdapter(adapter, ffiSupport), cancellationToken).ConfigureAwait(false));
     }
 

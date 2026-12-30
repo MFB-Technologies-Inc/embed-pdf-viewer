@@ -951,3 +951,10 @@ public interface IFormFocusTarget
     /// </summary>
     bool Focus(bool select);
 }
+
+/// <summary>A submit of a document's form, from <see cref="FormCapability.ObserveSubmits"/>.</summary>
+/// <param name="Entries">The fields and their values.</param>
+/// <param name="Url">Where the document asks to send them, or <see langword="null"/> when it names no address. The PDF's author wrote it: check it before you send anything there.</param>
+/// <param name="Method">The HTTP method, <c>post</c> or <c>get</c>.</param>
+/// <param name="Format">The format, <c>html</c>, <c>fdf</c>, <c>xfdf</c> or <c>pdf</c>.</param>
+public sealed record FormSubmission(IReadOnlyList<FormSubmissionEntry> Entries, string? Url, string Method, string Format);

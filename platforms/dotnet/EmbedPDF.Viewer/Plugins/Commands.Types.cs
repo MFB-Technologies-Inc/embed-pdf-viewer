@@ -246,11 +246,14 @@ public sealed class CommandHandler
 /// <summary>
 /// The clipboard and a file for the user: what the standard commands
 /// (<see cref="PdfViewerOptions.StandardCommands"/>) need from the app. Set it
-/// with <see cref="PdfViewer.SetCommandsPlatform"/>.
+/// with <see cref="PdfViewer.SetCommandsPlatform(IStandardCommandsPlatform?)"/>.
 /// </summary>
 /// <remarks>
-/// <see cref="SaveFile"/> runs on the viewer's kernel thread, synchronously,
-/// and what it throws is logged and dropped. Never block waiting for the
+/// <see cref="SaveFile"/> runs on the viewer's kernel thread, synchronously.
+/// Returning says the file is stored, so store it before you return. What it
+/// throws fails the command or the <see cref="PdfViewer.SaveDocumentAsync"/>
+/// that asked, and the document keeps its unsaved changes. A save that takes
+/// long belongs in an <see cref="IViewerFileSaver"/>, which can answer later. Never block waiting for the
 /// viewer there: a viewer call queues behind it, so waiting for it deadlocks,
 /// and <see cref="PdfViewer.Dispose"/> throws there. <see cref="CopyTextAsync"/> and
 /// <see cref="CopyImageAsync"/> run on the thread pool; a fault fails the

@@ -70,6 +70,7 @@ public sealed class SyncTests
         var result = await second.Sync.ApplyAsync(change, new SyncApplyOptions { Author = reader });
         Assert.Empty(result.Applied);
         Assert.Equal([SyncDropReason.PermissionDenied], result.Dropped.Select(d => d.Reason));
+        Assert.Equal("reader", result.Dropped[0].AuthorId);
         Assert.Empty((await second.Sync.SnapshotAsync()).Records);
         Assert.Empty(await second.Annotations.ListAsync());
     }

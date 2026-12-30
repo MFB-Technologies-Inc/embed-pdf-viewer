@@ -581,12 +581,34 @@ public sealed class FormCapability : IDisposable
         return viewer.Stream(relay, _ => handle.Subscribe(relay), cancellationToken);
     }
 
-    /// <summary>Releases the native handle. It does not end the streams from <see cref="ObserveEvents"/>.</summary>
+    /// <summary>
+    /// The form's submits, subscribed when this returns. While somebody listens,
+    /// a submit counts as taken, so its action succeeds. This only tells: an
+    /// <see cref="IActionSubmitHandler"/> gets the same submit after it. The
+    /// <see cref="ActionPolicy.SubmitForm"/> rule decides which submits arrive.
+    /// Ends as <see cref="ObserveEvents"/> does. Each call is a new
+    /// subscription; enumerate it once, and cancel
+    /// <paramref name="cancellationToken"/> when you stop taking submits.
+    /// </summary>
+    public IAsyncEnumerable<FormSubmission> ObserveSubmits(CancellationToken cancellationToken = default)
+    {
+        var relay = new SubmitRelay();
+        return viewer.Stream(relay, _ => handle.SubscribeSubmits(relay), cancellationToken);
+    }
+
+    /// <summary>Releases the native handle. It does not end the streams from <see cref="ObserveEvents"/> and <see cref="ObserveSubmits"/>.</summary>
     public void Dispose() => handle.Dispose();
 
     sealed class Relay() : EventRelay<GO.FormEvent, FormEvent>(Ffi.ToPublic), GO.FormEventListener
     {
         public void OnEvent(GO.FormEvent @event) => Deliver(@event);
+
+        public void OnEnd() => Finish();
+    }
+
+    sealed class SubmitRelay() : EventRelay<GO.FormSubmission, FormSubmission>(Ffi.ToPublic), GO.FormSubmitListener
+    {
+        public void OnSubmitted(GO.FormSubmission submission) => Deliver(submission);
 
         public void OnEnd() => Finish();
     }

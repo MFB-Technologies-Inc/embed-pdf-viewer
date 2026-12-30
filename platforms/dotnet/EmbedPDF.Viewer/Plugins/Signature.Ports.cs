@@ -48,6 +48,25 @@ public interface ISignatureSigner
 }
 
 /// <summary>
+/// What the holder of a key states inside a signature, beside its
+/// <see cref="ISignatureSigner"/>: an email address, a department, the
+/// fingerprint of a record. The signature proves that the key signed them.
+/// Nothing checks that they are true.
+/// </summary>
+/// <remarks>
+/// <see cref="GetClaimedAttributes"/> runs on the viewer's kernel thread, once
+/// per signing, as the signing starts. Return at once, and don't wait there for
+/// a call to the viewer, which never ends. What you answer later is not in that
+/// signature. A throw ends the signing before the key signs, as
+/// <see cref="ISignatureSigner"/>'s synchronous members' does.
+/// </remarks>
+public interface ISignatureClaimsProvider
+{
+    /// <summary>The facts to state, each kind once.</summary>
+    IReadOnlyList<SignatureClaimedAttribute> GetClaimedAttributes();
+}
+
+/// <summary>
 /// The trust anchors validation uses. <see cref="TrustAnchors"/> is the one
 /// this package ships.
 /// </summary>
@@ -196,6 +215,13 @@ internal sealed class SignerAdapter(ISignatureSigner signer, KernelMark mark, IL
     });
 
     T Synchronous<T>(Func<T> body) => SignatureCallbacks.Kernel(mark, body);
+}
+
+/// <summary>The claims behind the generated trait.</summary>
+internal sealed class ClaimsAdapter(ISignatureClaimsProvider claims, KernelMark mark) : GSg.SignatureClaimsProvider
+{
+    public GSg.SignatureClaimedAttribute[] ClaimedAttributes() => SignatureCallbacks.Kernel(mark, () =>
+        (claims.GetClaimedAttributes() ?? throw new InvalidOperationException("The claims provider gave no list.")).Select(Ffi.ToFfi).ToArray());
 }
 
 /// <summary>The trust behind the generated trait.</summary>

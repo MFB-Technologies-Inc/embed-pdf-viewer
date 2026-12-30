@@ -7,7 +7,7 @@ namespace EmbedPDF;
 /// them. Get one with <see cref="PdfViewer.GetSignaturesAsync"/>; the viewer
 /// needs <see cref="PdfViewerOptions.Interaction"/>, <see cref="PdfViewerOptions.Form"/>
 /// and <see cref="PdfViewerOptions.Signature"/>. Signing uses the signer from
-/// <see cref="PdfViewer.SetSigner"/> unless a call names one. After its
+/// <see cref="PdfViewer.SetSigner(ISignatureSigner?)"/> unless a call names one. After its
 /// document closes, every call throws <see cref="PdfErrorCode.InstanceClosed"/>.
 /// </summary>
 public sealed class SignatureCapability : IDisposable
@@ -171,15 +171,28 @@ public sealed class SignatureCapability : IDisposable
     }
 
     /// <summary>
+    /// Takes the Stage to the field's box, a third down the view, smoothly. Does
+    /// nothing without <see cref="PdfViewerOptions.Stage"/>, for a field with no
+    /// box or one of no size, and for a field the document doesn't have.
+    /// </summary>
+    public Task RevealAsync(FormFieldRef field, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        return viewer.Run(() => handle.Reveal(Ffi.ToFfi(field)), cancellationToken);
+    }
+
+    /// <summary>
     /// Seals <see cref="SignatureSignInput.Field"/> with <paramref name="signer"/>,
-    /// or the viewer's. Fails with the signer's own error when it throws, and
+    /// or the viewer's, or the document itself when the input names no field.
+    /// Fails with the signer's own error when it throws, and
     /// leaves nothing pending.
     /// </summary>
     public Task<SignatureCompletion> SignAsync(SignatureSignInput input, ISignatureSigner? signer = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         var adapter = signer is null ? null : new SignerAdapter(signer, viewer.Mark, viewer.Logger);
-        return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Sign(Ffi.ToFfi(input), adapter, token).ConfigureAwait(false)), cancellationToken);
+        var claims = input.Claims is null ? null : new ClaimsAdapter(input.Claims, viewer.Mark);
+        return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Sign(Ffi.ToFfi(input), adapter, token, claims).ConfigureAwait(false)), cancellationToken);
     }
 
     /// <summary>
@@ -207,7 +220,8 @@ public sealed class SignatureCapability : IDisposable
     {
         var ffiOptions = Ffi.ToFfi(options);
         var adapter = signer is null ? null : new SignerAdapter(signer, viewer.Mark, viewer.Logger);
-        return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Finish(ffiOptions, adapter, token).ConfigureAwait(false)), cancellationToken);
+        var claims = options?.Claims is null ? null : new ClaimsAdapter(options.Claims, viewer.Mark);
+        return viewer.RunCancellable(async token => Ffi.ToPublic(await handle.Finish(ffiOptions, adapter, token, claims).ConfigureAwait(false)), cancellationToken);
     }
 
     /// <summary>Whether <see cref="FinishAsync"/> has a field to sign: a signature field you may sign that isn't signed yet.</summary>
@@ -215,9 +229,9 @@ public sealed class SignatureCapability : IDisposable
 
     /// <summary>
     /// Phase one of an external signing: the digest to sign elsewhere. The
-    /// document is read-only until phase two. Cancelled before the signing is
-    /// prepared, it parks nothing; cancelled later, it may leave one parked,
-    /// to give up with <see cref="CancelPendingAsync"/>.
+    /// document is read-only until phase two. A cancelled call either throws and
+    /// parks nothing, or came too late and returns the signing it parked. Give
+    /// that one up with <see cref="CancelPendingAsync"/>.
     /// </summary>
     public Task<SignaturePrepared> PrepareSignatureAsync(SignaturePrepareInput input, CancellationToken cancellationToken = default)
     {
@@ -331,8 +345,20 @@ public sealed partial class PdfViewer
     /// <see langword="null"/> clears it. The viewer holds
     /// <paramref name="signer"/> until it is replaced or the viewer is disposed.
     /// </summary>
-    public void SetSigner(ISignatureSigner? signer) =>
-        SetSignaturePort(() => host.SetSignatureSigner(signer is null ? null : new SignerAdapter(signer, Mark, Logger)));
+    public void SetSigner(ISignatureSigner? signer) => SetSigner(signer, null);
+
+    /// <summary>
+    /// <see cref="SetSigner(ISignatureSigner?)"/>, with what the signer states
+    /// inside each signature it makes. The claims belong to this signer: setting
+    /// another one without claims clears them.
+    /// </summary>
+    /// <exception cref="ArgumentException">Claims without a signer.</exception>
+    public void SetSigner(ISignatureSigner? signer, ISignatureClaimsProvider? claims)
+    {
+        if (signer is null && claims is not null) throw new ArgumentException("Claims belong to a signer, and there is none.", nameof(claims));
+        SetSignaturePort(() => host.SetSignatureSigner(
+            signer is null ? null : new SignerAdapter(signer, Mark, Logger), claims is null ? null : new ClaimsAdapter(claims, Mark)));
+    }
 
     /// <summary>
     /// The anchors validation trusts, as <see cref="SignatureTrustPort.FromTrust"/>

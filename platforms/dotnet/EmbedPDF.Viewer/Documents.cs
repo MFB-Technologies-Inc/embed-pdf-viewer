@@ -13,7 +13,7 @@ public enum DocumentStatus
     Failed,
 }
 
-/// <summary>How <see cref="PdfViewer.SaveAsync"/> writes the document.</summary>
+/// <summary>How <see cref="PdfViewer.SaveAsync"/> and <see cref="PdfViewer.SaveDocumentAsync"/> write the document.</summary>
 public enum SaveMode
 {
     /// <summary>Appends the edits after the original bytes and keeps every signature valid.</summary>

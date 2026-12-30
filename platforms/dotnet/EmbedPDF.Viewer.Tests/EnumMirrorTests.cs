@@ -77,6 +77,8 @@ public sealed class EnumMirrorTests
         { typeof(MeasurementReadoutKind), typeof(uniffi.epdf_plugin_measurement.MeasurementReadoutKind) },
         { typeof(MeasurementScaleSource), typeof(uniffi.epdf_plugin_measurement.MeasurementScaleSource) },
         { typeof(MeasurementUnavailable), typeof(uniffi.epdf_plugin_measurement.MeasurementUnavailable) },
+        { typeof(SaveOutcome), typeof(uniffi.epdf_viewer_host.SaveOutcome) },
+        { typeof(SignatureClaimedAttributesProblem), typeof(uniffi.epdf_plugin_signature.SignatureClaimedAttributesProblem) },
         { typeof(ScaleSkipReason), typeof(uniffi.epdf_plugin_measurement.ScaleSkipReason) },
         { typeof(StampAssetKind), typeof(uniffi.epdf_plugin_stamp.StampAssetKind) },
         { typeof(StampLibraryChangeReason), typeof(uniffi.epdf_plugin_stamp.StampLibraryChangeReason) },

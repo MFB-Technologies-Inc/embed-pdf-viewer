@@ -508,14 +508,20 @@ public sealed class StandardCommandsTests
     }
 
     [Fact]
-    public async Task AThrowingSaveFileIsDropped()
+    public async Task AThrowingSaveFileFailsTheCommand()
     {
         await using var viewer = await PdfViewer.CreateAsync(Options);
         viewer.SetCommandsPlatform(new ThrowingPlatform());
         var document = await viewer.OpenAsync(Fixture.Data("report"));
         using var commands = await viewer.GetCommandsAsync();
-        _ = await commands.ExecuteAsync("document:download", document);
-        Assert.NotEmpty(await commands.GetCommandIdsAsync());
+        var error = await Assert.ThrowsAsync<PdfException>(() => commands.ExecuteAsync("document:download", document));
+        Assert.Contains("no disk", error.Detail);
+        // Nothing was saved, so the document still has its changes, and the next save runs.
+        Assert.Contains("no disk", (await Assert.ThrowsAsync<PdfException>(() => viewer.SaveDocumentAsync(document))).Detail);
+        var platform = new RecordingPlatform();
+        viewer.SetCommandsPlatform(platform);
+        await commands.ExecuteAsync("document:download", document);
+        Assert.Single(platform.Saved);
     }
 
     [Fact]

@@ -519,7 +519,11 @@ internal static partial class Ffi
         Certificates(r.Path), r.SignerName, ToPublic(r.ValidationTime), ToPublic(r.Modifications), (SignatureSummary)(int)r.Summary,
         (SignatureSummary)(int)r.PersistedSummary, r.InvalidationPredicted, (SignatureSummary)(int)r.ShownSummary, (SignatureRevocationStatus)(int)r.Revocation,
         r.RevocationAnswered, r.RevocationReason, r.Timestamp is null ? null : ToPublic(r.Timestamp), ToPublic(r.LongTerm),
-        r.Qualification is null ? null : ToPublic(r.Qualification));
+        r.Qualification is null ? null : ToPublic(r.Qualification))
+    {
+        ClaimedAttributes = [.. r.ClaimedAttributes.Select(ToPublic)],
+        ClaimedAttributesProblem = r.ClaimedAttributesProblem is { } claims ? (SignatureClaimedAttributesProblem)(int)claims : null,
+    };
 
     internal static SignatureTimestampVerdict ToPublic(GSg.SignatureTimestampVerdict r) => new(
         (SignatureCryptography)(int)r.Cryptography, (SignatureTrustStatus)(int)r.Trust, r.TrustReason,
