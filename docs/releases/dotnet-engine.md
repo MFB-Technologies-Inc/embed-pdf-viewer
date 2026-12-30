@@ -2,9 +2,9 @@ C# engine evaluation package, `EmbedPDF.Engine` version `0.0.0-local`, for .NET 
 
 Start with the attached `EmbedPDF-CSharp-Existing-App.md`. It walks through adding the package to an existing application on Linux arm64: download and check the package, add a local NuGet feed, reference the package, register the bundled font, and render a page. It's written for `linux-arm64`. On another RID, download that RID's package instead; the macOS and Windows packages carry no font for the guide's registration step to read.
 
-## Since `dotnet-engine-0.0.0-local-9aeb3728f009`
+## Since `dotnet-engine-0.0.0-local-7a32124e32e4`
 
-Nothing in the package changed. The release train that ships the viewer packages builds this one with them.
+PDFium is upstream's runtime release `66a4f21c7`, up from `2efde111c`, as `packages/engine/runtime/engine-runtime-build.json` pins it ([`0d0d0646e1`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/commit/0d0d0646e1)). It moves PDFium from `fb13be4ab` (2026-12-18) to `093577486` (2026-12-22) and adds one export, `EPDFForm_CreateMergedField`; none is removed. `epdf-capi`'s source and the package's API are unchanged. The Rust engine under it changed in signing, form edits and annotation sync, and the package has no call for any of those: it opens a file, lists its pages, reads text and geometry, renders and searches.
 
 ## What's in a package
 
