@@ -11,7 +11,9 @@
 //! - a read goes when no mutation of its document is out.
 //!
 //! A document without storage has no line: its calls go to the worker as
-//! they are asked for.
+//! they are asked for. Preparing a signing gives it one until the prepare and
+//! what waited behind it are done, and holds the line as a mutation does
+//! (`native_engine`'s `GiveBack`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};

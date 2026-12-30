@@ -45,6 +45,14 @@ impl Kernel {
         Rc::new(NativeEngine::new(worker, self.post.clone(), scope).identified(Some(identity)))
     }
 
+    /// Another engine on the worker of the last one, counting its document
+    /// ids from the start again: what the first engine left open is in its
+    /// way.
+    pub fn twin(&self, identity: Value, scope: Option<Vec<String>>) -> Rc<NativeEngine> {
+        let worker = self.workers.borrow().last().cloned().expect("an engine to share with");
+        Rc::new(NativeEngine::new(worker, self.post.clone(), scope).identified(Some(identity)))
+    }
+
     /// Run every reply that arrived and everything it lets run.
     pub fn run(&self) {
         loop {

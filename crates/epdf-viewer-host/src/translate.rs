@@ -599,6 +599,16 @@ pub fn close_request(doc: &str, job: u64) -> WireCall {
     }
 }
 
+/// `signatures.cancel` for a signing nobody has the id of (`releaseOf`).
+pub fn cancel_signing_request(doc: &str, signing_id: &str, job: u64) -> WireCall {
+    WireCall {
+        request: json!({ "kind": "signatures.cancel", "effect": "session", "jobId": job,
+                         "docId": doc, "signingId": signing_id }),
+        payloads: Vec::new(),
+        decode: Decode::Inner,
+    }
+}
+
 /// `pages.workingSet`: bookkeeping, never answered.
 pub fn working_set_request(doc: &str, job: u64, view: &str, pages: Value) -> Value {
     let mut request = json!({
