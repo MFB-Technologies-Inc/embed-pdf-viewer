@@ -38,6 +38,7 @@ import { plainChangedKeys } from './literal-keys';
 import { hostsNextFrame, isRustPlugin, type RustPluginDef } from './plugins';
 import { rusty, toError, Wire, type RustKernelClass } from './proxy';
 import { carriedSettings } from './rehydrate';
+import { withStampFonts } from './stamp-fonts';
 import { appSync } from './sync';
 
 /** One frame at 60 Hz: the most often store listeners hear of changes. */
@@ -228,6 +229,8 @@ export function createKernel(opts: {
   const bridge = createEngineBridge(engine as never);
   const wire = new Wire(bridge);
   const pins = new AppFunctionPins(bridge, wire);
+  const stampFonts = rustPlugins.find((p) => p.stampFonts)?.stampFonts;
+  if (stampFonts) wire.stampFonts = withStampFonts(engine, stampFonts);
   const configOf = (p: RustPluginDef): unknown => {
     if (p.$rust === 'render') return withReleaseImage(p.config, bridge);
     return p.$rust === 'i18n' ? wire.i18nSettings(p.config) : p.config;

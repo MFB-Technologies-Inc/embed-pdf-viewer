@@ -33,7 +33,7 @@ import type { selectionPlugin as SelectionPlugin } from '@embedpdf/plugin-select
 import type { shellPlugin as ShellPlugin } from '@embedpdf/plugin-shell';
 import type { signaturePlugin as SignaturePlugin } from '@embedpdf/plugin-signature';
 import type { stagePlugin as StagePlugin } from '@embedpdf/plugin-stage';
-import type { stampPlugin as StampPlugin } from '@embedpdf/plugin-stamp';
+import type { stampPlugin as StampPlugin, StampFont } from '@embedpdf/plugin-stamp';
 import type { viewManagerPlugin as ViewManagerPlugin } from '@embedpdf/plugin-view-manager';
 import { createSandboxBridge } from './sandbox';
 
@@ -42,6 +42,8 @@ export interface RustPluginDef {
   readonly id: string;
   readonly $rust: string;
   readonly config?: unknown;
+  /** The stamp plugin's `fonts`, which stay on this side (`./stamp-fonts`). */
+  readonly stampFonts?: readonly StampFont[];
 }
 
 export const isRustPlugin = (plugin: object): plugin is RustPluginDef =>
@@ -146,8 +148,11 @@ export const annotationPlugin: typeof AnnotationPlugin = (config = {}) =>
   });
 
 /** `assetEngine` is not carried: the adapter only knows its scripted ones. */
-export const stampPlugin: typeof StampPlugin = (config = {}) =>
-  rust('stamp-current', { previewWidth: config.previewWidth, dynamic: config.dynamic });
+export const stampPlugin: typeof StampPlugin = (config = {}) => {
+  const { previewWidth, dynamic, fonts } = config;
+  const plugin = rust<RustPluginDef>('stamp-current', { previewWidth, dynamic });
+  return { ...plugin, stampFonts: fonts } as unknown as Def<typeof StampPlugin>;
+};
 
 /**
  * With scripting on, the sandbox is `sandboxFactory` or, as in the

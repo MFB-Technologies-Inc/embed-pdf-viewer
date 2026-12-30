@@ -466,6 +466,9 @@ export class Wire {
    *  `plugins.stage`), from the last `getState` that parsed. */
   private slices = new Map<string, { revision: number; text: string; value: unknown }>();
 
+  /** `createAsset` with the stamp plugin's fonts (`./stamp-fonts`), when it was given some. */
+  stampFonts?: (createAsset: Fn) => Fn;
+
   constructor(private readonly bridge: EngineBridge) {}
 
   /** The kernel, once it is built (it needs `callJs` to build). */
@@ -1068,6 +1071,9 @@ export class Wire {
           this.i18nSettingsListeners.add(callback);
           return onSettingsChanged(callback) as Unsubscribe;
         });
+    }
+    if (tokenName === 'stamp' && this.stampFonts) {
+      capability.createAsset = this.stampFonts(capability.createAsset);
     }
     if (tokenName === 'platform') {
       const { saveFile, pickFile } = capability;
