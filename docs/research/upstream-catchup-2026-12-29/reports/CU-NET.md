@@ -2,7 +2,7 @@
 
 The .NET package passes on what CU-H gave the Rust side: a viewer platform, a save that waits for the app, claims, signing
 without a field and the smaller additions. It also stops ending the viewer for a document event it doesn't know.
-`CU-NET-D1` to `CU-NET-D8` in `decisions-dotnet.md` give the reasons.
+`CU-NET-D1` to `CU-NET-D10` in `decisions-dotnet.md` give the reasons.
 
 ## Where
 
@@ -26,6 +26,10 @@ without a field and the smaller additions. It also stops ending the viewer for a
 - `SignatureSignInput.Field` and `SignaturePrepareInput.Field` are nullable. Code that reads one gets a nullable warning,
   which stops a build that treats warnings as errors.
 - An `annotations:*:self` scope without an `Identity` makes the open throw `invalid-input`.
+- UI handlers stack. A second `SetUiHandlerAsync` used to replace the first, and now goes before it: what it leaves out goes
+  to the first, which is back when the second is unregistered.
+- `OpenSequence.Auto` also starts when the Stage first shows a page. It used to wait for a UI handler or a click, so a
+  handler installed later than that misses what the opening asks for.
 
 ## Guides
 
@@ -36,7 +40,7 @@ a new run after the release.
 
 ## Tests
 
-Linux arm64, .NET 10 and 11 each: 1,283 passed and 5 skipped in `EmbedPDF.Viewer.Tests`, 169 passed and 1 skipped in
+Linux arm64, .NET 10 and 11 each: 1,290 passed and 5 skipped in `EmbedPDF.Viewer.Tests`, 169 passed and 1 skipped in
 `EmbedPDF.Models.Tests`, 36 passed in `EmbedPDF.Tests`. The API check accounts for 946 members, and the docs build has no
 warning. The `osx-arm64` and `osx-x64` rows did not run, nor did `linux-x64`, `win-x64`, a packaged consumer or a NativeAOT
 publish.
@@ -45,4 +49,6 @@ publish.
 
 - `has_unsaved_changes` isn't exported (`crates/epdf-viewer-host/src/lib.rs:892`), so an app can't ask, and no .NET test
   can assert that a failed save leaves the document unsaved. They assert the failure and that a later save works.
+- An `OperationCanceledException` from `SaveFileAsync` counts as the user's cancel, also when the app's own time limit threw
+  it. The guide and the API comment say to throw a `TimeoutException`. The code can't tell the two apart.
 - The kernel's report of a failed opener or alerter drops the app's message (`CU-NET-D4`).

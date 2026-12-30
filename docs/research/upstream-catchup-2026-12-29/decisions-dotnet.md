@@ -48,3 +48,14 @@ Rust's comment on `notify_widget_event` says to wait for each call. A text box c
 box's focus event right after. Calls started from one thread reach the kernel in order, which is enough: the blur's
 script sees the written value and has the right origin. `ABlurToldBeforeTheNextFocusCountsForWhatMovedTheCursor` in
 `ScriptOriginTests.cs` holds it, with the other order as its opposite.
+
+### CU-NET-D9: the app's logger is guarded once, where the viewer takes it
+
+`GuardedLogger` wraps `PdfViewerOptions.Logger` in the constructor of `PdfViewer`, before any adapter gets it. A logger that
+threw on the kernel's thread ended the viewer, and one that threw as a save failed left the save without an answer.
+
+### CU-NET-D10: disposal doesn't wait for a save that the app has
+
+`DisposeCore` gives calls 5 seconds to end before it shuts the engine down. A save whose file the app is storing can't end
+in that time while a dialog is open, so `CallsInFlight` leaves it out. The shutdown then ends it with `instance-closed`, as it
+did after the 5 seconds. Other calls keep their time.
