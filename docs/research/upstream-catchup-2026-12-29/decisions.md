@@ -79,3 +79,42 @@ part of the payload hash, so the change belongs with a release and not here.
 
 `pnpm install --lockfile-only` on the fork's old lockfile picked `svelte` 5.63.1, which neither side
 had locked. On upstream's it adds only the fork's own tooling. We committed the second one.
+
+### CU-V-D1: a member the Rust doesn't have fails its case with the task's name
+
+A harness member the port lacks panics with `not ported (CU-K3): ...`, so a missing capability is a red
+case and never a compile error. A case has a platform only when it asks for one, which leaves the older
+cases measuring what they did before. The cost: most of the new plugin cases stop at K3's message and
+hide their own failure until K3 lands. Replay after K3 before you plan K4 or the plugin tasks.
+
+### CU-V-D2: `ChangeAuthority::require` gets a step in CU-E2
+
+It answers `Forbidden` where upstream answers `ProtectedDocument`
+(`crates/epdf-engine/src/features/changes/applier.rs:57`). The difference is older than this catch-up,
+and only the error code is wrong: the change is refused either way. We put it in CU-E2 because
+`signing-field.json` is the vector that sees it. The cost is that a signature task changes the answer of
+every change kind.
+
+### CU-V-D3: one timestamp case is replaced
+
+`only-a-document-timestamp-may-leave-the-field-out` tested a rule #1289 removed. In
+`timestamp-field.json` it became `a-timestamp-carries-no-appearance`. The new rule, that any signing may
+leave the field out, is in `signing-field.json`.
+
+### CU-V-D4: `signing-field.json` records the wording of two refusals
+
+It holds the messages of `SignatureRefused` and `ProtectedDocument`, and `lockedBy`. It doesn't hold
+`Forbidden`'s, because the Rust words that one per layer (`permission denied (engine-local)`). The cost:
+a wrong `Forbidden` message passes.
+
+### CU-V-D5: sync drops, aborts and the printer stay Rust tests
+
+A vector would need members for a second author, a clock and a printer that only these tests use. The
+port tasks write them as Rust tests from the lists in `reports/CU-V.md`. The cost: nothing notices when
+upstream changes those rules next time, except a reader of the upstream diff.
+
+### CU-V-D6: the probe listens to `idChanged` everywhere
+
+Its cleanup takes one more turn, which moved two cases of `kernel/turns.json.zst` and two numbers in
+`tooling/plugin-conformance/test/harness.test.ts` with no upstream cause. Making it opt-in would have
+kept them still, and would have missed the `view-manager` case that shows the event.
