@@ -600,6 +600,7 @@ pub fn signer_port(
         certificate_chain,
         algorithm,
         hash,
+        claimed_attributes: Vec::new(),
         sign: Rc::new(move |message| {
             let (promise, resolver) = Promise::pending();
             let completion = Arc::new(SignatureSignCompletion {

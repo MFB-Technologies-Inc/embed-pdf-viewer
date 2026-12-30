@@ -57,7 +57,7 @@ pub fn http_timestamp_authority(
         let options = options.clone();
         Promise::spawn(async move { ask_authority(&transport, &*crypto, &options, request).await })
     });
-    CmsSigner { sign, hash, max_cms_bytes }
+    CmsSigner { sign, hash, max_cms_bytes, claimed_attributes: Vec::new() }
 }
 
 fn details(url: &str, more: Value) -> Value {

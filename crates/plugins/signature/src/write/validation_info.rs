@@ -172,6 +172,7 @@ impl SignatureCapability {
                 }),
                 hash: stamp_with.hash,
                 max_cms_bytes: stamp_with.max_cms_bytes,
+                claimed_attributes: Vec::new(),
             };
             let prepared_with = signal.clone();
             let after_prepare: AfterPrepare = Rc::new(move |_prepared: Value| match prepared_with

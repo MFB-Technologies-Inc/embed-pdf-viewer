@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::asn1js;
 use crate::cert::{AlgId, Certificate, Name};
+use crate::claims::{ClaimedAttribute, ClaimedAttributesProblem, read_claims};
 use crate::der::{self, Node};
 use crate::oids::{self, Digest};
 
@@ -19,6 +20,14 @@ pub struct ParsedCms {
     pub certificates: Vec<Vec<u8>>,
     pub signature_algorithm: String,
     pub signing_certificate_v2: bool,
+    /// What the holder of the key stated, from the signed attributes. It is
+    /// that holder's word and nothing more: a valid signature proves who
+    /// stated it, not that it is true. Empty when nothing was stated, and
+    /// when it can't be read.
+    pub claimed_attributes: Vec<ClaimedAttribute>,
+    /// Why `claimed_attributes` can't be read; `None` when there is no
+    /// problem. It fails neither the parse nor the signature.
+    pub claimed_attributes_problem: Option<ClaimedAttributesProblem>,
     pub timestamp_token: Option<Vec<u8>>,
 }
 
@@ -37,6 +46,10 @@ impl ParsedCms {
             "signatureAlgorithm": self.signature_algorithm,
             "signingCertificateV2": self.signing_certificate_v2,
             "timestampToken": self.timestamp_token.as_deref().map_or(Value::Null, bytes_json),
+            "claimedAttributes":
+                self.claimed_attributes.iter().map(ClaimedAttribute::to_json).collect::<Vec<_>>(),
+            "claimedAttributesProblem":
+                self.claimed_attributes_problem.map(ClaimedAttributesProblem::name),
         })
     }
 }
@@ -358,6 +371,15 @@ pub fn parse_cms_with(
 /// signer's certificate was found nowhere.
 pub fn with_signer_certificate(parts: CmsParts) -> Option<Internal> {
     let signer_certificate = parts.signer_certificate?;
+    let stated: Vec<Vec<Vec<u8>>> = parts
+        .signer_info
+        .signed_attrs
+        .iter()
+        .flatten()
+        .filter(|a| a.oid == oids::SIGNER_ATTRIBUTES_V2)
+        .map(|a| a.values.iter().flatten().map(|value| value.raw.clone()).collect())
+        .collect();
+    let (claimed_attributes, claimed_attributes_problem) = read_claims(&stated);
     Some(Internal {
         parsed: ParsedCms {
             digest_algorithm: parts.digest_algorithm,
@@ -367,6 +389,8 @@ pub fn with_signer_certificate(parts: CmsParts) -> Option<Internal> {
             certificates: parts.certificates.iter().map(|c| c.raw.clone()).collect(),
             signature_algorithm: parts.signer_info.signature_algorithm.oid.clone(),
             signing_certificate_v2: parts.bindings.iter().any(|b| b.version == 2),
+            claimed_attributes,
+            claimed_attributes_problem,
             timestamp_token: parts.timestamp_tokens.first().cloned(),
         },
         signer_info: parts.signer_info,

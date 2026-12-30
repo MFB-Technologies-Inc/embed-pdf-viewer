@@ -9,8 +9,9 @@ use epdf_kernel::rt::Promise;
 use serde_json::{Map, Value, json};
 
 use crate::attach::{attach_signature_timestamp, require_trusted_authority};
+use crate::claims::ClaimedAttribute;
 use crate::cms::Cryptography;
-use crate::cms::{BuildInput, Profile, RawSigner, build_detached_cms};
+use crate::cms::{BuildInput, Profile, RawSigner, build_cms_stating, claims_attribute};
 use crate::gate::{CompletionProfile, Gate, Prepared, verify_for_completion};
 use crate::oids::Digest;
 use crate::room::room_for;
@@ -46,6 +47,11 @@ pub struct CmsSigner {
     /// default, and a larger answer is refused once the service has
     /// answered. A JavaScript number, checked when `sign()` reads it.
     pub max_cms_bytes: Option<f64>,
+    /// Always empty in a key that can sign: the service returns a finished
+    /// signature, and nothing can be added to it. `sign()` refuses a key
+    /// that has any with `InvalidArg`, so a host that takes a key's members
+    /// from an app passes them on here and doesn't drop them unseen.
+    pub claimed_attributes: Vec<ClaimedAttribute>,
 }
 
 /// The timestamp options of a `SignInput` and of `completeSignature`.
@@ -209,11 +215,14 @@ pub async fn sign_after_prepare(
         }
     };
     let sub_filter = js_string(&sub_filter);
+    // Read once, here: the room, the bytes signed and the CMS hold the same.
+    let claims = claims_of(&key, profile)?;
     let contents_size_bytes = room_for(
         &key,
         profile,
         options.timestamp_authority.as_ref(),
         input.get("contentsSizeBytes"),
+        claims.as_deref(),
     )?;
     let digest = match present(&input, "digest") {
         Some(d) => d.clone(),
@@ -241,7 +250,7 @@ pub async fn sign_after_prepare(
         if let Some(after_prepare) = &after_prepare {
             after_prepare(prepared.clone()).await?;
         }
-        let cms = cms_for(&key, &prepared, &sub_filter, profile).await?;
+        let cms = cms_for(&key, claims, &prepared, &sub_filter, profile).await?;
         complete_prepared(&doc, &prepared, cms, &options).await
     };
     match attempt.await {
@@ -250,6 +259,23 @@ pub async fn sign_after_prepare(
             let _ = doc.call("signatures.cancel", None, vec![signing_id.clone()]).await;
             Err(error)
         }
+    }
+}
+
+/// `claimsOf`: the signed attribute that states what `key` claims, or `None`
+/// for no claims. `InvalidArg` for claims that can't be stated.
+fn claims_of(key: &SignerPort, profile: CompletionProfile) -> Result<Option<Vec<u8>>, Error> {
+    match (key, profile) {
+        (SignerPort::Raw(_), CompletionProfile::Timestamp) => Ok(None),
+        (SignerPort::Raw(raw), CompletionProfile::Signature(profile)) => {
+            claims_attribute(&raw.claimed_attributes, profile)
+        }
+        (SignerPort::Cms(cms), _) if cms.claimed_attributes.is_empty() => Ok(None),
+        (SignerPort::Cms(_), _) => Err(Error::engine(
+            "InvalidArg",
+            "a CMS key returns a finished signature, so `claimedAttributes` can only be stated where that is built",
+        )
+        .with("details", json!({ "field": "claimedAttributes" }))),
     }
 }
 
@@ -369,9 +395,10 @@ async fn complete_prepared(
 }
 
 /// `cmsFor`: the key's answer for the prepared digest, a service's CMS, or
-/// one built here around a raw signature.
+/// one built here around a raw signature, stating `claims`.
 async fn cms_for(
     key: &SignerPort,
+    claims: Option<Vec<u8>>,
     prepared: &Value,
     sub_filter: &str,
     profile: CompletionProfile,
@@ -398,13 +425,10 @@ async fn cms_for(
                 ),
                 Profile::CadesB => None,
             };
-            build_detached_cms(BuildInput {
-                digest,
-                hash,
-                profile,
-                signer: raw.clone(),
-                signing_time,
-            })
+            build_cms_stating(
+                claims,
+                BuildInput { digest, hash, profile, signer: raw.clone(), signing_time },
+            )
             .await
         }
     }
