@@ -1,0 +1,50 @@
+# .NET decisions, upstream catch-up 2026-12-29
+
+One entry per decision of CU-NET, the .NET wrapper. The report is `reports/CU-NET.md`.
+
+### CU-NET-D1: an event nobody mapped is logged and dropped
+
+`Ffi.ToPublic(DocumentEvent)` still throws for a case it doesn't know, so that `EnumMirrorTests` finds a missing one.
+`PdfViewer.DocumentListener` and the plugins' `EventRelay` catch that on the kernel's callback, log a warning and go on
+with the next event. The cost: an app on an older package misses the event, and only its log says so.
+
+### CU-NET-D2: a platform is one marker interface and four parts
+
+`SetPlatform` takes an `IViewerPlatform`, and the adapter asks with `is` which of `IViewerUriOpener`, `IViewerFileSaver`,
+`IViewerFilePicker` and `IViewerAlerter` the object has. An app can't claim a part that it didn't write, and no reflection
+is needed, so NativeAOT stays supported. An object with none of the four throws `ArgumentException`: it would do nothing,
+without an error. The save and the pick return a `Task`, so an app never holds Rust's completion.
+
+### CU-NET-D3: a cancelled task is the user's cancel, except a timeout
+
+`OperationCanceledException` from a save or a pick answers "cancelled". `HttpClient` reports its timeout as one too, with a
+`TimeoutException` inside. That upload failed, so it answers as a failure.
+
+### CU-NET-D4: the wrapper logs what an opener or an alerter throws
+
+`crates/epdf-kernel/src/platform.rs` reports only "openUri failed" or "alert failed". `ObserveReportedErrors` therefore
+loses the app's own message, and `PdfViewerOptions.Logger` gets the exception.
+
+### CU-NET-D5: claims are an `init` property, not an overload
+
+`SignatureSignInput.Claims` and `SignatureFinishOptions.Claims` hold them. An overload of `SignAsync` with a claims
+parameter makes `SignAsync(input, signer, default)`, which compiles today, ambiguous. `SetSigner(signer, claims)` is an
+overload, since `SetSigner` has no optional parameter. Claims without a signer are refused.
+
+### CU-NET-D6: half a surrogate pair is refused in C#
+
+The marshaller writes U+FFFD in its place, so Rust would sign a text the app never gave. `SignatureClaimedAttribute`
+throws `invalid-input` for its text and its identifier before anything crosses.
+
+### CU-NET-D7: `SetCommandsPlatform` has an overload with `savesFiles`
+
+`IStandardCommandsPlatform.SaveFile` has no default body, so every app that wants the clipboard also takes the saves and
+would keep them from its `IViewerFileSaver`. With `savesFiles: false` they go to the platform. The one-parameter call
+behaves as before.
+
+### CU-NET-D8: a control starts its blur before the next focus, and doesn't wait in between
+
+Rust's comment on `notify_widget_event` says to wait for each call. A text box can't, because its toolkit raises the next
+box's focus event right after. Calls started from one thread reach the kernel in order, which is enough: the blur's
+script sees the written value and has the right origin. `ABlurToldBeforeTheNextFocusCountsForWhatMovedTheCursor` in
+`ScriptOriginTests.cs` holds it, with the other order as its opposite.
