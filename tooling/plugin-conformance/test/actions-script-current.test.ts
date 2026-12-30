@@ -74,7 +74,7 @@ const scriptExpectations: Record<string, unknown[]> = {
   'boot-without-effects': [outcome()],
   'run-errors-and-diagnostics': [failed('interrupted: time budget'), failed('output too large')],
   'external-effects-run-after-the-transaction': [outcome()],
-  'script-print-obeys-the-print-policy': [outcome(), outcome()],
+  'script-print-goes-to-the-adapter-for-every-origin': [outcome(), outcome()],
   'script-node-budget': [
     outcome(
       [
@@ -705,17 +705,10 @@ test('external print and submit run after transaction outputs and respect execut
     },
     { origin: 'user', source: { kind: 'api' }, event: { type: 'activate' } },
   ]);
-  const policy = await run('script-print-obeys-the-print-policy');
+  const policy = await run('script-print-goes-to-the-adapter-for-every-origin');
   assert.deepEqual(
     callbacks(policy).filter((c) => !c.fn.startsWith('sandbox.')),
-    [
-      cb('onDiagnosticReported', {
-        code: 'blocked',
-        action: 'javascript',
-        source: { kind: 'api' },
-      }),
-      cb('ui.print', ui()),
-    ],
+    [cb('ui.print', ui('user', 'lifecycle')), cb('ui.print', ui())],
   );
 });
 const error = (message: string) => ({ $error: { name: 'Error', message } });
@@ -800,7 +793,6 @@ test('all external script diagnostic, failure and action diagnostic channels are
       'executor-failed',
     ],
     'run-errors-and-diagnostics': ['executor-failed', 'executor-failed'],
-    'script-print-obeys-the-print-policy': ['blocked'],
     'script-node-budget': ['executor-inert', 'executor-inert'],
     'no-page-to-anchor': ['executor-inert'],
     'an-unknown-page-fails-the-node': ['executor-failed'],

@@ -67,17 +67,19 @@ const reopenCases: ScenarioCase[] = [
     name: 'reopen-after-a-loading-document',
     covers: 'opens it after a loading document, without waiting for its close',
     engine: {
-      documents: { a: doc() },
+      documents: { a: doc(), b: doc() },
+      // The engine has the first open and never answers it; the reopen asks again.
       responses: [{ path: 'open', defer: 'never', times: 1 }],
     },
     steps: [
       start,
-      docs('onClosed', { $fn: 'closed' }),
-      docs('onActiveChanged', {
-        $fn: 'active',
+      open(bytes('a')),
+      tabs,
+      docs('onOpened', {
+        $fn: 'opened',
         seq: [{ calls: [call('close', 'a'), call('open', bytes('a')), call('list')] }, {}],
       }),
-      open(bytes('a')),
+      open(bytes('b')),
       tabs,
     ],
   },
@@ -108,6 +110,15 @@ const reopenCases: ScenarioCase[] = [
       open(bytes('a')),
       tabs,
     ],
+  },
+  {
+    name: 'reopen-after-an-awaited-close-of-a-loading-document',
+    covers: 'opens it after a loading document whose close was awaited',
+    engine: {
+      documents: { a: doc() },
+      responses: [{ path: 'open', defer: 'never', times: 1 }],
+    },
+    steps: [start, open(bytes('a')), tabs, docs('close', 'a'), open(bytes('a')), tabs],
   },
   {
     name: 'reopen-gets-its-tab-at-once',

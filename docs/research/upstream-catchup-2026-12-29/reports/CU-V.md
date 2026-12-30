@@ -1,7 +1,8 @@
 # CU-V: what the vectors say the Rust is missing
 
 Measured on `research/catchup-2026-12-29` at `27b990f50d`, in the arm64 container
-`embed-pdf-catchup1229`. The harness is in `27bb7ba43f`, the regenerated vectors in `27b990f50d`.
+`embed-pdf-catchup1229`. The harness is in `27bb7ba43f`, the regenerated vectors in `27b990f50d`. The
+review's fixes are the commits after `9646057ca4`, and the replay was run again after them.
 
 37 plugin and kernel vector files are red, and two engine tests. Every red case has an owner below,
 and one of them needed a step the plan didn't have (CU-E2). No Rust product code changed.
@@ -22,17 +23,17 @@ No vector carries what a sync drops or who it blames, and `packages/engine/core/
 
 `packages/engine/core/test/sync/plan.test.ts`:
 
-- `plan.test.ts:464` changed: refuses an author with no user id with InvalidArg once, before any record is looked at
-- `plan.test.ts:515` applies a moderator's %s in every order, though someone else sends its revision
+- `plan.test.ts:519` applies a moderator's %s in every order, though someone else sends its revision
 - `plan.test.ts:536` keeps the first of two allowed changes with one revision, also when they waited
+- `plan.test.ts:549` counts a waiting change once when its author sends it again with %s (3 rows: its permissions in another order, one more permission, a new display name)
 - `plan.test.ts:561` checks a waiting change with the rights it came with, and a later one with its own
 
 `packages/engine/core/test/sync/waiting.test.ts`:
 
 - `waiting.test.ts:61` changed: refuses hidden replacements together and still shows the child of a refused move
-- `waiting.test.ts:87` changed: refuses all candidate revisions together without replaying the batch (reverse %s)
-- `waiting.test.ts:110` changed: settles a writer's repeated edits at capacity in two passes (%s)
-- `waiting.test.ts:137` changed: preserves invalid, denied and stale outcomes for a refused key (reverse %s)
+- `waiting.test.ts:88` changed: refuses all candidate revisions together without replaying the batch (reverse %s)
+- `waiting.test.ts:111` changed: settles a writer's repeated edits at capacity in two passes (%s)
+- `waiting.test.ts:138` changed: preserves invalid, denied and stale outcomes for a refused key (reverse %s)
 - `waiting.test.ts:169` changed: rechecks held ownership only when the owner survives the refusal
 - `waiting.test.ts:189` changed: settles seven dependent refusals and commits nothing when an eighth needs another pass
 - `waiting.test.ts:212` changed: does not substitute a smaller revision from the same transfer
@@ -59,7 +60,7 @@ No vector carries what a sync drops or who it blames, and `packages/engine/core/
 
 `packages/engine/main/test/sync-capacity.test.ts`:
 
-- `sync-capacity.test.ts:106` attributes a refused %s to its sender in either delivery order
+- `sync-capacity.test.ts:107` attributes a refused %s to its sender in either delivery order
 - `sync-capacity.test.ts:136` a trusted snapshot can resolve checks for two different senders
 - `sync-capacity.test.ts:159` an invalid link identifies the checked sender and has no author on trusted input
 - `sync-capacity.test.ts:174` a full allowance and a deferred refusal in the same result keep their own authors
@@ -108,7 +109,6 @@ No vector: these tests abort at each moment of a call, and a vector has no clock
 
 `packages/engine/main/test/opening.test.ts`:
 
-- `opening.test.ts:297` changed: opening the same id again before the worker answers the aborted open
 - `opening.test.ts:313` an open aborted around the worker’s answer is aborted, or hands its document over
 - `opening.test.ts:341` an open refused once the file is read leaves its id free
 
@@ -172,11 +172,13 @@ The claims functions answer `not ported (CU-S1)`. In the `-parse`, `-document`, 
 
 ## CU-K1: reopening and changed ids (#1312)
 
-`kernel/reopen` is new. `kernel/lifecycle` moved because a tab now says the id it gets, and because the refusal reads `document already open: <id>`.
+`kernel/reopen` is new. `kernel/lifecycle` moved because a tab now says the id it gets, and because the refusal reads `document already open: <id>`. Its `instanceId` numbers moved too: upstream creates the session before `claimId` can refuse it, so a refused open takes a number.
+
+The empty cleanup at `crates/plugin-conformance/src/scenario.rs:470` stands in for the listener on `idChanged`, for the turn it takes at destroy. Replace it with the real listener; a listener beside it takes one turn too many and turns `kernel/turns` red. `reopen-after-an-awaited-close` and its `loading` variant are green already and have to stay so.
 
 ### Red cases
 
-`vectors/kernel/reopen.json.zst`, 28 of 29: `reopen-after-a-ready-document`, `reopen-after-a-loading-document`, `reopen-after-a-failed-document`, `reopen-gets-its-tab-at-once`, `reopen-with-an-id-its-source-gives`, `reopen-with-an-id-only-the-engine-knows`, `open-all-opens-a-closing-id`, `a-second-reopen-is-refused`, `closing-the-one-that-waits`, `the-one-that-waits-leaves-its-id-to-the-next`, `destroy-waits-for-the-close-and-never-opens-it`, `closed-just-as-the-other-close-ends`, `no-password-prompt-once-closed`, `an-open-is-never-answered-with-the-next-one`, `a-late-download-leaves-the-next-one-unsaved`, `a-failed-url-shows-once-the-old-one-has-closed`, `a-failed-url-is-cancelled-at-once`, `a-retry-cancelled-before-it-began`, `a-ticket-onto-an-open-id-fails-cleanly`, `id-changed-for-a-function-and-a-source-without-an-id`, `id-changed-on-a-retry`, `id-changed-stays-quiet-for-a-source-with-an-id`, `id-changed-comes-first-on-an-open`, `id-changed-comes-first-on-a-retry`, `an-id-changed-listener-closes-a-locked-document`, `an-id-changed-listener-selects-the-document`, `one-active-event-when-a-subscriber-selects-another-tab`, `no-active-event-when-a-subscriber-selects-the-same-tab`.
+`vectors/kernel/reopen.json.zst`, 28 of 30: `reopen-after-a-ready-document`, `reopen-after-a-loading-document`, `reopen-after-a-failed-document`, `reopen-gets-its-tab-at-once`, `reopen-with-an-id-its-source-gives`, `reopen-with-an-id-only-the-engine-knows`, `open-all-opens-a-closing-id`, `a-second-reopen-is-refused`, `closing-the-one-that-waits`, `the-one-that-waits-leaves-its-id-to-the-next`, `destroy-waits-for-the-close-and-never-opens-it`, `closed-just-as-the-other-close-ends`, `no-password-prompt-once-closed`, `an-open-is-never-answered-with-the-next-one`, `a-late-download-leaves-the-next-one-unsaved`, `a-failed-url-shows-once-the-old-one-has-closed`, `a-failed-url-is-cancelled-at-once`, `a-retry-cancelled-before-it-began`, `a-ticket-onto-an-open-id-fails-cleanly`, `id-changed-for-a-function-and-a-source-without-an-id`, `id-changed-on-a-retry`, `id-changed-stays-quiet-for-a-source-with-an-id`, `id-changed-comes-first-on-an-open`, `id-changed-comes-first-on-a-retry`, `an-id-changed-listener-closes-a-locked-document`, `an-id-changed-listener-selects-the-document`, `one-active-event-when-a-subscriber-selects-another-tab`, `no-active-event-when-a-subscriber-selects-the-same-tab`.
 
 `vectors/kernel/lifecycle.json.zst`, 9 of 95: `open-failure-parks-an-error-tab`, `thunk-source`, `handle-id-differs`, `input-without-id`, `rekey-keeps-another-active-tab`, `a-rekeyed-slot-carries-its-new-id`, `a-rekey-onto-a-closing-id-waits`, `a-rekeyed-ticket-lists-its-new-id-while-the-engine-opens`, `open-all-returns-ids`.
 
@@ -194,11 +196,6 @@ The claims functions answer `not ported (CU-S1)`. In the `-parse`, `-document`, 
 `packages/core/main/test/event-hook.test.ts`:
 
 - `event-hook.test.ts:70` follows the listeners, and is no once the hook is gone
-- `event-hook.test.ts:57` changed: is inert after dispose: subscribing never throws, emitting is a no-op
-
-`packages/core/main/test/documents-events.test.ts`:
-
-- `documents-events.test.ts:144` changed: emits locked when a document parks on a password
 
 `packages/core/main/test/sync-connection.test.ts`:
 
@@ -235,7 +232,6 @@ An empty string is an id, and a scope never falls back to the active document.
 
 `packages/plugin/commands/test/commands.plugin.test.ts`:
 
-- `commands.plugin.test.ts:151` changed: is the same object on every call for one document
 - `commands.plugin.test.ts:248` gives the same objects while someone holds one, for an id that is open or not
 
 ## CU-K3: the platform capability (#1302, #1307, #1309, #1317, #1329)
@@ -288,7 +284,6 @@ The harness has no printer, so everything #1333 changed is a Rust test.
 
 `packages/core/main/test/print.test.ts`:
 
-- `print.test.ts:370` changed: prints pictures, and says so, when the printer turns the PDF copy down while preparing
 - `print.test.ts:383` ends when the user closes the printer’s dialog, and prints no pictures instead
 - `print.test.ts:401` prints with the app’s printer before the host’s, and the host’s once it goes
 - `print.test.ts:419` replaces the app’s printer whole: one that prints no PDF keeps nothing of the last
@@ -298,16 +293,11 @@ The harness has no printer, so everything #1333 changed is a Rust test.
 
 `packages/core/main/test/testing.test.ts`:
 
-- `testing.test.ts:75` changed: reads a download inside what a plugin wrapped around it, until it is disposed
 - `testing.test.ts:93` saves inside what a plugin wrapped around the read, and runs what follows a save
 
 `packages/core/main/test/commands.test.ts`:
 
 - `commands.test.ts:46` saves with the list’s own saveFile when it was made with one
-
-`packages/plugin/actions/test/doc-events.test.ts`:
-
-- `doc-events.test.ts:328` changed: a rejected catalog read is evicted: the next event retries
 
 ## CU-P1: the viewer's own UI and the policy (#1307, #1317)
 
@@ -320,6 +310,8 @@ The kernel in these cases has no printer, and then `print` goes to the adapter w
 `vectors/plugins/actions-asks.json.zst`, 29 of 29 (28 waiting for K3, marked *): `a-website-opens-with-the-browser`*, `a-website-opens-with-the-app`*, `a-website-without-a-platform`, `the-adapter-opens-before-the-viewers-open-uri`*, `an-adapter-without-open-uri`*, `the-newest-adapter-that-opens`*, `an-address-that-must-not-open-with-the-browser`*, `an-address-that-must-not-open-with-the-app`*, `the-adapter-gets-the-whole-address`*, `a-message-shows-in-the-browser`*, `a-message-nobody-asked-for-with-the-browser`*, `a-message-shows-in-the-app`*, `a-message-nobody-asked-for-with-the-app`*, `a-message-for-the-documents-handler`*, `a-page-a-script-goes-to`*, `a-page-the-stage-leaves-alone`*, `a-start-up-script-a-click-started-goes-nowhere`*, `a-page-for-the-documents-handler`*, `the-alert-rule-decides-for-every-origin`*, `the-goto-rule-decides-for-every-origin`*, `the-goto-rule-allow-for-the-cursor`*, `the-goto-rule-report-for-the-cursor`*, `the-goto-rule-block-for-the-cursor`*, `the-goto-rule-and-a-field-in-view`*, `the-rules-leave-the-documents-handler-alone`*, `no-adapter-turns-the-viewers-way-off`*, `no-adapter-leaves-the-apps-functions`*, `an-adapter-after-no-adapter`*, `a-submit-for-the-forms-listeners`*.
 
 `vectors/plugins/actions-dispatcher.json.zst`, 11 of 31 (7 waiting for K3, marked *): `defers-navigation-and-external-effects`*, `a-document-failure-drops-deferred-work`*, `policy-matrix-defaults`*, `policy-overrides`*, `policy-rows-merge-and-update-live`*, `settings-changes-are-announced`, `uri-without-an-adapter`*, `hide-routes-by-plane`, `hide-form-failures`, `adapter-is-identity-safe`*, `a-user-execute-arms-the-open-sequence`.
+
+`vectors/plugins/actions-script.json.zst`, 1 case (waiting for K3): `script-print-goes-to-the-adapter-for-every-origin`. It shows CU-P1's step 1: with no printer in the kernel, the adapter gets the print of a lifecycle script too.
 
 `vectors/plugins/actions-submit.json.zst`, 1 of 10: `no-sink`.
 
@@ -341,7 +333,7 @@ The kernel in these cases has no printer, and then `print` goes to the adapter w
 
 `vectors/plugins/actions-lifecycle.json.zst`, 7 of 27 (1 waiting for K3, marked *): `auto-fires-on-adapter-install`, `auto-fires-ahead-of-the-first-user-dispatch`, `open-sequence-completed-event`, `auto-a-submit-handler-does-not-arm`, `cascade-budget-resets-on-user-activity`, `open-runs-before-the-first-document-event`, `an-open-uri-throw-rejects-execute`*.
 
-`vectors/plugins/actions-script.json.zst`, 28 of 34 (25 waiting for K3, marked *): `a-script-node-is-one-transaction`*, `script-effects-commit`*, `script-commit-failures`*, `boot-effects-and-a-refetched-world`*, `boot-without-effects`*, `run-errors-and-diagnostics`*, `external-effects-run-after-the-transaction`*, `script-print-obeys-the-print-policy`*, `script-node-budget`*, `script-event-provenance`*, `no-page-to-anchor`*, `an-unknown-page-fails-the-node`*, `environment-inputs`*, `environment-defaults`*, `environment-file-name-fallback`*, `a-fault-rebuilds-the-realm`*, `a-throwing-sandbox-fails-the-node`*, `budget-reaches-the-sandbox`*, `no-sandbox-host`*, `script-transaction-port`*, `closing-the-document-disposes-the-realm`*, `script-boot-without-a-catalog`, `detached-script-realm`*, `detached-script-realm-without-metadata`*, `scratch-script-realm`*, `scripting-disabled`*, `surface-ui-effects`, `surface-refusals`.
+`vectors/plugins/actions-script.json.zst`, 27 of the 28 red (of 34) (24 waiting for K3, marked *): `a-script-node-is-one-transaction`*, `script-effects-commit`*, `script-commit-failures`*, `boot-effects-and-a-refetched-world`*, `boot-without-effects`*, `run-errors-and-diagnostics`*, `external-effects-run-after-the-transaction`*, `script-node-budget`*, `script-event-provenance`*, `no-page-to-anchor`*, `an-unknown-page-fails-the-node`*, `environment-inputs`*, `environment-defaults`*, `environment-file-name-fallback`*, `a-fault-rebuilds-the-realm`*, `a-throwing-sandbox-fails-the-node`*, `budget-reaches-the-sandbox`*, `no-sandbox-host`*, `script-transaction-port`*, `closing-the-document-disposes-the-realm`*, `script-boot-without-a-catalog`, `detached-script-realm`*, `detached-script-realm-without-metadata`*, `scratch-script-realm`*, `scripting-disabled`*, `surface-ui-effects`, `surface-refusals`.
 
 `vectors/plugins/stage-opening.json.zst`, 24 of 24 (18 waiting for K3, marked *): `the-page-a-pdf-opens-on`*, `a-spot-asked-for-as-it-opens`*, `a-later-click-never-reopens-the-first-page`*, `a-page-the-app-went-to-as-it-opens`*, `the-last-page-the-app-went-to-as-it-opens`*, `a-restored-view-wins`*, `zooming-chooses-no-page`*, `a-script-names-the-first-page`*, `a-script-names-a-page-after-a-choice`*, `opening-actions-off`*, `document-actions-off`*, `reset-view-before-the-first-page-shows`*, `go-to-first-page-before-the-first-page-shows`*, `a-later-action-goes-where-it-says`*, `the-document-opens-with-nextpage`*, `the-document-opens-with-prevpage`*, `the-document-opens-with-firstpage`*, `the-document-opens-with-lastpage`*, `in-view-in-the-middle`, `in-view-scrolled-past-above`, `in-view-still-below`, `in-view-cut-off-at-the-top`, `in-view-aside`, `in-view-one-page-at-a-time`.
 
@@ -363,10 +355,6 @@ The first two need the real script sandbox.
 
 - `prelude.test.ts:131` gives a field's page as a number, or each widget's when it has more than one
 
-`packages/core/acrojs/test/input.test.ts`:
-
-- `input.test.ts:75` changed: shows a field as its first widget shows
-
 `packages/plugin/stage/test/opening-page.integration.test.ts`:
 
 - `opening-page.integration.test.ts:173` gives way to a page the app went to right after the first one showed
@@ -387,20 +375,30 @@ The first two need the real script sandbox.
 
 `packages/plugin/form/test/script-origin.integration.test.ts`:
 
+- `script-origin.integration.test.ts:286` %s, which leaves the page the app chose (row: a start-up script of the document as it opens)
 - `script-origin.integration.test.ts:306` the document's start-up scripts, which say only where it opens
 - `script-origin.integration.test.ts:322` the document's start-up scripts, which a value starts before the document shows
 - `script-origin.integration.test.ts:383` a page that shows puts it in a box
+- `script-origin.integration.test.ts:501` when the focus script of a box the document put the cursor in %s (rows: asks for a page, is an action that goes to one, is an action that names one, changes a field whose calculation asks for one)
 - `script-origin.integration.test.ts:514` but where they chose no page, that script says where the document opens
 - `script-origin.integration.test.ts:556` when a start-up script puts the cursor in a box, on a page the app chose
+- `script-origin.integration.test.ts:568` is the one that shows: %s on page %i goes to %i (2 rows)
 - `script-origin.integration.test.ts:575` is the one the document opens on for its start-up scripts
 - `script-origin.integration.test.ts:582` is the same for a field's own scripts, also when the form checks a value
 - `script-origin.integration.test.ts:595` reads the page a field is on, in a button and in a calculation
-- `script-origin.integration.test.ts:614` while page 3 shows: a button that asks for %s finds no mark there
-- `script-origin.integration.test.ts:664` as the document opens on page 3: those of %s
+- `script-origin.integration.test.ts:617` while page 3 shows: a button that asks for %s finds no mark there
+- `script-origin.integration.test.ts:657` while page 3 shows: %s, those of %s (4 rows)
+- `script-origin.integration.test.ts:667` as the document opens on page 3: those of %s
 - `script-origin.integration.test.ts:679` and is in the result of the opening
+- `script-origin.integration.test.ts:689` and stays out when the app allows %s after that (3 rows)
 - `script-origin.integration.test.ts:708` and not again after a script that never ends, which starts the scripts anew
 - `script-origin.integration.test.ts:737` with a click on a button whose script puts the cursor in a box
+- `script-origin.integration.test.ts:774` %s of a document that opens gets all it asks for (rows: a start-up script, a script, a calculation after a start-up script, a calculation after a reset)
+- `script-origin.integration.test.ts:788` %s gets nothing it asks for (rows: a click's script, a pointer's script)
+- `script-origin.integration.test.ts:799` '%s' decides the same for a script and an action (3 rows)
+- `script-origin.integration.test.ts:819` 'goto' set to '%s' keeps a script's cursor out of a box that isn't in view (row: report)
 - `script-origin.integration.test.ts:838` what they stop a script from is in the action's result, and reported once
+- `script-origin.integration.test.ts:872` with %s, a start-up script only lends its functions (3 rows)
 
 `packages/plugin/form/test/validate-values.integration.test.ts`:
 
@@ -412,15 +410,15 @@ The first two need the real script sandbox.
 
 ## CU-P4: link, outline, annotation, render, reveal, commands (#1302, #1307, #1311, #1329, #1330)
 
-A picker that fails is now reported as `[annotation] picking a file failed`; that line is what `annotation-api` and `annotation-tools` miss.
+A picker that fails is now reported as `[annotation] picking a file failed`; that line is what `annotation-api` and `annotation-tools` miss. All three of their red cases wait for K3: the picker asks `PLATFORM`, though they fail at the missing line and not at the harness's message.
 
 ### Red cases
 
 `vectors/plugins/annotation-pick.json.zst`, 13 of 13 (all waiting for K3): `the-stamp-tool-asks-the-viewer`, `the-image-tool-asks-the-viewer`, `the-attachment-tool-asks-the-viewer`, `the-app-is-asked-before-the-host`, `the-picture-lands-where-the-click-was`, `the-file-lands-where-the-click-was`, `a-late-file-after-another-tool`, `a-late-file-after-another-tool-and-this-one`, `a-late-file-after-this-tool-again`, `a-pick-that-fails`, `a-documents-own-provider-goes-first`, `a-null-provider-turns-the-tools-off`, `a-provider-removes-only-itself`.
 
-`vectors/plugins/annotation-api.json.zst`, 1 of 21: `awaited-writes-and-pending-text`.
+`vectors/plugins/annotation-api.json.zst`, 1 of 21 (waiting for K3): `awaited-writes-and-pending-text`.
 
-`vectors/plugins/annotation-tools.json.zst`, 2 of 40: `stamp-prompt-through-the-file-picker`, `file-picker-remover-clears-only-its-own`.
+`vectors/plugins/annotation-tools.json.zst`, 2 of 40 (all waiting for K3): `stamp-prompt-through-the-file-picker`, `file-picker-remover-clears-only-its-own`.
 
 `vectors/plugins/link.json.zst`, 8 of 31 (all waiting for K3): `activate-without-a-stage`, `activate-without-a-listener`, `activate-reveals-through-the-stage`, `activate-dispatches-through-actions`, `hit-testing-and-lookup`, `activate-at-dispatches-with-the-page`, `the-apps-open-uri-goes-first`, `a-frameworks-opener-judges-the-address`.
 
@@ -440,7 +438,6 @@ A picker that fails is now reported as `[annotation] picking a file failed`; tha
 
 `packages/plugin/render/test/commands.test.ts`:
 
-- `commands.test.ts:25` changed: switches to the snapshot tool only when the user may take snapshots
 - `commands.test.ts:84` saves with the list’s own saveFile when it was made with one
 
 ## CU-W: the browser bridge
@@ -449,6 +446,15 @@ No vector. The functions a framework hands over (`platform.test.ts:540` and `pla
 listed under CU-K3) need a core-wasm test for their `this`.
 
 ## Upstream tests with no Rust side
+
+The lists above come from `scripts/cu-v/upstream-tests.cjs`, which parses every changed test file with
+the TypeScript compiler, so a title below a table of rows counts. It covers `packages/core`,
+`packages/plugin` and `packages/engine`. A list names the rows no vector carries where some are carried.
+
+It also reads the changed tests outside those three, and none is a port task's: `packages/framework`,
+`packages/viewer` and `cloudpdf`. The one to read is
+`packages/framework/web/test/external-uri.test.ts`, whose address check has a Rust half in
+`crates/plugins/actions/src/external_uri.rs`; that is CU-H's.
 
 `browser-image-encoder.test.ts`, `encoder-worker.test.ts`, `engine-worker-delivery.test.ts`,
 `worker-contents.test.ts` and `worker-files.test.ts` in `packages/engine/main/test/` test how a browser
@@ -464,11 +470,25 @@ had. Their ports are in `crates/epdf-engine/src/features/signature/analysis/test
 | Vector | What moved | Cause |
 |---|---|---|
 | `core/signature-*`, `plugins/signature` | `claimedAttributes`, `claimedAttributesProblem` | #1285 |
-| `kernel/lifecycle`, `plugins/view-manager/plugin` | `idChanged`; `document already open: <id>` | #1312 |
+| `kernel/lifecycle`, `plugins/view-manager/plugin` | `idChanged` | #1312 (`onIdChanged`) |
+| `kernel/lifecycle` | `duplicate document id: <id>` is now `document already open: <id>` | `0823df72a2` in #1312 |
+| `kernel/lifecycle`, `open-failure-parks-an-error-tab` and `open-all-returns-ids` | `instanceId` one higher after a refused open (`a#2` to `a#3`) | #1312: the session exists before `claimId` refuses it |
+| `kernel/lifecycle`, `a-rekey-onto-a-closing-id-refuses` | replaced by `a-rekey-onto-a-closing-id-waits`: the ticket takes the id and waits | `0823df72a2` in #1312 |
 | `kernel/turns`, 2 cases | one more turn: our probe unsubscribes from `idChanged` | our harness, not upstream; the Rust is green |
 | `plugins/actions-dispatcher` | policy `adapter` to `allow`, the `alert` row, `StartedBy` | #1307, #1317, #1324 |
-| `plugins/actions-lifecycle`, `-script`, `-submit` | the opening order, `view`, the submit message | #1324 |
+| `plugins/actions-lifecycle`, `-submit` | the opening order, `view`, the submit message | #1324 |
+| `plugins/actions-script`, every case with fields | `fields[].pages` | `89896f3c0d` in #1324 |
+| `plugins/actions-script`, `script-effects-commit`, `script-commit-failures` | the commit sinks get the context as a second argument | `fdaac2ff80` in #1317 |
+| `plugins/actions-script`, `script-commit-failures` | the action's result lists `no-commit-sink` and `executor-failed` | `9a2f93c60e` in #1324 |
+| `plugins/actions-script`, `boot-effects-and-a-refetched-world`, `external-effects-run-after-the-transaction` | a start-up script a click started changes nothing, shows nothing and prints nothing | `61eba3ce46`, `9a2f93c60e` in #1324 |
+| `plugins/actions-script`, `script-event-provenance` | `document.pageNumber` 0 to 1: the page that shows | `9a2f93c60e` in #1324 |
+| `plugins/actions-script`, `script-print-goes-to-the-adapter-for-every-origin` | a lifecycle script's print reaches the adapter; it was `blocked` | D-1: the fork's own check is gone |
+| `plugins/actions-script`, `surface-ui-effects` | adapters stack: the one before gets what the newest has no handler for | `3a499f8e95` in #1307 |
+| `plugins/actions-script`, `surface-refusals` | a message with nobody to show it is no longer `no-adapter` | `b7b7344c4e` in #1317 |
+| `plugins/actions-script`, `no-sandbox-host`, `script-transaction-port` | policy defaults, the `alert` row, two new members | #1317, #1324 |
 | `core/acrojs`, `plugins/form-scripting`, `form-purposes`, `stamp-placement` | `fields[].pages` | `89896f3c0d` in #1324 |
+| `plugins/form-scripting`, `commit-through-the-shared-realm` | 12 callbacks to 11: the start-up script's message `boot nag` is left out | `61eba3ce46`, `9a2f93c60e` in #1324 |
+| `plugins/form-scripting`, `reset-recalculates` | the input carries a whole context (#1317); the lifecycle print reaches the adapter | #1317, and D-1 for the print |
 | `plugins/form-actions`, `form-fill` | the input carries a whole context | #1324 |
 | `plugins/annotation-api`, `annotation-tools` | files are picked through the platform | #1329 |
 | `plugins/commands/plugin` | an empty string is an id | #1327, #1331 |
@@ -491,7 +511,7 @@ had. Their ports are in `crates/epdf-engine/src/features/signature/analysis/test
 | `vectors:check` | 141 vector files are current, and each is replayed |
 | `signature-ltv:check`, `changes:check` | ok |
 | `test:harness` | 111 of 111 |
-| `audit:kernel` | 193 cases, 0 unmatched |
+| `audit:kernel` | 194 cases, 0 unmatched |
 | plugin `typecheck` | clean |
 | engine `typecheck` | the two `TS2352` of CU-C0-D4, nothing new |
 | `replay:check` | red: the 37 files above, no other plugin test |
@@ -499,3 +519,8 @@ had. Their ports are in `crates/epdf-engine/src/features/signature/analysis/test
 | `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` on the crates touched | clean |
 
 `coverage.json` and `rust-coverage.json` are untouched; CU-I regenerates them.
+
+`test/actions-script-current.test.ts` isn't part of `test:harness`, and 8 of its 20 tests fail: it pins
+outcomes and file hashes that #1317 and #1324 changed. `889d1d9b61` re-pinned these evidence tests after
+an earlier catch-up, and no brief has that step now. We suggest CU-I, once the vectors are final. The
+cost of waiting is that nobody can lean on those tests until then.

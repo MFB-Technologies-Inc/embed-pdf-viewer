@@ -2417,9 +2417,9 @@ const scriptCases: ScenarioCase[] = [
     snapshot: snap,
   },
   {
-    name: 'script-print-obeys-the-print-policy',
+    name: 'script-print-goes-to-the-adapter-for-every-origin',
     covers:
-      "A script's print() is gated by the print policy row for the dispatch origin: under the defaults a lifecycle script's print is blocked before the adapter, and a user script's still prints.",
+      "With no printer in the kernel, a script's print() goes to the adapter for a lifecycle script as for a user's: the print policy row holds on the printer's path only (#1324).",
     plugins: current.plugins(
       JS_OFF({ sandbox: { builds: [{ run: [out({ uiEffects: [{ type: 'print' }] })] }] } }),
     ),
@@ -2935,7 +2935,7 @@ const surfaceCases: ScenarioCase[] = [
   {
     name: 'surface-ui-effects',
     covers:
-      'alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; an adapter without alert or gotoPage ignores them; diagnostics and the error reach the script hooks.',
+      'alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; when the newest adapter has no alert or goToPage, the one before it gets them; diagnostics and the error reach the script hooks.',
     plugins: current.plugins(OFF),
     engine: current.engineWith(),
     steps: [
@@ -2968,7 +2968,7 @@ const surfaceCases: ScenarioCase[] = [
   {
     name: 'surface-refusals',
     covers:
-      'No adapter is a no-adapter diagnostic; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.',
+      'With no adapter and no platform a message shows nowhere and nothing is reported; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.',
     plugins: current.plugins(OFF),
     engine: {
       documents: {
