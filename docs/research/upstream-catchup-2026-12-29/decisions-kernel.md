@@ -209,4 +209,13 @@ no effects.
 
 The Stage marks a navigation as the document's while it runs. An app that answers `on_page_changed` at once with
 `go_to_page` is inside it, so its page doesn't count as chosen and a later start-up script may still move the view.
-Upstream does the same. The cost: that app has to go to its page a turn later.
+
+In scrolling flow its page doesn't stick either. `go_to_target` (`crates/plugins/stage/src/navigation/arrive.rs:74-165`)
+sets the cursor first, which runs the listener, and then writes the camera for its own target. The app's `go_to_page`
+runs in between, so the cursor keeps the app's page while the camera lands on the document's: `get_current_page` and
+the screen can disagree until the next scroll. Upstream marks the navigation the same way and its `goToTarget` has the
+same order, so we keep both.
+
+The cost: a Rust app that embeds the plugins directly has to go to its page a turn later. Swift, Kotlin and C# apps
+aren't affected. Their calls are posted to the kernel thread, so a `go_to_page` from a listener runs after the
+document's navigation is over, and counts as chosen.
