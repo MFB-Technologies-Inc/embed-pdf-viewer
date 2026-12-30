@@ -617,6 +617,13 @@ impl<T: Clone + 'static> Promise<T> {
         Rc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Where the promise is, the same for each clone and nobody else's while
+    /// one is held: its identity as a key.
+    #[doc(hidden)]
+    pub fn address(&self) -> *const () {
+        Rc::as_ptr(&self.0).cast()
+    }
+
     pub fn is_settled(&self) -> bool {
         !matches!(*self.0.state.borrow(), State::Pending(_))
     }

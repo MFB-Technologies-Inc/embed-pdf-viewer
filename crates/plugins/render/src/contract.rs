@@ -344,10 +344,6 @@ pub struct Snapshot {
     /// can't be rendered, and with `operation-cancelled` once the snapshot is
     /// let go first.
     pub image: Promise<PageImage>,
-    /// Which snapshot this is, counted per document: a second one of the same
-    /// box is another.
-    #[doc(hidden)]
-    pub number: u64,
 }
 
 /// `SnapshotChangedEvent`: a snapshot was taken, or let go (`None`).

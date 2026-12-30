@@ -376,30 +376,28 @@ fn hook<E: Serialize + 'static>(
 
 /// A [`Snapshot`] as the TypeScript's canonical form writes it: its
 /// picture a tracked promise, numbered where it appears.
+///
+/// A live harness answers `{"$snapshot": {...}}` with a function for the
+/// picture, one per snapshot, and the shim makes one object of it (`snapshot`
+/// in `packages/core-wasm/src/proxy.ts`). A promise would be a new one at each
+/// read, and a selector over it never stopped rendering.
 fn snapshot_json(h: &Harness, snapshot: Option<&Snapshot>) -> Value {
     let Some(snapshot) = snapshot else { return Value::Null };
-    json!({
+    let picture = |image: &Promise<PageImage>| image.convert(|image| Ok(to_value(image)));
+    let image = if h.is_live() {
+        h.register_fn_of(snapshot.image.address(), || {
+            let image = snapshot.image.clone();
+            Rc::new(move |_| Outcome::Promise(picture(&image)))
+        })
+    } else {
+        h.track(picture(&snapshot.image))
+    };
+    let json = json!({
         "page": snapshot.page.to_json(),
         "rect": to_value(&snapshot.rect),
-        "image": h.track(snapshot.image.convert(|image| Ok(to_value(image)))),
-    })
-}
-
-/// `getSnapshot()` of a live harness: a function for the picture, and the
-/// snapshot's `number`, so that one snapshot read twice is one answer. A
-/// promise is a new one at each read, and a selector over it never stopped
-/// rendering. `packages/core-wasm/src/rehydrate.ts` makes the promise.
-fn live_snapshot_json(h: &Harness, snapshot: Option<&Snapshot>) -> Value {
-    let Some(snapshot) = snapshot else { return Value::Null };
-    let image = snapshot.image.clone();
-    json!({
-        "page": snapshot.page.to_json(),
-        "rect": to_value(&snapshot.rect),
-        "number": snapshot.number,
-        "image": h.register_fn(Rc::new(move |_| {
-            Outcome::Promise(image.convert(|image| Ok(to_value(image))))
-        })),
-    })
+        "image": image,
+    });
+    if h.is_live() { json!({ "$snapshot": json }) } else { json }
 }
 
 fn appearance_options(options: Option<&Value>) -> Result<AppearancesOptions, Error> {
@@ -597,10 +595,7 @@ impl Render {
                 hook(h, present(args, 0), move |f| cap.on_render_failed(f))
             }
             "canSnapshot" => Outcome::Returned(json!(cap.can_snapshot())),
-            "getSnapshot" => {
-                let json = if h.is_live() { live_snapshot_json } else { snapshot_json };
-                Outcome::Returned(json(h, cap.get_snapshot().as_ref()))
-            }
+            "getSnapshot" => Outcome::Returned(snapshot_json(h, cap.get_snapshot().as_ref())),
             "clearSnapshot" => {
                 cap.clear_snapshot();
                 Outcome::undefined()

@@ -195,6 +195,7 @@ const MARKS = [
   'ref',
   'set',
   'signal',
+  'snapshot',
   'textLayout',
   'undefined',
 ].join('|');

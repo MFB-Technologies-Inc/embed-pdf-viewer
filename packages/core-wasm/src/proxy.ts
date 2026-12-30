@@ -836,6 +836,25 @@ export class Wire {
     return spec;
   }
 
+  /** Each snapshot object by the function for its picture, and the other way
+   *  round, so that both stay while either is held. */
+  private readonly snapshots = new WeakMap<object, object>();
+
+  /** The render plugin's snapshot (`snapshot_json` in `crates/plugins/render/src/harness.rs`):
+   *  one object per snapshot, wherever it is told, its picture made a promise once. */
+  private snapshot(told: Record<string, unknown>): object {
+    const image = told.image as () => Promise<unknown>;
+    let snapshot = this.snapshots.get(image);
+    if (!snapshot) {
+      const picture = image();
+      picture.catch(() => {}); // nobody may ever ask for it
+      snapshot = { ...told, image: picture };
+      this.snapshots.set(image, snapshot);
+      this.snapshots.set(snapshot, image);
+    }
+    return snapshot;
+  }
+
   /** A trust request's `check` id swapped for that check's object (see the header), and what
    *  to call once the port has answered it; `undefined` for any other argument. */
   private trustCheck(request: unknown): (() => void) | undefined {
@@ -1560,6 +1579,8 @@ export class Wire {
     if (object.$file && typeof object.$file === 'object') {
       return { value: this.fileOf(object.$file as Parameters<Wire['fileOf']>[0]) };
     }
+    if (object.$snapshot)
+      return { value: this.snapshot(recur(object.$snapshot) as Record<string, unknown>) };
     if (isRef(object)) {
       return {
         value: this.ref(object.$ref, '', object.pinned === true, object.reusable === true),

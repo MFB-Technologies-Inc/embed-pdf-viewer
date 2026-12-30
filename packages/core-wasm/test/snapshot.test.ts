@@ -37,6 +37,8 @@ test.each(['ts', 'rust'] as const)(
           } as never);
         }
       };
+      const heard: [unknown, unknown][] = [];
+      render.onSnapshotChanged(({ snapshot }) => heard.push([snapshot, render.getSnapshot()]));
       interaction.activateTool('snapshot');
       click();
       const first = render.getSnapshot();
@@ -50,6 +52,12 @@ test.each(['ts', 'rust'] as const)(
       expect(second!.rect).toEqual(first!.rect);
       render.clearSnapshot();
       expect(render.getSnapshot()).toBe(null);
+      // Each event's snapshot is the one `getSnapshot()` answers then.
+      for (const [snapshot, now] of heard) expect(snapshot).toBe(now);
+      const told = heard.map(([snapshot]) => snapshot).filter((snapshot) => snapshot !== null);
+      expect(told).toHaveLength(2);
+      expect(told[0]).toBe(first);
+      expect(told[1]).toBe(second);
       await expect(second!.image).rejects.toMatchObject({ code: 'operation-cancelled' });
     } finally {
       await kernel.destroy();

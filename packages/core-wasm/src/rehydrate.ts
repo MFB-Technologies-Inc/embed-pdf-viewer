@@ -71,20 +71,9 @@ function withPageTransform(page: Obj): Obj {
   return { ...page, transform: rebuilt };
 }
 
-/** The render plugin's snapshot, its picture made a promise once (`live_snapshot_json` in
- *  `crates/plugins/render/src/harness.rs`). The signature plugin's `getSnapshot` has no picture. */
-function withPicture(snapshot: Obj): Obj {
-  const { image, number: _number, ...held } = snapshot;
-  if (typeof image !== 'function') return snapshot;
-  const picture = (image as () => Promise<unknown>)();
-  picture.catch(() => {}); // nobody may ever ask for it
-  return { ...held, image: picture };
-}
-
 const REHYDRATE: Partial<Record<string, (value: unknown) => unknown>> = {
   listVisiblePages: (pages) => (pages as Obj[]).map(withPageTransform),
   getPageFrame: (page) => withPageTransform(page as Obj),
-  getSnapshot: (snapshot) => withPicture(snapshot as Obj),
 };
 
 export function rehydrate(member: string, value: unknown): unknown {
