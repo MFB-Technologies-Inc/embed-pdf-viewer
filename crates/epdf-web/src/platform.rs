@@ -91,6 +91,9 @@ impl HostPlatform for JsPlatform {
         Some(unwaited(self.call("openUri", [json!(address)])))
     }
 
+    // PERF: a document the kernel saves crosses twice, as text: the engine's bytes come in as
+    // base64 in the canonical JSON, and go back out the same way here. Held on the JavaScript
+    // side as a `$host`, as a picked file is, they would not cross at all.
     fn save_file(&self) -> Option<SaveFile> {
         let pin = self.0.clone();
         Some(Rc::new(move |file, _| {
