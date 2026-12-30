@@ -53,3 +53,45 @@ string an id there. The cost until CU-P4: one set of results stays per id somebo
 that. The `contexts` cache in `crates/plugins/commands/src/controller.rs` also keeps the capabilities a command
 found, so a closed document's plugins stay in memory until somebody asks about that id again. That leak is older
 than this work.
+
+### CU-K3-D1: a host's `open_uri` and `alert` answer `Result<bool, Error>`
+
+The brief's signatures return a plain `bool`. Upstream reports `openUri failed` or `alert failed`, with the
+cause, when the host's own function throws, and a `bool` has no room for the cause. `false` still means that
+this host opens no address or shows no message. `PlatformCapability::open_uri` then answers `false` too, so a
+caller can say that nothing opened. The cost: a host that never fails writes `Ok(true)`.
+
+### CU-K3-D2: a host's `save_file` gives the function that saves
+
+`documents.save()` refuses `unsupported` before anything runs when nobody saves files, and looks the saver up
+again once the file is made. With `save_file(file, cx) -> Option<Promise<()>>`, the kernel would know that nobody
+saves only after making the file. So `HostPlatform::save_file(&self)` returns `Option<SaveFile>`, the same type
+an app gives. CU-K4 gets it from `PlatformCapability::saver`. The cost: a host clones what the closure needs.
+`pick_file` makes nothing first and keeps the brief's shape.
+
+### CU-K3-D3: the app's functions are typed, and the settings hold a handle
+
+The viewer's settings are one JSON value in Rust, and a function isn't JSON. `AppFunctions` goes in through
+`KernelOptions::app_functions`, `Kernel::set_app_functions` or, for one setting, `Kernel::app_function_setting`.
+The settings then hold `{"$appFunction": n}`, as they hold a sync connection. `get_settings()` has the six
+keys, null unless given, and `Kernel::app_functions` reads them back typed. The same `Rc` gives the same
+handle, so giving it again changes nothing. The cost: a host that prints its settings prints a handle, and a
+handle written by hand that names no function counts as none.
+
+### CU-K3-D4: the app's printer is part of this task
+
+The CU-V list put `print.test.ts:401` to `:463` with CU-K4. Those tests need only the `printer` setting and the
+follower, both made here, and a `printer` setting that does nothing would be a trap. They are ported, along with
+the changed `nobody prints` message. `print.test.ts:383`, a closed print dialog, stays with CU-K4.
+
+### CU-K3-D5: a file's bytes stay as the kernel holds them
+
+`PlatformFile::bytes` is the kernel's JSON value: inline bytes, or a host's own value (`{"$host": n}`), so a
+large file isn't copied on its way out. Whoever takes the file hands a host's value back with
+`release_host`. The cost: a saver has to handle both forms, and one that forgets keeps the bytes in the host's table.
+
+### CU-K3-D6: a saver or picker that throws at once is a rejected promise
+
+`SaveFile` and `PickFile` return a `Promise`, as `HostFetch` does. In TypeScript one that throws before it returns
+a promise is caught without a microtask turn; here it takes one. No vector sees the difference. The cost is that
+one turn, for a function that throws synchronously.

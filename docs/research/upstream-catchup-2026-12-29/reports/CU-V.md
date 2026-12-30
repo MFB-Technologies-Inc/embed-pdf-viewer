@@ -236,11 +236,13 @@ An empty string is an id, and a scope never falls back to the active document.
 
 ## CU-K3: the platform capability (#1302, #1307, #1309, #1317, #1329)
 
-This one goes first among the kernel and plugin tasks. A case whose host has a platform stops at `not ported (CU-K3): the host's platform` before it reaches its own subject, so those cases can't show their own failure yet. They are marked in the sections below. Replay again after K3 lands: what is still red is the real start of K4, P1, P2, P3 and P4.
+Done: `kernel/platform.json.zst` replays 29 of 29. No case stops at the host's platform any more, so the sections
+below list what the replay after CU-K3 found red, each at its own subject. CU-K3 alone turned 23 of their cases
+green, and those are off the lists.
 
 ### Red cases
 
-`vectors/kernel/platform.json.zst`, 29 of 29 (26 waiting for K3, marked *): `open-uri-is-the-hosts`*, `open-uri-is-the-apps`*, `an-address-that-must-not-open`*, `open-uri-follows-the-setting`*, `open-uri-failures-are-reported`*, `no-platform-opens-nothing`*, `an-alert-is-the-hosts`*, `an-alert-is-the-apps`*, `alerts-never-wait`*, `an-alert-follows-the-setting`*, `alert-failures-are-reported`*, `a-host-without-an-alert`*, `no-platform-shows-nothing`, `save-file-is-the-hosts`*, `save-file-is-the-apps`*, `save-file-cancelled-or-failed`*, `nobody-saves-files`, `pick-file-is-the-hosts`*, `pick-file-is-the-apps`*, `pick-file-answers`*, `pick-file-cancelled-or-failed`*, `pick-file-follows-the-setting`*, `a-host-without-a-file-dialog`*, `no-platform-picks-nothing`, `a-url-downloads-with-the-apps-fetch`*, `a-plugin-without-declaring-it-has-the-platform`*, `a-plugin-that-requires-it-has-the-platform`*, `a-plugin-that-names-it-optional-has-the-platform`*, `the-platform-of-a-document-outlives-it`*.
+None.
 
 ### Upstream tests no vector carries
 
@@ -266,30 +268,34 @@ This one goes first among the kernel and plugin tasks. A case whose host has a p
 
 - `plan-validation.test.ts:46` has $name without a plugin for it
 
+`packages/core/main/test/print.test.ts`:
+
+- `print.test.ts:401` prints with the app’s printer before the host’s, and the host’s once it goes
+- `print.test.ts:419` replaces the app’s printer whole: one that prints no PDF keeps nothing of the last
+- `print.test.ts:428` a print that is ready stays with the printer it was made for, also when made again
+- `print.test.ts:444` a print stays with the printer it started with when the prop it follows changes
+- `print.test.ts:463` also when the printer it follows follows another, as a viewer inside a viewer
+
 `platform.test.ts:512` to `platform.test.ts:617` test `createAppFunctionsFollower`, which a framework calls with its props. What a JavaScript function's `this` is belongs to CU-W; the rest is this task's.
 
 ## CU-K4: save, download and a closed print dialog (#1309, #1333)
 
-The harness has no printer, so everything #1333 changed is a Rust test.
+The harness has no printer, so everything #1333 changed is a Rust test. The app's printer
+(`print.test.ts:401` to `:463`) came with CU-K3.
 
 ### Red cases
 
-`vectors/kernel/save.json.zst`, 25 of 25 (24 waiting for K3, marked *): `the-host-saves-the-document`*, `the-app-saves-the-document`*, `one-saves-own-save-file`*, `nobody-saves-the-document`, `a-save-that-may-not-run`*, `a-save-passes-the-mode-on`*, `what-a-save-runs`*, `a-save-file-reads-the-document-again`*, `a-download-during-a-save`*, `a-download-that-ends-after-the-save`*, `a-download-that-ends-after-the-document-closed`*, `a-follow-up-that-fails`*, `a-save-that-fails`*, `a-save-the-user-cancels`*, `a-saver-that-goes-while-the-file-is-made`*, `a-change-while-the-file-is-on-its-way`*, `a-change-what-follows-the-save-makes`*, `two-saves-of-one-document`*, `two-saves-across-a-reopen`*, `saves-of-two-documents`*, `stopping-a-save-that-waits`*, `stopping-a-save-whose-file-is-made`*, `a-signal-once-the-file-is-handed-over`*, `closing-stops-a-save-whose-file-is-made`*, `closing-lets-a-handed-over-save-end`*.
+`vectors/kernel/save.json.zst`, 25 of 25: `the-host-saves-the-document`, `the-app-saves-the-document`, `one-saves-own-save-file`, `nobody-saves-the-document`, `a-save-that-may-not-run`, `a-save-passes-the-mode-on`, `what-a-save-runs`, `a-save-file-reads-the-document-again`, `a-download-during-a-save`, `a-download-that-ends-after-the-save`, `a-download-that-ends-after-the-document-closed`, `a-follow-up-that-fails`, `a-save-that-fails`, `a-save-the-user-cancels`, `a-saver-that-goes-while-the-file-is-made`, `a-change-while-the-file-is-on-its-way`, `a-change-what-follows-the-save-makes`, `two-saves-of-one-document`, `two-saves-across-a-reopen`, `saves-of-two-documents`, `stopping-a-save-that-waits`, `stopping-a-save-whose-file-is-made`, `a-signal-once-the-file-is-handed-over`, `closing-stops-a-save-whose-file-is-made`, `closing-lets-a-handed-over-save-end`.
 
-`vectors/plugins/actions-save.json.zst`, 5 of 5 (all waiting for K3): `a-save-runs-will-save-and-did-save`, `a-link-works-while-the-file-is-on-its-way`, `the-app-reads-the-document-again-while-it-saves`, `a-save-that-failed-runs-no-did-save`, `a-save-though-its-actions-fail`.
+`vectors/plugins/actions-save.json.zst`, 5 of 5: `a-save-runs-will-save-and-did-save`, `a-link-works-while-the-file-is-on-its-way`, `the-app-reads-the-document-again-while-it-saves`, `a-save-that-failed-runs-no-did-save`, `a-save-though-its-actions-fail`.
 
-`vectors/plugins/commands/lists.json.zst`, 1 case (all waiting for K3): `document-download-the-viewers-way`.
+`vectors/plugins/commands/lists.json.zst`, 1 case: `document-download-the-viewers-way`.
 
 ### Upstream tests no vector carries
 
 `packages/core/main/test/print.test.ts`:
 
 - `print.test.ts:383` ends when the user closes the printer’s dialog, and prints no pictures instead
-- `print.test.ts:401` prints with the app’s printer before the host’s, and the host’s once it goes
-- `print.test.ts:419` replaces the app’s printer whole: one that prints no PDF keeps nothing of the last
-- `print.test.ts:428` a print that is ready stays with the printer it was made for, also when made again
-- `print.test.ts:444` a print stays with the printer it started with when the prop it follows changes
-- `print.test.ts:463` also when the printer it follows follows another, as a viewer inside a viewer
 
 `packages/core/main/test/testing.test.ts`:
 
@@ -307,11 +313,11 @@ The kernel in these cases has no printer, and then `print` goes to the adapter w
 
 ### Red cases
 
-`vectors/plugins/actions-asks.json.zst`, 29 of 29 (28 waiting for K3, marked *): `a-website-opens-with-the-browser`*, `a-website-opens-with-the-app`*, `a-website-without-a-platform`, `the-adapter-opens-before-the-viewers-open-uri`*, `an-adapter-without-open-uri`*, `the-newest-adapter-that-opens`*, `an-address-that-must-not-open-with-the-browser`*, `an-address-that-must-not-open-with-the-app`*, `the-adapter-gets-the-whole-address`*, `a-message-shows-in-the-browser`*, `a-message-nobody-asked-for-with-the-browser`*, `a-message-shows-in-the-app`*, `a-message-nobody-asked-for-with-the-app`*, `a-message-for-the-documents-handler`*, `a-page-a-script-goes-to`*, `a-page-the-stage-leaves-alone`*, `a-start-up-script-a-click-started-goes-nowhere`*, `a-page-for-the-documents-handler`*, `the-alert-rule-decides-for-every-origin`*, `the-goto-rule-decides-for-every-origin`*, `the-goto-rule-allow-for-the-cursor`*, `the-goto-rule-report-for-the-cursor`*, `the-goto-rule-block-for-the-cursor`*, `the-goto-rule-and-a-field-in-view`*, `the-rules-leave-the-documents-handler-alone`*, `no-adapter-turns-the-viewers-way-off`*, `no-adapter-leaves-the-apps-functions`*, `an-adapter-after-no-adapter`*, `a-submit-for-the-forms-listeners`*.
+`vectors/plugins/actions-asks.json.zst`, 26 of 29: `a-website-opens-with-the-browser`, `a-website-opens-with-the-app`, `a-website-without-a-platform`, `the-adapter-opens-before-the-viewers-open-uri`, `an-adapter-without-open-uri`, `the-newest-adapter-that-opens`, `an-address-that-must-not-open-with-the-browser`, `an-address-that-must-not-open-with-the-app`, `the-adapter-gets-the-whole-address`, `a-message-shows-in-the-browser`, `a-message-nobody-asked-for-with-the-browser`, `a-message-shows-in-the-app`, `a-message-nobody-asked-for-with-the-app`, `a-page-a-script-goes-to`, `a-page-the-stage-leaves-alone`, `a-start-up-script-a-click-started-goes-nowhere`, `a-page-for-the-documents-handler`, `the-alert-rule-decides-for-every-origin`, `the-goto-rule-decides-for-every-origin`, `the-goto-rule-allow-for-the-cursor`, `the-goto-rule-report-for-the-cursor`, `the-goto-rule-block-for-the-cursor`, `the-goto-rule-and-a-field-in-view`, `no-adapter-turns-the-viewers-way-off`, `no-adapter-leaves-the-apps-functions`, `a-submit-for-the-forms-listeners`.
 
-`vectors/plugins/actions-dispatcher.json.zst`, 11 of 31 (7 waiting for K3, marked *): `defers-navigation-and-external-effects`*, `a-document-failure-drops-deferred-work`*, `policy-matrix-defaults`*, `policy-overrides`*, `policy-rows-merge-and-update-live`*, `settings-changes-are-announced`, `uri-without-an-adapter`*, `hide-routes-by-plane`, `hide-form-failures`, `adapter-is-identity-safe`*, `a-user-execute-arms-the-open-sequence`.
+`vectors/plugins/actions-dispatcher.json.zst`, 7 of 31: `policy-rows-merge-and-update-live`, `settings-changes-are-announced`, `uri-without-an-adapter`, `hide-routes-by-plane`, `hide-form-failures`, `adapter-is-identity-safe`, `a-user-execute-arms-the-open-sequence`.
 
-`vectors/plugins/actions-script.json.zst`, 1 case (waiting for K3): `script-print-goes-to-the-adapter-for-every-origin`. It shows CU-P1's step 1: with no printer in the kernel, the adapter gets the print of a lifecycle script too.
+`vectors/plugins/actions-script.json.zst`, 1 case: `script-print-goes-to-the-adapter-for-every-origin`. It shows CU-P1's step 1: with no printer in the kernel, the adapter gets the print of a lifecycle script too.
 
 `vectors/plugins/actions-submit.json.zst`, 1 of 10: `no-sink`.
 
@@ -329,13 +335,13 @@ The kernel in these cases has no printer, and then `print` goes to the adapter w
 
 `vectors/core/acrojs.json.zst`, 1 of 118: `fields-with-their-pages`.
 
-`vectors/plugins/actions-opening.json.zst`, 17 of 17 (3 waiting for K3, marked *): `a-trigger-a-script-caused`*, `the-pages-own-actions-auto-without-the-documents`, `the-pages-own-actions-auto-with-the-documents`, `the-pages-own-actions-headless-without-the-documents`, `the-pages-own-actions-headless-with-the-documents`, `the-opening-waits-for-a-page-that-shows`*, `the-opening-at-a-users-first-action`*, `the-page-of-a-destination-shows-before-the-start-up-script`, `the-page-of-an-action-that-only-goes-there-shows-before-the-start-up-script`, `the-start-up-script-before-an-action-that-does-more`, `a-start-up-script-that-fails-to-start`, `a-start-up-script-that-ran`, `a-start-up-script-that-broke`, `a-start-up-script-the-rules-stop-with-report`, `a-start-up-script-the-rules-stop-with-block`, `no-start-up-script-loads-no-engine`, `the-shown-page-for-this-page-num`.
+`vectors/plugins/actions-opening.json.zst`, 17 of 17: `a-trigger-a-script-caused`, `the-pages-own-actions-auto-without-the-documents`, `the-pages-own-actions-auto-with-the-documents`, `the-pages-own-actions-headless-without-the-documents`, `the-pages-own-actions-headless-with-the-documents`, `the-opening-waits-for-a-page-that-shows`, `the-opening-at-a-users-first-action`, `the-page-of-a-destination-shows-before-the-start-up-script`, `the-page-of-an-action-that-only-goes-there-shows-before-the-start-up-script`, `the-start-up-script-before-an-action-that-does-more`, `a-start-up-script-that-fails-to-start`, `a-start-up-script-that-ran`, `a-start-up-script-that-broke`, `a-start-up-script-the-rules-stop-with-report`, `a-start-up-script-the-rules-stop-with-block`, `no-start-up-script-loads-no-engine`, `the-shown-page-for-this-page-num`.
 
-`vectors/plugins/actions-lifecycle.json.zst`, 7 of 27 (1 waiting for K3, marked *): `auto-fires-on-adapter-install`, `auto-fires-ahead-of-the-first-user-dispatch`, `open-sequence-completed-event`, `auto-a-submit-handler-does-not-arm`, `cascade-budget-resets-on-user-activity`, `open-runs-before-the-first-document-event`, `an-open-uri-throw-rejects-execute`*.
+`vectors/plugins/actions-lifecycle.json.zst`, 6 of 27: `auto-fires-on-adapter-install`, `auto-fires-ahead-of-the-first-user-dispatch`, `open-sequence-completed-event`, `auto-a-submit-handler-does-not-arm`, `cascade-budget-resets-on-user-activity`, `open-runs-before-the-first-document-event`.
 
-`vectors/plugins/actions-script.json.zst`, 27 of the 28 red (of 34) (24 waiting for K3, marked *): `a-script-node-is-one-transaction`*, `script-effects-commit`*, `script-commit-failures`*, `boot-effects-and-a-refetched-world`*, `boot-without-effects`*, `run-errors-and-diagnostics`*, `external-effects-run-after-the-transaction`*, `script-node-budget`*, `script-event-provenance`*, `no-page-to-anchor`*, `an-unknown-page-fails-the-node`*, `environment-inputs`*, `environment-defaults`*, `environment-file-name-fallback`*, `a-fault-rebuilds-the-realm`*, `a-throwing-sandbox-fails-the-node`*, `budget-reaches-the-sandbox`*, `no-sandbox-host`*, `script-transaction-port`*, `closing-the-document-disposes-the-realm`*, `script-boot-without-a-catalog`, `detached-script-realm`*, `detached-script-realm-without-metadata`*, `scratch-script-realm`*, `scripting-disabled`*, `surface-ui-effects`, `surface-refusals`.
+`vectors/plugins/actions-script.json.zst`, 23 of the 24 red (of 34): `a-script-node-is-one-transaction`, `script-effects-commit`, `script-commit-failures`, `boot-effects-and-a-refetched-world`, `boot-without-effects`, `run-errors-and-diagnostics`, `external-effects-run-after-the-transaction`, `script-node-budget`, `script-event-provenance`, `environment-inputs`, `environment-defaults`, `environment-file-name-fallback`, `a-fault-rebuilds-the-realm`, `a-throwing-sandbox-fails-the-node`, `budget-reaches-the-sandbox`, `no-sandbox-host`, `script-transaction-port`, `closing-the-document-disposes-the-realm`, `script-boot-without-a-catalog`, `detached-script-realm`, `scratch-script-realm`, `surface-ui-effects`, `surface-refusals`.
 
-`vectors/plugins/stage-opening.json.zst`, 24 of 24 (18 waiting for K3, marked *): `the-page-a-pdf-opens-on`*, `a-spot-asked-for-as-it-opens`*, `a-later-click-never-reopens-the-first-page`*, `a-page-the-app-went-to-as-it-opens`*, `the-last-page-the-app-went-to-as-it-opens`*, `a-restored-view-wins`*, `zooming-chooses-no-page`*, `a-script-names-the-first-page`*, `a-script-names-a-page-after-a-choice`*, `opening-actions-off`*, `document-actions-off`*, `reset-view-before-the-first-page-shows`*, `go-to-first-page-before-the-first-page-shows`*, `a-later-action-goes-where-it-says`*, `the-document-opens-with-nextpage`*, `the-document-opens-with-prevpage`*, `the-document-opens-with-firstpage`*, `the-document-opens-with-lastpage`*, `in-view-in-the-middle`, `in-view-scrolled-past-above`, `in-view-still-below`, `in-view-cut-off-at-the-top`, `in-view-aside`, `in-view-one-page-at-a-time`.
+`vectors/plugins/stage-opening.json.zst`, 23 of 24: `the-page-a-pdf-opens-on`, `a-spot-asked-for-as-it-opens`, `a-later-click-never-reopens-the-first-page`, `a-page-the-app-went-to-as-it-opens`, `the-last-page-the-app-went-to-as-it-opens`, `a-restored-view-wins`, `zooming-chooses-no-page`, `a-script-names-the-first-page`, `a-script-names-a-page-after-a-choice`, `opening-actions-off`, `document-actions-off`, `reset-view-before-the-first-page-shows`, `a-later-action-goes-where-it-says`, `the-document-opens-with-nextpage`, `the-document-opens-with-prevpage`, `the-document-opens-with-firstpage`, `the-document-opens-with-lastpage`, `in-view-in-the-middle`, `in-view-scrolled-past-above`, `in-view-still-below`, `in-view-cut-off-at-the-top`, `in-view-aside`, `in-view-one-page-at-a-time`.
 
 `vectors/plugins/form-scripting.json.zst`, 37 of 46: `standalone-configured-environment`, `standalone-default-environment`, `standalone-identity-callback`, `standalone-dispose`, `a-cleared-toggle-proposes-off`, `validated-values-cross-back`, `boot-effects-land-with-the-commit`, `a-failed-boot-degrades`, `a-boot-error-output-degrades`, `rejection-keeps-boot-effects`, `activation-runs-in-the-transaction`, `activation-edits-its-own-field`, `recalculate-keeps-a-boot-reset`, `activation-refusals`, `keystroke-two-passes`, `keystroke-splices-in-utf-16`, `keystroke-empty-values`, `keystroke-fault-ladder`, `validate-fault-ladder`, `calculation-order`, `calculation-refusals`, `recalculate-anchors`, `format-fault-ladder`, `effects-canonicalise`, `a-throwing-run-fails`, `the-effects-budget`, `the-output-budget-at-the-boundary`, `the-output-budget-exceeded`, `the-time-budget`, `the-time-budget-shrinks`, `commit-through-the-shared-realm`, `scripted-writes-clear-the-spinner`, `batch-writes-count-rejections`, `reset-recalculates`, `scripted-activation`, `scripted-activation-reads-the-folded-annotation`, `script-nodes-commit-through-the-form`.
 
@@ -365,7 +371,7 @@ The first two need the real script sandbox.
 
 ### Red cases
 
-`vectors/plugins/form-asks.json.zst`, 32 of 32 (all waiting for K3): `the-calculation-after-a-script-of-a-document-that-opens`, `the-calculation-after-a-script-of-a-page-that-shows`, `the-calculation-after-a-script-of-a-pointer-that-passes`, `the-calculation-after-a-script-of-a-click`, `the-calculation-after-a-script-once-the-app-chose-a-page`, `the-calculation-after-a-reset-by-lifecycle`, `the-calculation-after-a-reset-by-hover`, `the-calculation-after-a-reset-by-user`, `the-calculation-after-a-value`, `the-calculations-again-after-a-refused-value`, `a-policy-that-allows-what-a-document-asks-for`, `a-policy-that-blocks-what-a-value-asks-for`, `a-document-that-opens-puts-the-cursor-in-a-box`, `a-document-that-opens-puts-the-cursor-in-a-late-box`, `a-page-that-shows-moves-no-cursor`, `a-document-that-opens-on-a-page-the-app-chose`, `a-pointer-that-passes-moves-the-cursor`, `a-script-that-asks-for-the-box-the-cursor-is-in`, `a-control-that-takes-no-cursor-leaves-nothing-behind`, `a-pointer-that-passes-hides-the-box`, `a-box-hidden-and-shown-again`, `a-calculation-hides-the-box`, `a-late-box-after-the-reader-left-asked-for-by-a-document-that-opens`, `a-late-box-after-the-reader-left-asked-for-by-a-button-they-clicked`, `a-late-box-after-the-reader-left-asked-for-by-the-app`, `a-late-box-on-the-page-they-are-on`, `the-rules-are-asked-for-a-box-out-of-view-only`, `a-script-moves-the-cursor-without-a-stage`, `submitted-from-a-button-and-from-a-script`, `submitted-until-the-last-listener-left`, `submitted-beside-a-submit-handler`, `no-submit-that-the-policy-refuses`.
+`vectors/plugins/form-asks.json.zst`, 31 of 32: `the-calculation-after-a-script-of-a-document-that-opens`, `the-calculation-after-a-script-of-a-page-that-shows`, `the-calculation-after-a-script-of-a-pointer-that-passes`, `the-calculation-after-a-script-of-a-click`, `the-calculation-after-a-script-once-the-app-chose-a-page`, `the-calculation-after-a-reset-by-lifecycle`, `the-calculation-after-a-reset-by-hover`, `the-calculation-after-a-reset-by-user`, `the-calculation-after-a-value`, `the-calculations-again-after-a-refused-value`, `a-policy-that-allows-what-a-document-asks-for`, `a-policy-that-blocks-what-a-value-asks-for`, `a-document-that-opens-puts-the-cursor-in-a-box`, `a-document-that-opens-puts-the-cursor-in-a-late-box`, `a-page-that-shows-moves-no-cursor`, `a-document-that-opens-on-a-page-the-app-chose`, `a-pointer-that-passes-moves-the-cursor`, `a-script-that-asks-for-the-box-the-cursor-is-in`, `a-control-that-takes-no-cursor-leaves-nothing-behind`, `a-pointer-that-passes-hides-the-box`, `a-box-hidden-and-shown-again`, `a-calculation-hides-the-box`, `a-late-box-after-the-reader-left-asked-for-by-a-document-that-opens`, `a-late-box-after-the-reader-left-asked-for-by-a-button-they-clicked`, `a-late-box-after-the-reader-left-asked-for-by-the-app`, `the-rules-are-asked-for-a-box-out-of-view-only`, `a-script-moves-the-cursor-without-a-stage`, `submitted-from-a-button-and-from-a-script`, `submitted-until-the-last-listener-left`, `submitted-beside-a-submit-handler`, `no-submit-that-the-policy-refuses`.
 
 `vectors/plugins/form-actions.json.zst`, 3 of 13: `reset-form-action-door`, `commit-script-form-effects`, `commit-sink-without-annotation`.
 
@@ -410,23 +416,27 @@ The first two need the real script sandbox.
 
 ## CU-P4: link, outline, annotation, render, reveal, commands (#1302, #1307, #1311, #1329, #1330)
 
-A picker that fails is now reported as `[annotation] picking a file failed`; that line is what `annotation-api` and `annotation-tools` miss. All three of their red cases wait for K3: the picker asks `PLATFORM`, though they fail at the missing line and not at the harness's message.
+A picker that fails is now reported as `[annotation] picking a file failed`; that line is what `annotation-api` and `annotation-tools` miss. The picker asks `PLATFORM`.
+
+Two cases here need CU-P1 first: `activate-dispatches-through-actions` in `link` and
+`activation-through-link-and-actions` in `outline` run a URI action with no adapter, which the actions plugin
+opens only once it asks the platform.
 
 ### Red cases
 
-`vectors/plugins/annotation-pick.json.zst`, 13 of 13 (all waiting for K3): `the-stamp-tool-asks-the-viewer`, `the-image-tool-asks-the-viewer`, `the-attachment-tool-asks-the-viewer`, `the-app-is-asked-before-the-host`, `the-picture-lands-where-the-click-was`, `the-file-lands-where-the-click-was`, `a-late-file-after-another-tool`, `a-late-file-after-another-tool-and-this-one`, `a-late-file-after-this-tool-again`, `a-pick-that-fails`, `a-documents-own-provider-goes-first`, `a-null-provider-turns-the-tools-off`, `a-provider-removes-only-itself`.
+`vectors/plugins/annotation-pick.json.zst`, 13 of 13: `the-stamp-tool-asks-the-viewer`, `the-image-tool-asks-the-viewer`, `the-attachment-tool-asks-the-viewer`, `the-app-is-asked-before-the-host`, `the-picture-lands-where-the-click-was`, `the-file-lands-where-the-click-was`, `a-late-file-after-another-tool`, `a-late-file-after-another-tool-and-this-one`, `a-late-file-after-this-tool-again`, `a-pick-that-fails`, `a-documents-own-provider-goes-first`, `a-null-provider-turns-the-tools-off`, `a-provider-removes-only-itself`.
 
-`vectors/plugins/annotation-api.json.zst`, 1 of 21 (waiting for K3): `awaited-writes-and-pending-text`.
+`vectors/plugins/annotation-api.json.zst`, 1 of 21: `awaited-writes-and-pending-text`.
 
-`vectors/plugins/annotation-tools.json.zst`, 2 of 40 (all waiting for K3): `stamp-prompt-through-the-file-picker`, `file-picker-remover-clears-only-its-own`.
+`vectors/plugins/annotation-tools.json.zst`, 2 of 40: `stamp-prompt-through-the-file-picker`, `file-picker-remover-clears-only-its-own`.
 
-`vectors/plugins/link.json.zst`, 8 of 31 (all waiting for K3): `activate-without-a-stage`, `activate-without-a-listener`, `activate-reveals-through-the-stage`, `activate-dispatches-through-actions`, `hit-testing-and-lookup`, `activate-at-dispatches-with-the-page`, `the-apps-open-uri-goes-first`, `a-frameworks-opener-judges-the-address`.
+`vectors/plugins/link.json.zst`, 2 of 31: `activate-dispatches-through-actions`, `the-apps-open-uri-goes-first`.
 
-`vectors/plugins/outline.json.zst`, 6 of 22 (all waiting for K3): `activation-with-no-optional-plugin`, `a-website-without-the-link-plugin`, `a-website-that-must-not-open`, `activation-with-the-stage`, `activation-through-link-and-actions`, `activation-through-link`.
+`vectors/plugins/outline.json.zst`, 3 of 22: `a-website-without-the-link-plugin`, `a-website-that-must-not-open`, `activation-through-link-and-actions`.
 
 `vectors/plugins/signature-reveal.json.zst`, 3 of 3: `reveal-takes-the-stage-to-the-box`, `reveal-leaves-the-stage-alone`, `reveal-without-a-stage`.
 
-`vectors/plugins/commands/lists.json.zst`, 1 case (all waiting for K3): `snapshot-save-the-viewers-way`.
+`vectors/plugins/commands/lists.json.zst`, 1 case: `snapshot-save-the-viewers-way`.
 
 ### Upstream tests no vector carries
 
