@@ -52,7 +52,9 @@ test.each(['ts', 'rust'] as const)(
       expect(second!.rect).toEqual(first!.rect);
       render.clearSnapshot();
       expect(render.getSnapshot()).toBe(null);
-      // Each event's snapshot is the one `getSnapshot()` answers then.
+      // Each event's snapshot is the one `getSnapshot()` answers then. Keep these lines: nothing
+      // else here fails when the two differ, and then a page layer that follows the event renders
+      // without end.
       for (const [snapshot, now] of heard) expect(snapshot).toBe(now);
       const told = heard.map(([snapshot]) => snapshot).filter((snapshot) => snapshot !== null);
       expect(told).toHaveLength(2);

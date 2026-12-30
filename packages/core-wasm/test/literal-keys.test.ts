@@ -37,6 +37,7 @@ const MARKS = [
   'byteLength',
   'bytes',
   'error',
+  'file',
   'fn',
   'function',
   'host',
@@ -50,6 +51,7 @@ const MARKS = [
   'ref',
   'set',
   'signal',
+  'snapshot',
   'textLayout',
   'undefined',
 ];
