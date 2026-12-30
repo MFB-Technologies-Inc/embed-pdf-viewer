@@ -74,7 +74,25 @@ pub(crate) struct SyncPending {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PlanOutcomes {
     pub waiting: Vec<Rec>,
-    pub dropped: Vec<(Rec, SyncDropReason)>,
+    pub dropped: Vec<PlanDrop>,
+}
+
+/// A drop, its record as the planner holds it.
+#[derive(Debug, Clone)]
+pub(crate) struct PlanDrop {
+    pub record: Rec,
+    pub reason: SyncDropReason,
+    pub author_id: Option<String>,
+}
+
+impl PlanDrop {
+    fn to_sync(&self) -> SyncDrop {
+        SyncDrop {
+            record: (*self.record).clone(),
+            reason: self.reason,
+            author_id: self.author_id.clone(),
+        }
+    }
 }
 
 /// The writes of one apply, in order, and the state once they are made
@@ -208,7 +226,7 @@ pub(crate) fn plan_sync_apply(input: SyncApplyInput<'_>) -> Result<SyncPlan, Eng
     }
     let inputs: Vec<Rec> = input.records.iter().map(|record| Rc::new(record.clone())).collect();
     let mut refused: IndexSet<String> = IndexSet::new();
-    let mut dropped: IndexMap<usize, (Rec, SyncDropReason)> = IndexMap::new();
+    let mut dropped: IndexMap<usize, PlanDrop> = IndexMap::new();
     let checked: Option<HashSet<usize>> = input.author.map(|_| inputs.iter().map(ptr).collect());
     for _pass in 1..=MAX_PLANNING_PASSES {
         let mut planner = SyncPlanner::new(input.state, input.document, None);
@@ -238,11 +256,8 @@ pub(crate) fn plan_sync_apply(input: SyncApplyInput<'_>) -> Result<SyncPlan, Eng
             if dropped.is_empty() {
                 return Ok(plan);
             }
-            let earlier: Vec<(Rec, SyncDropReason)> = dropped.into_values().collect();
-            let mut result_dropped: Vec<SyncDrop> = earlier
-                .iter()
-                .map(|(record, reason)| SyncDrop { record: (**record).clone(), reason: *reason })
-                .collect();
+            let earlier: Vec<PlanDrop> = dropped.into_values().collect();
+            let mut result_dropped: Vec<SyncDrop> = earlier.iter().map(PlanDrop::to_sync).collect();
             result_dropped.append(&mut plan.result.dropped);
             plan.result.dropped = result_dropped;
             let mut outcomes = earlier;
@@ -255,9 +270,9 @@ pub(crate) fn plan_sync_apply(input: SyncApplyInput<'_>) -> Result<SyncPlan, Eng
         // transfer. Keep the reasons for rejected inputs. Earlier calls'
         // held records must still be checked against the owner that
         // survives the next pass.
-        for (record, reason) in &plan.outcomes.dropped {
-            if checked.contains(&ptr(record)) {
-                dropped.insert(ptr(record), (record.clone(), *reason));
+        for drop in &plan.outcomes.dropped {
+            if checked.contains(&ptr(&drop.record)) {
+                dropped.insert(ptr(&drop.record), drop.clone());
             }
         }
         for row in independent_refusals(&input, &plan, &excess) {
@@ -478,7 +493,7 @@ pub(crate) struct SyncPlanner<'a> {
     /// Each received record that was checked, and the record it stands as
     /// once its author is stamped.
     stamped: HashMap<usize, Rec>,
-    dropped: Vec<(Rec, SyncDropReason)>,
+    dropped: Vec<PlanDrop>,
 }
 
 impl<'a> SyncPlanner<'a> {
@@ -584,7 +599,8 @@ impl<'a> SyncPlanner<'a> {
         spy::received(&record);
         self.received.entry(ptr(&record)).or_insert_with(|| record.clone());
         if let Some(problem) = problem_of(&record, &|key| self.document.came_with_file(key)) {
-            self.dropped.push((record, problem));
+            let author_id = author.and_then(|author| author.author.identity.user_id.clone());
+            self.dropped.push(PlanDrop { record, reason: problem, author_id });
             return Ok(());
         }
         let key = record.key_text().unwrap_or_default().to_owned();
@@ -654,7 +670,8 @@ impl<'a> SyncPlanner<'a> {
                 SyncRightsVerdict::Refused { reason } => reason,
                 _ => SyncDropReason::WaitingFull,
             };
-            self.dropped.push((record.clone(), reason));
+            let author_id = author.author.identity.user_id.clone();
+            self.dropped.push(PlanDrop { record: record.clone(), reason, author_id });
             return Ok(None);
         }
         match verdict {
@@ -909,13 +926,21 @@ impl<'a> SyncPlanner<'a> {
             .or_insert_with(|| state.waiting_by_link.get(link).cloned().unwrap_or_default())
     }
 
+    /// Keep `record` until the annotation it changes is there
+    /// (`holdUnconfirmed`). The same revision from the same user is a repeat
+    /// and takes no second place, whatever rights or name it is sent with. A
+    /// revision doesn't prove who sent it, so another user's change with it
+    /// waits too, and each is checked on its own.
     fn hold_unconfirmed(&mut self, key: &str, record: Rec, author: &SyncAuthorContext) {
         let held = self.unconfirmed_of(key).cloned().unwrap_or_default();
-        let same = |entry: &SyncUnconfirmedRecord| match (entry.record.rev(), record.rev()) {
-            (Some(left), Some(right)) => left.n == right.n && left.session == right.session,
-            _ => false,
+        let repeats = |entry: &SyncUnconfirmedRecord| {
+            let same_revision = match (entry.record.rev(), record.rev()) {
+                (Some(left), Some(right)) => compare_sync_revisions(left, right).is_eq(),
+                _ => false,
+            };
+            same_revision && entry.author.author.identity.user_id == author.author.identity.user_id
         };
-        if held.iter().any(same) {
+        if held.iter().any(repeats) {
             return;
         }
         let mut candidates = held;
@@ -973,7 +998,8 @@ impl<'a> SyncPlanner<'a> {
         }
         self.unconfirmed.insert(key.to_owned(), Vec::new());
         let mut ordered = held;
-        // Held candidates have distinct revisions, so the order is total.
+        // Equal revisions stay in the order they arrived, so the first
+        // allowed one stands.
         ordered.sort_by(|left, right| match (left.record.rev(), right.record.rev()) {
             (Some(left), Some(right)) => compare_sync_revisions(left, right),
             _ => std::cmp::Ordering::Equal,
@@ -1008,7 +1034,7 @@ impl<'a> SyncPlanner<'a> {
 
     fn result_of(&self) -> (SyncApplyResult, PlanOutcomes) {
         let dropped: std::collections::HashSet<usize> =
-            self.dropped.iter().map(|(record, _)| ptr(record)).collect();
+            self.dropped.iter().map(|drop| ptr(&drop.record)).collect();
         let mut result = SyncApplyResult::default();
         let mut outcomes = PlanOutcomes::default();
         let same =
@@ -1037,11 +1063,7 @@ impl<'a> SyncPlanner<'a> {
             };
             list.push((**record).clone());
         }
-        result.dropped = self
-            .dropped
-            .iter()
-            .map(|(record, reason)| SyncDrop { record: (**record).clone(), reason: *reason })
-            .collect();
+        result.dropped = self.dropped.iter().map(PlanDrop::to_sync).collect();
         outcomes.dropped = self.dropped.clone();
         (result, outcomes)
     }

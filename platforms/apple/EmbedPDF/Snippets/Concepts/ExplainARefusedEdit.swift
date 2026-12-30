@@ -24,7 +24,10 @@ func delete(
 // snippet.hide
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 for scope in [nil, ["doc.open", "doc.annotate.read", "annotations:delete:self"]] {
-  let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().scope(scope))
+  // `:self` needs an identity. The file's first annotation has to be someone else's.
+  let viewer = try PDFViewer(
+    ViewerConfigBuilder().interaction().annotation()
+      .identity(SyncIdentity(userId: "user-17")).scope(scope))
   try await viewer.start()
   let document = try await viewer.open(data)
   let annotations = try await viewer.annotations(for: document)

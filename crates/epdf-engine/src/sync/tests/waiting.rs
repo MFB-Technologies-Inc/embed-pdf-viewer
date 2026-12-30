@@ -91,12 +91,21 @@ fn carol() -> SyncAuthorContext {
     writer("Carol", None)
 }
 
-fn full(record: &SyncRecord) -> Vec<SyncDrop> {
-    vec![SyncDrop { record: record.clone(), reason: SyncDropReason::WaitingFull }]
+/// `record`, dropped for `reason` as sent by `author_id`.
+fn drop_of(record: SyncRecord, reason: SyncDropReason, author_id: &str) -> SyncDrop {
+    SyncDrop { record, reason, author_id: Some(author_id.into()) }
 }
 
-fn fulls(records: &[SyncRecord]) -> Vec<SyncDrop> {
-    records.iter().flat_map(full).collect()
+/// `full(authorId, record)`.
+fn full(author_id: &str, record: &SyncRecord) -> Vec<SyncDrop> {
+    fulls(author_id, std::slice::from_ref(record))
+}
+
+/// `full(authorId, ...records)`.
+fn fulls(author_id: &str, records: &[SyncRecord]) -> Vec<SyncDrop> {
+    let full =
+        |record: &SyncRecord| drop_of(record.clone(), SyncDropReason::WaitingFull, author_id);
+    records.iter().map(full).collect()
 }
 
 fn first() -> String {
@@ -175,7 +184,7 @@ fn names(prefix: &str, count: usize) -> Vec<String> {
     (0..count).map(|i| format!("{prefix}{i}")).collect()
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:60
+// ts: packages/engine/core/test/sync/waiting.test.ts:61
 #[test]
 fn refuses_hidden_replacements_together_and_still_shows_the_child_of_a_refused_move() {
     let mut on = receiver_with(|limits| limits.manifest_bytes = 1);
@@ -203,7 +212,7 @@ fn refuses_hidden_replacements_together_and_still_shows_the_child_of_a_refused_m
     assert_eq!(result.applied, vec![independent.clone(), child]);
     let mut refused = edits.clone();
     refused.push(moved);
-    assert_eq!(result.dropped, fulls(&refused));
+    assert_eq!(result.dropped, fulls("Ana", &refused));
     assert_eq!(on.device.state.waiting.len(), names.len());
     assert_eq!(on.standing_n("visible"), Some(1.0));
     assert_eq!(on.standing_n("reply-63"), Some(1.0));
@@ -234,19 +243,19 @@ fn refuses_all_candidate_revisions_together(reverse: bool) {
     let result = on.send(Some(&ana()), &batch);
     let mut refused = edits.clone();
     refused.push(usable);
-    assert_eq!(result.dropped, fulls(&refused));
+    assert_eq!(result.dropped, fulls("Ana", &refused));
     assert_eq!(result.applied, vec![independent]);
     assert!(on.standing("one").is_none());
     assert!(spy.received().len() <= 4 * edits.len());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:86
+// ts: packages/engine/core/test/sync/waiting.test.ts:87
 #[test]
 fn refuses_all_candidate_revisions_together_without_replaying_the_batch_reverse_false() {
     refuses_all_candidate_revisions_together(false);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:86
+// ts: packages/engine/core/test/sync/waiting.test.ts:87
 #[test]
 fn refuses_all_candidate_revisions_together_without_replaying_the_batch_reverse_true() {
     refuses_all_candidate_revisions_together(true);
@@ -277,36 +286,36 @@ fn settles_repeated_edits_in_two_passes(shape: &str) {
     let spy = spy::on_planner();
     let result = on.send(Some(&ana()), &message);
     assert_eq!(spy.finished(), 2);
-    assert_eq!(result.dropped, fulls(&message));
+    assert_eq!(result.dropped, fulls("Ana", &message));
     assert!(result.applied.is_empty());
     assert_eq!(on.standing_n(&names[0]), Some(1.0));
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:109
+// ts: packages/engine/core/test/sync/waiting.test.ts:110
 #[test]
 fn settles_a_writers_repeated_edits_at_capacity_in_two_passes_flat() {
     settles_repeated_edits_in_two_passes("flat");
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:109
+// ts: packages/engine/core/test/sync/waiting.test.ts:110
 #[test]
 fn settles_a_writers_repeated_edits_at_capacity_in_two_passes_chain() {
     settles_repeated_edits_in_two_passes("chain");
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:109
+// ts: packages/engine/core/test/sync/waiting.test.ts:110
 #[test]
 fn settles_a_writers_repeated_edits_at_capacity_in_two_passes_two_revisions_per_link() {
     settles_repeated_edits_in_two_passes("two revisions per link");
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:109
+// ts: packages/engine/core/test/sync/waiting.test.ts:110
 #[test]
 fn settles_a_writers_repeated_edits_at_capacity_in_two_passes_two_keys() {
     settles_repeated_edits_in_two_passes("two keys");
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:109
+// ts: packages/engine/core/test/sync/waiting.test.ts:110
 #[test]
 fn settles_a_writers_repeated_edits_at_capacity_in_two_passes_ten_keys() {
     settles_repeated_edits_in_two_passes("ten keys");
@@ -335,10 +344,10 @@ fn preserves_outcomes_for_a_refused_key(reverse: bool) {
     let result = on.send(Some(&reviewer), &records);
     assert_eq!(result.dropped.len(), 3);
     let mut expected = vec![
-        SyncDrop { record: invalid, reason: SyncDropReason::InvalidRevision },
-        SyncDrop { record: denied, reason: SyncDropReason::PermissionDenied },
+        drop_of(invalid, SyncDropReason::InvalidRevision, "Ana"),
+        drop_of(denied, SyncDropReason::PermissionDenied, "Ana"),
     ];
-    expected.extend(full(&moved));
+    expected.extend(full("Ana", &moved));
     for drop in &expected {
         assert!(result.dropped.contains(drop), "missing {drop:?}");
     }
@@ -347,19 +356,19 @@ fn preserves_outcomes_for_a_refused_key(reverse: bool) {
     assert_eq!(on.standing_n("a:note"), Some(1.0));
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:136
+// ts: packages/engine/core/test/sync/waiting.test.ts:137
 #[test]
 fn preserves_invalid_denied_and_stale_outcomes_for_a_refused_key_reverse_false() {
     preserves_outcomes_for_a_refused_key(false);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:136
+// ts: packages/engine/core/test/sync/waiting.test.ts:137
 #[test]
 fn preserves_invalid_denied_and_stale_outcomes_for_a_refused_key_reverse_true() {
     preserves_outcomes_for_a_refused_key(true);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:168
+// ts: packages/engine/core/test/sync/waiting.test.ts:169
 #[test]
 fn rechecks_held_ownership_only_when_the_owner_survives_the_refusal() {
     let mut on = receiver_with(|limits| limits.items = 3);
@@ -376,16 +385,16 @@ fn rechecks_held_ownership_only_when_the_owner_survives_the_refusal() {
     );
     let moved = row("b:note", Some("missing"), 1);
     let early = on.send(Some(&ben()), std::slice::from_ref(&moved));
-    assert_eq!(early.dropped, full(&moved));
+    assert_eq!(early.dropped, full("Ben", &moved));
     assert_eq!(on.device.state.unconfirmed.len(), 1);
     assert_eq!(
         on.send(Some(&ben()), &[row("b:note", None, 1)]).dropped,
-        vec![SyncDrop { record: edit, reason: SyncDropReason::PermissionDenied }]
+        vec![drop_of(edit, SyncDropReason::PermissionDenied, "Ana")]
     );
     assert_eq!(on.device.state.unconfirmed.len(), 0);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:188
+// ts: packages/engine/core/test/sync/waiting.test.ts:189
 #[test]
 fn settles_seven_dependent_refusals_and_commits_nothing_when_an_eighth_needs_another_pass() {
     let mut on = receiver_with(|limits| limits.items = 9);
@@ -424,10 +433,10 @@ fn settles_seven_dependent_refusals_and_commits_nothing_when_an_eighth_needs_ano
     batch.extend(shorter.iter().cloned());
     let result = on.send(Some(&ana()), &batch);
     assert_eq!(result.applied, vec![visible]);
-    assert_eq!(result.dropped, fulls(shorter));
+    assert_eq!(result.dropped, fulls("Ana", shorter));
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:211
+// ts: packages/engine/core/test/sync/waiting.test.ts:212
 #[test]
 fn does_not_substitute_a_smaller_revision_from_the_same_transfer() {
     let small = row("one", Some("missing"), 1);
@@ -441,11 +450,11 @@ fn does_not_substitute_a_smaller_revision_from_the_same_transfer() {
     batch.push(small.clone());
     let result = on.send(Some(&ana()), &batch);
     assert!(result.waiting.is_empty());
-    assert_eq!(result.dropped, fulls(&batch));
+    assert_eq!(result.dropped, fulls("Ana", &batch));
     assert!(on.standing("one").is_none());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:227
+// ts: packages/engine/core/test/sync/waiting.test.ts:228
 #[test]
 fn leaves_room_for_an_independent_wait_when_the_latest_revision_cannot_fit() {
     let small = row("one", Some("missing"), 1);
@@ -455,10 +464,10 @@ fn leaves_room_for_an_independent_wait_when_the_latest_revision_cannot_fit() {
     let large = with_data(row("one", Some("missing"), 2), "contents", json!("larger"));
     let result = on.send(Some(&ana()), &[small.clone(), other.clone(), large.clone()]);
     assert_eq!(result.waiting, vec![other]);
-    assert_eq!(result.dropped, fulls(&[small, large]));
+    assert_eq!(result.dropped, fulls("Ana", &[small, large]));
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:240
+// ts: packages/engine/core/test/sync/waiting.test.ts:241
 /// Upstream runs this only with `EPDF_SYNC_BENCH_LIMITS` set; so does this.
 #[test]
 fn releases_a_full_chain_and_leaves_its_usage_unchanged_on_an_unrelated_write() {
@@ -505,7 +514,7 @@ fn releases_a_full_chain_and_leaves_its_usage_unchanged_on_an_unrelated_write() 
     assert!(on.device.state.unresolved.is_empty());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:272
+// ts: packages/engine/core/test/sync/waiting.test.ts:273
 #[test]
 fn lets_two_writers_fill_their_own_allowance_and_a_third_reply_early_hide_and_return() {
     let mut on = receiver();
@@ -517,7 +526,10 @@ fn lets_two_writers_fill_their_own_allowance_and_a_third_reply_early_hide_and_re
         ];
         assert_eq!(on.send(Some(&author), &records).waiting.len(), 2);
         let extra = row(&format!("{prefix}3"), Some("later"), 1);
-        assert_eq!(on.send(Some(&author), std::slice::from_ref(&extra)).dropped, full(&extra));
+        assert_eq!(
+            on.send(Some(&author), std::slice::from_ref(&extra)).dropped,
+            full(&prefix, &extra)
+        );
     }
     let reply = row("reply", Some("parent"), 1);
     assert_eq!(on.send(Some(&carol()), std::slice::from_ref(&reply)).waiting, vec![reply]);
@@ -531,7 +543,7 @@ fn lets_two_writers_fill_their_own_allowance_and_a_third_reply_early_hide_and_re
     assert!(on.device.state.waiting_usage.is_empty());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:294
+// ts: packages/engine/core/test/sync/waiting.test.ts:295
 #[test]
 fn uses_the_editor_across_sessions_prefixes_and_forged_labels_preserving_the_original_owner() {
     let mut on = receiver_with(|limits| limits.items = 1);
@@ -543,14 +555,14 @@ fn uses_the_editor_across_sessions_prefixes_and_forged_labels_preserving_the_ori
         row("new:extra", Some("lost"), 1).with("rev", json!({ "n": 1, "session": "another" }));
     assert_eq!(
         on.send(Some(&writer("Ana", Some("new:"))), std::slice::from_ref(&extra)).dropped,
-        full(&extra)
+        full("Ana", &extra)
     );
     assert_eq!(on.send(Some(&ben()), std::slice::from_ref(&extra)).waiting, vec![extra]);
     on.send(Some(&ana()), &[deleted("owned", 3)]);
     assert_eq!(on.send(Some(&ana()), &[row("other", Some("absent"), 1)]).waiting.len(), 1);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:306
+// ts: packages/engine/core/test/sync/waiting.test.ts:307
 #[test]
 fn charges_only_final_waits_in_input_order_and_releases_space_in_the_same_call() {
     let mut on = receiver_with(|limits| limits.items = 3);
@@ -567,19 +579,19 @@ fn charges_only_final_waits_in_input_order_and_releases_space_in_the_same_call()
         batch.push(extra.clone());
         let result = on.send(Some(&ana()), &batch);
         assert_eq!(result.applied, ordered);
-        assert_eq!(result.dropped, full(&extra));
+        assert_eq!(result.dropped, full("Ana", &extra));
     }
     let within = row("within", Some("lost"), 1);
     let over = row("over", Some("lost"), 1);
     let result = on.send(Some(&ana()), &[within.clone(), over.clone(), deleted("b", 2)]);
     assert_eq!(result.waiting, vec![within]);
-    assert_eq!(result.dropped, full(&over));
+    assert_eq!(result.dropped, full("Ana", &over));
     assert!(on.standing("over").is_none());
     on.send(Some(&ana()), &[row("lost", None, 1)]);
     assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&over)).applied, vec![over]);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:329
+// ts: packages/engine/core/test/sync/waiting.test.ts:330
 #[test]
 fn restores_a_refused_parent_revision_before_deciding_whether_its_child_needs_to_wait() {
     let mut on = receiver();
@@ -589,12 +601,12 @@ fn restores_a_refused_parent_revision_before_deciding_whether_its_child_needs_to
     let child = row("child", Some("parent"), 1);
     let result = on.send(Some(&ana()), &[moved.clone(), child.clone()]);
     assert_eq!(result.applied, vec![child]);
-    assert_eq!(result.dropped, full(&moved));
+    assert_eq!(result.dropped, full("Ana", &moved));
     assert_eq!(on.standing_n("parent"), Some(1.0));
     assert_eq!(on.device.shown_keys(), vec!["named:3:child", "named:3:parent"]);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:340
+// ts: packages/engine/core/test/sync/waiting.test.ts:341
 #[test]
 fn keeps_updates_to_an_existing_child_when_the_parent_move_is_refused() {
     let mut on = receiver();
@@ -604,11 +616,11 @@ fn keeps_updates_to_an_existing_child_when_the_parent_move_is_refused() {
     let edit = row("child", Some("parent"), 2);
     let result = on.send(Some(&ana()), &[edit.clone(), moved.clone()]);
     assert_eq!(result.applied, vec![edit]);
-    assert_eq!(result.dropped, full(&moved));
+    assert_eq!(result.dropped, full("Ana", &moved));
     assert_eq!(on.standing_n("child"), Some(2.0));
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:350
+// ts: packages/engine/core/test/sync/waiting.test.ts:351
 #[test]
 fn keeps_hidden_replies_across_deletion_and_trusted_replay_including_when_a_parent_arrives_last() {
     let mut live = receiver();
@@ -625,12 +637,15 @@ fn keeps_hidden_replies_across_deletion_and_trusted_replay_including_when_a_pare
         let behind_delete = row("hidden", Some("parent"), 1);
         assert_eq!(
             on.send(Some(&carol()), std::slice::from_ref(&behind_delete)).dropped,
-            full(&behind_delete)
+            full("Carol", &behind_delete)
         );
         let pair = [row("a", Some("absent"), 1), row("b", Some("a"), 1)];
         assert_eq!(on.send(Some(&carol()), &pair).waiting.len(), 2);
         let extra = row("extra", Some("b"), 1);
-        assert_eq!(on.send(Some(&carol()), std::slice::from_ref(&extra)).dropped, full(&extra));
+        assert_eq!(
+            on.send(Some(&carol()), std::slice::from_ref(&extra)).dropped,
+            full("Carol", &extra)
+        );
         on.send(Some(&ben()), &[row("parent", None, 3)]);
         assert_eq!(
             on.send(Some(&carol()), std::slice::from_ref(&behind_delete)).applied,
@@ -641,7 +656,7 @@ fn keeps_hidden_replies_across_deletion_and_trusted_replay_including_when_a_pare
     assert_eq!(cold.device.state.waiting_usage, live.device.state.waiting_usage);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:371
+// ts: packages/engine/core/test/sync/waiting.test.ts:372
 #[test]
 fn stops_at_another_writer_follows_same_writer_cycles_and_clears_the_chain_when_it_resolves() {
     let mut on = receiver();
@@ -655,7 +670,10 @@ fn stops_at_another_writer_follows_same_writer_cycles_and_clears_the_chain_when_
         2
     );
     let extra = row("extra", Some("missing"), 1);
-    assert_eq!(on.send(Some(&carol()), std::slice::from_ref(&extra)).dropped, full(&extra));
+    assert_eq!(
+        on.send(Some(&carol()), std::slice::from_ref(&extra)).dropped,
+        full("Carol", &extra)
+    );
     on.send(Some(&ana()), &[row("c", Some("a"), 2)]);
     assert_eq!(unresolved(&on), vec!["named:3:b"]);
     assert_eq!(on.send(Some(&carol()), std::slice::from_ref(&extra)).waiting, vec![extra]);
@@ -663,7 +681,7 @@ fn stops_at_another_writer_follows_same_writer_cycles_and_clears_the_chain_when_
     assert!(on.device.state.waiting_usage.is_empty());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:387
+// ts: packages/engine/core/test/sync/waiting.test.ts:388
 #[test]
 fn lets_a_popup_displace_an_existing_one_and_follows_either_link_of_a_waiting_popup() {
     let mut on = receiver_with(|limits| limits.items = 1);
@@ -678,7 +696,7 @@ fn lets_a_popup_displace_an_existing_one_and_follows_either_link_of_a_waiting_po
     assert_eq!(on.device.state.waiting.len(), 2);
     assert_eq!(on.device.state.unresolved.len(), 1);
     let behind = popup("zz", None);
-    assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&behind)).dropped, full(&behind));
+    assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&behind)).dropped, full("Ana", &behind));
     let linked = popup("y", Some("unknown"));
     assert_eq!(on.send(Some(&carol()), std::slice::from_ref(&linked)).waiting, vec![linked]);
     assert!(on.device.state.unresolved.contains_key("named:3:y"));
@@ -688,7 +706,7 @@ fn lets_a_popup_displace_an_existing_one_and_follows_either_link_of_a_waiting_po
     assert_eq!(on.send(Some(&carol()), &[row("another", Some("missing"), 1)]).waiting.len(), 1);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:413
+// ts: packages/engine/core/test/sync/waiting.test.ts:414
 #[test]
 fn leaves_trusted_rows_without_a_last_editor_unattributed_even_if_they_have_an_owner() {
     let mut on = receiver_with(|limits| limits.items = 1);
@@ -701,7 +719,7 @@ fn leaves_trusted_rows_without_a_last_editor_unattributed_even_if_they_have_an_o
     assert_eq!(on.device.state.waiting.len(), 2);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:422
+// ts: packages/engine/core/test/sync/waiting.test.ts:423
 #[test]
 fn checks_a_held_edit_against_the_final_owner_in_a_batch() {
     let mut on = receiver();
@@ -721,7 +739,7 @@ fn checks_a_held_edit_against_the_final_owner_in_a_batch() {
     assert_eq!(on.standing_n("b:note"), Some(3.0));
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:436
+// ts: packages/engine/core/test/sync/waiting.test.ts:437
 #[test]
 fn holds_a_candidate_once_checks_it_against_its_real_owner_and_moves_its_charge_once() {
     let mut on = receiver_with(|limits| limits.items = 1);
@@ -734,17 +752,17 @@ fn holds_a_candidate_once_checks_it_against_its_real_owner_and_moves_its_charge_
     // Upstream sends a structured clone; every input is copied here anyway.
     assert_eq!(on.send(Some(&editor), std::slice::from_ref(&candidate)).superseded.len(), 1);
     let extra = row("a:extra", Some("later"), 1);
-    assert_eq!(on.send(Some(&editor), std::slice::from_ref(&extra)).dropped, full(&extra));
+    assert_eq!(on.send(Some(&editor), std::slice::from_ref(&extra)).dropped, full("Ana", &extra));
     on.send(Some(&ben()), &[row("b:note", None, 1)]);
     assert_eq!(on.standing_field("b:note", "userId"), json!("Ben"));
     assert_eq!(on.standing_field("b:note", "modifiedBy"), json!("Ana"));
     assert!(on.device.state.unconfirmed.is_empty());
-    assert_eq!(on.send(Some(&editor), std::slice::from_ref(&extra)).dropped, full(&extra));
+    assert_eq!(on.send(Some(&editor), std::slice::from_ref(&extra)).dropped, full("Ana", &extra));
     on.send(Some(&ben()), &[row("absent", None, 1)]);
     assert_eq!(on.send(Some(&editor), std::slice::from_ref(&extra)).waiting, vec![extra]);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:452
+// ts: packages/engine/core/test/sync/waiting.test.ts:453
 #[test]
 fn bounds_retained_author_grants_and_releases_a_refused_candidate_without_charging_its_owner() {
     let candidate = row("b:note", Some("missing"), 2);
@@ -752,18 +770,18 @@ fn bounds_retained_author_grants_and_releases_a_refused_candidate_without_chargi
     let mut tight = receiver_with(|limits| limits.manifest_bytes = size(candidate.as_value()));
     assert_eq!(
         tight.send(Some(&editor), std::slice::from_ref(&candidate)).dropped,
-        full(&candidate)
+        full("Ana", &candidate)
     );
     let mut on = receiver_with(|limits| limits.items = 1);
     on.send(Some(&editor), std::slice::from_ref(&candidate));
     assert_eq!(
         on.send(Some(&ben()), &[row("b:note", None, 1)]).dropped,
-        vec![SyncDrop { record: candidate, reason: SyncDropReason::PermissionDenied }]
+        vec![drop_of(candidate, SyncDropReason::PermissionDenied, "Ana")]
     );
     assert!(on.device.state.waiting_usage.is_empty());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:468
+// ts: packages/engine/core/test/sync/waiting.test.ts:469
 #[test]
 fn allows_equal_costs_and_reductions_while_a_trusted_load_is_above_the_limit() {
     let mut on = receiver_with(|limits| {
@@ -777,13 +795,13 @@ fn allows_equal_costs_and_reductions_while_a_trusted_load_is_above_the_limit() {
     let same = row("one", Some("later"), 2);
     assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&same)).waiting, vec![same.clone()]);
     let larger = with_data(row("one", Some("later"), 3), "contents", json!("éé"));
-    assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&larger)).dropped, full(&larger));
+    assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&larger)).dropped, full("Ana", &larger));
     assert_eq!(on.standing_n("one"), Some(2.0));
     on.send(Some(&ana()), &[deleted("one", 4)]);
     assert!(on.standing("one").unwrap().is_delete());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:484
+// ts: packages/engine/core/test/sync/waiting.test.ts:485
 #[test]
 fn uses_the_stamped_utf_8_size_and_includes_each_distinct_file_once_per_writer() {
     let record = file("a", &first(), 1);
@@ -805,7 +823,10 @@ fn uses_the_stamped_utf_8_size_and_includes_each_distinct_file_once_per_writer()
                 _ => limits.bundle_bytes -= 1,
             }
         });
-        assert_eq!(on.send(Some(&ana()), std::slice::from_ref(&record)).dropped, full(&record));
+        assert_eq!(
+            on.send(Some(&ana()), std::slice::from_ref(&record)).dropped,
+            full("Ana", &record)
+        );
     }
     let mut on = receiver_with(|limits| {
         limits.resources = 1;
@@ -816,19 +837,19 @@ fn uses_the_stamped_utf_8_size_and_includes_each_distinct_file_once_per_writer()
     let replacement = file("a", &second(), 2);
     assert_eq!(
         on.send(Some(&ana()), std::slice::from_ref(&replacement)).dropped,
-        full(&replacement)
+        full("Ana", &replacement)
     );
     assert_eq!(on.standing("a").unwrap().resources(), record.resources());
     on.send(Some(&ana()), &[deleted("b", 2)]);
     assert_eq!(
         on.send(Some(&ana()), std::slice::from_ref(&replacement)).dropped,
-        full(&replacement)
+        full("Ana", &replacement)
     );
     on.send(Some(&ben()), &[row("later", None, 1)]);
     assert!(on.device.state.waiting_references.is_empty());
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:508
+// ts: packages/engine/core/test/sync/waiting.test.ts:509
 #[test]
 fn releases_the_last_hash_and_allows_a_different_file_while_another_writer_keeps_the_first() {
     let mut on = receiver_with(|limits| limits.resources = 1);
@@ -837,7 +858,7 @@ fn releases_the_last_hash_and_allows_a_different_file_while_another_writer_keeps
     let replacement = file("a", &second(), 2);
     assert_eq!(
         on.send(Some(&ana()), std::slice::from_ref(&replacement)).dropped,
-        full(&replacement)
+        full("Ana", &replacement)
     );
     on.send(Some(&ana()), &[deleted("b", 2)]);
     assert_eq!(
@@ -847,7 +868,7 @@ fn releases_the_last_hash_and_allows_a_different_file_while_another_writer_keeps
     assert_eq!(on.device.state.waiting_references.len(), 4);
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:519
+// ts: packages/engine/core/test/sync/waiting.test.ts:520
 #[test]
 fn can_replace_all_references_to_one_file_in_a_batch_at_the_distinct_file_limit() {
     let mut on = receiver_with(|limits| limits.resources = 1);
@@ -869,7 +890,7 @@ fn grant_bytes(author: &SyncAuthorContext) -> u64 {
     }
 }
 
-// ts: packages/engine/core/test/sync/waiting.test.ts:526
+// ts: packages/engine/core/test/sync/waiting.test.ts:527
 #[test]
 fn rebuilds_the_same_counts_from_current_records_after_moves_deletions_and_mixed_deliveries() {
     let reviewer = scoped(
@@ -913,7 +934,7 @@ fn rebuilds_the_same_counts_from_current_records_after_moves_deletions_and_mixed
                 let before = on.device.state.records.clone();
                 let author = random.pick(&authors);
                 let result = on.send(author.as_ref(), &batch);
-                for SyncDrop { record, reason } in &result.dropped {
+                for SyncDrop { record, reason, .. } in &result.dropped {
                     if *reason != SyncDropReason::WaitingFull {
                         continue;
                     }

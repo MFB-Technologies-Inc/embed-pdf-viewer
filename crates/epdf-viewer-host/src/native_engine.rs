@@ -10,6 +10,11 @@
 //! go out for a write its caller cancelled while it ran, too: the document
 //! has changed, and only the caller stopped waiting (`settle`).
 //!
+//! What an answer hands out and nobody took is given back
+//! (`WorkerQueue.giveBack`): a document opened for a caller that is gone is
+//! closed (`open`), and a signing prepared for one is cancelled
+//! ([`GiveBack`]).
+//!
 //! Document security is enforced from `ViewerConfig.scope`: `NativeSecurity`
 //! answers from the same scope and permission bits the engine checks with,
 //! and each write carries that authority (`guard.changeAuthority()`).
@@ -25,8 +30,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use epdf_engine::auth::scope::{
-    CollabAction, CollabTarget, DocCapability, FieldWriteAction, IdentityClaims,
-    permission_flags_of, plugin_of_permission,
+    CollabAction, CollabFilter, CollabTarget, DocCapability, FieldWriteAction, IdentityClaims,
+    ParsedScope, parse_scope, permission_flags_of, plugin_of_permission,
 };
 use epdf_engine::cancel::CancelToken;
 use epdf_engine::error::EngineError;
@@ -132,14 +137,16 @@ type Interceptor = Rc<dyn Fn(HeldReply) -> Option<HeldReply>>;
 struct LinedCall {
     doc: String,
     kind: String,
-    /// It holds the line (`waitsForReads`, or a close).
-    barrier: bool,
+    /// A mutation, the restore or the unlock check (`waitsForReads`).
+    waits_for_reads: bool,
     /// The line is released by the unlock that sent it, not by its answer.
     held: bool,
     /// A recovery copy: its end lets retries run again (`endCopy`).
     end_copy: Option<Box<dyn FnOnce()>>,
     /// `replyTimer`.
     timer: Option<TimerId>,
+    /// Its answer is given back when its caller does not get it.
+    give_back: Option<GiveBack>,
 }
 
 impl LinedCall {
@@ -171,6 +178,44 @@ impl LinedCall {
 
 /// A recovery copy's check, run again when its turn comes.
 type CopyCheck = Rc<dyn Fn() -> Result<(), Error>>;
+
+/// `WorkerQueue.giveBack` for a prepared signing (`releaseOf`): what it
+/// takes to cancel one whose id nobody has. The document would refuse every
+/// write while it is pending.
+///
+/// Every prepare waits in its document's line, and holds it until its answer
+/// is read. The cancel goes ahead of what waits there, so it has the
+/// prepare's own place: whatever was asked after the prepare finds the
+/// document free. An abandoned open needs none of this, as no call can name
+/// its document before the open hands it out: `open` closes it.
+struct GiveBack {
+    worker: EngineWorker,
+    post: KernelPost,
+}
+
+impl GiveBack {
+    fn cancel_signing(self, doc: &str, signing_id: &str) {
+        let id = next_job();
+        let call = translate::cancel_signing_request(doc, signing_id, id);
+        let outgoing = Outgoing {
+            id,
+            request: call.request.to_string(),
+            payloads: call.payloads,
+            cancel: CancelToken::never(),
+            stops_mid_call: false,
+            sent: Sent {
+                doc: doc.to_owned(),
+                decode: call.decode,
+                kind: "signatures.cancel".to_owned(),
+                lined: true,
+            },
+        };
+        let turn = Turn { gives_back: true, ..Turn::default() };
+        if dispatch(&self.worker, &self.post, outgoing, turn) {
+            gate::sent_ahead(doc, id);
+        }
+    }
+}
 
 /// How a call goes to the worker.
 enum Route {
@@ -413,7 +458,13 @@ impl Inner {
         // handler listens to tells the host to send nothing.
         let ask = sync_ask(doc, &mut call.request);
         PENDING.with(|p| p.borrow_mut().1.insert(id, resolver));
-        let lined = gate::lined(doc);
+        // A prepare holds its document's line, one opened for it if need be:
+        // see `GiveBack`.
+        let prepares = kind == "signatures.prepare";
+        if prepares {
+            gate::open_brief_line(doc);
+        }
+        let lined = prepares || gate::lined(doc);
         let sent = Sent { doc: doc.to_owned(), decode: call.decode, kind: kind.clone(), lined };
         if let Some(ask) = ask.filter(|_| sent.tells()) {
             ASKS.with(|asks| asks.borrow_mut().insert(id, ask));
@@ -439,19 +490,21 @@ impl Inner {
         if lined {
             // `waitsForReads`: a mutation, the restore and the unlock check
             // wait for the reads before them and hold back what follows; a
-            // close waits for everything before it.
-            let barrier = kind == "close"
-                || kind == "sync.restore"
+            // close waits for everything before it. In a brief line only a
+            // prepare holds anything back.
+            let waits_for_reads = kind == "sync.restore"
                 || kind == "document.checkPasswordPermissions"
                 || matches!(effect, Some(RequestEffect::Write | RequestEffect::ContentWrite));
+            let barrier =
+                prepares || (!gate::is_brief(doc) && (waits_for_reads || kind == "close"));
             let (held, ahead) = (matches!(route, Route::Held), matches!(route, Route::Ahead));
             let copy = match route {
                 Route::Copy(check) => Some((check, incremental)),
                 _ => None,
             };
             let (worker, post) = (self.worker.clone(), self.post.clone());
-            let timed = barrier && kind != "close";
-            let send = move || dispatch(&worker, &post, outgoing, barrier, timed, held, copy);
+            let turn = Turn { waits_for_reads, held, copy, gives_back: false };
+            let send = move || dispatch(&worker, &post, outgoing, turn);
             if ahead {
                 if send() {
                     gate::sent_ahead(doc, id);
@@ -463,7 +516,7 @@ impl Inner {
                 gate::enqueue(doc, id, barrier, cancel.clone(), Box::new(send));
             }
         } else {
-            dispatch(&self.worker, &self.post, outgoing, false, false, false, None);
+            dispatch(&self.worker, &self.post, outgoing, Turn::default());
         }
         promise.with_abort(move |reason| {
             if let Some(resolver) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
@@ -490,21 +543,27 @@ struct Outgoing {
     sent: Sent,
 }
 
+/// What a call's turn in its document's line depends on.
+#[derive(Default)]
+struct Turn {
+    /// [`LinedCall::waits_for_reads`].
+    waits_for_reads: bool,
+    /// [`LinedCall::held`].
+    held: bool,
+    /// A recovery copy's check, and whether it asks for an incremental save.
+    copy: Option<(CopyCheck, bool)>,
+    /// It gives back what an abandoned call left ([`GiveBack`]).
+    gives_back: bool,
+}
+
 /// Send `call` to the worker, answering whether it went. A call of a
 /// storage-backed document is checked again as its turn comes
 /// (`WorkerQueue.tick`): one aborted while it waited never goes, a stopped
-/// binding refuses everything but a close and a recovery copy, and a copy
-/// checks it may still be made. A mutation, the restore and a copy get a
-/// reply timer (`workerTimeoutMs`).
-fn dispatch(
-    worker: &EngineWorker,
-    post: &KernelPost,
-    call: Outgoing,
-    barrier: bool,
-    timed: bool,
-    held: bool,
-    copy: Option<(CopyCheck, bool)>,
-) -> bool {
+/// binding refuses everything but a close, a recovery copy and what gives a
+/// signing back, and a copy checks it may still be made. A mutation, the
+/// restore and a copy get a reply timer (`workerTimeoutMs`).
+fn dispatch(worker: &EngineWorker, post: &KernelPost, call: Outgoing, turn: Turn) -> bool {
+    let Turn { waits_for_reads, held, copy, gives_back } = turn;
     let Outgoing { id, request, payloads, cancel, stops_mid_call, sent } = call;
     if cancel.is_cancelled() {
         ASKS.with(|asks| asks.borrow_mut().remove(&id));
@@ -517,6 +576,7 @@ fn dispatch(
         if let Some(failure) = binding.as_ref().and_then(|binding| binding.failure())
             && sent.kind != "close"
             && copy.is_none()
+            && !gives_back
         {
             refuse(id, failure);
             return false;
@@ -536,17 +596,19 @@ fn dispatch(
                 }
             }
         }
-        if let Some(binding) = binding.filter(|_| timed || end_copy.is_some()) {
+        if let Some(binding) = binding.filter(|_| waits_for_reads || end_copy.is_some()) {
             let ms = binding.timeouts().worker_timeout_ms;
             timer = Some(rt::set_timeout(ms, move || timed_out(id)));
         }
         let lined = LinedCall {
             doc: sent.doc.clone(),
             kind: sent.kind.clone(),
-            barrier,
+            waits_for_reads,
             held,
             end_copy,
             timer,
+            give_back: (sent.kind == "signatures.prepare")
+                .then(|| GiveBack { worker: worker.clone(), post: post.clone() }),
         };
         LINED.with(|calls| calls.borrow_mut().insert(id, lined));
     }
@@ -658,7 +720,7 @@ fn arrive(id: u64, sent: Sent, reply: Reply) {
 /// it resolves.
 fn settle(id: u64, sent: Sent, mut reply: Reply) {
     if !sent.lined {
-        return settle_now(id, &sent, reply);
+        return settle_now(id, &sent, reply, None);
     }
     if TIMED_OUT.with(|timed| timed.borrow_mut().remove(&id)) {
         return;
@@ -667,13 +729,10 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
     if let Some(timer) = call.as_mut().and_then(|call| call.timer.take()) {
         rt::clear_timer(timer);
     }
-    // A write is a barrier other than the close, the restore and the
-    // unlock check.
-    let write = call.as_ref().is_some_and(|call| call.barrier)
-        && !matches!(
-            sent.kind.as_str(),
-            "close" | "sync.restore" | "document.checkPasswordPermissions"
-        );
+    let give_back = call.as_mut().and_then(|call| call.give_back.take());
+    // What waits for reads and is neither the restore nor the unlock check.
+    let write = call.as_ref().is_some_and(|call| call.waits_for_reads)
+        && !matches!(sent.kind.as_str(), "sync.restore" | "document.checkPasswordPermissions");
     let doc = sent.doc.clone();
     let finish = move || match call {
         Some(call) => call.end(id),
@@ -709,7 +768,7 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
             let stored = binding.write(changes);
             rt::spawn(async move {
                 match stored.await {
-                    Ok(()) => settle_now(id, &sent, reply),
+                    Ok(()) => settle_now(id, &sent, reply, give_back),
                     Err(_) => refuse(id, binding.stop()),
                 }
                 finish();
@@ -738,7 +797,7 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
             let closed = binding.close();
             rt::spawn(async move {
                 match closed.await {
-                    Ok(()) => settle_now(id, &sent, reply),
+                    Ok(()) => settle_now(id, &sent, reply, give_back),
                     Err(error) => refuse(id, error),
                 }
                 finish();
@@ -746,7 +805,7 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
             return;
         }
     }
-    settle_now(id, &sent, reply);
+    settle_now(id, &sent, reply, give_back);
     finish();
 }
 
@@ -756,22 +815,43 @@ fn settle(id: u64, sent: Sent, mut reply: Reply) {
 /// every mirror of the document, and every copy it exchanges annotations
 /// with, would be stale for good. Upstream's local engine tells nobody
 /// (`WorkerQueue.handleResponse` rejects an aborted job): ER-D1.
-fn settle_now(id: u64, sent: &Sent, reply: Reply) {
+///
+/// A prepared signing whose caller does not get it is then given back, and
+/// its cancel is told of too: whoever heard of the signing hears it is gone.
+fn settle_now(id: u64, sent: &Sent, reply: Reply, give_back: Option<GiveBack>) {
+    let signing = give_back.and_then(|give_back| {
+        let prepared = reply.result()?.get("result")?;
+        Some((give_back, prepared.get("signingId")?.as_str()?.to_owned()))
+    });
+    if !answer_call(id, sent, reply)
+        && let Some((give_back, signing_id)) = signing
+    {
+        give_back.cancel_signing(&sent.doc, &signing_id);
+    }
+}
+
+/// [`settle_now`]'s answer: whether the caller got its value.
+fn answer_call(id: u64, sent: &Sent, reply: Reply) -> bool {
     let resolver = PENDING.with(|p| p.borrow_mut().1.remove(&id));
     let ask = ASKS.with(|asks| asks.borrow_mut().remove(&id));
     if resolver.is_none() && !sent.tells() {
-        return;
+        return false;
     }
     let delivered = match translate::decode(&sent.decode, reply) {
         Ok(decoded) => deliver(sent, ask.as_ref(), decoded).map_err(engine_refusal),
-        Err(error) => match resolver {
-            Some(resolver) => return resolver.reject(error),
-            // Refused, or it never ran: nothing was written.
-            None => return,
-        },
+        Err(error) => {
+            // With no caller: refused, or it never ran. Nothing was written.
+            if let Some(resolver) = resolver {
+                resolver.reject(error);
+            }
+            return false;
+        }
     };
     match (resolver, delivered) {
-        (Some(resolver), Ok(value)) => resolver.resolve(value),
+        (Some(resolver), Ok(value)) => {
+            resolver.resolve(value);
+            return true;
+        }
         (Some(resolver), Err(error)) => resolver.reject(error),
         (None, Ok(_)) => {}
         // Written, but what was written doesn't read: a bug in the host,
@@ -782,6 +862,7 @@ fn settle_now(id: u64, sent: &Sent, reply: Reply) {
             sent.doc
         ),
     }
+    false
 }
 
 /// Publish what an answer tells of its document, then hand back its value
@@ -1365,6 +1446,10 @@ impl Engine for NativeEngine {
             if stopped.get() {
                 return inner.close(&doc);
             }
+            if let Some(refusal) = missing_identity(&scope, identity.as_ref()) {
+                inner.close(&doc);
+                return settled.reject(refusal);
+            }
             // A document that needs a password stays open, parked on the
             // host, and comes up as a locked tab: `password_prompt` says
             // so, `incorrect` when the open's password was wrong
@@ -1511,7 +1596,7 @@ impl Engine for NativeEngine {
                 for id in gate::out(doc) {
                     let Some(mut call) = LinedCall::take(id) else { continue };
                     call.halt();
-                    let binding = binding_of(doc).filter(|_| call.barrier && call.kind != "close");
+                    let binding = binding_of(doc).filter(|_| call.waits_for_reads);
                     refuse(
                         id,
                         binding.map_or_else(
@@ -2852,6 +2937,21 @@ pub(crate) fn engine_refusal(error: EngineError) -> Error {
     }
     let refused = Error::engine(error.code.as_str(), error.message);
     if details.is_null() { refused } else { refused.with("details", details) }
+}
+
+/// `assertIdentityForCollabScopes`: a scope for the user's own annotations
+/// (`annotations:*:self`) matches nothing without `identity.userId`, so the
+/// open that asks for it is refused (`MissingIdentity`), naming the first.
+fn missing_identity(scope: &[String], identity: Option<&Value>) -> Option<Error> {
+    let claims = identity.map(identity_claims).unwrap_or_default();
+    if claims.user_id.is_some_and(|user_id| !user_id.is_empty()) {
+        return None;
+    }
+    let own = scope.iter().find(|entry| {
+        matches!(parse_scope(entry), Ok(ParsedScope::Collab { filter: CollabFilter::SelfOnly, .. }))
+    })?;
+    let message = format!("scope \"{own}\" requires an identity (userId and/or groups)");
+    Some(Error::engine("InvalidArg", message).with("details", json!({ "scope": own })))
 }
 
 /// The identity claims of an `Identity` as JSON (`OpenInput.identity`):

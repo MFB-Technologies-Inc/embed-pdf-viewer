@@ -13,7 +13,8 @@ mod common;
 use common::sync_network::*;
 use epdf_engine::error::EngineErrorCode;
 use epdf_engine::features::sync::client::{SyncApplyOptions, SyncChangeInput};
-use epdf_engine::sync::types::{SyncRecord, SyncSnapshot};
+use epdf_engine::features::transfer::limits::DEFAULT_BUNDLE_LIMITS;
+use epdf_engine::sync::types::{SyncChange, SyncDrop, SyncDropReason, SyncRecord, SyncSnapshot};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -139,6 +140,69 @@ fn undo_and_redo_of_the_batch_keep_the_reply_at_the_revision_of_the_last_write()
     let record = record_at(&snapshot.records, &f.file.reply).unwrap();
     assert_eq!(rev_n(Some(record)), Some(3));
     assert_eq!(record.data().unwrap()["contents"], "edited");
+}
+
+// ts: packages/engine/main/test/sync-acceptance.test.ts:246
+#[test]
+fn each_writer_can_retain_a_file_even_when_another_writer_has_filled_their_byte_limit() {
+    let f = fixture();
+    let page = &f.file.page;
+    let mut from = f.copy("from", "from");
+    let mut to = f.copy("to", "to");
+    let mut restored = f.copy("restored", "restored");
+    let sent = from.listen();
+    let note = json!({ "subtype": "text", "rect": icon_rect(10.0, 10.0) });
+    let parent = from.create(page, note).unwrap()["annotation"]["ref"].clone();
+    for byte in [1u8, 2] {
+        from.create_with(
+            page,
+            json!({ "subtype": "file-attachment", "rect": icon_rect(10.0, 50.0),
+                "file": { "name": format!("{byte}.bin") }, "reply": { "to": parent } }),
+            &[("file", &vec![byte; 9 * 1024])],
+            None,
+        )
+        .unwrap();
+    }
+    let sent = sent.borrow().clone();
+    let [parent, first, second] = &sent[..] else { panic!("three changes: {}", sent.len()) };
+    let mut limits = serde_json::to_value(DEFAULT_BUNDLE_LIMITS).unwrap();
+    limits["bundleBytes"] = json!(16 * 1024);
+    let limited = |author: Option<&str>| SyncApplyOptions {
+        author: author.map(|user| json!({ "identity": { "userId": user }, "scope": ["*"] })),
+        limits: Some(limits.clone()),
+        ..SyncApplyOptions::default()
+    };
+    let change = |change: &SyncChange| SyncChangeInput::Change(change.clone());
+    let full = vec![SyncDrop {
+        record: second.records[0].clone(),
+        reason: SyncDropReason::WaitingFull,
+        author_id: Some("from".into()),
+    }];
+    let waits = to.apply_input(&change(first), &limited(Some("from"))).unwrap();
+    assert_eq!(waits.waiting.len(), 1);
+    let before = to.snapshot().unwrap();
+    assert_eq!(to.apply_input(&change(second), &limited(Some("from"))).unwrap().dropped, full);
+    assert_eq!(to.snapshot().unwrap(), before);
+    let waits = to.apply_input(&change(second), &limited(Some("other"))).unwrap();
+    assert_eq!(waits.waiting.len(), 1);
+    let together = from.snapshot().unwrap().resources;
+    assert_eq!(together.len(), 2);
+    assert_eq!(to.snapshot().unwrap().resources, together);
+    // A trusted reload can span transfers. It recovers the first writer's
+    // allowance from the stamped row, even before its parent arrives.
+    restored.apply_input(&SyncChangeInput::Snapshot(before), &limited(None)).unwrap();
+    let refused = restored.apply_input(&change(second), &limited(Some("from"))).unwrap();
+    assert_eq!(refused.dropped, full);
+    let waits = restored.apply_input(&change(second), &limited(None)).unwrap();
+    assert_eq!(waits.waiting.len(), 1);
+    assert_eq!(restored.snapshot().unwrap().resources, together);
+    for target in [&mut to, &mut restored] {
+        target.apply_change(parent).unwrap();
+        for reply in [first, second] {
+            assert!(target.ref_of(reply.records[0].key().unwrap()).unwrap().is_some());
+        }
+        assert_eq!(target.snapshot().unwrap().resources, together);
+    }
 }
 
 fn two_replies_keep_their_shared_bytes_through_two_snapshots(subtype: &str) {

@@ -10,13 +10,19 @@
 /// the TypeScript packages it follows, which release together.
 /// `vectors/changes/kinds.json` records theirs, and the replay checks this
 /// against it.
-pub const API_VERSION: &str = "3.9";
+pub const API_VERSION: &str = "3.11";
 
 /// `VALIDATION_INFO_SINCE` (4cb85c91e): the version long-term validation
 /// arrived in on the wire, the routes that read and store a document's
-/// validation data, their kind of audit row, and a prepare with no field. A
-/// client uses none of them with an older server.
+/// validation data, their kind of audit row, and a document timestamp
+/// prepared with no field. A client uses none of them with an older server.
 pub const VALIDATION_INFO_SINCE: &str = "3.3";
+
+/// `SIGNATURE_WITHOUT_FIELD_SINCE` (#1289): the version a signature may be
+/// prepared with no field in, on the wire. An older server makes a field for
+/// a document timestamp only ([`VALIDATION_INFO_SINCE`]), so a client doesn't
+/// ask it to.
+pub const SIGNATURE_WITHOUT_FIELD_SINCE: &str = "3.10";
 
 /// `MARK_IMAGE_OR_NONE_SINCE` (fcb69611f): the version a signature field's
 /// mark may be a PNG or a JPEG in, and may be taken out with `null`, on the

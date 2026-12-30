@@ -606,3 +606,141 @@ fn refuses_an_author_with_no_user_id_with_invalid_arg_once_before_any_record_is_
         assert_eq!(error.code, EngineErrorCode::InvalidArg);
     }
 }
+
+const HELD: &str = "named:3:ben:note";
+
+const MODERATOR: [&str; 5] = [
+    "annotations:create:self",
+    "annotations:update:self",
+    "annotations:delete:self",
+    "annotations:update:all",
+    "annotations:delete:all",
+];
+
+/// `as(userId, scope)` of the waiting changes: no display name, and the
+/// names it makes start with its user id.
+fn sender(user_id: &str, scope: &[&str]) -> SyncAuthorContext {
+    let mut author = as_author(user_id, scope);
+    author.author.identity.display_name = None;
+    author.author.name_prefix = Some(format!("{user_id}:"));
+    author
+}
+
+/// `as(userId, selfOnly)`.
+fn reviewer(user_id: &str) -> SyncAuthorContext {
+    sender(user_id, &MODERATOR[..3])
+}
+
+fn moderator(user_id: &str) -> SyncAuthorContext {
+    sender(user_id, &MODERATOR)
+}
+
+type Sent = (SyncAuthorContext, SyncRecord);
+
+/// `message(author, n, session, contents)`: `None` deletes the note.
+fn message(author: SyncAuthorContext, rev: (f64, &str), contents: Option<&str>) -> Sent {
+    (author, record(HELD, rev, contents.map(|contents| json!({ "contents": contents }))))
+}
+
+fn bens_note() -> Sent {
+    message(reviewer("ben"), (1.0, "ben"), Some("original"))
+}
+
+/// The contents of the note once the messages have arrived in this order;
+/// `None` when it isn't there.
+fn after(messages: &[&Sent]) -> Option<Value> {
+    let mut on = SimDevice::me();
+    for (author, record) in messages {
+        on.receive(std::slice::from_ref(record), Some(author));
+    }
+    assert!(on.state.unconfirmed.is_empty());
+    on.annotation_at(HELD).map(|annotation| annotation["contents"].clone())
+}
+
+/// `applies a moderator's %s in every order, though someone else sends its
+/// revision`.
+fn applies_a_moderators_change_in_every_order(contents: Option<&str>) {
+    let note = &bens_note();
+    let real = &message(moderator("carol"), (2.0, "carol"), contents);
+    let copy = &message(reviewer("mallory"), (2.0, "carol"), Some("forged"));
+    for (at, order) in [
+        [note, real, copy],
+        [note, copy, real],
+        [real, note, copy],
+        [copy, note, real],
+        [real, copy, note],
+        [copy, real, note],
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(after(order), contents.map(|contents| json!(contents)), "order {at}");
+    }
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:515
+#[test]
+fn applies_a_moderators_edit_in_every_order_though_someone_else_sends_its_revision() {
+    applies_a_moderators_change_in_every_order(Some("moderated"));
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:515
+#[test]
+fn applies_a_moderators_delete_in_every_order_though_someone_else_sends_its_revision() {
+    applies_a_moderators_change_in_every_order(None);
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:536
+#[test]
+fn keeps_the_first_of_two_allowed_changes_with_one_revision_also_when_they_waited() {
+    let note = &bens_note();
+    let carols = &message(moderator("carol"), (2.0, "same"), Some("from carol"));
+    let danas = &message(moderator("dana"), (2.0, "same"), Some("from dana"));
+    assert_eq!(after(&[note, carols, danas]), Some(json!("from carol")));
+    assert_eq!(after(&[carols, danas, note]), Some(json!("from carol")));
+    assert_eq!(after(&[note, danas, carols]), Some(json!("from dana")));
+    assert_eq!(after(&[danas, carols, note]), Some(json!("from dana")));
+}
+
+/// `counts a waiting change once when its author sends it again with %s`.
+fn counts_a_waiting_change_once(changed: impl FnOnce(&mut SyncAuthor)) {
+    let mut on = SimDevice::me();
+    let (author, removal) = message(moderator("carol"), (2.0, "carol"), None);
+    let removal = [removal];
+    assert_eq!(on.receive(&removal, Some(&author)).waiting, removal);
+    let usage = on.state.waiting_usage.clone();
+    let mut context = author;
+    changed(&mut context.author);
+    assert_eq!(on.receive(&removal, Some(&context)).superseded, removal);
+    assert_eq!(on.state.unconfirmed[HELD].len(), 1);
+    assert_eq!(on.state.waiting_usage, usage);
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:545
+#[test]
+fn counts_a_waiting_change_once_when_its_author_sends_it_again_with_its_permissions_in_another_order()
+ {
+    counts_a_waiting_change_once(|author| author.scope.reverse());
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:545
+#[test]
+fn counts_a_waiting_change_once_when_its_author_sends_it_again_with_one_more_permission() {
+    counts_a_waiting_change_once(|author| author.scope.push("annotations:set-group:all".into()));
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:545
+#[test]
+fn counts_a_waiting_change_once_when_its_author_sends_it_again_with_a_new_display_name() {
+    counts_a_waiting_change_once(|author| author.identity.display_name = Some("Carol".into()));
+}
+
+// ts: packages/engine/core/test/sync/plan.test.ts:561
+#[test]
+fn checks_a_waiting_change_with_the_rights_it_came_with_and_a_later_one_with_its_own() {
+    let note = &bens_note();
+    let before = &message(reviewer("carol"), (2.0, "carol"), Some("moderated"));
+    let promoted = &(moderator("carol"), before.1.clone());
+    assert_eq!(after(&[before, promoted, note]), Some(json!("original")));
+    assert_eq!(after(&[before, promoted, note, promoted]), Some(json!("moderated")));
+}

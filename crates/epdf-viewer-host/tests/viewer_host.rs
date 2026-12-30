@@ -4202,3 +4202,507 @@ fn trust_set_while_a_check_asks_the_provider_keeps_the_check_on_one_value() {
         "the trust set last decides: {verdicts:?}"
     );
 }
+
+// ── what an abort leaves behind ────────────────────────────────────────────
+
+/// Opens and signings aborted at each moment of their call, on the engine
+/// itself: what the worker made for a caller that is gone is given back
+/// (`WorkerQueue.giveBack`).
+mod abandoned {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use epdf_kernel::Promise;
+    use epdf_kernel::engine::DocumentHandle;
+    use epdf_viewer_host::native_engine::{HeldReply, NativeEngine, intercept_replies};
+    use epdf_viewer_host::sync_storage::register_storage;
+    use serde_json::{Value, json};
+
+    use super::common::kernel::{Kernel, code, hello_world, reason, upstream_fixture};
+    use super::common::memory_storage::Store;
+
+    type Doc = Rc<dyn DocumentHandle>;
+
+    /// The replies as they arrive, and the one kept back.
+    #[derive(Clone, Default)]
+    struct Replies {
+        /// Each reply read: its kind, and whether it was a refusal.
+        read: Rc<RefCell<Vec<(String, bool)>>>,
+        held: Rc<RefCell<Option<HeldReply>>>,
+    }
+
+    impl Replies {
+        /// Note every reply of this thread from now on, and keep the first
+        /// of `kind` back.
+        fn holding(kind: &'static str) -> Replies {
+            let replies = Replies::default();
+            let (this, armed) = (replies.clone(), std::cell::Cell::new(true));
+            intercept_replies(Some(Rc::new(move |mut reply| {
+                if reply.kind() == kind && armed.replace(false) {
+                    *this.held.borrow_mut() = Some(reply);
+                    return None;
+                }
+                this.note(&mut reply);
+                Some(reply)
+            })));
+            replies
+        }
+
+        fn note(&self, reply: &mut HeldReply) {
+            let kind = reply.kind().to_owned();
+            let refused = reply.envelope().is_none_or(|envelope| envelope.get("error").is_some());
+            self.read.borrow_mut().push((kind, refused));
+        }
+
+        fn wait(&self, k: &Kernel) {
+            k.until(|| self.held.borrow().is_some());
+        }
+
+        /// Let the held reply go on, changed by `change`.
+        fn deliver_with(&self, change: impl FnOnce(&mut Value)) {
+            let mut reply = self.held.borrow_mut().take().expect("a held reply");
+            change(reply.envelope().expect("a reply that reads"));
+            self.note(&mut reply);
+            reply.deliver();
+        }
+
+        fn deliver(&self) {
+            self.deliver_with(|_| {});
+        }
+
+        /// The kinds answered, none of them a refusal.
+        fn answered(&self) -> Vec<String> {
+            let read = self.read.borrow();
+            assert!(read.iter().all(|(_, refused)| !refused), "{read:?}");
+            read.iter().map(|(kind, _)| kind.clone()).collect()
+        }
+    }
+
+    fn kernel() -> (Kernel, Rc<NativeEngine>) {
+        let k = Kernel::new();
+        let engine = k.engine(json!({ "userId": "ann" }), Some(vec!["*".into()]));
+        (k, engine)
+    }
+
+    /// `unsigned_sigfield.pdf`, its sync kept in a storage when `stored`.
+    fn signing_doc(k: &Kernel, engine: &NativeEngine, stored: bool) -> Doc {
+        let options = if stored {
+            json!({ "sync": "server", "syncStorage": register_storage(Store::new().storage()) })
+        } else {
+            json!({})
+        };
+        k.wait(&k.open(engine, upstream_fixture("unsigned_sigfield.pdf"), options))
+    }
+
+    fn prepare(doc: &Doc) -> Promise<Value> {
+        let field = json!({ "kind": "fqn", "name": "sig" });
+        doc.call("signatures.prepare", None, vec![json!({ "field": field })])
+    }
+
+    fn cancel(doc: &Doc, signing: &Value) -> Promise<Value> {
+        doc.call("signatures.cancel", None, vec![signing.clone()])
+    }
+
+    /// A write: refused `SigningPending` while a signing is pending.
+    fn write(doc: &Doc, value: &str) -> Promise<Value> {
+        doc.call("metadata.update", None, vec![json!({ "title": value })])
+    }
+
+    /// Each signing event as `prepared <id>` or `cancelled <id>`, and every
+    /// other event's type.
+    fn heard(doc: &Doc) -> Rc<RefCell<Vec<String>>> {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        // Listens for as long as the document lives.
+        std::mem::forget(doc.subscribe(Rc::new(move |event| {
+            let kind = event["type"].as_str().unwrap_or_default();
+            log.borrow_mut().push(match event["signingId"].as_str() {
+                Some(id) => format!("{} {id}", kind.trim_start_matches("signatures.")),
+                None => kind.to_owned(),
+            });
+        })));
+        seen
+    }
+
+    fn open_plain(k: &Kernel, engine: &NativeEngine) -> Promise<Doc> {
+        k.open(engine, hello_world(), json!({}))
+    }
+
+    /// `doc-1` is free on the worker of `k`'s engine: another engine opens
+    /// it.
+    fn assert_first_id_is_free(k: &Kernel) {
+        let twin = k.twin(json!({ "userId": "ann" }), Some(vec!["*".into()]));
+        let doc = k.wait(&open_plain(k, &twin));
+        assert_eq!(doc.id(), "doc-1");
+        let pages = k.wait(&doc.call("pages.list", None, vec![]));
+        assert_eq!(pages["pages"].as_array().map(Vec::len), Some(1));
+        k.wait(&doc.call("close", None, vec![]));
+    }
+
+    #[test]
+    fn a_prepare_aborted_after_the_worker_answered_leaves_no_signing_pending() {
+        for stored in [false, true] {
+            let (k, engine) = kernel();
+            let doc = signing_doc(&k, &engine, stored);
+            let seen = heard(&doc);
+            let replies = Replies::holding("signatures.prepare");
+            let left = prepare(&doc);
+            replies.wait(&k);
+            left.abort(Some(json!("left")));
+            assert!(k.refusal(&left).is_abort());
+            replies.deliver();
+            let again = k.wait(&prepare(&doc));
+            // The abandoned signing is told of, as a cancelled write is, and
+            // so is its end.
+            let first = seen.borrow()[0].trim_start_matches("prepared ").to_owned();
+            let second = again["signingId"].as_str().unwrap();
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    format!("prepared {first}"),
+                    format!("cancelled {first}"),
+                    format!("prepared {second}")
+                ],
+                "stored: {stored}"
+            );
+            k.wait(&cancel(&doc, &again["signingId"]));
+            k.wait(&doc.call("close", None, vec![]));
+        }
+    }
+
+    // ts: packages/engine/main/test/worker-queue.test.ts:176
+    #[test]
+    fn cancels_the_signing_of_an_aborted_prepare_before_a_write_asked_after_it() {
+        for stored in [false, true] {
+            let (k, engine) = kernel();
+            let doc = signing_doc(&k, &engine, stored);
+            let replies = Replies::holding("signatures.prepare");
+            let left = prepare(&doc);
+            // Both asked for before the prepare is answered.
+            let write = write(&doc, "after");
+            let again = prepare(&doc);
+            replies.wait(&k);
+            left.abort(Some(json!("left")));
+            replies.deliver();
+            k.wait(&write);
+            let again = k.wait(&again);
+            assert_eq!(
+                replies.answered(),
+                [
+                    "signatures.prepare",
+                    "signatures.cancel",
+                    "metadata.update",
+                    "signatures.prepare"
+                ],
+                "stored: {stored}"
+            );
+            k.wait(&cancel(&doc, &again["signingId"]));
+            k.wait(&doc.call("close", None, vec![]));
+        }
+    }
+
+    #[test]
+    fn a_prepare_aborted_while_it_waits_behind_a_write_never_runs() {
+        let (k, engine) = kernel();
+        let doc = signing_doc(&k, &engine, true);
+        let seen = heard(&doc);
+        let replies = Replies::holding("metadata.update");
+        let first = write(&doc, "first");
+        let left = prepare(&doc);
+        let after = write(&doc, "after");
+        replies.wait(&k);
+        left.abort(Some(json!("left")));
+        assert!(k.refusal(&left).is_abort());
+        replies.deliver();
+        k.wait(&first);
+        k.wait(&after);
+        k.idle();
+        assert_eq!(replies.answered(), ["metadata.update", "metadata.update"]);
+        assert_eq!(*seen.borrow(), ["metadata.updated", "metadata.updated"]);
+        let again = k.wait(&prepare(&doc));
+        k.wait(&cancel(&doc, &again["signingId"]));
+        k.wait(&doc.call("close", None, vec![]));
+    }
+
+    /// A stopped document refuses every call but a close and a recovery
+    /// copy, and still takes a signing back.
+    #[test]
+    fn a_signing_is_given_back_on_a_document_that_stopped() {
+        let (k, engine) = kernel();
+        let doc = signing_doc(&k, &engine, true);
+        let replies = Replies::holding("signatures.prepare");
+        let left = prepare(&doc);
+        replies.wait(&k);
+        left.abort(None);
+        // No real answer both hands out a signing and stops the document.
+        // This one does, so the cancel meets a stopped binding.
+        replies.deliver_with(|envelope| {
+            envelope["error"] = json!({ "code": "Conflict", "message": "stopped",
+                "details": { "reason": "recovery-required" } });
+        });
+        let refused = k.refusal(&write(&doc, "after"));
+        assert_eq!(reason(&refused).as_deref(), Some("recovery-required"), "{refused:?}");
+        k.idle();
+        assert_eq!(
+            *replies.read.borrow(),
+            [("signatures.prepare".to_owned(), true), ("signatures.cancel".to_owned(), false)]
+        );
+    }
+
+    // ts: packages/engine/main/test/signing-aborted.test.ts:16
+    #[test]
+    fn a_prepare_aborted_at_any_moment_is_aborted_whole_or_hands_its_signing_over() {
+        let (k, engine) = kernel();
+        let doc = signing_doc(&k, &engine, false);
+        let seen = heard(&doc);
+        let mut handed_over = Vec::new();
+        let mut aborted = 0;
+        for turn in 0..=20u32 {
+            let left = prepare(&doc);
+            if turn == 20 {
+                k.until(|| left.peek().is_some());
+            } else if turn > 0 {
+                std::thread::sleep(Duration::from_micros(100) * turn);
+                k.run();
+            }
+            left.abort(Some(json!("left")));
+            match k.settle(&left) {
+                Ok(prepared) => {
+                    handed_over.push(prepared["signingId"].as_str().unwrap().to_owned());
+                    k.wait(&cancel(&doc, &prepared["signingId"]));
+                }
+                Err(error) => {
+                    assert!(error.is_abort(), "{error:?}");
+                    aborted += 1;
+                }
+            }
+            k.wait(&write(&doc, &format!("after {turn}")));
+        }
+        assert!(aborted > 0);
+        assert!(!handed_over.is_empty());
+        // Upstream announces only the signings it hands over. Here each one
+        // the worker prepared is announced, and its end right after it.
+        let seen: Vec<String> =
+            seen.borrow().iter().filter(|event| event.contains(' ')).cloned().collect();
+        let mut announced = Vec::new();
+        for pair in seen.chunks(2) {
+            let id = pair[0].strip_prefix("prepared ").expect("a signing").to_owned();
+            assert_eq!(pair[1], format!("cancelled {id}"));
+            announced.push(id);
+        }
+        assert!(handed_over.iter().all(|id| announced.contains(id)), "{seen:?}");
+        k.wait(&doc.call("close", None, vec![]));
+    }
+
+    // ts: packages/engine/main/test/signing-events.test.ts:16
+    #[test]
+    fn a_signing_is_announced_in_its_turn_behind_reads() {
+        for reads in [0, 1, 2, 8] {
+            let (k, engine) = kernel();
+            let doc = signing_doc(&k, &engine, false);
+            let seen = heard(&doc);
+            let read = || (0..reads).for_each(|_| drop(doc.call("pages.list", None, vec![])));
+            let answered = || {
+                let (call, log) = (prepare(&doc), seen.clone());
+                call.clone().on_settle(move |prepared| {
+                    let id = prepared.as_ref().unwrap()["signingId"].as_str().unwrap().to_owned();
+                    log.borrow_mut().push(format!("answered {id}"));
+                });
+                call
+            };
+            read();
+            let title = doc.call("metadata.update", None, vec![json!({ "title": "Signed" })]);
+            let first = k.wait(&answered())["signingId"].clone();
+            k.wait(&title);
+            read();
+            let ended = cancel(&doc, &first);
+            let second = k.wait(&answered())["signingId"].clone();
+            k.wait(&ended);
+            let (first, second_id) = (first.as_str().unwrap(), second.as_str().unwrap());
+            assert_eq!(
+                *seen.borrow(),
+                [
+                    "metadata.updated".to_owned(),
+                    format!("prepared {first}"),
+                    format!("answered {first}"),
+                    format!("cancelled {first}"),
+                    format!("prepared {second_id}"),
+                    format!("answered {second_id}"),
+                ],
+                "behind {reads} reads"
+            );
+            k.wait(&cancel(&doc, &second));
+            k.wait(&doc.call("close", None, vec![]));
+        }
+    }
+
+    // ts: packages/engine/main/test/signing-events.test.ts:56
+    #[test]
+    fn a_document_closed_after_prepare_has_no_more_signing_events_to_deliver() {
+        let (k, engine) = kernel();
+        let doc = signing_doc(&k, &engine, false);
+        let seen = heard(&doc);
+        let pending = prepare(&doc);
+        k.wait(&doc.call("close", None, vec![]));
+        seen.borrow_mut().push("closed".into());
+        let prepared = k.wait(&pending);
+        k.idle();
+        let id = prepared["signingId"].as_str().unwrap();
+        assert_eq!(*seen.borrow(), [format!("prepared {id}"), "closed".to_owned()]);
+    }
+
+    #[test]
+    fn an_abort_right_after_the_answer_of_a_prepare_changes_nothing() {
+        let (k, engine) = kernel();
+        let doc = signing_doc(&k, &engine, false);
+        let replies = Replies::holding("signatures.prepare");
+        let call = prepare(&doc);
+        replies.wait(&k);
+        replies.deliver();
+        call.abort(Some(json!("late")));
+        let prepared = k.wait(&call);
+        k.idle();
+        assert_eq!(replies.answered(), ["signatures.prepare"]);
+        assert_eq!(k.wait(&cancel(&doc, &prepared["signingId"]))["status"], "cancelled");
+    }
+
+    #[test]
+    fn an_open_aborted_after_the_worker_answered_closes_its_document() {
+        for stored in [false, true] {
+            let (k, engine) = kernel();
+            let replies = Replies::holding("open.fatMem");
+            let options = if stored {
+                json!({ "sync": "server",
+                        "syncStorage": register_storage(Store::new().storage()) })
+            } else {
+                json!({})
+            };
+            let left = k.open(&engine, hello_world(), options);
+            replies.wait(&k);
+            left.abort(Some(json!("left")));
+            assert!(k.settle(&left).err().expect("aborted").is_abort());
+            replies.deliver();
+            k.idle();
+            assert_eq!(replies.answered(), ["open.fatMem", "close"], "stored: {stored}");
+            assert_first_id_is_free(&k);
+        }
+    }
+
+    // ts: packages/engine/main/test/opening.test.ts:297
+    #[test]
+    fn opening_again_before_the_worker_answers_the_aborted_open() {
+        let (k, engine) = kernel();
+        let left = open_plain(&k, &engine);
+        left.abort(Some(json!("left")));
+        let again = open_plain(&k, &engine);
+        assert!(k.settle(&left).err().expect("aborted").is_abort());
+        let doc = k.wait(&again);
+        let pages = k.wait(&doc.call("pages.list", None, vec![]));
+        assert_eq!(pages["pages"].as_array().map(Vec::len), Some(1));
+        k.wait(&doc.call("close", None, vec![]));
+        assert_first_id_is_free(&k);
+    }
+
+    // ts: packages/engine/main/test/opening.test.ts:313
+    #[test]
+    fn an_open_aborted_around_the_workers_answer_is_aborted_or_hands_its_document_over() {
+        let mut outcomes = std::collections::BTreeSet::new();
+        for turn in 0..=10u32 {
+            let (k, engine) = kernel();
+            let left = open_plain(&k, &engine);
+            if turn == 10 {
+                k.until(|| left.peek().is_some());
+            } else if turn > 0 {
+                std::thread::sleep(Duration::from_micros(300) * turn);
+                k.run();
+            }
+            left.abort(Some(json!("left")));
+            match k.settle(&left) {
+                Ok(doc) => {
+                    k.wait(&doc.call("close", None, vec![]));
+                    outcomes.insert("handed over");
+                }
+                Err(error) => {
+                    assert!(error.is_abort(), "{error:?}");
+                    k.idle();
+                    outcomes.insert("aborted");
+                }
+            }
+            assert_first_id_is_free(&k);
+        }
+        assert_eq!(outcomes.into_iter().collect::<Vec<_>>(), ["aborted", "handed over"]);
+    }
+
+    // ts: packages/engine/main/test/opening.test.ts:341
+    #[test]
+    fn an_open_refused_once_the_file_is_read_leaves_its_id_free() {
+        let k = Kernel::new();
+        let scope = Some(vec!["doc.open".into(), "annotations:delete:self".into()]);
+        let engine = k.engine(Value::Null, scope);
+        let refused = k.settle(&open_plain(&k, &engine)).err().expect("refused");
+        assert_eq!(code(&refused), "InvalidArg");
+        assert_eq!(
+            refused.message,
+            "scope \"annotations:delete:self\" requires an identity (userId and/or groups)"
+        );
+        k.idle();
+        assert_first_id_is_free(&k);
+    }
+
+    // ts: packages/engine/main/test/worker-queue.test.ts:222
+    #[test]
+    fn closes_a_document_whose_answer_could_not_be_taken() {
+        let (k, engine) = kernel();
+        let replies = Replies::holding("open.fatMem");
+        let refused = open_plain(&k, &engine);
+        replies.wait(&k);
+        replies.deliver_with(|envelope| {
+            envelope["result"]["objectNumbers"] = json!({ "start": "x" });
+        });
+        assert_eq!(code(&k.settle(&refused).err().expect("refused")), "WireFormat");
+        k.idle();
+        assert_eq!(replies.answered(), ["open.fatMem", "close"]);
+        assert_first_id_is_free(&k);
+    }
+}
+
+/// Cancelled at any moment, a two-phase signing leaves no signing pending
+/// that nobody has the id of.
+// ts: packages/plugin/signature/test/signature.test.ts:916
+#[test]
+fn a_cancelled_two_phase_signing_leaves_the_document_editable() {
+    use epdf_plugin_signature::ffi::SignaturePrepareInput;
+    let host = signature_host();
+    let (s, field) = unsigned_field(&host);
+    for turn in 0..12u64 {
+        let input = SignaturePrepareInput {
+            field: field.clone(),
+            mark: None,
+            signer: None,
+            certify: None,
+            lock: None,
+            sub_filter: None,
+            digest: None,
+            timestamp_authority: None,
+            contents_size_bytes: None,
+        };
+        let cancel = CancelToken::new();
+        let (signing, token) = (s.clone(), cancel.clone());
+        let pending = std::thread::spawn(move || block_on(signing.prepare_signature(input, token)));
+        std::thread::sleep(Duration::from_micros(500 * turn));
+        cancel.cancel();
+        match pending.join().unwrap() {
+            Ok(_) => {
+                block_on(s.cancel_pending(CancelToken::new())).unwrap();
+            }
+            Err(error) => {
+                assert_eq!(kernel_code(&error), Some("operation-cancelled"), "{error:?}")
+            }
+        }
+        // Refused with `SigningPending` while a signing is pending.
+        let mark = sign_input(field.clone()).mark.unwrap();
+        block_on(s.fill_field(field.clone(), mark, CancelToken::new())).unwrap();
+        assert!(block_on(s.pending()).unwrap().is_none());
+    }
+}

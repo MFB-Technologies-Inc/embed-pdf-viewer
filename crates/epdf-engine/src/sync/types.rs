@@ -477,9 +477,14 @@ impl SyncDropReason {
 
 /// A record left out, and why (`SyncDrop`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncDrop {
     pub record: SyncRecord,
     pub reason: SyncDropReason,
+    /// The author's `identity.user_id` from the apply that brought the
+    /// record, or `None` (`null`) for trusted input. A later call can report
+    /// the refusal, once the annotation arrives.
+    pub author_id: Option<String>,
 }
 
 /// What one apply did with its records (`SyncApplyResult`): those it

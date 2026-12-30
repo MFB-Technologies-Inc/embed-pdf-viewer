@@ -121,6 +121,11 @@ pub struct SyncDrop {
     pub record: SyncRecord,
     /// Why it was left out.
     pub reason: SyncDropReason,
+    /// The user id of the author the record was applied as, in the `sync_apply` that brought it: a
+    /// later call can report the refusal, once the annotation arrives. Absent for a record applied
+    /// without an author.
+    #[uniffi(default = None)]
+    pub author_id: Option<String>,
 }
 
 /// What one `sync_apply` did with its records (`SyncApplyResult`).
@@ -825,6 +830,7 @@ fn result_out(value: &Value) -> Result<SyncApplyResult, ViewerError> {
             Ok(SyncDrop {
                 record: record_out(d.get("record").unwrap_or(&Value::Null)),
                 reason: drop_reason(d.get("reason").and_then(Value::as_str).unwrap_or_default())?,
+                author_id: d.get("authorId").and_then(Value::as_str).map(str::to_owned),
             })
         })
         .collect::<Result<Vec<_>, ViewerError>>()?;
@@ -1793,11 +1799,11 @@ mod tests {
         assert_eq!(pending_calls(&host), before);
     }
 
-    /// A signing parked by a prepare nobody waits for any more keeps the
-    /// document read-only: its notice still comes, so an app can see it and
-    /// cancel it.
+    /// A signing parked by a prepare nobody waits for any more would keep the
+    /// document read-only, so it is cancelled. Its notice still comes, as a
+    /// cancelled write's events do, and so does the notice of its end.
     #[test]
-    fn a_prepare_cancelled_while_it_runs_still_tells_of_the_parked_signing() {
+    fn a_prepare_cancelled_while_it_runs_still_tells_of_the_parked_signing_and_its_end() {
         let host = annotated_host();
         let bytes =
             test_support::fixture("packages/engine/main/test/fixtures/unsigned_sigfield.pdf");
@@ -1823,7 +1829,7 @@ mod tests {
         }))
         .unwrap();
         seen.settled();
-        assert_eq!(seen.types(), ["signatures.prepared"]);
+        assert_eq!(seen.types(), ["signatures.prepared", "signatures.cancelled"]);
     }
 
     /// A read's late answer is dropped unread, as before: a save's bytes

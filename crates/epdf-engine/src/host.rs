@@ -1460,8 +1460,8 @@ impl Host {
                 if let Some(sync) = session.sync_tracker() {
                     sync.borrow().assert_no_pending()?;
                 }
-                // A timestamp with no field gets one made for it, which takes
-                // the right to sign the document itself (ba5f54d5f).
+                // A signing with no field gets one made for it, which takes
+                // the right to sign the document itself.
                 if names_field {
                     require_some_signing(session)?;
                 } else {
@@ -1492,7 +1492,7 @@ impl Host {
                 prepared["digest"] = serde_json::json!({ "payload": 0 });
                 // `LocalDocumentSignaturesService.prepare` publishes the
                 // parked candidate beside the field: the one the call named,
-                // or the one the engine made for a timestamp.
+                // or the one the engine made for the signing.
                 let named = match &input.field {
                     Some(named) => value(named)?,
                     None => prepared.get("field").cloned().ok_or_else(|| {
@@ -4606,7 +4606,12 @@ fn change_authority(
         groups: Vec::new(),
         display_name: wire.identity.display_name.clone(),
     };
-    Ok(crate::features::changes::applier::ChangeAuthority { user_id, identity, grants })
+    Ok(crate::features::changes::applier::ChangeAuthority {
+        user_id,
+        identity,
+        grants,
+        protection: wire.protection.clone(),
+    })
 }
 
 /// A single verb's result: its item without the item's `type` and

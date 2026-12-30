@@ -177,6 +177,38 @@ impl Document {
         (created > 0).then_some(created)
     }
 
+    /// Make the unattached widget annotation `widget_object_number` a form
+    /// field: one object that is both the field and its only widget
+    /// (`EPDFForm_CreateMergedField`). It keeps its object number and its
+    /// place on its page, and gets its family's appearance.
+    ///
+    /// `on_state` is as [`Document::attach_widget`] takes it. `false` is a
+    /// refusal, which writes nothing: a name [`Document::create_field`]
+    /// refuses, an object that is no widget or is already a field's, or an
+    /// on state a toggle can't have.
+    pub fn create_merged_field(
+        &self,
+        family: CreatableFieldFamily,
+        name: &str,
+        widget_object_number: u32,
+        on_state: &str,
+    ) -> bool {
+        let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let Ok(state) = CString::new(on_state) else { return false };
+        // A family with no state takes none.
+        let state_ptr = if on_state.is_empty() { std::ptr::null() } else { state.as_ptr() };
+        // SAFETY: the handle is live and both strings outlive the call.
+        unsafe {
+            pdfium_sys::EPDFForm_CreateMergedField(
+                self.as_raw(),
+                family as i32,
+                name.as_ptr(),
+                widget_object_number,
+                state_ptr,
+            ) != 0
+        }
+    }
+
     /// Adopt an existing widget annotation into a field
     /// (`EPDFForm_AttachWidget`).
     ///

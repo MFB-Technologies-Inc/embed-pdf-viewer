@@ -112,8 +112,8 @@ An annotation rule reads `annotations:<action>:<whose>`:
   `group=<id>`.
 
 `self` compares the annotation's user id with the `userId` you give
-``ViewerConfigBuilder/identity(_:)``. Without an identity it matches nothing, so nobody can create an
-annotation either. Any annotation rule includes `doc.annotate.read`.
+``ViewerConfigBuilder/identity(_:)``. Without an identity every open throws
+``PDFError/Code/invalidInput``. Any annotation rule includes `doc.annotate.read`.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/EditYourOwnComments")
 
