@@ -58,6 +58,7 @@ import com.embedpdf.ActionsSettingsPatch
 import com.embedpdf.DocumentInfo
 import com.embedpdf.DocumentTriggerEvent
 import com.embedpdf.FormSubmissionEntry
+import com.embedpdf.HostFailure
 import com.embedpdf.LinkActivationDestination
 import com.embedpdf.LinkActivationDispatched
 import com.embedpdf.LinkActivationNamed
@@ -291,7 +292,7 @@ suspend fun showGotoTargets(viewer: PdfViewer, document: DocumentInfo, show: (St
                     show(node.json())
                     completion.executed()
                 } catch (e: Exception) {
-                    completion.failed(e.message ?: e.toString()) // an exception that gets out stops the viewer
+                    completion.failed(HostFailure(e).detail) // an exception that gets out stops the viewer
                 }
             }
         },

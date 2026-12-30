@@ -3,6 +3,7 @@ package com.embedpdf.samples
 import android.util.Base64
 import com.embedpdf.DocumentInfo
 import com.embedpdf.FormFieldRef
+import com.embedpdf.HostFailure
 import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.SignatureEventSignRequested
@@ -99,7 +100,7 @@ class ClientCertificateTransport(private val sockets: SSLSocketFactory) : Signat
             val connection = try {
                 URL(request.url).openConnection() as HttpURLConnection
             } catch (e: IOException) {
-                completion.failed(e.toString())
+                completion.failed(HostFailure(e).detail)
                 return@execute
             }
             // A read timeout alone would start again with every byte.
@@ -123,7 +124,7 @@ class ClientCertificateTransport(private val sockets: SSLSocketFactory) : Signat
             } catch (e: SocketTimeoutException) {
                 completion.timedOut()
             } catch (e: Exception) {
-                completion.failed(e.toString())
+                completion.failed(HostFailure(e).detail)
             } finally {
                 deadline.cancel(false)
                 connection.disconnect()

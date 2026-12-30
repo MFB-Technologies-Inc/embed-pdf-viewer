@@ -119,12 +119,18 @@ class ViewerPlatformTest {
     @Test
     fun aThrownCancelFailsTheSave() = viewerTest {
         val (viewer, document) = opened()
+        val commands = viewer.commands()
         for ((thrown, says) in listOf(
             CancellationException("the upload's scope ended") to "the upload's scope ended",
             PdfException(PdfException.Code.OPERATION_CANCELLED, "the prompt was closed", "AbortError") to "the prompt was closed",
+            // Rust reads an engine's own code for an abort as a cancel, and the name under a code it doesn't know.
+            PdfException(PdfException.Code("Aborted"), "the engine stopped", "EngineError") to "the engine stopped",
+            PdfException(PdfException.Code("quota-exceeded"), "no space", "AbortError") to "no space",
+            PdfException(PdfException.Code("quota-exceeded"), "the account is full", "QuotaError") to "the account is full",
         )) {
             viewer.setPlatform(Saver { throw thrown })
             assertEquals(says, expectCode(PdfException.Code.OPERATION_FAILED) { viewer.saveDocument(document) }.detail)
+            assertEquals(says, expectCode(PdfException.Code.OPERATION_FAILED) { commands.execute("document:download", document) }.detail)
         }
         viewer.setPlatform(Saver { withTimeout(1) { awaitCancellation() } })
         expectCode(PdfException.Code.OPERATION_FAILED) { viewer.saveDocument(document) }

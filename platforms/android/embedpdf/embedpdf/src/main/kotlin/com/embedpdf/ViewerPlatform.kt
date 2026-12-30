@@ -44,8 +44,8 @@ public interface ViewerUriOpener : ViewerPlatform {
      * Opens an address the user followed, in a link, a bookmark or an action.
      *
      * Calls come one at a time, in order. An address that still waits its turn when the platform is
-     * replaced or the viewer goes away never comes. What you throw is reported on
-     * [PdfViewer.observeReportedErrors] as "openUri failed", without your own message: log that here.
+     * replaced or the viewer goes away never comes, and [PdfViewer.observeReportedErrors] says so. What
+     * you throw is reported there as "openUri failed", without your own message: log that here.
      *
      * The document supplied the address: treat it as untrusted.
      *
@@ -64,7 +64,10 @@ public interface ViewerFileSaver : ViewerPlatform {
      *
      * Return [uniffi.epdf_viewer_host.SaveOutcome.CANCELLED] when the user cancels: nothing is
      * reported, and the document keeps its unsaved changes. Everything you throw fails the save with
-     * that error, a `CancellationException` included, and the changes stay unsaved too.
+     * that error's message, a `CancellationException` included, and the changes stay unsaved too. The
+     * code of a [PdfException] you throw arrives when it names one of the viewer's own failures, such as
+     * [PdfException.Code.PERMISSION_DENIED]. Anything else arrives as
+     * [PdfException.Code.OPERATION_FAILED].
      *
      * Write the file over the document only when `context.kind` is [SaveFileKindDocument]. A snapshot
      * and an attachment come here as well.
@@ -99,8 +102,8 @@ public interface ViewerAlertPresenter : ViewerPlatform {
      *
      * Calls come one at a time. Return once the user has closed the message, and the next one waits
      * for that. The document doesn't wait. A message that still waits when the platform is replaced
-     * or the viewer goes away never comes. What you throw is reported on
-     * [PdfViewer.observeReportedErrors] as "alert failed", without your own message: log that here.
+     * or the viewer goes away never comes, and [PdfViewer.observeReportedErrors] says so. What you
+     * throw is reported there as "alert failed", without your own message: log that here.
      *
      * @param message the document's words. Show them as plain text, and say that the document is
      *   speaking.
@@ -250,16 +253,14 @@ internal class ViewerPlatformAdapter(private val platform: ViewerPlatform) : uni
     }
 
     /**
-     * [error] as the answer to a save. The viewer takes the code `operation-cancelled` for the user's
-     * cancel, and the app says that by returning, so an error never carries it: a save whose scope was
-     * cancelled, or whose `withTimeout` ran out, failed.
+     * [error] as the answer to a save. The app says the user's cancel by returning, so an error never is
+     * one: a save whose scope was cancelled, or whose `withTimeout` ran out, failed. Rust reads a cancel
+     * out of `operation-cancelled`, out of the engine's `Aborted`, and out of the name `AbortError` when
+     * it doesn't know the code. So only a code from [SAVE_CODES] passes, and any other is
+     * `operation-failed`.
      */
     private fun saveFailure(error: Throwable): HostFailure =
-        if (error is CancellationException || PdfException.from(error).code == PdfException.Code.OPERATION_CANCELLED) {
-            failed(error)
-        } else {
-            HostFailure(error)
-        }
+        if (error !is CancellationException && PdfException.from(error).code in SAVE_CODES) HostFailure(error) else failed(error)
 
     /** [error] as the answer to a pick, where a `CancellationException` is the user's cancel, but not a `withTimeout` that ran out. */
     private fun pickFailure(error: Throwable): HostFailure =
@@ -280,5 +281,19 @@ internal class ViewerPlatformAdapter(private val platform: ViewerPlatform) : uni
         } catch (e: Throwable) {
             throw HostExceptionFailed(readable(e))
         }
+    }
+
+    private companion object {
+        /** The codes a failed save can carry: `code::ALL` in `crates/epdf-kernel/src/error.rs`, without the one for a cancel. */
+        val SAVE_CODES = setOf(
+            PdfException.Code.PERMISSION_DENIED,
+            PdfException.Code.UNSUPPORTED,
+            PdfException.Code.NOT_FOUND,
+            PdfException.Code.NOT_READY,
+            PdfException.Code.INVALID_INPUT,
+            PdfException.Code.CONFLICT,
+            PdfException.Code.INSTANCE_CLOSED,
+            PdfException.Code.OPERATION_FAILED,
+        )
     }
 }

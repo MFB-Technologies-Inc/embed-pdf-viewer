@@ -450,7 +450,7 @@ interfaces you need. The viewer finds out from them what your app does.
 
 | Interface | Used for |
 |---|---|
-| `ViewerFileSaver` | `saveDocument`, and the [`document:download` and `snapshot:save` commands](plugins.md#use-the-standard-commands) |
+| `ViewerFileSaver` | `saveDocument`, and the [`document:download` and `snapshot:save` commands](plugins.md#use-the-standard-commands) unless a commands platform saves files |
 | `ViewerFilePicker` | The picture for the [stamp tool](annotations.md) and other tools that need a file |
 | `ViewerUriOpener` | [Every address the user follows](links-and-actions.md#open-every-address-in-one-place) |
 | `ViewerAlertPresenter` | What a script in the document says. The words are the PDF's: show them as plain text |
@@ -513,6 +513,9 @@ Start this in the `ViewModel`'s scope before the first open. A document with a p
 already on screen when the platform is set.
 
 Write a file over the document only when `context.kind` is `SaveFileKindDocument`. A picture of part of a page comes to the same function.
+
+With a `StandardCommandsPlatform` that saves files set too, the two commands give their file to that one, and `saveDocument` still goes to your
+`ViewerFileSaver`. Pass `savesFiles = false` to `setCommandsPlatform` to send all of them to your saver.
 
 Return `SAVED` once the file is stored, and `CANCELLED` when the user cancels. Everything you
 throw fails the save with your error, a `CancellationException` and a `withTimeout` that ran out included. Saves of one document
@@ -1007,7 +1010,7 @@ return `session.form?.drafts?.value.orEmpty().isNotEmpty()`, and call `session.f
 count in `hasDrafts` too. After `draftContents`, call `changes.changed()`: more text in the same editor sends no event for
 up to 250 ms. Text the form refuses stays a draft, so the dialog asks again. An edit the document is taking in at the very moment of the tap counts as neither.
 
-After a rotation a running save starts over, and Save in the dialog writes again even when a save that was already running worked. The system can end your app
+After a rotation a running save starts over, so with `changes.saveDocument` your user is asked for the file a second time. Run the save in the `ViewModel`'s scope to avoid that. Save in the dialog also writes again even when a save that was already running worked. The system can end your app
 without asking anyone, so save on its way to the background too if a lost edit matters.
 
 ## Close a tab and release the viewer

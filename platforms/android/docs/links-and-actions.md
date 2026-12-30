@@ -592,7 +592,7 @@ val registration = viewer.actions(document).registerExecutor(
                 show(node.json())
                 completion.executed()
             } catch (e: Exception) {
-                completion.failed(e.message ?: e.toString()) // an exception that gets out stops the viewer
+                completion.failed(HostFailure(e).detail) // an exception that gets out stops the viewer
             }
         }
     },

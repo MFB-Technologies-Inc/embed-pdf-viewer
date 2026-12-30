@@ -651,6 +651,10 @@ public suspend fun PdfViewer.commands(): CommandsCapability = CommandsCapability
  * go to your [ViewerFileSaver]; they fail with `unsupported` when there is none
  * either. Ignored after the viewer shut down.
  *
+ * With both set, those two commands save through [platform], and
+ * [PdfViewer.saveDocument] through your [ViewerFileSaver]. Pass
+ * `savesFiles = false` to send them all to the [ViewerFileSaver].
+ *
  * @param savesFiles whether [platform]'s `saveFile` saves files. With `false`
  *   it's there for the clipboard alone, its `saveFile` is never called, and
  *   files go to your [ViewerFileSaver].

@@ -1055,7 +1055,8 @@ public suspend fun PdfViewer.signatures(document: DocumentInfo): SignatureCapabi
  *
  * [claims] states facts about this signer in every signature it makes, such as an email address.
  * They're the signer's own words, and nothing verifies them. Setting a signer without [claims] clears
- * the ones before.
+ * the ones before. Claims without a signer have nobody to state them: with a `null` [signer], [claims] is
+ * ignored and both are cleared.
  * @sample com.embedpdf.samples.useTheKeystore
  */
 @JvmOverloads

@@ -675,8 +675,9 @@ public class AnnotationCapability internal constructor(
 
     /**
      * Installs the file picker a placing tool (a stamp, an attachment) asks
-     * for its file. `null` removes it; without one, such a tool declines the
-     * click. A file picked after the user switched tools is dropped. The
+     * for its file. `null` removes it. Without one, such a tool asks the
+     * [ViewerFilePicker] of [PdfViewer.setPlatform], and with neither it
+     * declines the click. A file picked after the user switched tools is dropped. The
      * viewer keeps the picker until it is replaced or the document closes.
      */
     public suspend fun setFilePicker(picker: AnnotationFilePicker?) {

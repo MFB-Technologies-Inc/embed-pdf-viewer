@@ -777,6 +777,10 @@ public class FormCapability internal constructor(
      * actions plugin's events, never as an error here. Without the actions plugin, only the focus
      * is noted.
      *
+     * When the cursor goes from one widget to another, send the `BLUR` of the first before the `FOCUS`
+     * of the second. A `FOCUS` ends what the form remembers about who moved the cursor, so a `BLUR` after it
+     * counts as the user's. Starting the calls in that order is enough: you don't have to wait for the first.
+     *
      * @param field the field the widget belongs to.
      * @param widget the widget the event happened on.
      * @param event what happened.

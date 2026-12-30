@@ -569,6 +569,10 @@ public class PdfViewer(
      * one, but addresses and messages that still wait their turn are dropped, also when you set the
      * same object again. So don't call this from a composable's body. Ignored after [close].
      *
+     * With a [StandardCommandsPlatform] that saves files set too, [saveDocument] saves through your
+     * [ViewerFileSaver], and `document:download` and `snapshot:save` through the commands platform. Pass
+     * `savesFiles = false` to [setCommandsPlatform] to have them all come here.
+     *
      * @throws PdfException when the viewer can't take it. The platform before stays.
      * @sample com.embedpdf.samples.setAPlatform
      */
@@ -587,8 +591,9 @@ public class PdfViewer(
      *
      * After [uniffi.epdf_viewer_host.SaveOutcome.SAVED] the document has no unsaved changes, unless
      * one came in meanwhile. After [uniffi.epdf_viewer_host.SaveOutcome.CANCELLED] or an error it
-     * keeps them. [save] gives you the bytes instead and needs no platform, but the document stays
-     * unsaved.
+     * keeps them. [save] gives you the bytes instead and needs no platform. The document counts as saved
+     * as soon as those hold every change, whether you store them or not. Only while your app stores a
+     * file for this function does a [save] leave that as it is.
      *
      * Saves of one document take turns. Until your app has answered one, the next waits, the
      * `document:download` command too, and neither closing the document nor setting another platform
