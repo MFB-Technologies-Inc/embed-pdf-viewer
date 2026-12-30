@@ -185,7 +185,8 @@ async fn kernel_with(log: &js_sys::Array, signing: bool) -> (WasmKernel, Value, 
     .to_string();
     let release = js_sys::Function::new_no_args("");
     let kernel =
-        WasmKernel::new(&plugins, stub_engine(), call_js(log), release, None, None, None).unwrap();
+        WasmKernel::new(&plugins, stub_engine(), call_js(log), release, None, None, None, None)
+            .unwrap();
     JsFuture::from(kernel.start()).await.unwrap();
     let documents = parse(&kernel.documents());
     let outcome = parse(

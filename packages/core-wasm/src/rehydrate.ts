@@ -11,6 +11,7 @@
 import { PluginError } from '@embedpdf/core';
 import { pageTransform, type PageTransform, type Rotation } from '@embedpdf/core-geometry';
 import { Held, isAbortSignal, isPlain, readBlobs } from './engine-bridge';
+import { ended } from './app-functions';
 import { syncSetting } from './sync';
 
 type Obj = Record<string, unknown>;
@@ -78,6 +79,18 @@ const REHYDRATE: Partial<Record<string, (value: unknown) => unknown>> = {
 export function rehydrate(member: string, value: unknown): unknown {
   const fix = REHYDRATE[member];
   return fix && value !== undefined && value !== null ? fix(value) : value;
+}
+
+/** `preparePrint()`'s answer (`live_print` in `crates/plugin-conformance/src/scenario.rs`) as
+ *  upstream's `PreparedPrint`: its `quality` is read each time, as printing can change it. */
+export function preparedPrint(value: unknown): unknown {
+  const { quality, ...print } = value as Obj & { quality(): unknown };
+  return {
+    get quality() {
+      return quality();
+    },
+    ...print,
+  };
 }
 
 const isBlob = (value: unknown): value is Blob =>
@@ -386,6 +399,36 @@ function importOptions(options: unknown): unknown {
   };
 }
 
+/** `save()`'s options, read by name. Its own `saveFile` is called without a `this`, and what it
+ *  answers stays here. */
+function saveOptions(options: unknown): unknown {
+  if (!isObject(options)) return options;
+  const own = pick(options, ['mode', 'saveFile', 'signal']);
+  const saveFile = own.saveFile as ((...args: unknown[]) => unknown) | null | undefined;
+  if (typeof saveFile === 'function')
+    own.saveFile = (...args: unknown[]) => ended(saveFile(...args));
+  else delete own.saveFile;
+  return own;
+}
+
+const UI_HANDLERS = ['openUri', 'print', 'alert', 'goToPage'];
+
+/** An app's action handlers as the kernel reads them at each call: one function that answers the
+ *  ones `adapter` has now, as its members may be getters (`latestActionsUiHandlers` of
+ *  `@embedpdf/web`). `null` turns the viewer's own way off. */
+function uiAdapter(adapter: unknown): unknown {
+  if (!isObject(adapter)) return adapter;
+  return () => {
+    const handlers: Obj = {};
+    for (const name of UI_HANDLERS) {
+      const handler = adapter[name];
+      if (typeof handler !== 'function') continue;
+      handlers[name] = (...args: unknown[]) => void handler.apply(adapter, args);
+    }
+    return handlers;
+  };
+}
+
 const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
   matchStroke: ([stroke, ...rest]) => [keyStroke(stroke), ...rest],
   // `sign()` copies the signer's own members; `prepareSignature()` hands the
@@ -407,6 +450,8 @@ const PREPARE: Partial<Record<string, (args: unknown[]) => unknown[]>> = {
       : args.map((arg, index) =>
           index === 0 ? readable(arg) : index === 1 ? openOptions(arg) : arg,
         ),
+  save: ([id, options, ...rest]) => [id, saveOptions(options), ...rest],
+  setUiAdapter: ([adapter, ...rest]) => [uiAdapter(adapter), ...rest],
   openAll: ([docs, ...rest]) => [Array.isArray(docs) ? docs.map(initialDocument) : docs, ...rest],
 };
 

@@ -33,7 +33,8 @@
  *     follow one another, with engine reads between them: an object is kept while a request
  *     of its check is being answered, and the last `KEPT_CHECKS` checks' objects after that.
  *   - `{"$promise": n}` becomes a promise with an `abort(reason)`,
- *     `{"$host": n}` the engine bridge's live value, `$set` and `$map` the
+ *     `{"$host": n}` the engine bridge's live value, `{"$file": {name, type,
+ *     bytes}}` a `File`, `$set` and `$map` the
  *     collections, and the command context's `{"$kernel": ...}` markers
  *     closures over this wire.
  *   - A closed document's capabilities come back from `take_evicted` as
@@ -94,7 +95,7 @@ import {
   literalArgs,
   plainChangedKeys,
 } from './literal-keys';
-import { hasBlob, prepareArgs, readBinarySources, rehydrate } from './rehydrate';
+import { hasBlob, prepareArgs, preparedPrint, readBinarySources, rehydrate } from './rehydrate';
 
 /** What this package uses of `WasmKernel` (`wasm/epdf_web.d.ts`). */
 export interface RustKernel {
@@ -173,7 +174,8 @@ export type RustKernelClass = new (
   releaseJs: (id: string) => void,
   settingsJson?: string,
   nextFrame?: (run: (timeMs: number) => void) => unknown,
-  fetchUrl?: (url: string) => unknown,
+  fetchUrl?: (url: string, pin?: string) => unknown,
+  hostJson?: string,
 ) => RustKernel;
 
 type Fn = (...args: unknown[]) => unknown;
@@ -711,6 +713,22 @@ export class Wire {
     return out;
   }
 
+  /** The function that crossed as `name` (`js:<id>`), while the kernel holds it. */
+  functionOf(name: string): Fn | undefined {
+    return this.fns.get(Number(name.slice('js:'.length)));
+  }
+
+  /** Whether JavaScript is asking for a file, in the call that asks. */
+  private picking = false;
+
+  /** Whether the pick being made now is JavaScript's own (`pickFile` of a platform proxy), which
+   *  wants the file as it is: read once, by the pick itself. */
+  takePicking(): boolean {
+    const picking = this.picking;
+    this.picking = false;
+    return picking;
+  }
+
   /** `release_js`: no callback in the kernel holds function `id` any more. */
   readonly releaseJs = (id: string): void => {
     if (this.dead) return;
@@ -1051,6 +1069,19 @@ export class Wire {
           return onSettingsChanged(callback) as Unsubscribe;
         });
     }
+    if (tokenName === 'platform') {
+      const { saveFile, pickFile } = capability;
+      // Not read: the file crosses as itself, inside the user's click.
+      capability.saveFile = (file, options) => saveFile(this.crossingFile(file), options);
+      capability.pickFile = (options) => {
+        this.picking = true;
+        try {
+          return pickFile(options);
+        } finally {
+          this.picking = false;
+        }
+      };
+    }
     if (tokenName === 'form') {
       const { importValues } = capability;
       capability.importValues = (values, ...rest) => {
@@ -1069,6 +1100,34 @@ export class Wire {
       };
     }
     return capability;
+  }
+
+  /** A file JavaScript saves, held for whoever takes it (`fileOf`). */
+  private crossingFile(file: unknown): unknown {
+    if (file === null || typeof file !== 'object') return file;
+    const { name = '', type = '' } = file as Partial<File>;
+    return new Canonical({ $file: { name, type, bytes: { $host: this.bridge.hold(file) } } });
+  }
+
+  /** Files JavaScript picked for itself, by host id, until its promise answers them: also once the
+   *  kernel is gone, when the bridge holds nothing any more. */
+  private readonly picks = new Map<number, unknown>();
+
+  holdPick(file: unknown): number {
+    const id = this.bridge.hold(file);
+    this.picks.set(id, file);
+    return id;
+  }
+
+  /** The `File` a `{"$file"}` of the kernel's is: the one that was held for it, let go of here, or
+   *  one made of its bytes. */
+  private fileOf(file: { name: string; type: string; bytes: unknown }): unknown {
+    const held = (file.bytes as { $host?: unknown }).$host as number;
+    const bytes = this.picks.get(held) ?? this.decode(file.bytes);
+    this.picks.delete(held);
+    if (held !== undefined) this.bridge.release(held);
+    if (!(bytes instanceof Uint8Array)) return bytes;
+    return new File([bytes as BlobPart], file.name, { type: file.type });
   }
 
   private fnId(f: Fn): number {
@@ -1346,7 +1405,11 @@ export class Wire {
       // A locale loader returns only application data, including its translation keys.
       const promise = this.promise(
         outcome.promise,
-        member === 'loadLocale' ? (value) => value : undefined,
+        member === 'loadLocale'
+          ? (value) => value
+          : member === 'preparePrint'
+            ? (value) => preparedPrint(this.decode(value))
+            : undefined,
       );
       for (const signal of signals) {
         if (signal.aborted) {
@@ -1423,6 +1486,9 @@ export class Wire {
   private readonly hook: DecodeHook = (object, recur) => {
     if ('$host' in object || '$undefined' in object || '$bytes' in object || '$number' in object) {
       return undefined;
+    }
+    if (object.$file && typeof object.$file === 'object') {
+      return { value: this.fileOf(object.$file as Parameters<Wire['fileOf']>[0]) };
     }
     if (isRef(object)) {
       return {

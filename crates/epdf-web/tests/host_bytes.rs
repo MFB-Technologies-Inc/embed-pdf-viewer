@@ -107,6 +107,7 @@ fn one_resolver_serves_every_live_kernel_with_unique_ids() {
         None,
         None,
         None,
+        None,
     )
     .unwrap();
     let second_kernel = WasmKernel::new(
@@ -114,6 +115,7 @@ fn one_resolver_serves_every_live_kernel_with_unique_ids() {
         eval(STUB_ENGINE),
         no_op_call_js(),
         no_op_release_js(),
+        None,
         None,
         None,
         None,
