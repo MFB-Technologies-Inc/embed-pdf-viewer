@@ -390,7 +390,7 @@ const FORM_OK = (count = 1) => ({
   returns: { results: Array.from({ length: count }, (_, index) => ({ index, status: 'applied', fields: [], changedWidgets: [] })), changedWidgets: [], meta: null },
 });
 const ANNOT_OK = (numbers: number[]) => ({ returns: { results: numbers.map((annotObjectNumber) => ({ annotObjectNumber, status: 'applied' })) } });
-const RESOLVED = { url: 'https://home.test/submit', method: 'post', format: 'fdf', flagsRaw: 0, entries: [{ name: 'plain', value: 'visible' }], origin: 'user', event: { type: 'activate' } };
+const RESOLVED = { url: 'https://home.test/submit', method: 'post', format: 'fdf', entries: [{ name: 'plain', value: 'visible' }], origin: 'user', event: { type: 'activate' } };
 const resolverEcho = (entries: unknown[] = RESOLVED.entries, extra: Record<string, unknown> = {}) =>
   fnSpec('resolver', { resolves: { ...RESOLVED, entries, ...extra } });
 const plugins = (config?: HarnessConfig) => [

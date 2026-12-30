@@ -293,7 +293,7 @@ const askCases: ScenarioCase[] = [
     covers:
       "A submit goes to the submit handler and to the form's onSubmitted; a listener is enough on its own, and nobody took the submit once the last one left.",
     steps: [
-      cap('registerSubmitResolver', fnSpec('resolver', { resolves: SUBMITTED() })),
+      cap('registerSubmitResolver', fnSpec('resolver', { resolves: current.RESOLVED })),
       cap('registerSubmitAnnouncer', fnSpec('form.onSubmitted', { returns: true })),
       cap('execute', current.tree(current.submit(current.payload())), current.USER),
       cap('setSubmitHandler', fnSpec('submitHandler')),
@@ -305,18 +305,6 @@ const askCases: ScenarioCase[] = [
     ],
   }),
 ];
-
-function SUBMITTED() {
-  return {
-    url: 'https://home.test/submit',
-    method: 'post',
-    format: 'fdf',
-    flagsRaw: 0,
-    entries: [{ name: 'plain', value: 'visible' }],
-    origin: 'user',
-    event: { type: 'activate' },
-  };
-}
 
 // ── what a script's trigger counts for, and the document's opening ──────────────
 
