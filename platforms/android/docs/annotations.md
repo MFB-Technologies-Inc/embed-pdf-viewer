@@ -1046,9 +1046,8 @@ buttons beside the shape, place them with [`localRect`](compose-reader.md#select
 distance line waits for its next tap, that tap is the shape's, also on top of another annotation. Done can't finish
 the last two early, so only Cancel helps there: `hasCreationAwaitingClick()` is `true` for all four.
 
-`finishCreationDraft` returns `null` even when it saved the shape. Take the new annotation from
-`AnnotationEventCreated`. A polygon with fewer than three corners, or a polyline with fewer than two, is
-dropped.
+`finishCreationDraft` returns the new annotation's ref, or `null` when it made none. A polygon with fewer than
+three corners, or a polyline with fewer than two, is dropped.
 
 ### Let the user pick a file
 
@@ -1585,7 +1584,7 @@ val redaction = viewer.redaction(document)
 // Marking needs the search plugin. The marks stay pending, for review, until applied.
 val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
 println("${marks.size} marks")
-// Ask first: the apply calls don't check the user's permissions.
+// Ask first: without the permissions, `applyAll` below would be refused.
 if (!redaction.canApply()) return null
 // Throws now, before anything is redacted, if this save is refused, as it is for a signed document.
 viewer.save(document, SaveMode.REWRITE)
@@ -1598,8 +1597,8 @@ val redacted = viewer.save(document, SaveMode.REWRITE)
 
 > Important: `applyAll` commits every pending redaction in this document and can't be undone.
 > Export with `SaveMode.REWRITE`. An incremental save keeps the original revisions, including
-> the original text. A signed document refuses a rewrite but not the apply, and `applyAll` doesn't
-> check the user's permissions, so make both checks before you apply, as here. Even a rewrite can hold
+> the original text. A document with only ordinary signatures refuses a rewrite but usually not the
+> apply, which breaks them, so try the save before you apply, as here. Even a rewrite can hold
 > [the original of a redacted picture](redaction.md#pictures-that-stay-in-the-file),
 > [the hidden text of a scan](redaction.md#hidden-text-that-stays-in-a-scan) or
 > [the same words elsewhere](redaction.md#what-gets-removed), such as in a comment or a link.

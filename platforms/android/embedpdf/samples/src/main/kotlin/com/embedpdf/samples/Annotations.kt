@@ -287,7 +287,7 @@ suspend fun redactAName(viewer: PdfViewer, document: DocumentInfo): ByteArray? {
     // Marking needs the search plugin. The marks stay pending, for review, until applied.
     val marks = redaction.markMatches(SearchQuery(text = "ACCOUNT-1234"))
     println("${marks.size} marks")
-    // Ask first: the apply calls don't check the user's permissions.
+    // Ask first: without the permissions, `applyAll` below would be refused.
     if (!redaction.canApply()) return null
     // Throws now, before anything is redacted, if this save is refused, as it is for a signed document.
     viewer.save(document, SaveMode.REWRITE)

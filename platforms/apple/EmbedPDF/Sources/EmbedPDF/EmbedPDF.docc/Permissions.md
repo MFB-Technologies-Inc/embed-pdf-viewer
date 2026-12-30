@@ -5,8 +5,7 @@ know what the PDF itself and its signatures forbid.
 
 A viewer opens every document with one scope: a list of strings, set with
 ``ViewerConfigBuilder/scope(_:)`` and fixed when you create the viewer. The engine checks it on every
-call but one that changes the document: applying redactions (<doc:Redaction>). A few reads ask for nothing
-either: the title and other metadata, the outline, and the names of attached files. This one lets people read, search and copy, and nothing else:
+call that changes the document. A few reads ask for nothing: the title and other metadata, the outline, and the names of attached files. This one lets people read, search and copy, and nothing else:
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/OpenForReadingOnly")
 
@@ -62,7 +61,7 @@ check said yes, so handle its error too. These buttons follow their checks:
 | `doc.text.copy` | The text itself | ``SelectionCapability/canCopy()`` |
 | `doc.text.search` | Searching. Snippets need `doc.text.copy` too | ``SearchCapability/canSearch(snippets:)`` |
 | `doc.content.copy` | Part of a page as an image. A snapshot needs `doc.render` too | ``RenderCapability/canSnapshot()`` |
-| `doc.download` | Saving, and everything else that hands out bytes: attached files, extracted pages, annotation bundles, signed revisions, stamps made from annotations | ``PDFViewer/canDownload(_:)`` |
+| `doc.download` | Saving, and everything else that hands out bytes: attached files, extracted pages, annotation bundles (with `doc.annotate.read`), signed revisions, stamps made from annotations | ``PDFViewer/canDownload(_:)`` |
 | `doc.download.flattened` | Nothing yet: no call here makes a flattened copy | |
 | `doc.print`, `doc.print.high` | Printing at 150 or 300 DPI. The package doesn't print, so check these before your own print code runs | ``PDFViewer/allows(_:in:)`` |
 | `doc.pages.modify` | Changing page content. Applying redactions needs it | ``RedactionCapability/canApply()`` |
@@ -80,7 +79,7 @@ check said yes, so handle its error too. These buttons follow their checks:
 | `doc.metadata.modify` | Changing the title, author and custom metadata | ``MetadataCapability/canUpdate()`` |
 | `doc.attachments.modify` | Adding and removing attached files | ``AttachmentCapability/canAdd()``, ``AttachmentCapability/canRemove(_:)`` |
 | `doc.outline.modify` | Editing the outline | ``OutlineCapability/canEdit()`` |
-| `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. The apply doesn't check, so ask first | ``RedactionCapability/canApply()`` |
+| `doc.redact` | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. Without all three the apply throws | ``RedactionCapability/canApply()`` |
 | `doc.sign` | Signing | ``SignatureCapability/canSign(_:)`` |
 | `doc.sign.certify` | Certifying | ``SignatureCapability/canCertify()``, which also needs `allowCertify` in ``SignatureConfig`` and doesn't look at the signatures already there: <doc:Signatures> |
 
@@ -201,14 +200,12 @@ signature changes the answer.
 | The document has | Refused for everyone |
 |---|---|
 | An ordinary approval signature | Only a ``PDFViewer/save(_:mode:)`` with `.rewrite`, which would void the signature |
-| A certification, or a field lock with a permission level | Page edits, and changes to attachments, the outline, field designs and field scripts |
+| A certification, or a field lock with a permission level | Page edits, applying redactions, and changes to attachments, the outline, field designs and field scripts |
 | The same at level 2 (forms and signing) | Those, and creating, changing or importing annotations |
 | The same at level 1 (no changes) | Those, and filling, importing fields, metadata and signing |
 
 A refusal is ``PDFError/Code/permissionDenied``, and the checks above already answer `false`, except ``SignatureCapability/canCertify()``, and
-``PDFViewer/canDownload(_:)`` for a save with `.rewrite`. Applying
-redactions is the exception again: it goes through, so ask ``RedactionCapability/canApply()``. A
-field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
+``PDFViewer/canDownload(_:)`` for a save with `.rewrite`. A field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
 signature allows other edits, but that doesn't mean they leave it valid: <doc:Signatures> covers how
 changes after a signing are judged.
 

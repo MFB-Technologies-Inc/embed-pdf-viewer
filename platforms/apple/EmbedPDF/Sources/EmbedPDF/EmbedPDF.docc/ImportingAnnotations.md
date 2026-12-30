@@ -35,10 +35,7 @@ let firstPage = try await annotations.export(pages: [page])
 Each picture or file is in the bundle once, so a logo in a hundred stamps costs its size once.
 
 Form fields aren't in the bundle. <doc:FormData> covers moving their values. Exporting needs
-`doc.download`, and an unknown ref or page throws ``PDFError/Code/notFound``.
-
-> Important: `export` doesn't check `doc.annotate.read`. A user who may not see the annotations can still export
-> them, so ask ``AnnotationCapability/canRead()`` before you offer it.
+`doc.annotate.read` and `doc.download`, or it throws ``PDFError/Code/permissionDenied``. An unknown ref or page throws ``PDFError/Code/notFound``.
 
 ## Match the pages
 
@@ -73,18 +70,20 @@ engine can't read throws ``PDFError/Code/operationFailed``.
 
 By default an import restores who wrote each annotation, and when. That needs `doc.annotate.modify`
 and `doc.annotate.import`, because it writes comments in other people's names. It keeps the `author`, both dates,
-`userId`, `createdBy`, `modifiedBy` and `groupId` as the bundle has them, and nothing checks that they're true. Use it in
+`userId`, `createdBy`, `modifiedBy` and `groupId` as the bundle has them, and nothing checks that they're true.
+`importedBy` in `fieldsJSON` records who ran the import, from the viewer's identity. Use it in
 code you trust, such as a sync from your own database, and never for what a user pastes.
 
-Pass `{"attribution": "stamp"}` to leave the old names out and date the annotations now. That's right for
+Pass `{"attribution": "stamp"}` to leave the old names out, make the viewer's user the
+author and date the annotations now. That's right for
 pasting or for reusing a set of marks, and needs only the right to create annotations. An annotation that
 belongs to a group still takes the right to use that group.
 
 An attached file keeps its own dates either way.
 
-> Important: Stamped annotations have no author, even with an ``ViewerConfigBuilder/identity(_:)`` on
-> the viewer. Under a rule such as `annotations:update:self` the person who pasted them can't change
-> them. To make someone the author, create each annotation from a draft instead.
+With an ``ViewerConfigBuilder/identity(_:)`` on the viewer, stamped annotations get its user as owner, and as author when it has
+a `displayName`, as if they had drawn them, so a rule such as `annotations:update:self` covers them. That writes the user's name and ID into the file.
+Without an identity they have no author.
 
 ## Read the result
 
@@ -120,8 +119,8 @@ box that another app drew can look a little different afterwards. Notes and atta
 same `rect`. Any other `rect` is worked out again from the box, points or quads, so it can differ slightly, and so is a
 measurement's label, from its scale.
 
-With nothing left out, exporting the imported annotations gives the same data and files. Only the refs differ, and with
-`"stamp"` the author, dates and names.
+With nothing left out, exporting the imported annotations gives the same data and files. Only the refs and `importedBy` differ,
+and with `"stamp"` the author, the user ids, the group, the dates and the names.
 
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With

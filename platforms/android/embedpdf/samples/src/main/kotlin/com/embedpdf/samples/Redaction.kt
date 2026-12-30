@@ -135,7 +135,7 @@ suspend fun applyAndExport(
 ): ByteArray? {
     // region apply
     val redaction = viewer.redaction(document)
-    // Ask first: the apply calls don't check the user's permissions.
+    // Ask first, before the user confirms something that would be refused.
     if (!redaction.canApply()) return null
     // apply() skips a mark that's no longer pending, so stop if one went away since the review.
     if (!redaction.pending().map { it.annotationRef }.containsAll(confirmed)) return null

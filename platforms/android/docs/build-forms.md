@@ -628,10 +628,6 @@ Acrobat's own format: Acrobat shows its date picker on the field, and a date fie
 `FormFieldFormatDate` here. The page shows
 the date in the field's pattern, and the field's value stays [as the user typed it](forms-and-signatures.md#fill-in-dates).
 
-> Important: In the PDF, a format is two scripts. With [PDF JavaScript](plugins.md#enable-pdf-javascript) on, a
-> text field with a `format` can't be filled in with this version: `setValue` throws `operation-failed`.
-> Leave JavaScript off for a form with such fields. The viewer then checks the dates itself.
-
 <!-- sample: BuildForms.kt#date-field -->
 ```kotlin
 return viewer.form(document).create(
@@ -723,10 +719,7 @@ viewer.form(document).update(price, JSONObject().put("actions", JSONObject().put
 ```
 
 Scripts run only in a viewer with
-[PDF JavaScript](plugins.md#enable-pdf-javascript), where a change that needs more than one script
-fails in this version. That includes a form with two or more calculated fields, and any text field with
-a date or time format or a `keystroke` script.
-
+[PDF JavaScript](plugins.md#enable-pdf-javascript).
 Without JavaScript nothing is calculated again, and a total keeps its old value. Work it out in your app then, and
 write it in the same `setValues` call as the fields it depends on. For a signer who may not fill in the total,
 that entry lands in `failed`: write it on your server instead, or give them the field.

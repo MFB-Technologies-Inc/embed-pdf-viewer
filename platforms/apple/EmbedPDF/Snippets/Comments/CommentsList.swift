@@ -53,7 +53,8 @@ struct ReviewScreen: View {
     var loaded: [ReviewComment] = []
     for thread in threads {
       // Every annotation starts a thread, so leave out the ones nobody wrote on.
-      guard thread.root.contents?.isEmpty == false || !thread.replies.isEmpty,
+      guard ([thread.root] + thread.groupedParts).contains(where: { $0.contents?.isEmpty == false })
+          || !thread.replies.isEmpty,
         let info = try? await annotations.get(thread.root.annotationRef),
         let permissions = try? await annotations.threads.permissions(thread.root.annotationRef)
       else { continue }
@@ -116,6 +117,12 @@ struct CommentRow: View {
     VStack(alignment: .leading) {
       Text(comment.thread.root.author ?? "Unknown").font(.headline)
       Text(comment.thread.root.contents ?? "")
+      // What is written on the other annotations of a group. These aren't replies.
+      ForEach(comment.thread.groupedParts, id: \.annotationRef) { part in
+        if let contents = part.contents, !contents.isEmpty {
+          Text("\(part.author ?? "Unknown"): \(contents)")
+        }
+      }
       ForEach(comment.thread.replies, id: \.annotationRef) { reply in
         Text("\(reply.author ?? "Unknown"): \(reply.contents ?? "")").font(.callout)
       }

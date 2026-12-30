@@ -30,12 +30,17 @@ _ = try await samsAnnotations.create(
 let sent = try await first.save(draft)
 try await first.destroy()
 
+/// Whether someone wrote on the annotation, or on one that's grouped with it.
+func hasText(_ thread: AnnotationCommentThread) -> Bool {
+  ([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false }
+}
+
 // Alex opens the saved file, answers every open comment and accepts it.
 let (second, received, annotations) = try await openForReview(
   sent, as: SyncIdentity(userId: "user-2", displayName: "Alex"))
 for thread in try await annotations.threads.threads() {
   // Every annotation starts a thread. Only the ones with text are comments.
-  guard let comment = thread.root.contents, !comment.isEmpty else { continue }
+  guard hasText(thread) else { continue }
   guard thread.status == nil || thread.status == "none" else { continue }
   let root = thread.root.annotationRef
   _ = try await annotations.threads.reply(to: root, "Yes, agreed.")
@@ -43,7 +48,7 @@ for thread in try await annotations.threads.threads() {
 }
 
 // The review is finished when no comment waits for an answer.
-let comments = try await annotations.threads.threads().filter { $0.root.contents?.isEmpty == false }
+let comments = try await annotations.threads.threads().filter(hasText)
 let open = comments.filter { $0.status == nil || $0.status == "none" }
 print("\(comments.count) comments, \(open.count) open")
 let reviewed = try await second.save(received)

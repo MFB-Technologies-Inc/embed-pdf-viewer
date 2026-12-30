@@ -46,13 +46,13 @@ struct FormReader: View {
         if let info = session.pageInfo(for: page) {
           FormLayer(
             drawnRevision: session.reader.presentedRevision(for: page.page), info: info, model: form,
-            passesTouches: session.reader.forwardsDrags, visiblePage: page)
+            passesTouches: false, visiblePage: page)
         }
       },
       overlayTakesTap: { page, point in
         guard let info = session.pageInfo(for: page) else { return false }
         return FormLayer.takesTap(
-          at: point, on: page, info: info, model: form, passesTouches: session.reader.forwardsDrags)
+          at: point, on: page, info: info, model: form, passesTouches: false)
       }
     )
     .task { await form.start() }

@@ -263,11 +263,11 @@ whatever you didn't mark is still there to read.
 | ``RedactionCapability/canUpdateLabel(_:)`` | `annotations:update`, for that mark |
 | ``RedactionCapability/canApply()`` | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`, all three |
 
-> Warning: Ask ``RedactionCapability/canApply()`` before every apply, as the sample does. The apply calls
-> don't check these permissions themselves: they remove the content for a person whose scope has none of
-> them, and from a certified document.
+Without them, or on a document whose certification or field lock forbids it, the apply calls throw ``PDFError/Code/permissionDenied`` and change nothing. Ask
+``RedactionCapability/canApply()`` before you let the user confirm. An ordinary signature doesn't stop an apply, which
+breaks it.
 
-With that check, one person can mark and another approve. See <doc:Permissions>.
+So one person can mark and another approve. See <doc:Permissions>.
 ``RedactionCapability/canApply()`` can be `true` for a signed document, so it isn't a check for a
 `.rewrite` save. Making the copy also takes `doc.download` and `doc.metadata.modify`.
 

@@ -58,9 +58,8 @@ Marks over the page have settings of their own, which the theme doesn't touch:
 | Text while you type in a field | `FormFieldSettingsPatch.color` | `#1f2a44` |
 | Placeholder of an empty field | `FormFieldSettingsPatch.placeholder` | `rgb(31 42 68 / 0.55)` |
 
-> Important: Below API 29 a search hit covers the word it found with the default settings, because
-> Compose can't multiply there and paints the plain color. Only `NORMAL`, `SCREEN`, `OVERLAY`, `DARKEN` and
-> `LIGHTEN` work on those versions. Set `DARKEN`, as the sample does: dark text stays readable under it.
+Below API 29 a search hit is drawn with `NORMAL`, `MULTIPLY`, `SCREEN`, `OVERLAY`, `DARKEN` or `LIGHTEN`, and
+any other mode multiplies.
 
 Set them when a document is ready, and again whenever they should change. They apply to
 every open document, and at once, except the three tints: a form that's on screen keeps its old ones until
@@ -78,8 +77,7 @@ LaunchedEffect(session, darkPages) {
             val highlight = SearchHighlightPatch(
                 color = if (darkPages) "#1a73e8" else "#ffd500",
                 activeColor = if (darkPages) "#d93025" else "#ff9632",
-                // Darken works on every Android version, but can't show a hit on a black page.
-                blendMode = if (darkPages) SearchBlendMode.SCREEN else SearchBlendMode.DARKEN,
+                blendMode = if (darkPages) SearchBlendMode.SCREEN else SearchBlendMode.MULTIPLY,
             )
             session.viewer.search(session.document).updateSettings(SearchSettingsPatch(highlight = highlight))
         }

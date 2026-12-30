@@ -94,8 +94,9 @@ suspend fun loadComments(viewer: PdfViewer, document: DocumentInfo): List<Annota
     }.map { it.annotationRef }.toSet()
     // Every shape and highlight is a thread, with or without a comment. Show the ones that say something.
     val threads = annotations.threads.threads().filter { thread ->
-        val root = thread.root
-        val comments = !root.contents.isNullOrBlank() && root.annotationRef !in notComments
+        // What's written on another part of a group counts too.
+        val comments = (listOf(thread.root) + thread.groupedParts)
+            .any { !it.contents.isNullOrBlank() && it.annotationRef !in notComments }
         comments || thread.replies.isNotEmpty() || thread.status != null
     }
     // endregion

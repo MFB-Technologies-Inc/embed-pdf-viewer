@@ -59,7 +59,7 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
   let redaction = try await viewer.redaction(for: document)
   let annotations = try await viewer.annotations(for: document)
   let pageEdit = try await viewer.pageEdit(for: document)
-  // `apply` doesn't check the permissions itself.
+  // Ask first, before the user confirms something that would be refused.
   guard try await redaction.canApply(), try await pageEdit.canExtract(),
     try await viewer.metadata(for: document).canUpdate()
   else { throw RedactionProblem.notAllowed }

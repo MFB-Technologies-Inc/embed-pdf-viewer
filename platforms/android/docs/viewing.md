@@ -233,7 +233,7 @@ stage.updateSettings(
 | `gap` | Space between pages. `StageGapWorld` grows with the zoom, `StageGapPx` stays the same size | `StageGapWorld(16.0)` |
 | `bounded` | `false` lets people pan past the pages in every direction. They can lose the pages, so offer `resetView()` | `true` |
 | `pageFrame` | Space around each page for things you draw, one inset per side | 0 |
-| `viewRotation` | The whole view, turned, [except the pictures of the pages](#turn-the-view) | 0 |
+| `viewRotation` | [The whole view, turned](#turn-the-view) | 0 |
 | `scrollBehavior` | `SMOOTH` animates going to a page or a spot, and a zoom box. `INSTANT` jumps. A double tap always animates. Other zoom calls always jump, and so do `scrollTo` and `scrollBy` unless you pass a `behavior`. | `SMOOTH` |
 
 Each document has its own copy of these settings, unlike the settings of other plugins. The ones you
@@ -375,19 +375,6 @@ follows a rule over the reader, not beside it. Beside it, the panel narrows the 
 To turn a page in the file, use the [page editor](document-structure.md#read-and-edit-pages), which
 needs `doc.pages.assemble`. `setViewRotation(90.0)` sets an exact turn where `rotateViewBy` adds to it, `viewRotation()` reads it,
 and the `viewRotation` setting in the config starts every document turned.
-
-> Important: `PdfReader` and `StageReader` don't turn a page's picture. They turn its frame, and what's drawn
-> over it, such as highlights and form fields, so those no longer line up. That goes for `rotateViewBy`, for a
-> page you turn in the file, and for a page the file already stores turned, as many scans are. So don't offer
-> to turn the view with these readers. To show turned pages right, draw them yourself with
-> [`renderPage` and its `rotation`](#render-a-page-yourself).
-
-### Keep pages inside the reader
-
-> Important: `PdfReader` and `StageReader` squeeze a page that's wider or taller than the reader into it. Zooming in
-> doesn't enlarge it, and taps, tools and what you draw over the page still use its real size, so they land beside
-> what the user sees. It happens at the default zoom too when the reader is shorter than the page, as in landscape.
-> `stage.fitPage()` fits the whole page and puts this right until the user zooms in.
 
 ### Show pages at their real size
 
@@ -617,7 +604,7 @@ Nothing hides your controls while someone reads. To do that, hide them on a `Sta
 
 The `pageOverlay` of `PdfReader`, and the content of `StageReader`, are drawn on top of each page.
 `visiblePage.localRect(rect, info)` turns page coordinates into dp inside it, so what you draw follows
-every scroll, and the zoom while [the page fits in the reader](#keep-pages-inside-the-reader).
+every scroll and zoom.
 [Draw over a page and take its touches](compose-reader.md#draw-over-a-page-and-take-its-touches) has
 the basics.
 
@@ -1156,5 +1143,5 @@ Tiles load from the middle of the visible part outward, and a screen of them tak
 tiles are scheduled, to standard error, which logcat doesn't show by default.
 
 They don't affect `renderPage`, nor `PdfReader` and `StageReader`. Those draw each page as one image of
-at most 16.8 million pixels (64 MB), and [no larger than the reader](#keep-pages-inside-the-reader). Use
-`TiledPageImage` where people need to zoom in, such as for plans and maps.
+at most 16.8 million pixels (64 MB), so a page gets blurry at a deep zoom: an A4 page from about 145% on a screen with 3 pixels a dp. Use
+`TiledPageImage` where people need to zoom in further, such as for plans and maps.
