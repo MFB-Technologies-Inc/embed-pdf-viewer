@@ -21,3 +21,24 @@ change are not ported:
   `crates/epdf-engine/src/features/sync/tests/record_store.rs` and
   `crates/epdf-engine/tests/sync_rollback.rs`. Neither checks the events, or an apply tried again
   while bytes wait.
+
+### CU-E2-D1: what the signatures forbid is checked beside the grants
+
+`ChangeAuthority` in `crates/epdf-engine/src/features/changes/applier.rs` has a `protection` of its own,
+as upstream's has. It was part of `grants` before, so a request with `grants: null` and a protection
+wasn't held to the protection. Upstream holds it. We found no caller in upstream that sends the two
+together, so this matters only to a host that builds its own requests.
+
+`require` now answers `ProtectedDocument` when a signature took the capability away, and `Forbidden`
+when the grants never gave it. The kinds whose answer changed are the metadata, attachment, outline and
+page changes, `pages.setScale`, `annotations.reorder`, an `annotations.import` that restores
+authorship, the form design changes, `forms.import`, `forms.importValues` and `forms.reset`. The cost:
+an app that looks for `Forbidden` on a signed document has to look for `ProtectedDocument` as well.
+
+### CU-E2-D2: the refusal per change kind has tests, not vectors
+
+One vector sees the new answer, `a-certification-that-allows-signing-takes-a-seal` in
+`tooling/engine-conformance/vectors/signature/signing-field.json`, for `forms.createField`. The other
+kinds are in `crates/epdf-engine/tests/change_protection.rs`, whose code and message we took from
+upstream's `packages/engine/core/src/auth/scope/authority.ts`. The cost: if upstream changes the rule
+for one kind, no replay notices.
