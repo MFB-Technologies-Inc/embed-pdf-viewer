@@ -278,12 +278,13 @@ public static class OpeningAndSaving
         Func<string, Task<string?>> askWhere, Func<Uri, Task<bool>> confirm, Func<string, Task> showMessage)
         : IViewerFileSaver, IViewerUriOpener, IViewerAlerter
     {
-        public async Task SaveFileAsync(ViewerFile file, SaveFileContext context)
+        public async Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
         {
             // Pictures and other files come here too, so ask for a new place each time.
             // The name can come from the document: propose it, and never use it as a path.
-            if (await askWhere(Path.GetFileName(file.Name)) is not { } path) throw new OperationCanceledException();
+            if (await askWhere(Path.GetFileName(file.Name)) is not { } path) return SaveOutcome.Cancelled;
             await WriteWholeAsync(path, file.Bytes.ToArray());
+            return SaveOutcome.Saved;
         }
 
         public Task OpenUriAsync(string address, string? documentId) => WebLinks.OpenAsync(address, confirm);
@@ -297,21 +298,13 @@ public static class OpeningAndSaving
     /// <summary>Stores the document on your server, and gives up after <paramref name="limit"/>.</summary>
     public sealed class UploadPlatform(Func<ViewerFile, CancellationToken, Task> upload, TimeSpan limit) : IViewerFileSaver
     {
-        public async Task SaveFileAsync(ViewerFile file, SaveFileContext context)
+        public async Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
         {
             if (context.Kind is not SaveFileKind.Document) throw new NotSupportedException("Only the document goes to the server.");
-            var stop = new CancellationTokenSource();
-            try
-            {
-                // Throws a TimeoutException, so the save fails. A CancellationTokenSource with a delay would throw
-                // an OperationCanceledException, which says that the user canceled.
-                await upload(file, stop.Token).WaitAsync(limit);
-            }
-            catch (TimeoutException)
-            {
-                stop.Cancel();
-                throw;
-            }
+            using var stop = new CancellationTokenSource(limit);
+            // Past the limit this throws, so the save fails and the changes stay unsaved.
+            await upload(file, stop.Token);
+            return SaveOutcome.Saved;
         }
     }
     #endregion

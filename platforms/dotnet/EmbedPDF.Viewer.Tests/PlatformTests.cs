@@ -4,17 +4,17 @@ using Xunit;
 namespace EmbedPDF.Viewer.Tests;
 
 /// <summary>An app that saves files: what it was given, and what it does with it.</summary>
-sealed class RecordingSaver(Func<ViewerFile, SaveFileContext, Task>? save = null) : IViewerFileSaver
+sealed class RecordingSaver(Func<ViewerFile, SaveFileContext, Task<SaveOutcome>>? save = null) : IViewerFileSaver
 {
     readonly Lock gate = new();
     readonly List<(ViewerFile File, SaveFileContext Context)> files = [];
 
     public IReadOnlyList<(ViewerFile File, SaveFileContext Context)> Files { get { lock (gate) return [.. files]; } }
 
-    public Task SaveFileAsync(ViewerFile file, SaveFileContext context)
+    public Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
     {
         lock (gate) files.Add((file, context));
-        return save is null ? Task.CompletedTask : save(file, context);
+        return save is null ? Task.FromResult(SaveOutcome.Saved) : save(file, context);
     }
 }
 
@@ -98,7 +98,7 @@ public sealed class PlatformTests
     [Fact]
     public async Task ADocumentIsSavedOnceTheAppStoredIt()
     {
-        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stored = new TaskCompletionSource<SaveOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         var app = new RecordingSaver((_, _) => stored.Task);
         var (viewer, document) = await Opened(app);
         await using var _v = viewer;
@@ -109,61 +109,81 @@ public sealed class PlatformTests
         Assert.Equal("%PDF"u8, file.Bytes.Span[..4]);
         Assert.Equal(("document.pdf", "application/pdf"), (file.Name, file.ContentType));
         Assert.Equal(new SaveFileContext(document.Id, new SaveFileKind.Document()), context);
-        stored.SetResult();
+        stored.SetResult(SaveOutcome.Saved);
         Assert.Equal(SaveOutcome.Saved, await saving);
     }
 
     [Fact]
     public async Task ASaveTheUserCancelledIsCancelledAndTheNextOneRuns()
     {
-        var first = true;
-        var app = new RecordingSaver((_, _) =>
-        {
-            if (!first) return Task.CompletedTask;
-            first = false;
-            throw new OperationCanceledException();
-        });
-        var (viewer, document) = await Opened(app);
+        var answers = new Queue<SaveOutcome>([SaveOutcome.Cancelled, SaveOutcome.Saved]);
+        var (viewer, document) = await Opened(new RecordingSaver((_, _) => Task.FromResult(answers.Dequeue())));
         await using var _v = viewer;
         Assert.Equal(SaveOutcome.Cancelled, await viewer.SaveDocumentAsync(document));
         Assert.Equal(SaveOutcome.Saved, await viewer.SaveDocumentAsync(document));
     }
 
-    public static TheoryData<string, Exception?, string?> Failures => new()
+    static async Task<SaveOutcome> PastItsOwnTimeLimit()
     {
-        { "thrown", new IOException("no disk"), null },
-        { "a code of its own", new PdfException("Denied", PdfErrorCode.PermissionDenied, "read only"), "permission-denied" },
-        // HttpClient reports its own timeout as a cancellation. Nobody cancelled, so the save failed.
-        { "a timeout", new TaskCanceledException("too slow", new TimeoutException()), null },
-        // What Task.WaitAsync throws, the guide's way to limit an upload.
-        { "a time limit of the app's", new TimeoutException(), null },
-        { "no task", null, null },
+        using var limit = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        await Task.Delay(Timeout.Infinite, limit.Token);
+        return SaveOutcome.Saved;
+    }
+
+    /// <summary>How an app's save can fail, the code the caller gets, and a part of its message.</summary>
+    public static TheoryData<string, Func<Task<SaveOutcome>>, string, string> Failures => new()
+    {
+        { "thrown", () => throw new IOException("no disk"), "operation-failed", "no disk" },
+        { "a failed task", () => Task.FromException<SaveOutcome>(new IOException("no disk")), "operation-failed", "no disk" },
+        { "a code of its own", () => throw new PdfException("Denied", PdfErrorCode.PermissionDenied, "read only"), "permission-denied", "read only" },
+        // Only a returned Cancelled is the user's cancel.
+        { "a cancellation thrown", () => throw new OperationCanceledException("stopped"), "operation-failed", "stopped" },
+        { "the app's own time limit", PastItsOwnTimeLimit, "operation-failed", "cancel" },
+        { "a cancelled task", () => Task.FromCanceled<SaveOutcome>(new CancellationToken(true)), "operation-failed", "cancel" },
+        { "HttpClient's timeout", () => throw new TaskCanceledException("too slow", new TimeoutException()), "operation-failed", "too slow" },
+        // What a call into the viewer throws when it was cancelled, passed on by the app. Rust reads its code as a cancel.
+        { "the viewer's cancellation", () => throw new PdfException("AbortError", PdfErrorCode.OperationCancelled, "aborted"), "operation-failed", "aborted" },
+        { "the name alone", () => throw new PdfException("AbortError", PdfErrorCode.OperationFailed, "aborted"), "operation-failed", "aborted" },
+        { "no task", () => null!, "operation-failed", "no task" },
+        { "no outcome", () => Task.FromResult((SaveOutcome)7), "operation-failed", "7" },
     };
 
     [Theory]
     [MemberData(nameof(Failures))]
-    public async Task ASaveThatFailsThrowsAndTheNextOneRuns(string what, Exception? error, string? code)
+    public async Task ASaveThatFailsThrowsAndTheNextOneRuns(string what, Func<Task<SaveOutcome>> save, string code, string detail)
     {
         var first = true;
         var app = new RecordingSaver((_, _) =>
         {
-            if (!first) return Task.CompletedTask;
+            if (!first) return Task.FromResult(SaveOutcome.Saved);
             first = false;
-            return error is null ? null! : Task.FromException(error);
+            return save();
         });
         var (viewer, document) = await Opened(app);
         await using var _v = viewer;
         var thrown = await Assert.ThrowsAsync<PdfException>(() => viewer.SaveDocumentAsync(document));
-        Assert.Equal(code ?? "operation-failed", thrown.Code.Value);
-        if (error is IOException) Assert.Contains("no disk", thrown.Detail);
+        Assert.Equal(code, thrown.Code.Value);
+        Assert.Contains(detail, thrown.Detail);
         Assert.True(await viewer.SaveDocumentAsync(document) == SaveOutcome.Saved, what);
+    }
+
+    /// <summary>The command saves through the same platform, so a cancellation the app throws fails it as well.</summary>
+    [Fact]
+    public async Task ADownloadWhoseSaveThrowsACancellationFails()
+    {
+        var (viewer, document) = await Opened(new RecordingSaver((_, _) => throw new OperationCanceledException("stopped")), WithCommands);
+        await using var _v = viewer;
+        using var commands = await viewer.GetCommandsAsync();
+        var failed = await Assert.ThrowsAsync<PdfException>(() => commands.ExecuteAsync("document:download", document));
+        Assert.Equal(PdfErrorCode.OperationFailed, failed.Code);
+        Assert.Contains("stopped", failed.Detail);
     }
 
     /// <summary>The token stops a save until the app has the file, and does nothing after that.</summary>
     [Fact]
     public async Task TheTokenStopsASaveUntilTheAppHasTheFile()
     {
-        var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stored = new TaskCompletionSource<SaveOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         var app = new RecordingSaver((_, _) => stored.Task);
         var (viewer, document) = await Opened(app);
         await using var _v = viewer;
@@ -178,7 +198,7 @@ public sealed class PlatformTests
         handed.Cancel();
         await viewer.GetPagesAsync(document);
         Assert.False(first.IsCompleted);
-        stored.SetResult();
+        stored.SetResult(SaveOutcome.Saved);
         Assert.Equal(SaveOutcome.Saved, await first);
         Assert.Single(app.Files);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => viewer.SaveDocumentAsync(document, SaveMode.Rewrite, new CancellationToken(true)));
@@ -198,7 +218,7 @@ public sealed class PlatformTests
     [Fact]
     public async Task DisposingTheViewerEndsASaveTheAppNeverAnswers()
     {
-        var app = new RecordingSaver((_, _) => new TaskCompletionSource().Task);
+        var app = new RecordingSaver((_, _) => new TaskCompletionSource<SaveOutcome>().Task);
         var (viewer, document) = await Opened(app);
         var saving = viewer.SaveDocumentAsync(document);
         await Until("the file", () => app.Files.Count == 1);
@@ -211,7 +231,7 @@ public sealed class PlatformTests
     public async Task DisposingTheViewerDoesNotWaitForASaveTheAppHas()
     {
         var log = new RecordingLogger();
-        var app = new RecordingSaver((_, _) => new TaskCompletionSource().Task);
+        var app = new RecordingSaver((_, _) => new TaskCompletionSource<SaveOutcome>().Task);
         var (viewer, document) = await Opened(app, new PdfViewerOptions { Logger = log });
         var saving = viewer.SaveDocumentAsync(document);
         await Until("the file", () => app.Files.Count == 1);
@@ -272,6 +292,7 @@ public sealed class PlatformTests
             var pages = (await viewer!.GetPagesAsync(document!)).Count;
             await viewer.DisposeAsync();
             disposed.SetResult(pages);
+            return SaveOutcome.Saved;
         });
         (viewer, document) = await Opened(app);
         var saving = viewer.SaveDocumentAsync(document);

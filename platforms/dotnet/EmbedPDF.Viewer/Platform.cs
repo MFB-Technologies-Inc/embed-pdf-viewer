@@ -47,21 +47,13 @@ public interface IViewerUriOpener : IViewerPlatform
 public interface IViewerFileSaver : IViewerPlatform
 {
     /// <summary>
-    /// Stores <paramref name="file"/>. The file counts as saved when the task
-    /// ends. Throw <see cref="OperationCanceledException"/> when the user
-    /// cancelled; any other exception fails the save. After either, the
-    /// document keeps its unsaved changes.
+    /// Stores <paramref name="file"/>, and says how that ended:
+    /// <see cref="SaveOutcome.Saved"/> once it is stored, and
+    /// <see cref="SaveOutcome.Cancelled"/> when the user cancelled. Every
+    /// exception fails the save, an <see cref="OperationCanceledException"/>
+    /// too. After a cancel or a failure, the document keeps its unsaved changes.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// A time limit of your own is a failure, so it must not end the task with
-    /// an <see cref="OperationCanceledException"/>, as a
-    /// <see cref="CancellationTokenSource"/> with a delay does: that reads as the
-    /// user's cancel, and nobody hears that the file wasn't stored. Throw a
-    /// <see cref="TimeoutException"/>, which
-    /// <see cref="Task.WaitAsync(TimeSpan)"/> does for you. The timeout of
-    /// <see cref="HttpClient"/> itself counts as a failure already.
-    /// </para>
     /// <para>
     /// Store it as the document only when <see cref="SaveFileContext.Kind"/> is
     /// <see cref="SaveFileKind.Document"/>. The other kinds are files of their
@@ -77,7 +69,8 @@ public interface IViewerFileSaver : IViewerPlatform
     /// </remarks>
     /// <param name="file">The file. It is yours to keep.</param>
     /// <param name="context">What it is.</param>
-    Task SaveFileAsync(ViewerFile file, SaveFileContext context);
+    /// <returns>Whether the file is stored, or the user cancelled.</returns>
+    Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context);
 }
 
 /// <summary>Asks the user for a file.</summary>
@@ -192,7 +185,11 @@ public abstract record PickFileKind
 /// <param name="Point">The point on the page.</param>
 public sealed record PickFileTool(ToolId Id, PageRef Page, PdfPoint Point);
 
-/// <summary>How <see cref="PdfViewer.SaveDocumentAsync"/> ended.</summary>
+/// <summary>
+/// How a save ended: what <see cref="IViewerFileSaver.SaveFileAsync"/> answers,
+/// and <see cref="PdfViewer.SaveDocumentAsync"/> returns. A save that failed
+/// throws instead.
+/// </summary>
 public enum SaveOutcome
 {
     /// <summary>The app stored the file.</summary>
@@ -274,22 +271,27 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
     public void SaveFile(GH.ViewerFile file, GH.SaveFileContext context, GH.SaveFileCompletion completion) => _ = Task.Run(async () =>
     {
         GF.HostFailure? failure = null;
-        var cancelled = false;
+        var outcome = SaveOutcome.Saved;
         calls.AppHasFile();
         try
         {
             var saving = ((IViewerFileSaver)app).SaveFileAsync(Ffi.ToPublic(file), Ffi.ToPublic(context))
                 ?? throw new InvalidOperationException("The platform returned no task, so nobody knows whether the file is stored.");
-            await saving.ConfigureAwait(false);
+            outcome = await saving.ConfigureAwait(false);
+            if (outcome is not (SaveOutcome.Saved or SaveOutcome.Cancelled))
+            {
+                throw new InvalidOperationException($"The platform returned {outcome}, which is no {nameof(SaveOutcome)}.");
+            }
         }
         catch (Exception error)
         {
-            (cancelled, failure) = Ended(error, "save");
+            logger.LogDebug(error, "A viewer platform's save failed.");
+            failure = SaveFailure(error);
         }
         Answer(completion, () =>
         {
-            if (cancelled) completion.Cancelled();
-            else if (failure is not null) completion.FailWith(failure);
+            if (failure is not null) completion.FailWith(failure);
+            else if (outcome is SaveOutcome.Cancelled) completion.Cancelled();
             else completion.Saved();
         });
         calls.AppAnswered();
@@ -312,7 +314,7 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
         }
         catch (Exception error)
         {
-            (_, failure) = Ended(error, "pick");
+            failure = PickFailure(error);
         }
         Answer(completion, () =>
         {
@@ -323,15 +325,25 @@ internal sealed class PlatformAdapter(IViewerPlatform app, ILogger logger, Calls
     });
 
     /// <summary>
-    /// What an exception says about a save or a pick. A cancellation is the
-    /// user's, except <see cref="HttpClient"/>'s timeout, which it reports as
-    /// one: an upload that timed out failed.
+    /// The kernel's failure for a save that threw. The user's cancel is
+    /// returned, so nothing thrown is one, and the code that the kernel reads
+    /// as a cancel may not reach it.
     /// </summary>
-    (bool Cancelled, GF.HostFailure? Failure) Ended(Exception error, string what)
+    static GF.HostFailure SaveFailure(Exception error) =>
+        error is OperationCanceledException || error is PdfException { Code: var code } && code == PdfErrorCode.OperationCancelled
+            ? new GF.HostFailure(error.GetType().Name, error is PdfException pdf ? pdf.Detail : error.Message, PdfErrorCode.OperationFailed.Value)
+            : FetcherAdapter.Failure(error, cancelled: false);
+
+    /// <summary>
+    /// The kernel's failure for a pick that threw, or <see langword="null"/>
+    /// when the user cancelled it. <see cref="HttpClient"/> reports its own
+    /// timeout as a cancellation too, and that one is a failure.
+    /// </summary>
+    GF.HostFailure? PickFailure(Exception error)
     {
-        if (error is OperationCanceledException && error.InnerException is not TimeoutException) return (true, null);
-        logger.LogDebug(error, "A viewer platform's {What} failed.", what);
-        return (false, FetcherAdapter.Failure(error, cancelled: false));
+        if (error is OperationCanceledException && error.InnerException is not TimeoutException) return null;
+        logger.LogDebug(error, "A viewer platform's pick failed.");
+        return FetcherAdapter.Failure(error, cancelled: false);
     }
 
     static void Answer(IDisposable completion, Action answer)

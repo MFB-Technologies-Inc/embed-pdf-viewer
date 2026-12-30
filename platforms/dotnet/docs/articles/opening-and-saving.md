@@ -255,9 +255,10 @@ safely](actions.md#open-web-links-safely), and `showMessage` a message box:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#save-document)]
 
-<xref:EmbedPDF.PdfViewer.SaveDocumentAsync*> ends when your `SaveFileAsync` does. An exception there
-fails the save, <xref:System.OperationCanceledException> means that the user canceled, and after
-either the changes stay unsaved. The `document:download`
+<xref:EmbedPDF.PdfViewer.SaveDocumentAsync*> ends when your `SaveFileAsync` does, with the
+outcome you return: <xref:EmbedPDF.SaveOutcome.Saved>, or <xref:EmbedPDF.SaveOutcome.Cancelled> when
+the user canceled. Every exception there fails the save. After a cancel or a failure the changes stay
+unsaved. The `document:download`
 [command](commands-and-panels.md#install-the-standard-commands) saves the same way. With no platform
 that saves files, the call throws `unsupported`.
 
@@ -272,14 +273,9 @@ command](commands-and-panels.md#replace-a-standard-command) with one that calls 
 > Saves of one document take turns, and the next one waits for as long as yours takes. Cancelling the
 > call or closing the document doesn't end that wait. So always end the task, with a time limit on an
 > upload, and never save the same document from inside `SaveFileAsync`.
->
-> When your time limit ends an upload, throw a <xref:System.TimeoutException>. A
-> `CancellationTokenSource` with a delay throws an `OperationCanceledException` instead, which reads as
-> the user's cancel: the save ends as `Cancelled`, and nobody hears that the file wasn't stored.
-> `HttpClient`'s own `Timeout` counts as a failure already.
 
-`WaitAsync` with a limit throws the right one. `upload` sends the file to your server. It can still
-arrive there after the limit, so let a second attempt replace the first:
+This one gives an upload a time limit. `upload` sends the file to your server, and stops when its token
+does. The file can still arrive there after the limit, so let a second attempt replace the first:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#upload-platform)]
 

@@ -304,7 +304,8 @@ public sealed partial class PdfViewer
     /// nobody saves files; <see cref="PdfErrorCode.PermissionDenied"/> as
     /// <see cref="SaveAsync"/>; otherwise what the app threw. From an
     /// <see cref="IViewerFileSaver"/> that has the code of a
-    /// <see cref="PdfException"/> it threw, else <see cref="PdfErrorCode.OperationFailed"/>;
+    /// <see cref="PdfException"/> it threw, else <see cref="PdfErrorCode.OperationFailed"/>,
+    /// which a cancellation it threw gets too;
     /// from <see cref="IStandardCommandsPlatform.SaveFile"/> always the latter.
     /// </exception>
     public Task<SaveOutcome> SaveDocumentAsync(DocumentInfo document, SaveMode mode = SaveMode.Incremental, CancellationToken cancellationToken = default)

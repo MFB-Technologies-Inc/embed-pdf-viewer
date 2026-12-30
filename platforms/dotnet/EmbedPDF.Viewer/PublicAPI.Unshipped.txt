@@ -4045,7 +4045,7 @@ EmbedPDF.IViewerAlerter.AlertAsync(string! message, string? title, string? docum
 EmbedPDF.IViewerFilePicker
 EmbedPDF.IViewerFilePicker.PickFileAsync(EmbedPDF.PickFileRequest! request) -> System.Threading.Tasks.Task<EmbedPDF.ViewerFile?>!
 EmbedPDF.IViewerFileSaver
-EmbedPDF.IViewerFileSaver.SaveFileAsync(EmbedPDF.ViewerFile! file, EmbedPDF.SaveFileContext! context) -> System.Threading.Tasks.Task!
+EmbedPDF.IViewerFileSaver.SaveFileAsync(EmbedPDF.ViewerFile! file, EmbedPDF.SaveFileContext! context) -> System.Threading.Tasks.Task<EmbedPDF.SaveOutcome>!
 EmbedPDF.IViewerPlatform
 EmbedPDF.IViewerUriOpener
 EmbedPDF.IViewerUriOpener.OpenUriAsync(string! address, string? documentId) -> System.Threading.Tasks.Task!
