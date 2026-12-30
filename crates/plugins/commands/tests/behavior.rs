@@ -784,14 +784,21 @@ fn a_document_scope_is_what_a_call_without_a_document_is_for() {
 // ts: packages/plugin/commands/test/commands.plugin.test.ts:248
 #[test]
 fn gives_the_same_objects_while_someone_holds_one_for_an_id_that_is_open_or_not() {
-    let add_note = CommandDef { enabled: Some(derivation(true)), ..def("add-note") };
+    let asked = Rc::new(Cell::new(0));
+    let asks = asked.clone();
+    let enabled: Derivation = Rc::new(move |_| {
+        asks.set(asks.get() + 1);
+        Ok(true)
+    });
+    let add_note = CommandDef { enabled: Some(enabled), ..def("add-note") };
     let documents = json!({ "open": document(json!("*")), "closed": document(json!("*")) });
     let rig = rig_with(Some(config(vec![add_note])), Vec::new(), documents);
     rig.open("open");
     rig.open("closed");
     settle(&rig.kernel.documents().close("closed")).unwrap();
     let commands = &rig.commands;
-    for id in [None, Some("open"), Some("closed"), Some("never"), Some("")] {
+    let ids = [None, Some("open"), Some("closed"), Some("never"), Some("")];
+    for (round, id) in ids.into_iter().enumerate() {
         let resolve = || commands.resolve_command("add-note", id).unwrap().unwrap();
         let (resolved, listed) = (resolve(), commands.list_commands(id).unwrap());
         let ids = commands.list_command_ids().unwrap();
@@ -802,11 +809,13 @@ fn gives_the_same_objects_while_someone_holds_one_for_an_id_that_is_open_or_not(
         };
         expect_same();
         // Every command is asked again.
+        let before = asked.get();
         commands.update_settings(&CommandsConfig {
-            app_state: Some(json!({})),
+            app_state: Some(json!({ "round": round })),
             ..CommandsConfig::default()
         });
         expect_same();
+        assert!(asked.get() > before, "{id:?}");
     }
     let of = |id| commands.resolve_command("add-note", id).unwrap().unwrap();
     assert!(!Rc::ptr_eq(&of(Some("")), &of(None)), "an empty string is an id");

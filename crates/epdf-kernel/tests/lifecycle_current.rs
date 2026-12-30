@@ -1337,3 +1337,47 @@ fn a_document_closed_by_the_write_that_publishes_it_was_still_opened() {
     assert_eq!(heard[0].1["documentId"], "doc");
     assert_eq!(heard[0].1["info"]["status"], "ready");
 }
+
+/// A listener that closes the document and opens its id again in the write
+/// that publishes it: each document is told of its own opening, in order.
+#[test]
+fn a_document_reopened_in_the_write_that_publishes_it_is_heard_twice() {
+    rt::reset();
+    let kernel = Kernel::new(Rc::new(TestEngine(doc(false))), vec![], options()).unwrap();
+    run(kernel.start()).unwrap();
+    let documents = kernel.documents();
+    let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+    let events = documents.events().unwrap();
+    let (active, opened, closed) = (heard.clone(), heard.clone(), heard.clone());
+    let _off_active = events.active_changed.on(move |event| {
+        let id = event["documentId"].as_str().unwrap_or("none");
+        active.borrow_mut().push(format!("active {id}"));
+        Ok(())
+    });
+    let _off_opened = events.opened.on(move |event| {
+        let status = event["info"]["status"].as_str().unwrap_or_default();
+        opened.borrow_mut().push(format!("opened ({status})"));
+        Ok(())
+    });
+    let _off_closed = events.closed.on(move |_| {
+        closed.borrow_mut().push("closed".into());
+        Ok(())
+    });
+    let reopening: Rc<RefCell<Option<Promise<Value>>>> = Rc::default();
+    let (reopens, listener) = (reopening.clone(), documents.clone());
+    let _off = kernel.subscribe(Rc::new(move || {
+        let ready = listener.get("doc").is_some_and(|info| info.status == DocStatus::Ready);
+        if ready && reopens.borrow().is_none() {
+            listener.close("doc").ignore();
+            *reopens.borrow_mut() = Some(listener.open(input(), OpenOptions::default()));
+        }
+        Ok(())
+    }));
+
+    let error = run(documents.open(input(), OpenOptions::default())).unwrap_err();
+    assert_eq!(error.code(), Some("instance-closed"));
+    assert_eq!(error.message, "doc was closed");
+    let reopening = reopening.borrow().clone().expect("the listener opened it again");
+    assert_eq!(run(reopening).unwrap()["document"]["status"], "ready");
+    assert_eq!(*heard.borrow(), ["active doc", "opened (ready)", "closed", "opened (ready)"]);
+}

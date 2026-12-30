@@ -49,4 +49,7 @@ to one round of dead keys stays until then, and making an object walks the map.
 
 #1331 also makes the commands plugin let go of a closed document's results, and of a removed command. The three
 tests for that are on CU-P4's list in `reports/CU-V.md`, so the change is CU-P4's. This task only made an empty
-string an id there. The cost until CU-P4: one set of results stays per id somebody asked about.
+string an id there. The cost until CU-P4: one set of results stays per id somebody asked about, and more than
+that. The `contexts` cache in `crates/plugins/commands/src/controller.rs` also keeps the capabilities a command
+found, so a closed document's plugins stay in memory until somebody asks about that id again. That leak is older
+than this work.
