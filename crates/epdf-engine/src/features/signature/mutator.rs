@@ -550,7 +550,6 @@ pub fn prepare(
     if field.is_some() {
         authority.require_field_write(group_id.as_deref(), FieldWriteAction::Sign)?;
     } else {
-        authority.require_unprotected(DocCapability::DocSign)?;
         authority.require(DocCapability::DocSign)?;
     }
     let lock = match &input.lock {
@@ -716,7 +715,6 @@ pub fn complete(
     // The right `prepare` took: the document's for a field made for a
     // timestamp, else the field's.
     if pending.made_field {
-        authority.require_unprotected(DocCapability::DocSign)?;
         authority.require(DocCapability::DocSign)?;
     } else {
         let group_id = group_of_field(session, pending.field_object_number)?;

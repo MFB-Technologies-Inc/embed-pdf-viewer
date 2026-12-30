@@ -18,6 +18,7 @@ use crate::clock::Clock;
 use crate::error::{EngineError, EngineErrorCode};
 use crate::features::changes::op::SignatureAppearance;
 use crate::features::forms::assignment::FieldAssignment;
+use crate::features::signature::types::DocumentProtection;
 use crate::ids::IdSource;
 use crate::mutation::MutationMeta;
 use crate::session::authority::SessionAuthority;
@@ -33,6 +34,9 @@ pub struct ChangeAuthority {
     /// What each op is checked against. `None`: nothing is checked (a
     /// tenant writing its own document, `grants: null`).
     pub grants: Option<SessionAuthority>,
+    /// What the document's signatures forbid, whoever asks and whatever the
+    /// grants (`protection`); `None` when nothing is enforced.
+    pub protection: Option<DocumentProtection>,
 }
 
 impl ChangeAuthority {
@@ -43,18 +47,21 @@ impl ChangeAuthority {
             user_id: identity.user_id.clone(),
             identity,
             grants: Some(session.authority().clone()),
+            protection: session.authority().protection().cloned(),
         }
     }
 
     /// `checkedAuthority`: a single verb's caller, stamped as it says, with
     /// nothing checked: the host that sent it checked it.
     pub fn checked(identity: IdentityClaims) -> Self {
-        Self { user_id: identity.user_id.clone(), identity, grants: None }
+        Self { user_id: identity.user_id.clone(), identity, grants: None, protection: None }
     }
 
-    /// `authorizeCapability`: refused `PermissionDenied(capability,
-    /// 'target')`.
+    /// `authorizeCapability`: refused `ProtectedDocument` when a signature
+    /// took the capability away, and `PermissionDenied(capability,
+    /// 'target')` when the grants never gave it.
     pub fn require(&self, capability: DocCapability) -> Result<(), EngineError> {
+        self.require_unprotected(capability)?;
         match &self.grants {
             Some(grants) if !grants.allows(capability) => {
                 Err(EngineError::permission_denied(capability.as_str(), Some("target"), None))
@@ -66,18 +73,20 @@ impl ChangeAuthority {
     /// `authorizeUnprotected`: what the document's signatures forbid is
     /// refused `ProtectedDocument`, whoever asks.
     pub fn require_unprotected(&self, capability: DocCapability) -> Result<(), EngineError> {
-        let Some(protection) = self.grants.as_ref().and_then(SessionAuthority::protection) else {
+        let Some(protection) = self.protection.as_ref().filter(|_| self.protects(capability))
+        else {
             return Ok(());
         };
-        if !crate::features::signature::protection::protected_capabilities(Some(protection))
-            .contains(&capability)
-        {
-            return Ok(());
-        }
         Err(EngineError::with_message(
             EngineErrorCode::ProtectedDocument,
             crate::features::signature::protection::describe_protection(capability, protection),
         ))
+    }
+
+    /// Whether a signature in the document took `capability` away.
+    fn protects(&self, capability: DocCapability) -> bool {
+        crate::features::signature::protection::protected_capabilities(self.protection.as_ref())
+            .contains(&capability)
     }
 }
 
@@ -99,13 +108,18 @@ impl ChangeAuthority {
         action: crate::auth::scope::FieldWriteAction,
         field: &FieldAssignment,
     ) -> bool {
-        self.grants.as_ref().is_none_or(|grants| grants.allows_field_write_for(action, field))
+        !self.protects(action.broad())
+            && self
+                .grants
+                .as_ref()
+                .is_none_or(|grants| grants.allows_field_write_for(action, field))
     }
 
     /// `allowsSomeFieldWrite`: whether the caller may `action` some field,
     /// before the write knows which.
     pub fn allows_some_field_write(&self, action: crate::auth::scope::FieldWriteAction) -> bool {
-        self.grants.as_ref().is_none_or(|grants| grants.allows_some_field_write(action))
+        !self.protects(action.broad())
+            && self.grants.as_ref().is_none_or(|grants| grants.allows_some_field_write(action))
     }
 
     /// `authorizeFieldWrite`: what the signatures forbid is
@@ -759,7 +773,12 @@ mod tests {
         let grants =
             SessionAuthority::new(&scope, IdentityClaims::default(), PdfPermissionFlags::default())
                 .unwrap();
-        ChangeAuthority { user_id: None, identity: IdentityClaims::default(), grants: Some(grants) }
+        ChangeAuthority {
+            user_id: None,
+            identity: IdentityClaims::default(),
+            grants: Some(grants),
+            protection: None,
+        }
     }
 
     #[test]

@@ -4606,7 +4606,12 @@ fn change_authority(
         groups: Vec::new(),
         display_name: wire.identity.display_name.clone(),
     };
-    Ok(crate::features::changes::applier::ChangeAuthority { user_id, identity, grants })
+    Ok(crate::features::changes::applier::ChangeAuthority {
+        user_id,
+        identity,
+        grants,
+        protection: wire.protection.clone(),
+    })
 }
 
 /// A single verb's result: its item without the item's `type` and

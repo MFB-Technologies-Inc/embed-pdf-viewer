@@ -444,6 +444,7 @@ mod fields {
             user_id: identity.user_id.clone(),
             identity: identity.clone(),
             grants: Some(SessionAuthority::new(&raw, identity, none()).unwrap()),
+            protection: None,
         }
     }
 
