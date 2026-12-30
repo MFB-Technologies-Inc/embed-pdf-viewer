@@ -19,8 +19,9 @@ public typealias ViewerConfig = uniffi.epdf_viewer_host.ViewerConfig
  * One tab in a [PdfViewer]: its `id`, display `name`, `pageCount` and
  * `status`.
  *
- * `id` is the handle every document call takes. It stays the same while the
- * tab is open, except that [PdfViewer.retry] can hand back a new one.
+ * `id` is the handle every document call takes. It stays the same once the
+ * tab is ready. A loading tab has a temporary one ([DocumentEventIdChanged]
+ * says when it changes), and [PdfViewer.retry] can hand back a new one.
  * `pageCount` is meaningful only once `status` is `READY`. `error` is set only
  * for a `FAILED` tab, and says why the open failed. The record is a snapshot:
  * read it again, through [PdfViewer.document] or [PdfViewer.documents], after
@@ -117,8 +118,8 @@ public typealias HostFailure = uniffi.epdf_ffi.HostFailure
 /**
  * A change in a tab's life, from [PdfViewer.observeDocumentEvents]. Match on
  * the flat variant names: [DocumentEventOpened], [DocumentEventOpenFailed],
- * [DocumentEventLocked], [DocumentEventClosed], [DocumentEventActiveChanged]
- * and [DocumentEventPagesChanged].
+ * [DocumentEventLocked], [DocumentEventClosed], [DocumentEventActiveChanged],
+ * [DocumentEventPagesChanged] and [DocumentEventIdChanged].
  */
 public typealias DocumentEvent = uniffi.epdf_viewer_host.DocumentEvent
 
@@ -143,6 +144,14 @@ public typealias DocumentEventClosed = uniffi.epdf_viewer_host.DocumentEvent.Clo
 public typealias DocumentEventActiveChanged = uniffi.epdf_viewer_host.DocumentEvent.ActiveChanged
 /** The page list changed. Call [PdfViewer.pages] again. */
 public typealias DocumentEventPagesChanged = uniffi.epdf_viewer_host.DocumentEvent.PagesChanged
+/**
+ * A tab got its document's own id, `documentId`, in place of the temporary one it started with,
+ * `previousDocumentId`. Every call takes the new id already.
+ *
+ * Opening bytes sends this each time, before [DocumentEventOpened]. If you keep something by a
+ * loading tab's id, move it to the new one here.
+ */
+public typealias DocumentEventIdChanged = uniffi.epdf_viewer_host.DocumentEvent.IdChanged
 /**
  * The [HostException] your callback throws: `HostExceptionFailed(detail)`,
  * where `detail` is the message the viewer reports.

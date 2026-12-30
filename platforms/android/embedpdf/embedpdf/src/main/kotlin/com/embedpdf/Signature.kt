@@ -1,6 +1,7 @@
 package com.embedpdf
 
 import kotlinx.coroutines.flow.Flow
+import uniffi.epdf_ffi.CancelToken
 import uniffi.epdf_plugin_signature.SignatureEventListener
 import uniffi.epdf_plugin_signature.SignatureHandle
 
@@ -148,6 +149,10 @@ public typealias SignaturePending = uniffi.epdf_plugin_signature.SignaturePendin
  * you trust that certificate, what changed since, whether a certificate was revoked, its timestamp,
  * and whether the file alone lets it be checked later.
  *
+ * `claimedAttributes` is what the signer states about themselves, such as an email address
+ * ([claimedEmailAddress]). It's their own word, and nothing verifies it: say so wherever you show it.
+ * `claimedAttributesProblem` says why it can't be read, and doesn't make the signature invalid.
+ *
  * `summary` puts them together, unsaved edits included, and `persistedSummary` does so for the file
  * as opened. `shownSummary` is the one answer to show. A summary is `INVALID` only on proof and
  * `INDETERMINATE` when something can't be established. Without trust anchors, a good signature is
@@ -283,6 +288,9 @@ public typealias SignatureSignerInput = uniffi.epdf_plugin_signature.SignatureSi
  * `contentsSizeBytes` is the room the file reserves for the signature, 256 bytes to 4 MiB; `null`
  * works it out from the key and the authority. A room the key's signature can't fit, or one out of
  * that range, is refused before the key is asked to sign.
+ *
+ * Without a `field`, the signature is the document's own: it gets a field that shows nowhere, needs
+ * `doc.sign`, and takes no `mark`. The [SignatureCompletion]'s `signature.field` names the field.
  */
 public typealias SignatureSignInput = uniffi.epdf_plugin_signature.SignatureSignInput
 /**
@@ -291,12 +299,15 @@ public typealias SignatureSignInput = uniffi.epdf_plugin_signature.SignatureSign
  * external signer will use. `timestampAuthority` is the one the second step stamps with; the first
  * step reserves room for its token. `contentsSizeBytes` is the room the file reserves for the
  * signature, 256 bytes to 4 MiB; `null` is 8192, or 16384 with a timestamp authority.
+ *
+ * `field` can be left out as in [SignatureSignInput]. [SignaturePrepared]'s `field` names the one made.
  */
 public typealias SignaturePrepareInput = uniffi.epdf_plugin_signature.SignaturePrepareInput
 /**
  * The first step of a two-step signing: the digest to sign elsewhere and its algorithm (`sha256`,
  * `sha384` or `sha512`), the `signingId` to complete it with, the byte range and room reserved for
- * the CMS, and the version the second step must find. `expiresAt` is always `null`: a prepared
+ * the CMS, and the version the second step must find. `field` is the field made for a signing without
+ * one, `null` when you named one. `expiresAt` is always `null`: a prepared
  * signing lasts until it's completed or cancelled, or the document closes.
  */
 public typealias SignaturePrepared = uniffi.epdf_plugin_signature.SignaturePrepared
@@ -864,6 +875,19 @@ public class SignatureCapability internal constructor(
         viewer.call { handle.setTarget(field) }
     }
 
+    /**
+     * Scrolls the stage smoothly to the box of [field], a third down the view.
+     *
+     * Does nothing without the stage plugin, for a field that shows nowhere, and for a field the
+     * document doesn't have.
+     *
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
+    public suspend fun reveal(field: FormFieldRef) {
+        viewer.call { handle.reveal(field) }
+    }
+
     /** Asks the app to show a signed field's facts ([SignatureEventInspectionRequested]). */
     public suspend fun requestInspection(field: FormFieldRef) {
         viewer.call { handle.requestInspection(field) }
@@ -877,9 +901,17 @@ public class SignatureCapability internal constructor(
      * native form layer (`FormLayerModel` in the models module) keeps its
      * own: sign through `FormLayerModel.sign`, or call its `commitDrafts()`
      * first, or the field's value from before the editor opened is sealed.
+     *
+     * [claims] states facts about [signer] in the signature, such as an email address. They're the
+     * signer's own words, and nothing verifies them. Claims go with the signer they are about: with
+     * [claims] and no [signer] this throws `invalid-input`, and the viewer's signer states the ones
+     * given to [setSigner].
      */
-    public suspend fun sign(input: SignatureSignInput, signer: SignatureSigner? = null): SignatureCompletion =
-        viewer.callCancellable { token -> handle.sign(input, signer, token) }
+    public suspend fun sign(
+        input: SignatureSignInput,
+        signer: SignatureSigner? = null,
+        claims: SignatureClaimsProvider? = null,
+    ): SignatureCompletion = viewer.callCancellable { token -> handle.sign(input, signer, token, claims?.let(::GuardedClaims)) }
 
     /**
      * Seals your part as the last step, with one signature: picks the field
@@ -903,22 +935,36 @@ public class SignatureCapability internal constructor(
      * layer (`FormLayerModel` in the models module) keeps its own: finish
      * through `FormLayerModel.finish`, or call its `commitDrafts()` first, or
      * the field's value from before the editor opened is sealed.
+     *
+     * [claims] is as for [sign].
      */
     public suspend fun finish(
         options: SignatureFinishOptions = SignatureFinishOptions(),
         signer: SignatureSigner? = null,
-    ): SignatureFinishResult = viewer.callCancellable { token -> handle.finish(options, signer, token) }
+        claims: SignatureClaimsProvider? = null,
+    ): SignatureFinishResult =
+        viewer.callCancellable { token -> handle.finish(options, signer, token, claims?.let(::GuardedClaims)) }
 
     /** Whether [finish] has a field to sign: a signature field you may sign that isn't signed yet. */
     public suspend fun canFinish(): Boolean = viewer.call { handle.canFinish() }
 
     /**
-     * Phase one of an external signing: the digest to sign elsewhere.
-     * Cancelled before the signing is prepared, it parks nothing; cancelled
-     * later, it may leave one [pending], to give up with [cancelPending].
+     * Phase one of an external signing: the digest to sign elsewhere, with the
+     * signing [pending] until [completeSignature] or [cancelPending].
+     *
+     * Cancelling the caller gives the signing up and leaves nothing pending. One
+     * narrow window stays, as for [PdfViewer.open] with a URL: a cancel that
+     * comes after the answer passed that check, but before the caller resumed,
+     * leaves the signing [pending], to give up with [cancelPending].
      */
     public suspend fun prepareSignature(input: SignaturePrepareInput): SignaturePrepared =
-        viewer.callCancellable { token -> handle.prepareSignature(input, token) }
+        viewer.callCancellable(onDiscard = { prepared -> giveUp(prepared) }) { token -> handle.prepareSignature(input, token) }
+
+    /** Gives up [prepared], whose caller was cancelled, unless another signing took its place. */
+    private suspend fun giveUp(prepared: SignaturePrepared) {
+        if (handle.pending()?.signingId != prepared.signingId) return
+        CancelToken().use { handle.cancelPending(it) }
+    }
 
     /**
      * Phase two: seals the parked signing with a detached CMS. Cancelled
@@ -1006,11 +1052,15 @@ public suspend fun PdfViewer.signatures(document: DocumentInfo): SignatureCapabi
  * The signer [SignatureCapability.sign] uses when a call names none, for
  * every document. Takes effect at the next signing. `null` clears it.
  * Ignored after the viewer shut down.
+ *
+ * [claims] states facts about this signer in every signature it makes, such as an email address.
+ * They're the signer's own words, and nothing verifies them. Setting a signer without [claims] clears
+ * the ones before.
  * @sample com.embedpdf.samples.useTheKeystore
  */
-public fun PdfViewer.setSigner(signer: SignatureSigner?) {
+public fun PdfViewer.setSigner(signer: SignatureSigner?, claims: SignatureClaimsProvider? = null) {
     if (isReleased) return
-    host.setSignatureSigner(signer)
+    host.setSignatureSigner(signer, claims?.let(::GuardedClaims))
 }
 
 /**

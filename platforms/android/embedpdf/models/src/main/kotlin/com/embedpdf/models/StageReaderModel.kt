@@ -186,7 +186,8 @@ public class StageReaderModel(
     /**
      * Link activations the document reports while [run] runs: the outcome of
      * a tap that lands on a link, and also of an activation the app makes
-     * itself through [LinkCapability]. A `Uri` is the app's to open. Never
+     * itself through [LinkCapability]. A `Uri` is the app's to open, and an
+     * `OpenedUri` is already with your `ViewerUriOpener`. Never
      * emits without a [LinkCapability]. Every collector gets every
      * activation from when it started collecting; none gets one from before.
      */

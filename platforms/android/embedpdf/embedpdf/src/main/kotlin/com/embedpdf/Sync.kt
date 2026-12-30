@@ -23,7 +23,11 @@ public typealias SyncChange = uniffi.epdf_viewer_host.SyncChange
 public typealias SyncSnapshot = uniffi.epdf_viewer_host.SyncSnapshot
 /** Why an `apply` left a record out. */
 public typealias SyncDropReason = uniffi.epdf_viewer_host.SyncDropReason
-/** A record an `apply` left out, and why. */
+/**
+ * A record an `apply` left out, as it was given, and why (`reason`). `authorId` is the user id of the
+ * [SyncAuthor] it was applied as, `null` without one. A refusal can come with a later `apply` than the
+ * record did, once the annotation it needs arrives, so take the author from here.
+ */
 public typealias SyncDrop = uniffi.epdf_viewer_host.SyncDrop
 /** What one `apply` did with each record. */
 public typealias SyncApplyResult = uniffi.epdf_viewer_host.SyncApplyResult

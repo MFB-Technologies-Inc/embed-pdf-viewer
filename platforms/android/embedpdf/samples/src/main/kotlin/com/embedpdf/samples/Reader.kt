@@ -120,7 +120,7 @@ fun AnnotatingReader(model: PdfReaderModel) {
         model,
         Modifier.fillMaxSize(),
         tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
-        // The reader never opens a web link itself. The address comes from the PDF: check it first.
+        // Without a ViewerUriOpener, opening is the app's job. The address comes from the PDF: check it first.
         onLinkActivation = { activation ->
             if (activation is LinkActivationUri) openLink(context, activation.uri)
         },

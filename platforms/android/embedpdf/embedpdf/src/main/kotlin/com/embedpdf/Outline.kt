@@ -182,7 +182,8 @@ public class OutlineCapability internal constructor(
      * Follows a bookmark. An installed actions plugin runs its action tree when present. Otherwise
      * the target is followed as a link.
      *
-     * @return what happened or what you still need to handle, such as a URI. When an action is
+     * @return what happened or what you still need to handle, such as a [LinkActivationUri]. A
+     *   [LinkActivationOpenedUri] is already with your [ViewerUriOpener]. When an action is
      *   dispatched, observe [ActionsCapability.observeEvents] for its outcome.
      * @throws PdfException with [PdfException.Code.NOT_FOUND] if the bookmark is absent, or
      *   [PdfException.Code.INSTANCE_CLOSED] after the document closes or the viewer is destroyed.

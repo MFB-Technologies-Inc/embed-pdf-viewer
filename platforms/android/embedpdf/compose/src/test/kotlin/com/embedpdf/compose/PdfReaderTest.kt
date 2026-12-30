@@ -20,13 +20,17 @@ import com.embedpdf.EmbedPdfTestRunner
 import com.embedpdf.Fixture
 import com.embedpdf.LinkActivation
 import com.embedpdf.LinkActivationDispatched
+import com.embedpdf.LinkActivationOpenedUri
 import com.embedpdf.LinkActivationUri
 import com.embedpdf.OpenSequence
 import com.embedpdf.OutlineCreateOptions
 import com.embedpdf.OutlineItemInput
 import com.embedpdf.PageLinkTargetUri
+import com.embedpdf.PdfException
 import com.embedpdf.ToolId
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.ViewerPlatform
+import com.embedpdf.ViewerUriOpener
 import com.embedpdf.annotations
 import com.embedpdf.form
 import com.embedpdf.interaction
@@ -39,7 +43,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import com.embedpdf.PdfException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(EmbedPdfTestRunner::class)
 @Config(sdk = [35])
@@ -278,10 +282,12 @@ class PdfReaderTest {
 
     /**
      * What `onLinkActivation` gets for one tap on a bookmark to a web
-     * address, in a reader with [features] and the viewer [configure] makes.
+     * address, in a reader with [features], the viewer [configure] makes and
+     * the app's [platform].
      */
     private fun activationsOfAWebBookmark(
         features: Set<PdfReaderModel.Feature>,
+        platform: ViewerPlatform? = null,
         configure: (ViewerConfigBuilder) -> ViewerConfigBuilder = { it.outline() },
     ): List<LinkActivation> {
         val model = PdfReaderModel(features = features, configure = configure)
@@ -291,6 +297,7 @@ class PdfReaderTest {
         launchMain { model.open(Fixture.bytes("report")) }
         ready(model)
         val session = (model.phase.value as PdfReaderModel.Phase.Ready).session
+        session.viewer.setPlatform(platform)
         engine {
             val outline = session.viewer.outline(session.document)
             outline.ensureLoaded()
@@ -315,6 +322,27 @@ class PdfReaderTest {
             activationsOfAWebBookmark(setOf(PdfReaderModel.Feature.LINKS)),
         )
     }
+
+    /** The app's opener gets the address once, and no report says that it's the app's to open. */
+    private fun assertTheOpenerGetsTheAddressOnce(features: Set<PdfReaderModel.Feature>) {
+        val opened = CopyOnWriteArrayList<String>()
+        val opener = object : ViewerUriOpener {
+            override suspend fun openUri(address: String, documentId: String?) {
+                opened += address
+            }
+        }
+        val reported = activationsOfAWebBookmark(features, opener)
+        assertEquals(listOf<LinkActivation>(LinkActivationOpenedUri("https://example.com/")), reported)
+        assertEquals(listOf("https://example.com/"), opened)
+    }
+
+    @Config(qualifiers = "w840dp-h900dp")
+    @Test
+    fun anOpenerGetsABookmarksAddressOnce() = assertTheOpenerGetsTheAddressOnce(setOf(PdfReaderModel.Feature.LINKS))
+
+    @Config(qualifiers = "w840dp-h900dp")
+    @Test
+    fun anOpenerGetsABookmarksAddressOnceWithoutTheLinkPlugin() = assertTheOpenerGetsTheAddressOnce(emptySet())
 
     /** Without a link plugin the panel's result is the only report. */
     @Config(qualifiers = "w840dp-h900dp")

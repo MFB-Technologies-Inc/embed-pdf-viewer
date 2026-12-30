@@ -61,6 +61,19 @@ public suspend fun AnnotationPickedFile(
     return AnnotationPickedFile(file.bytes, file.name, file.mimeType)
 }
 
+/**
+ * What a [ViewerFilePicker] answers for the document the user picked at [uri],
+ * with the provider's display name and MIME type.
+ */
+public suspend fun ViewerFile(
+    resolver: ContentResolver,
+    uri: Uri,
+    maxBytes: Long = DEFAULT_MAX_FILE_BYTES,
+): ViewerFile {
+    val file = resolver.readFile(uri, maxBytes)
+    return ViewerFile(name = file.name ?: "file", contentType = file.mimeType.orEmpty(), bytes = file.bytes)
+}
+
 private class ResolvedFile(val bytes: ByteArray, val name: String?, val mimeType: String?)
 
 private suspend fun ContentResolver.readFile(uri: Uri, maxBytes: Long): ResolvedFile = withContext(Dispatchers.IO) {

@@ -102,7 +102,12 @@ public typealias ActionsJavaScriptConfig = uniffi.epdf_plugin_actions.ActionsJav
 public typealias ActionsScriptBudget = uniffi.epdf_plugin_actions.ActionsScriptBudget
 /**
  * The rules, one [ActionPolicyRow] per kind of action: go to a page, viewer actions (`named`), show
- * or hide a field, reset a form, JavaScript, open a website (`uri`), print, and submit a form.
+ * or hide a field, reset a form, JavaScript, open a website (`uri`), print, submit a form, and show a
+ * script's message (`alert`).
+ *
+ * The rows for `print`, `goto` and `alert` decide about the document's own actions and about what
+ * the viewer does itself. An [ActionUiHandler] that has the member gets every print, message and page
+ * change a script asks for, and decides by the request's context.
  */
 public typealias ActionPolicy = uniffi.epdf_plugin_actions.ActionPolicy
 /**
@@ -131,10 +136,11 @@ public typealias ActionPolicyDecision = uniffi.epdf_plugin_actions.ActionPolicyD
  */
 public typealias TriggerGates = uniffi.epdf_plugin_actions.TriggerGates
 /**
- * When a document's opening actions run. `AUTO` waits for a UI handler, or for the first
- * action the user sets off (a scroll isn't one).
+ * When a document's opening actions run. `AUTO` waits until a `StageView` first shows a page, a UI
+ * handler is set, or the user sets off an action (a scroll isn't one), whichever comes first. With a
+ * stage that's usually as soon as the document shows.
  * If they're still waiting when a will-save, will-print or will-close event starts, they run
- * before that event, unless [TriggerGates] turns the document events off. `HEADLESS` runs them as the document opens, for an app without a stage.
+ * before that event. With [TriggerGates]' `document` off, the opening actions don't run at all. `HEADLESS` runs them as the document opens, for an app without a stage.
  * `OFF` skips them.
  */
 public typealias OpenSequence = uniffi.epdf_plugin_actions.OpenSequence
@@ -438,12 +444,24 @@ public typealias ActionExecutorCompletion = uniffi.epdf_plugin_actions.ActionExe
  * The host's UI for actions: open a URI, print, alert, go to a page. Called
  * on the viewer's kernel thread; an implementation that touches a `View`
  * posts to the main thread itself.
+ *
+ * It goes before your [ViewerPlatform] for a document's actions. To open links
+ * and show messages alone, a [ViewerPlatform] is enough.
+ *
+ * `print` gets every print a script asks for, whatever the policy's `print` row
+ * says. Print when `context` is `null`: that's the document's own Print action,
+ * which the row already let through. With a context, check that its origin and
+ * its phase are both `USER` before you print for a person.
  */
 public typealias ActionUiHandler = uniffi.epdf_plugin_actions.ActionUiHandler
 /**
- * Which optional members your [ActionUiHandler] implements. Without `alert`, a script's alert is
- * dropped and nothing reports it; without `gotoPage`, so is a script's page change. Both are `true`
- * by default.
+ * Which members your [ActionUiHandler] implements: `alert`, `gotoPage` and `openUri`, all `true` by
+ * default.
+ *
+ * What you leave out goes to a handler set earlier that has it, and then the viewer's own way: a
+ * message to your [ViewerAlertPresenter], a page change to the stage, an address to your
+ * [ViewerUriOpener]. Set `openUri` to `false` for a handler that is there to print, or it takes every
+ * address of a document's actions.
  */
 public typealias ActionUiSupport = uniffi.epdf_plugin_actions.ActionUiSupport
 /**
@@ -704,7 +722,19 @@ public class ActionsCapability internal constructor(
     public suspend fun registerExecutor(actionType: String, executor: ActionExecutor): Registration =
         Registration(viewer.call { handle.registerExecutor(actionType, executor) })
 
-    /** `null` uninstalls. Installing one releases an `auto` open sequence. */
+    /**
+     * Sets a UI handler for this document's actions, and starts an `AUTO` opening that still waits.
+     *
+     * Handlers stack: a new one goes first, and doesn't replace the one before. To replace a handler,
+     * unregister its registration. `null` takes all of them out and turns the viewer's own way off
+     * until the returned registration is unregistered; a [ViewerPlatform] still runs.
+     *
+     * @param handler the handler, or `null`.
+     * @param support which members [handler] implements.
+     * @return the registration that takes this handler, or this `null`, out again.
+     * @throws PdfException with [PdfException.Code.INSTANCE_CLOSED] after the document closes or
+     *   the viewer is destroyed.
+     */
     public suspend fun setUiHandler(handler: ActionUiHandler?, support: ActionUiSupport = ActionUiSupport()): Registration =
         Registration(viewer.call { handle.setUiAdapter(handler, support) })
 

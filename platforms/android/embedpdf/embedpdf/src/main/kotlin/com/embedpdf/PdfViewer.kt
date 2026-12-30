@@ -347,10 +347,14 @@ public class PdfViewer(
      * Closes the document's tab, whatever state it's in.
      *
      * Closing a loading tab cancels its load. Unsaved edits are gone: call
-     * [save] first to keep them. The tab's capabilities throw
+     * [save] or [saveDocument] first to keep them. The tab's capabilities throw
      * [PdfException.Code.INSTANCE_CLOSED] afterwards, and
      * [observeDocumentEvents] delivers `Closed`. A document the viewer
      * doesn't have returns without an error.
+     *
+     * A [save] or [saveLayer] that runs meanwhile finishes and returns its
+     * bytes, and a [saveDocument] your app already has ends as your app
+     * answers.
      *
      * @throws PdfException when the close fails, or with
      *   [PdfException.Code.INSTANCE_CLOSED] after [destroy] or [close].
@@ -554,6 +558,57 @@ public class PdfViewer(
      */
     public suspend fun saveLayer(document: DocumentInfo): ByteArray =
         callCancellable { token -> host.saveLayer(document.id, token) }
+
+    // ── the app outside the viewer ──
+
+    /**
+     * Sets what your app does for the viewer outside it: open addresses, store files, ask the user
+     * for one, and show a document's messages. `null` takes it away. See [ViewerPlatform].
+     *
+     * Set it once, before you open documents. Calls the platform before already has go on with that
+     * one, but addresses and messages that still wait their turn are dropped, also when you set the
+     * same object again. So don't call this from a composable's body. Ignored after [close].
+     *
+     * @throws PdfException when the viewer can't take it. The platform before stays.
+     * @sample com.embedpdf.samples.setAPlatform
+     */
+    public fun setPlatform(platform: ViewerPlatform?) {
+        if (isReleased) return
+        try {
+            host.setPlatform(platform?.let(::ViewerPlatformAdapter))
+        } catch (e: Exception) {
+            throw PdfException.from(e)
+        }
+    }
+
+    /**
+     * Saves the document through your app: the PDF goes to your [ViewerFileSaver], or to the
+     * [StandardCommandsPlatform] when only that one saves files, and this returns once it's stored.
+     *
+     * After [uniffi.epdf_viewer_host.SaveOutcome.SAVED] the document has no unsaved changes, unless
+     * one came in meanwhile. After [uniffi.epdf_viewer_host.SaveOutcome.CANCELLED] or an error it
+     * keeps them. [save] gives you the bytes instead and needs no platform, but the document stays
+     * unsaved.
+     *
+     * Saves of one document take turns. Until your app has answered one, the next waits, the
+     * `document:download` command too, and neither closing the document nor setting another platform
+     * ends that wait. A save that waits is cancelled when its document closes. A document you open
+     * again has a new id and doesn't wait.
+     *
+     * Cancelling the caller cancels the save until your app has the file. After that only your app
+     * ends it: the caller waits for the answer, then sees its cancellation.
+     *
+     * @param document the document to save. It needs `doc.download`.
+     * @param mode how to write the file, as for [save].
+     * @throws PdfException with [PdfException.Code.UNSUPPORTED] when nobody saves files, the error of
+     *   your app when it couldn't store the file, or [PdfException.Code.PERMISSION_DENIED] as [save]
+     *   does.
+     * @sample com.embedpdf.samples.saveThroughTheApp
+     */
+    public suspend fun saveDocument(document: DocumentInfo, mode: SaveMode = SaveMode.INCREMENTAL): SaveOutcome =
+        measured("saveDocument") {
+            callCancellable { token -> host.saveDocument(document.id, mode, token) }
+        }
 
     // ── settings ──
 

@@ -9,6 +9,7 @@ import com.embedpdf.PdfException
 import com.embedpdf.PdfViewer
 import com.embedpdf.Point
 import com.embedpdf.SaveMode
+import com.embedpdf.SignatureClaimsProvider
 import com.embedpdf.SignatureCompletion
 import com.embedpdf.SignatureConfig
 import com.embedpdf.SignatureDigest
@@ -48,6 +49,8 @@ import com.embedpdf.StampCreateLibraryOptions
 import com.embedpdf.StampMarkInk
 import com.embedpdf.StampMarkText
 import com.embedpdf.ViewerConfigBuilder
+import com.embedpdf.claimedEmailAddress
+import com.embedpdf.claimedEmailAddressOid
 import com.embedpdf.combineTrust
 import com.embedpdf.fail
 import com.embedpdf.foreignTrust
@@ -57,6 +60,7 @@ import com.embedpdf.setSigner
 import com.embedpdf.setTrust
 import com.embedpdf.signatures
 import com.embedpdf.stamps
+import com.embedpdf.text
 import com.embedpdf.trustedCertificates
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -86,6 +90,48 @@ suspend fun signWithDetails(viewer: PdfViewer, document: DocumentInfo, field: Fo
     done.validationInfoError?.let { println("signed, but without validation data: ${it.detail}") }
     return viewer.save(document, SaveMode.INCREMENTAL)
     // endregion
+}
+
+/** Signs the document as a whole, without a field. */
+suspend fun signTheDocument(viewer: PdfViewer, document: DocumentInfo): SignatureCompletion {
+    // region sign-without-field
+    // No field and no mark: the signature shows on no page. Needs `doc.sign`.
+    val done = viewer.signatures(document).sign(
+        SignatureSignInput(signer = SignatureSignerInput(reason = "Archived")),
+    )
+    println("signed as ${done.signature.fieldName}") // the field made for it
+    // endregion
+    return done
+}
+
+/** Signs with the signer's email address in the signature. */
+suspend fun signWithEmail(
+    viewer: PdfViewer,
+    document: DocumentInfo,
+    field: FormFieldRef,
+    mark: ByteArray,
+    alias: String,
+    email: String,
+): SignatureCompletion {
+    // region sign-with-email
+    val done = viewer.signatures(document).sign(
+        SignatureSignInput(field = field, mark = SignatureMarkSource(mark)),
+        signer = AndroidKeyStoreSigner(alias),
+        // Asked once as the signing starts, on the viewer's thread: return at once.
+        claims = SignatureClaimsProvider { listOf(claimedEmailAddress(email)) },
+    )
+    // endregion
+    return done
+}
+
+/** The line a panel shows for the email address a signature states, or `null` without one. */
+fun statedEmail(verdict: SignatureVerdict): String? {
+    // region stated-email
+    val email = verdict.claimedAttributes.firstOrNull { it.oid == claimedEmailAddressOid() }?.text()
+    // Anyone can state any address, so never show it as checked.
+    val line = email?.let { "Email address stated by the signer, not verified: $it" }
+    // endregion
+    return line
 }
 
 /** A viewer that can sign with a Keystore key and check what others signed. */
@@ -213,12 +259,10 @@ suspend fun signWithService(
 ): SignatureCompletion {
     // region two-step
     val signatures = viewer.signatures(document)
-    // Not cancellable, so a signing that was prepared always comes back with its id.
-    val prepared = withContext(NonCancellable) {
-        signatures.prepareSignature(
-            SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
-        )
-    }
+    // Cancelled here, the signing is given up. From here on it's yours to complete or cancel.
+    val prepared = signatures.prepareSignature(
+        SignaturePrepareInput(field = field, mark = SignatureMarkSource(mark), contentsSizeBytes = 32_768u),
+    )
     try {
         // Send `digest`, `algorithm` and `subFilter`. The answer is a detached CMS signature (DER).
         val cms = requestSignature(prepared)

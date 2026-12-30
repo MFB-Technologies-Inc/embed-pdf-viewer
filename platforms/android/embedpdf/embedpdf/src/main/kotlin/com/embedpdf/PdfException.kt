@@ -65,7 +65,10 @@ public class PdfException(
              */
             public val PERMISSION_DENIED: Code = Code("permission-denied")
 
-            /** `unsupported`: the plugin isn't in the `ViewerConfig`, or the engine can't do it. */
+            /**
+             * `unsupported`: the plugin isn't in the `ViewerConfig`, the engine can't do it, or
+             * nobody saves or picks the file ([PdfViewer.setPlatform]).
+             */
             public val UNSUPPORTED: Code = Code("unsupported")
 
             /** `not-found`: no such document, page, annotation or other resource. */

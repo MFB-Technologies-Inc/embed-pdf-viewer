@@ -45,6 +45,7 @@ import com.embedpdf.ActionTriggerEventDocument
 import com.embedpdf.ActionTriggerPage
 import com.embedpdf.ActionUiContext
 import com.embedpdf.ActionUiHandler
+import com.embedpdf.ActionUiSupport
 import com.embedpdf.ActionUriOptions
 import com.embedpdf.ActionsCapability
 import com.embedpdf.ActionsConfig
@@ -61,6 +62,7 @@ import com.embedpdf.LinkActivationDestination
 import com.embedpdf.LinkActivationDispatched
 import com.embedpdf.LinkActivationNamed
 import com.embedpdf.LinkActivationNone
+import com.embedpdf.LinkActivationOpenedUri
 import com.embedpdf.LinkActivationReported
 import com.embedpdf.LinkActivationRevealed
 import com.embedpdf.LinkActivationUri
@@ -110,6 +112,7 @@ suspend fun followLink(context: Context, viewer: PdfViewer, document: DocumentIn
     when (val outcome = viewer.link(document).activate(link)) {
         is LinkActivationRevealed -> {} // the stage has already scrolled there
         is LinkActivationUri -> openLink(context, outcome.uri)
+        is LinkActivationOpenedUri -> {} // your ViewerUriOpener has it: don't open it again
         is LinkActivationNamed -> println("the link asks for ${outcome.name}")
         is LinkActivationDestination -> println("show ${outcome.destinationJson} yourself")
         is LinkActivationReported -> println("not followed: ${outcome.targetJson}")
@@ -212,12 +215,14 @@ class AppActionHandler(
 
     override fun alert(message: String, options: ActionAlertOptions) {
         // A script can also call this as the document opens, or as a pointer passes over a field.
-        // The document's own scripts can wait for the first click, and then only the phase tells.
+        // The document's own scripts can run at a click, and then only the phase tells.
         if (options.origin == ActionOrigin.USER && options.phase == ScriptPhase.USER) main.post { showMessage(message) }
     }
 
     override fun print(context: ActionUiContext?) {
-        main.post { printDocument() }
+        // No context: a Print action that the `print` row let through. Otherwise a script asks, whatever the row says.
+        val byUser = context == null || (context.origin == ActionOrigin.USER && context.phase == ScriptPhase.USER)
+        if (byUser) main.post { printDocument() }
     }
 
     // Zero-based, and whatever number the script gave: check it against the page count.
@@ -448,4 +453,32 @@ fun selfPrintingActions(): ActionsConfig {
     )
     // endregion
     return config
+}
+
+// region self-print-handler
+/** Prints what the document asks for, also as it opens. Only for files of your own. */
+class SelfPrintHandler(private val printDocument: () -> Unit) : ActionUiHandler {
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun print(context: ActionUiContext?) {
+        val byUser = context == null || (context.origin == ActionOrigin.USER && context.phase == ScriptPhase.USER)
+        val byDocument = context?.origin == ActionOrigin.LIFECYCLE // a script that runs as it opens, say
+        if (byUser || byDocument) main.post { printDocument() }
+    }
+
+    override fun openUri(uri: String, options: ActionUriOptions) {}
+    override fun alert(message: String, options: ActionAlertOptions) {}
+    override fun gotoPage(page: Double, context: ActionUiContext) {}
+}
+// endregion
+
+/** Installs a handler that only prints. */
+suspend fun installSelfPrint(viewer: PdfViewer, document: DocumentInfo, handler: SelfPrintHandler) {
+    // region install-self-print
+    // Before anything shows the document: the opening runs once, as soon as its first page is on screen.
+    viewer.actions(document).setUiHandler(
+        handler,
+        ActionUiSupport(openUri = false, alert = false, gotoPage = false),
+    )
+    // endregion
 }

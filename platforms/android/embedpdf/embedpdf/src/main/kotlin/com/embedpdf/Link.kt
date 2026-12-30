@@ -14,7 +14,10 @@ import uniffi.epdf_plugin_link.LinkHandle
 public typealias PdfLinkTarget = uniffi.epdf_ffi.PdfLinkTarget
 /** A place in this document: `destination`, a [PdfDestination]. */
 public typealias PdfLinkTargetGoto = uniffi.epdf_ffi.PdfLinkTarget.Goto
-/** A web address or other URI, `uri`, as the file writes it. The viewer doesn't open it. */
+/**
+ * A web address or other URI, `uri`, as the file writes it. The viewer asks your [ViewerUriOpener] to
+ * open it when the user follows it, and opens nothing itself.
+ */
 public typealias PdfLinkTargetUri = uniffi.epdf_ffi.PdfLinkTarget.Uri
 /** A destination in another PDF file, named by its path, `file`, as the file writes it. */
 public typealias PdfLinkTargetGotoRemote = uniffi.epdf_ffi.PdfLinkTarget.GotoRemote
@@ -79,7 +82,10 @@ public typealias PdfDestinationFitBv = uniffi.epdf_ffi.PdfDestination.FitBv
 public typealias PageLinkTarget = uniffi.epdf_ffi.PageLinkTarget
 /** A place in this document: `destination`, a [PageDestination]. */
 public typealias PageLinkTargetGoto = uniffi.epdf_ffi.PageLinkTarget.Goto
-/** A web address or other URI, `uri`, as the file writes it. The viewer doesn't open it. */
+/**
+ * A web address or other URI, `uri`, as the file writes it. The viewer asks your [ViewerUriOpener] to
+ * open it when the user follows it, and opens nothing itself.
+ */
 public typealias PageLinkTargetUri = uniffi.epdf_ffi.PageLinkTarget.Uri
 /** A destination in another PDF file, named by its path, `file`, as the file writes it. */
 public typealias PageLinkTargetGotoRemote = uniffi.epdf_ffi.PageLinkTarget.GotoRemote
@@ -190,7 +196,7 @@ public typealias LinkResolution = uniffi.epdf_plugin_link.LinkResolution
  * Pass it to the stage to go there.
  */
 public typealias LinkResolutionDestination = uniffi.epdf_plugin_link.LinkResolution.Destination
-/** A web address, `uri`, for your app to open if it wants to. The plugin never does. */
+/** A web address, `uri`, as the file writes it, whoever would open it. */
 public typealias LinkResolutionUri = uniffi.epdf_plugin_link.LinkResolution.Uri
 /** A named action, `name`, such as `NextPage` or `Print`, for your app to carry out. */
 public typealias LinkResolutionNamed = uniffi.epdf_plugin_link.LinkResolution.Named
@@ -202,7 +208,10 @@ public typealias LinkResolutionNamed = uniffi.epdf_plugin_link.LinkResolution.Na
 public typealias LinkResolutionReported = uniffi.epdf_plugin_link.LinkResolution.Reported
 /**
  * What an activation did, or hands to you to do: one of the
- * `LinkActivation*` variants below. The plugin never opens a URL.
+ * `LinkActivation*` variants below.
+ *
+ * Open an address on [LinkActivationUri] only. On [LinkActivationOpenedUri] your [ViewerUriOpener]
+ * has it already, and opening it again opens it twice.
  */
 public typealias LinkActivation = uniffi.epdf_plugin_link.LinkActivation
 /** The stage scrolled to the link's destination. */
@@ -212,8 +221,14 @@ public typealias LinkActivationRevealed = uniffi.epdf_plugin_link.LinkActivation
  * [PageDestination] JSON, is yours to show.
  */
 public typealias LinkActivationDestination = uniffi.epdf_plugin_link.LinkActivation.Destination
-/** A web address, `uri`, for your app to open if it wants to. */
+/** A web address, `uri`, for your app to open if it wants to: no [ViewerPlatform] opens addresses. */
 public typealias LinkActivationUri = uniffi.epdf_plugin_link.LinkActivation.Uri
+/**
+ * A web address, `address`, that went to your [ViewerUriOpener]. Don't open it here. It's the text as
+ * the file writes it, such as `www.example.com`, where the opener gets `https://www.example.com`. An
+ * opener that fails says so on [PdfViewer.observeReportedErrors], not here.
+ */
+public typealias LinkActivationOpenedUri = uniffi.epdf_plugin_link.LinkActivation.OpenedUri
 /** A named action, `name`, such as `NextPage` or `Print`, for your app to carry out. */
 public typealias LinkActivationNamed = uniffi.epdf_plugin_link.LinkActivation.Named
 /**
@@ -257,8 +272,9 @@ public typealias LinkLoadedEvent = uniffi.epdf_plugin_link.LinkLoadedEvent
  * [registerTapHandler] has run. It keeps the viewer alive. Operations that need the
  * document fail with `instance-closed` after it closes. [observeEvents] completes.
  *
- * The plugin never opens a URL. A [LinkActivationUri], returned or on
- * [observeEvents], is the app's to open.
+ * Web addresses go to your [ViewerUriOpener] ([PdfViewer.setPlatform]). Without
+ * one, a [LinkActivationUri], returned or on [observeEvents], is the app's to
+ * open.
  *
  * Targets cross as the engine's JSON: [uniffi.epdf_plugin_link.LinkItem.targetJson] is the
  * page-space [PageLinkTarget] record (`{"kind": "uri", "uri": …}`), and a
@@ -415,7 +431,8 @@ public class LinkCapability internal constructor(
     /**
      * Lets taps on the interaction hub follow links: under a `link-nav` tool,
      * a tap that goes down and up on one link activates it, and the outcome
-     * arrives on [observeEvents] (a [LinkActivationUri] is the app's to open).
+     * arrives on [observeEvents] (a [LinkActivationUri] is the app's to open, a
+     * [LinkActivationOpenedUri] is with its [ViewerUriOpener]).
      * A link attached to another annotation is passed over while the tool also
      * enables `annotation-edit`.
      * A reader that forwards its pointer samples with

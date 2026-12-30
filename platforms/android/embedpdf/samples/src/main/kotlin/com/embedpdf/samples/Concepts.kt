@@ -27,6 +27,7 @@ import com.embedpdf.AnnotationRef
 import com.embedpdf.AttachmentEventChanged
 import com.embedpdf.DocumentEventActiveChanged
 import com.embedpdf.DocumentEventClosed
+import com.embedpdf.DocumentEventIdChanged
 import com.embedpdf.DocumentEventLocked
 import com.embedpdf.DocumentEventOpenFailed
 import com.embedpdf.DocumentEventOpened
@@ -151,6 +152,7 @@ suspend fun CoroutineScope.followDocumentEvents(viewer: PdfViewer, bytes: ByteAr
         viewer.observeDocumentEvents().collect { event ->
             when (event) {
                 is DocumentEventOpened -> println("opened ${event.document.name}")
+                is DocumentEventIdChanged -> println("${event.previousDocumentId} is now ${event.documentId}")
                 is DocumentEventLocked -> println("${event.documentId} needs a password")
                 is DocumentEventOpenFailed -> println("${event.documentId} failed: ${event.error.message}")
                 is DocumentEventClosed -> println("closed ${event.documentId}")

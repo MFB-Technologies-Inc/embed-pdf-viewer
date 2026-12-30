@@ -2635,6 +2635,39 @@ class FormLayerModelTest {
     }
 
     /**
+     * A view may report the next box's focus before the last one's blur. The
+     * form hears of the blur first all the same, after the text typed in that
+     * box, and of one blur only.
+     */
+    @Test
+    fun theFormHearsOfABlurBeforeTheNextFocus() = mainTest {
+        val opened = opened()
+        observing(opened)
+        opened.model.load(opened.page0)
+        val name = focusName(opened)
+        val notes = item("notes", opened)
+        val calls = CursorCalls(opened.model)
+        val atCall = mutableListOf<FormValueInput?>()
+        val note = opened.model.cursorCall
+        opened.model.cursorCall = { event, widget ->
+            atCall += opened.form.value(name.fieldRef)
+            note?.invoke(event, widget)
+        }
+        opened.model.setDraft("Typed", name)
+        cursorMoved(opened.model, to = notes)
+        // The view closes the first box's editor only now.
+        draftEnded(opened.model, name)
+        cursorMoved(opened.model, from = name)
+        opened.model.cursorCallsEnd()
+        assertEquals(listOf(FormWidgetEvent.BLUR to name.annotationRef, FormWidgetEvent.FOCUS to notes.annotationRef), calls.made)
+        assertEquals(List(2) { FormValueInputValue("Typed") }, atCall)
+        expectFormCursor(notes, opened)
+        eventsReachTheModel(opened)
+        assertEquals(notes.annotationRef, opened.model.focusedWidget.value)
+        opened.viewer.destroy()
+    }
+
+    /**
      * Text typed in the first box is still being written when the cursor has
      * been in the second and gone on to the third. The form hears of the
      * second only then.
@@ -2696,11 +2729,12 @@ class FormLayerModelTest {
 
     /**
      * An app's own view reports the next box's focus before the first one's
-     * blur, then asks for the first box, which has the cursor for all the
-     * model knows. That publishes nothing, so the second box keeps the cursor.
+     * blur, and the app asks for the first box again in between. The late blur
+     * is of the cursor that left, not of the one on its way back, so the
+     * request stands.
      */
     @Test
-    fun aRequestThatPublishesNothingLeavesTheCursorWhereItIs() = mainTest {
+    fun aLateBlurDoesNotUndoARequestForTheSameBox() = mainTest {
         val opened = opened()
         observing(opened)
         opened.model.load(opened.page0)
@@ -2718,7 +2752,13 @@ class FormLayerModelTest {
         opened.model.cursorCallsEnd()
         expectFormCursor(notes, opened)
         eventsReachTheModel(opened)
-        assertEquals(listOf(name.annotationRef, null, notes.annotationRef), focused)
+        assertEquals(listOf(null, name.annotationRef), focused)
+        // The view follows: it opens the first box again.
+        cursorMoved(opened.model, to = name)
+        opened.model.cursorCallsEnd()
+        expectFormCursor(name, opened)
+        eventsReachTheModel(opened)
+        assertEquals(listOf(null, name.annotationRef), focused)
         opened.viewer.destroy()
     }
 
