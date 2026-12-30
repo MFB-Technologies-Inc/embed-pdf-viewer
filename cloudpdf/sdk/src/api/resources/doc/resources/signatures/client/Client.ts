@@ -57,7 +57,7 @@ export class SignaturesClient {
             this._options?.headers,
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": documentPassword,
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
             }),
             requestOptions?.headers,
         );
@@ -138,7 +138,7 @@ export class SignaturesClient {
             this._options?.headers,
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": documentPassword,
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
             }),
             requestOptions?.headers,
         );
@@ -228,7 +228,7 @@ export class SignaturesClient {
             this._options?.headers,
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": documentPassword,
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
             }),
             requestOptions?.headers,
         );
@@ -339,7 +339,7 @@ export class SignaturesClient {
             this._options?.headers,
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": documentPassword,
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
             }),
             requestOptions?.headers,
         );
@@ -400,7 +400,7 @@ export class SignaturesClient {
     }
 
     /**
-     * Multipart: a JSON `body` part (field, subFilter, digest, contentsSize, signer, certify, lock), naming the appearance PDF it may carry as `resources: { appearance: '<key>' }`, and that PDF as the part `resource:<key>`. A certification (`certify.permission`) additionally requires `doc.sign.certify`. The layer is read-only until the signing completes, is cancelled, or expires (15 minutes). A document timestamp (`kind: 'timestamp'`) may leave `field` out, since 3.3: the engine then makes a field of no size for it, under a name no other field has, and the answer names it in `field`. That needs `doc.sign` for the document. The signature is made over the layer's own base: the upload, or the version its last signature made.
+     * Multipart: a JSON `body` part (field, subFilter, digest, contentsSize, signer, certify, lock), naming the appearance PDF it may carry as `resources: { appearance: '<key>' }`, and that PDF as the part `resource:<key>`. A certification (`certify.permission`) additionally requires `doc.sign.certify`. The layer is read-only until the signing completes, is cancelled, or expires (15 minutes). Without a `field` the engine makes one of no size, under a name no other field has, and the answer names it in `field`. That needs `doc.sign` for the document. A document timestamp (`kind: 'timestamp'`) may leave it out since 3.3, a signature since 3.10. The signature is made over the layer's own base: the upload, or the version its last signature made.
      *
      * @param {CloudPDF.doc.PrepareSignaturesRequest} request
      * @param {SignaturesClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -439,7 +439,7 @@ export class SignaturesClient {
             this._options?.headers,
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": request["X-Document-Password"],
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
                 ..._maybeEncodedRequest.headers,
             }),
             requestOptions?.headers,
@@ -538,7 +538,7 @@ export class SignaturesClient {
             this._options?.headers,
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": documentPassword,
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
             }),
             requestOptions?.headers,
         );
@@ -632,7 +632,7 @@ export class SignaturesClient {
             mergeOnlyDefinedHeaders({
                 "X-Document-Password": documentPassword,
                 "Idempotency-Key": idempotencyKey,
-                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.9",
+                "EmbedPDF-Version": requestOptions?.embedPdfVersion ?? "3.11",
             }),
             requestOptions?.headers,
         );

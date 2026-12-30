@@ -15,8 +15,9 @@
  * inside the next one. On the server it renders the empty element, and the viewer starts in the
  * browser: nothing here, or in the viewer it imports, touches the DOM when imported.
  *
- * `src`, `theme`, `locale`, `features`, `disable`, `readOnly`, `fetch`, `sync` and `appState` follow their inputs:
- * the element changes them in place. Every other key is read once, when the viewer starts; a later change is ignored
+ * `src`, `theme`, `locale`, `features`, `disable`, `readOnly`, `openUri`, `saveFile`, `pickFile`,
+ * `alert`, `printer`, `fetch`, `sync` and `appState` follow their inputs: the element changes them
+ * in place. Every other key is read once, when the viewer starts; a later change is ignored
  * (development warns once), and a new `@if` branch mounts a new viewer with it.
  */
 import { isPlatformBrowser, NgTemplateOutlet } from '@angular/common';
@@ -43,7 +44,7 @@ import {
   type OnInit,
   type Signal,
 } from '@angular/core';
-import type { Kernel } from '@embedpdf/angular/runtime';
+import { hostStyle, type Kernel } from '@embedpdf/angular/runtime';
 // `ElementConfig` is the kernel's config, the widest of all, with the engine seam left
 // `unknown`: the shared component sits above every door, and each door types its own inputs.
 import type {
@@ -71,6 +72,11 @@ const LIVE_KEYS: readonly LiveConfigKey[] = [
   'features',
   'disable',
   'readOnly',
+  'openUri',
+  'saveFile',
+  'pickFile',
+  'alert',
+  'printer',
   'fetch',
   'sync',
   'appState',
@@ -129,17 +135,17 @@ export interface ViewerInside {
   template: `
     @if (owner().inside(); as inside) {
       @for (item of owner().toolbarItems(); track item) {
-        <div [attr.slot]="'item:' + item.id()" style="display: contents">
+        <div [attr.slot]="'item:' + item.id()" [style]="'display: contents'">
           <ng-container [epdfToolbarItemView]="item" [injector]="inside.injector" />
         </div>
       }
       @for (panel of owner().panels(); track panel) {
-        <div [attr.slot]="'panel:' + panel.id()" style="display: contents">
+        <div [attr.slot]="'panel:' + panel.id()" [style]="'display: contents'">
           <ng-container *ngTemplateOutlet="panel.template; injector: inside.injector" />
         </div>
       }
       @for (region of owner().regions(); track region) {
-        <div [attr.slot]="region.name()" style="display: contents">
+        <div [attr.slot]="region.name()" [style]="'display: contents'">
           <ng-container *ngTemplateOutlet="region.template; injector: inside.injector" />
         </div>
       }
@@ -158,6 +164,9 @@ export class EpdfViewerSlots {
  */
 @Directive()
 export abstract class EpdfPdfViewerBase implements EpdfPdfViewerRef, OnInit {
+  /** What each door's component binds as its host's `[style]`. */
+  protected readonly hostStyle = hostStyle('display: block');
+
   // ── the config, each key an input ──────────────────────────────────────────
 
   /** `'light'`, `'dark'`, `'system'`, or the theme config. Follows its input. */
@@ -173,6 +182,29 @@ export abstract class EpdfPdfViewerBase implements EpdfPdfViewerRef, OnInit {
   readonly disable: ConfigInput<'disable'> = input<ElementConfig['disable']>();
   /** Every feature that changes the document off, or all but `except`. Follows its input. */
   readonly readOnly: ConfigInput<'readOnly'> = input<ElementConfig['readOnly']>();
+  /**
+   * How a link in a document opens: your own function, in place of a new browser tab. It gets the
+   * address, already checked, and `{ documentId }`. Follows its input.
+   */
+  readonly openUri: ConfigInput<'openUri'> = input<ElementConfig['openUri']>();
+  /**
+   * How the viewer saves a file: your own function, in place of a browser download. It gets the
+   * `File`, and `{ kind, documentId }`. Follows its input.
+   */
+  readonly saveFile: ConfigInput<'saveFile'> = input<ElementConfig['saveFile']>();
+  /**
+   * How the viewer asks the user for a file: your own function, in place of the browser's file
+   * dialog. It gets `{ kind, accept, documentId, tool }`, and returns the `File`, or `null` when
+   * the user picks none. Follows its input.
+   */
+  readonly pickFile: ConfigInput<'pickFile'> = input<ElementConfig['pickFile']>();
+  /**
+   * How the viewer shows a message from the PDF: your own function, in place of the browser's
+   * `alert()`. It gets the message, and `{ title, documentId }`. Follows its input.
+   */
+  readonly alert: ConfigInput<'alert'> = input<ElementConfig['alert']>();
+  /** Where prints go: your own printer, in place of the browser's dialog. Follows its input. */
+  readonly printer: ConfigInput<'printer'> = input<ElementConfig['printer']>();
   readonly layout: ConfigInput<'layout'> = input<ElementConfig['layout']>();
   /** The size the layout is for at every width, or `'auto'` to measure. Read once. */
   readonly size: ConfigInput<'size'> = input<ElementConfig['size']>();
@@ -236,6 +268,11 @@ export abstract class EpdfPdfViewerBase implements EpdfPdfViewerRef, OnInit {
       features: this.features(),
       disable: this.disable(),
       readOnly: this.readOnly(),
+      openUri: this.openUri(),
+      saveFile: this.saveFile(),
+      pickFile: this.pickFile(),
+      alert: this.alert(),
+      printer: this.printer(),
       layout: this.layout(),
       size: this.size(),
       touch: this.touch(),
@@ -310,6 +347,11 @@ export abstract class EpdfPdfViewerBase implements EpdfPdfViewerRef, OnInit {
     element.features = config.features;
     element.disable = config.disable;
     element.readOnly = config.readOnly;
+    element.openUri = config.openUri;
+    element.saveFile = config.saveFile;
+    element.pickFile = config.pickFile;
+    element.alert = config.alert;
+    element.printer = config.printer;
     element.fetch = config.fetch;
     element.sync = config.sync;
     element.appState = config.appState;

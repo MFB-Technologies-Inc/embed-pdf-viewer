@@ -1,5 +1,25 @@
 # @embedpdf/engine-runtime
 
+## 3.11.0
+
+### Patch Changes
+
+- [#1301](https://github.com/embedpdf/embed-pdf-viewer/pull/1301) by [@bobsingor](https://github.com/bobsingor) – Next.js 16 apps build and run with Turbopack without any configuration. `next build` and `next dev` stopped with "non-ecmascript placeable asset" in every app that imports the engine or a viewer, because Turbopack tried to bundle the engine's native library for Node.
+
+  If you added `serverExternalPackages: ['@embedpdf/engine']` to `next.config` for this, you can remove it.
+
+## 3.10.0
+
+### Minor Changes
+
+- [#1289](https://github.com/embedpdf/embed-pdf-viewer/pull/1289) by [@bobsingor](https://github.com/bobsingor) – `EPDFForm_CreateMergedField` turns a widget annotation into a form field: one object that is both, for a field of any kind with a single widget. The widget keeps its object number, which becomes the field's.
+
+### Patch Changes
+
+- [#1289](https://github.com/embedpdf/embed-pdf-viewer/pull/1289) by [@bobsingor](https://github.com/bobsingor) – A new form field keeps the kind you ask for under a parent field that carries flags. A checkbox under a parent with the radio button flag used to become a radio button. Other flags of the parent, such as read-only, are not taken over either.
+
+- [#1289](https://github.com/embedpdf/embed-pdf-viewer/pull/1289) by [@bobsingor](https://github.com/bobsingor) – A signature field signed without a picture now verifies in Acrobat. Acrobat 26 stopped the whole check with "Expected a dict object", because the field's empty box had no `/Resources`. The runtime now writes one in every form field appearance it draws, and signing adds one to a box an earlier release drew.
+
 ## 3.9.0
 
 ### Minor Changes

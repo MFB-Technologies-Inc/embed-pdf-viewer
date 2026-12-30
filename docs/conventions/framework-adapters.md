@@ -40,7 +40,8 @@ is its default, and a value that is the same changes nothing. They reach the
 kernel before the effects of the update that brought them, so a child that opens
 a document in an effect opens it with them. A prop that is a
 function is read when it is called, so one written inline is no change: each
-download calls the latest `fetch`, and `createSyncFollower()` keeps one `sync`
+link calls the latest `openUri` and each download the latest `fetch`
+(`createAppFunctionsFollower()`), and `createSyncFollower()` keeps one `sync`
 connection per order, whose `connect` is the latest one given. A document keeps
 the `connect` it read as it started to open, as it keeps its `identity` and
 `scope`: what the app gives while it opens is for the documents opened later. On
@@ -157,6 +158,28 @@ listener (`attachPagePointer`) and the scrollbar (`scrollbarLayout`,
 When logic every adapter needs is missing there, write the small piece you need
 next to your feature and say it is a candidate to move, rather than editing a
 shared package for one adapter.
+
+### Styles go through objects, never text
+
+The viewer and every adapter run under a Content-Security-Policy with no `'unsafe-inline'` and with
+Trusted Types on: the policy on
+[Security & CSP](../content/viewer/concepts/security.mdx). A browser under it lets code style a page
+through objects (`element.style`, a constructed `CSSStyleSheet`) and refuses the same style given as
+text: a `<style>` element, a `style` attribute, an HTML string. A framework writes text where you
+don't see it:
+
+| Framework | Refused                                          | Write                                               |
+| :-------- | :----------------------------------------------- | :-------------------------------------------------- |
+| React     | `dangerouslySetInnerHTML`, `<style>`             | `style={{ … }}`                                     |
+| Vue       | `v-html`, `<style>`                              | `style` or `:style`                                 |
+| Svelte    | a fixed `style="…"` on an element, `{@html}`     | `style:name="…"`, or a `style` with a changing part |
+| Angular   | a fixed `style="…"`, `host: { style }`, `styles` | `[style]="'…'"`, and on the host `hostStyle('…')`   |
+
+Angular puts a binding above the app's `style` attribute, so a host's own style goes through
+`hostStyle()` (`@embedpdf/angular/runtime`), which keeps the app's on top.
+
+`pnpm check:strict-policy` finds the text in the source. The browser finds the rest: see "Browser
+tests run under the published policy" in [`testing.md`](./testing.md).
 
 ### A feature is one entry, and it brings its plugin
 
@@ -485,6 +508,12 @@ follows the zoom.
 - **A read in an effect subscribes.** `$effect(() =>
 remember(stage.getViewpoint()))` runs on every kernel change; for a one-off
   read use `onMount` or `untrack`.
+- **An effect can run before the draw it follows.** When an effect writes state
+  (a first measurement), an effect after it in the same update reads the new
+  value over the old DOM and, from Svelte 5.58.1, may not run again once the
+  DOM is drawn ([sveltejs/svelte#19865](https://github.com/sveltejs/svelte/issues/19865)).
+  An effect that works on what was drawn follows a count that an `$effect.pre`
+  raises before each draw, as `<Toolbar>` does for its tab stop.
 - **The engine and the plugins go in `<script module>`** (or a module), like
   React's module scope; `<Viewer>` warns when they change.
 - **An argument that is an element is a function**
@@ -508,9 +537,14 @@ remember(stage.getViewpoint()))` runs on every kernel change; for a one-off
   methods, its State table as signals, its events as RxJS streams
   (`completed$`), and its settings. `pluginService()` builds that from the
   plugin's declarations. A service acts on the document of the injector that
-  created it: `[epdfDocumentScope]` (and a Stage with a `[document]`) provide
-  every service again, bound to their document; elsewhere a service follows
-  the active document.
+  created it: `[epdfDocumentScope]`, `<epdf-stage>` and `<epdf-page-view>`
+  provide every service again, bound to their document; elsewhere a service
+  follows the active document.
+- **The scope on a component's own element** reaches that component, as it does
+  its content. A component that provides `EPDF_DOCUMENT_SCOPE` itself takes the
+  attribute as an input instead, and `EpdfDocumentScope`'s selector leaves its
+  element out: on one element a directive's providers replace the component's,
+  so with both, the component and what's inside it end up on two documents.
 - **Components** are standalone and `OnPush`, with signal inputs and outputs,
   and touch the DOM only in the browser
   (`isPlatformBrowser(inject(PLATFORM_ID))`). The Stage is its own API, reached

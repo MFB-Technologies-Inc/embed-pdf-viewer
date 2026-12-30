@@ -20,6 +20,7 @@ Content-Security-Policy:
   worker-src 'self';
   img-src 'self' blob: data:;
   connect-src 'self';
+  frame-src 'self' blob:;
   require-trusted-types-for 'script';
   trusted-types embedpdf;
 ```
@@ -30,6 +31,7 @@ Content-Security-Policy:
 | `worker-src 'self'` | The engine runs in a Web Worker, loaded from a file next to the viewer's |
 | `img-src blob: data:` | Pages are drawn into images the browser makes, and tool cursors are small inline images |
 | `connect-src 'self'` | The engine's WebAssembly, your documents, and any fonts or stamps you configure. Add each origin you load from. |
+| `frame-src blob:` | Printing gives the browser a PDF copy of the pages, in a hidden frame, so text and lines come out sharp. Without it, the pages print as pictures. |
 | `trusted-types embedpdf` | The viewer's one Trusted Types policy, which only allows URLs of its own files and the ones you configure |
 
 </Engine>
@@ -44,6 +46,7 @@ Content-Security-Policy:
   worker-src 'self';
   img-src 'self' blob: data:;
   connect-src 'self' https://engine.cloudpdf.com;
+  frame-src 'self' blob:;
   require-trusted-types-for 'script';
   trusted-types embedpdf;
 ```
@@ -54,13 +57,15 @@ Content-Security-Policy:
 | `worker-src 'self'` | That engine runs in a Web Worker, loaded from a file next to the viewer's |
 | `img-src blob: data:` | The pages arrive as images, which the viewer shows from `blob:` URLs, and tool cursors are small inline images |
 | `connect-src https://engine.cloudpdf.com` | CloudPDF SaaS, where the pages, the text and every change come from. With your own CloudPDF, its origin instead (`engine: { baseUrl }`). `'self'` covers the WebAssembly; add the origins of any stamps you configure. |
+| `frame-src blob:` | Printing gives the browser a PDF copy of the pages, in a hidden frame, so text and lines come out sharp. Without it, the pages print as pictures. |
 | `trusted-types embedpdf` | The viewer's one Trusted Types policy, which only allows URLs of its own files and the ones you configure |
 
 </Engine>
 
 `style-src 'self'` is enough, without `'unsafe-inline'` or a nonce: the viewer never adds a
-`<style>` tag or a `style` attribute to your page. Its styles go straight into its own shadow DOM,
-which the browser doesn't count as inline styles.
+`<style>` tag or a `style` attribute to your page. Its code sets every style through the browser's
+own style objects, which the browser doesn't count as inline styles. The
+[headless packages](/docs/headless) do the same, and run under the same policy.
 
 ## Loading from a CDN
 
@@ -124,6 +129,40 @@ That includes `ng serve` in Angular 20 and 21. It serves a package from a cache 
 the worker files behind, so a policy you also run in development needs `worker-src blob:` there.
 Vite 8 serves the files, and so does `ng serve` from Angular 22.
 
+<Engine local>
+
+## In a sandboxed frame
+
+The viewer runs in a frame such as `<iframe sandbox="allow-scripts" src="/viewer.html">`. The browser
+treats a page in it as another site than yours, even at your site's own address, so three things
+change:
+
+- **Workers start from `blob:` URLs.** The policy of the frame's page needs `worker-src blob:`.
+- **Your files need CORS.** Send `Access-Control-Allow-Origin: *` with the viewer's folder or your
+  build (the scripts and the WebAssembly), and with the documents you open.
+- **Nothing is kept in the browser.** Stamps and signatures people make last until the page closes.
+
+A frame that also has `allow-same-origin` needs none of this. At your site's own address it isn't
+isolated from your site either: its scripts can reach the page around it.
+
+</Engine>
+
+## What your framework adds
+
+Some frameworks write styles or HTML of their own, which the policy has to allow next to the viewer:
+
+| Framework | What to add |
+| :-- | :-- |
+| React | Nothing |
+| Vue | `trusted-types embedpdf vue;`. Vue writes large blocks of fixed markup as HTML, through this policy. |
+| Svelte | `trusted-types embedpdf svelte-trusted-html;`, with Svelte 5.51 or newer. Older versions have no policy to name: leave out `require-trusted-types-for 'script'` there. |
+| Angular | `trusted-types embedpdf angular;`, and a nonce in `style-src` if your own components have `styles`: Angular adds those to the page as `<style>` tags. See [Angular's security guide](https://angular.dev/best-practices/security#content-security-policy). |
+
+A fixed `style="…"` you write in plain HTML, or in an Angular or Svelte template, is an inline style,
+which the policy refuses, the viewer's height included. Use a class, or a binding:
+`[style.height.vh]="100"` in Angular, `style:height="100vh"` in Svelte. The `style` you give
+Svelte's `<PDFViewer>` is a prop, and is fine as it is.
+
 ## Your bundler's Trusted Types policy
 
 With `require-trusted-types-for 'script'`, the browser also checks how your bundler loads the rest
@@ -146,9 +185,15 @@ untrusted:
   page, its cookies or the network. Turn them off with `plugins: { actions: { javascript: { enabled: false } } }`.
 - **Links** open only after the user clicks them, and only `http`, `https`, `mailto` and `tel`
   links. `javascript:` and `file:` links do nothing, and so does a link relative to the document,
-  such as `/account`, which would otherwise open a page of your own app.
-- **Form submissions** never send anything by themselves. A form's submit button tells your code,
-  and you decide where the data goes. See [Actions & scripts](/docs/headless/documents/actions).
+  such as `/account`, which would otherwise open a page of your own app. Your own
+  [`openUri`](../documents#open-links-your-own-way) gets the same four kinds and no other.
+- **Printing** happens only when the user asks for it. A PDF that prints itself as it opens can't,
+  unless [you let it](../documents#let-a-pdf-print-itself).
+- **Form submissions** never send anything by themselves. A form's submit button gives your code the
+  answers, and you decide where they go. See
+  [Get the answers when people submit](../features/forms-and-signatures#get-the-answers-when-people-submit).
+- **Messages** a script shows are plain text, in the browser's alert or in
+  [your own dialog](../documents#show-messages-your-own-way), and only when the user did something.
 
 ## Good to know
 

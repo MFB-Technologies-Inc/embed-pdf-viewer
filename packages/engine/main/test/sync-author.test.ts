@@ -369,12 +369,32 @@ test('a later edit arriving before the create uses the captured identity and sco
   expect((await doc.sync.snapshot()).records).toEqual([]);
   const result = await clientSync(doc).apply(change, { author: alice });
   expect(result.applied).toEqual([edited]);
-  expect(result.dropped).toEqual([{ record: forged, reason: 'permission-denied' }]);
+  expect(result.dropped).toEqual([
+    { record: forged, reason: 'permission-denied', authorId: 'bob' },
+  ]);
   expect(await shownAt(doc, file.page, encodeSyncKey(record.key))).toMatchObject({
     contents: 'moderated',
     userId: 'alice',
     modifiedBy: 'moderator',
   });
+});
+
+test("a moderator's delete waits beside someone else's change with the same revision", async () => {
+  const change = await submission();
+  const [record] = change.records;
+  const doc = await open();
+  const send = (author: SyncAuthor, row: SyncRecord) =>
+    clientSync(doc).apply({ ...change, records: [row] }, { author });
+  const copied = edit(record, 2, 'forged');
+  const removal = edit(record, 2, null);
+  expect((await send(bob, copied)).waiting).toEqual([copied]);
+  expect((await send(admin, removal)).waiting).toEqual([removal]);
+  // Sent again while it waits, it is still one change.
+  expect((await send(admin, structuredClone(removal))).superseded).toEqual([removal]);
+  const result = await clientSync(doc).apply(change, { author: alice });
+  expect(result.dropped.map((drop) => drop.record)).toEqual([copied]);
+  expect(await doc.sync.refOf(record.key)).toBeNull();
+  expect((await doc.sync.snapshot()).records).toMatchObject([{ key: record.key, data: null }]);
 });
 
 test('reviewers cannot claim a different group or delete an unseen key without delete rights', async () => {
@@ -608,7 +628,9 @@ test('one batch can reject a forged edit and commit an authorized create', async
     { author: bob },
   );
   expect(result.applied).toEqual([allowed]);
-  expect(result.dropped).toEqual([{ record: denied, reason: 'permission-denied' }]);
+  expect(result.dropped).toEqual([
+    { record: denied, reason: 'permission-denied', authorId: 'bob' },
+  ]);
   expect(
     sortedSnapshot(await doc.sync.snapshot()).records.map((r) => [
       r.data?.contents,

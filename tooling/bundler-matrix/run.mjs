@@ -22,8 +22,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { policyText, publishedPolicy, withSources } from '@embedpdf/tooling-strict-policy';
 import { chromium } from 'playwright-core';
 import { createPacker, installFromPacks, startDevServer } from './dev-server.mjs';
+import { nativePackage } from './native-package.mjs';
 import { serve } from './serve.mjs';
 import { resultCell, unexpected } from './verdict.mjs';
 
@@ -53,16 +55,13 @@ function strictPolicy({
   enforceTrustedTypes = true,
   scriptHashes = [],
 }) {
-  return [
-    "default-src 'self'",
-    ["script-src 'self' 'wasm-unsafe-eval'", ...scriptHashes].join(' '),
-    "style-src 'self'",
-    `worker-src ${workerSrc}`,
-    "img-src 'self' blob: data:",
-    "connect-src 'self'",
-    ...(enforceTrustedTypes ? ["require-trusted-types-for 'script'"] : []),
-    ['trusted-types embedpdf', ...trustedTypes].join(' '),
-  ].join('; ');
+  const policy = withSources(publishedPolicy(), {
+    'script-src': scriptHashes,
+    'worker-src': workerSrc.split(' '),
+    'trusted-types': trustedTypes,
+  });
+  if (!enforceTrustedTypes) delete policy['require-trusted-types-for'];
+  return policyText(policy);
 }
 
 /**
@@ -134,18 +133,18 @@ async function serveBuild({ dir, meta, script, csp }, row) {
  * Installs a copy of the app from packs and starts its dev server. No policy: a dev server
  * adds scripts of its own to the page. Returns null when the install or the server fails.
  */
-async function serveDev({ dir, script }, row, packer) {
+async function serveDev({ dir, script, native }, row, packer) {
   const t0 = Date.now();
   let app = null;
   try {
-    app = installFromPacks(dir, packer);
+    app = installFromPacks(dir, packer, native ? nativePackage() : null);
     const server = await startDevServer(app.folder, script);
     row.buildMs = Date.now() - t0;
     row.build = 'ok';
     return {
       origin: server.origin,
-      close: () => {
-        server.stop();
+      close: async () => {
+        await server.stop();
         app.dispose();
       },
     };
@@ -198,6 +197,7 @@ try {
       meta,
       toolchain: entry.toolchain,
       failsByDesign: entry.failsByDesign,
+      native: entry.native === true,
     });
     runs.push({ name, ...common(meta), script, csp: csp(meta) });
     // Variants: documented opt-ins measured beside the zero-config row, and the dev server.
@@ -213,6 +213,7 @@ try {
       throw new Error(`${run.name}: its matrix.json entry must give a workerSrc`);
     if (run.failsByDesign !== undefined && !String(run.failsByDesign).trim())
       throw new Error(`${run.name}: failsByDesign in its matrix.json entry must say why`);
+    if (run.native) nativePackage();
   }
   for (const run of runs) {
     const { name, toolchain, script } = run;
@@ -298,7 +299,7 @@ try {
     row.consoleErrors = consoleErrors;
     row.warnings = warnings.filter((w) => /embedpdf|wasm/i.test(w));
     await page.close();
-    site.close();
+    await site.close();
     // An app passes when it boots, stays on its origin, and nothing violates the policy.
     row.ok = row.probe.ok && row.foreign.length === 0 && violations.length === 0;
     console.log(

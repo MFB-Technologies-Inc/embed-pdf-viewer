@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent } from '@testing-library/svelte';
-import { commandsPlugin } from '../../src/commands';
+import { CommandsToken, commandsPlugin } from '../../src/commands';
 import { custom, group, item, useStripView, type BarSchema } from '../../src/toolbar';
 import { CounterToken, bytesInput, counterPlugin } from '../fixtures/counter-plugin';
 import Probes from '../fixtures/Probes.svelte';
@@ -83,6 +83,29 @@ const split = (root: HTMLElement, selector: string) => {
 };
 
 describe('Toolbar', () => {
+  it('leaves a command that fails to onExecutionFailed, with no rejection of its own', async () => {
+    withWidth(1000);
+    const run = vi.fn(() => Promise.reject(new Error('offline')));
+    const { kernel, view } = await viewerWith(commands(run), ToolbarHarness, {
+      bar,
+      drawCommands: true,
+    });
+    await kernel.documents.open(bytesInput('a'));
+    flushSync();
+    const failed = vi.fn();
+    kernel.capability(CommandsToken).onExecutionFailed(failed);
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await fireEvent.click(split(view.container, '[data-command]').live[2]!);
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+      await new Promise((done) => setTimeout(done));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('draws every command that fits through the command snippet, and runs it for the document', async () => {
     withWidth(1000);
     const run = vi.fn();
@@ -350,6 +373,34 @@ describe('Toolbar keyboard and screen readers', () => {
     await press('ArrowLeft');
     expect(document.activeElement).toBe(button('Next page'));
     expect(stops.map((stop) => stop.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it('stays one tab stop when an item added later sends others into the "More" menu', async () => {
+    textBoxes();
+    withWidth(270);
+    const barWith = (...added: string[]): BarSchema => ({
+      id: 'main',
+      sections: {
+        start: [group('zoom', [...added, 'zoom:out', 'zoom:in'])],
+        end: [group('pages', ['page:next'])],
+      },
+    });
+    const { view } = await viewerWith(keyCommands(), ToolbarHarness, { bar: barWith() });
+    const stops = () =>
+      split(view.container, 'button').live.map((stop) => [stop.textContent?.trim(), stop.tabIndex]);
+    expect(stops()).toEqual([
+      ['Zoom out', 0],
+      ['Zoom in', -1],
+      ['Next page', -1],
+    ]);
+
+    // The new item is measured once it's drawn, and only then is the row too long.
+    await view.rerender({ contentProps: { bar: barWith('page:go-to') } });
+    expect(stops()).toEqual([
+      ['Go to page', 0],
+      ['Zoom out', -1],
+      ['⋯', -1],
+    ]);
   });
 
   it('swaps Left and Right in right-to-left text', async () => {

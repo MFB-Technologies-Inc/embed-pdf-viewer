@@ -54,6 +54,7 @@ import {
   EPDF_DOCUMENT_SCOPE,
   EPDF_PAGE,
   EPDF_SCOPED_SERVICES,
+  hostStyle,
   injectKernelHost,
   type EpdfDocumentScopeRef,
   type EpdfPageContext,
@@ -95,7 +96,7 @@ const NO_RECT = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, he
     EPDF_SCOPED_SERVICES,
   ],
   host: {
-    style: 'position: relative; display: block',
+    '[style]': 'hostStyle',
     '[style.width.px]': 'shown() ? layout().outer.width : null',
     '[style.height.px]': 'shown() ? layout().outer.height : null',
   },
@@ -103,7 +104,7 @@ const NO_RECT = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, he
     @if (shown()) {
       <!-- The shadow only: axis-aligned, with no fill that could show behind the picture. -->
       <div
-        style="position: absolute"
+        [style]="'position: absolute'"
         [style.left.px]="layout().shadow.left"
         [style.top.px]="layout().shadow.top"
         [style.width.px]="layout().shadow.width"
@@ -114,7 +115,7 @@ const NO_RECT = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, he
            stacking context of its own: what a layer raises stays inside the page. -->
       <div
         #content
-        style="position: absolute; user-select: none; -webkit-user-select: none; isolation: isolate"
+        [style]="'position: absolute; user-select: none; -webkit-user-select: none; isolation: isolate'"
         [style.left.px]="layout().content.left"
         [style.top.px]="layout().content.top"
         [style.width.px]="layout().content.width"
@@ -140,13 +141,21 @@ const NO_RECT = { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, he
   `,
 })
 export class EpdfPageView {
+  protected readonly hostStyle = hostStyle('position: relative; display: block');
   /** The page: its `ref`, which follows it when pages move, or its index, from 0. */
   readonly page = input.required<PageRef | number>();
   /**
-   * Which document to show. Without it, the one the surrounding `[epdfDocumentScope]` names,
-   * else the active one.
+   * Which document to show. Without it, the one `[epdfDocumentScope]` names, on the page view or
+   * around it, else the active one.
    */
   readonly documentId = input<string | null | undefined>(undefined);
+  /**
+   * The same, written as the scope on any other element. `documentId` wins over it. It takes
+   * only an id, as the scope does anywhere else.
+   */
+  readonly epdfDocumentScope = input<string | undefined, string>(undefined, {
+    transform: (id) => id,
+  });
   /** The width of the page upright, in pixels: a page turned a quarter is that tall. */
   readonly width = input(240);
   /** Space reserved around the page for your own labels, in pixels per side; 0 for the others. */
@@ -164,9 +173,10 @@ export class EpdfPageView {
     (kernel) => kernel.documents.getActiveId(),
     () => null,
   );
-  /** The document shown: `[documentId]`, else the scope's, else the active one. */
+  /** The document shown: `[documentId]`, else the scope's on it or around it, else the active one. */
   private readonly docId = computed(
-    () => this.documentId() ?? this.parentScope?.id() ?? this.activeId(),
+    () =>
+      this.documentId() ?? this.epdfDocumentScope() ?? this.parentScope?.id() ?? this.activeId(),
   );
 
   /** For what's inside: services and layers talk to the document shown. */

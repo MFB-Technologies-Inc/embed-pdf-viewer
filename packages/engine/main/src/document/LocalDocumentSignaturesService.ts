@@ -25,7 +25,7 @@ import {
 
 import type { ScopeGuard } from '../scope';
 import type { JobId, WorkerResultPayload } from '../worker/protocol';
-import type { JobQueue } from '../worker/WorkerQueue';
+import type { JobQueue, JobSpec } from '../worker/WorkerQueue';
 
 interface DocClosedView {
   isClosed(): boolean;
@@ -125,8 +125,8 @@ export class LocalDocumentSignaturesService implements DocumentSignaturesService
     input: SignaturePrepareInput,
     options?: WriteOptions,
   ): AbortablePromise<SignaturePrepared> {
-    // The job checks that the handle may sign this field (its group). A timestamp with no
-    // field gets one made for it, which takes the right to sign the document itself.
+    // The job checks that the handle may sign this field (its group). With no field, one is
+    // made, which takes the right to sign the document itself.
     const rejected =
       this.gate(input.field ? 'sign-some-field' : 'doc.sign') ??
       (input.certify ? this.gate('doc.sign.certify') : null);
@@ -135,9 +135,9 @@ export class LocalDocumentSignaturesService implements DocumentSignaturesService
     if (write.rejected) return write.rejected;
     const docId = this.docId;
     const authority = this.guard.changeAuthority();
-    // Queued now, so it keeps its place among this document's calls while
-    // the mark's bytes are read.
-    const submission = this.queue.enqueue<WorkerResultPayload>({
+    const spec: JobSpec = {
+      // Queued now, so it keeps its place among this document's calls while
+      // the mark's bytes are read.
       line: { effect: 'snapshot', docId },
       buildPack: async (jobId: JobId) => {
         // The mark as a copy the job owns, in the spelling the caller chose:
@@ -156,19 +156,27 @@ export class LocalDocumentSignaturesService implements DocumentSignaturesService
           mark ? [mark.bytes.buffer as ArrayBuffer] : [],
         );
       },
-    });
-    return this.await(submission, 'signatures.prepare', (payload) => {
-      // The field that was named, or the one the engine made for a timestamp.
-      const field = input.field ?? payload.result.field;
+    };
+    return this.queue.acquire(spec, (payload) => {
+      if (payload.tag !== 'signatures.prepare') {
+        throw new EngineError(EngineErrorCode.WireFormat, `unexpected payload tag: ${payload.tag}`);
+      }
+      const prepared = payload.result;
+      // The field that was named, or the one the engine made.
+      const field = input.field ?? prepared.field;
       if (!field) {
         throw new EngineError(EngineErrorCode.Unknown, 'the prepared signing names no field');
       }
-      this.publisher.publishWrite(write.opId, {
-        type: 'signatures.prepared',
-        ...payload.result,
-        field,
+      // Announced as `cancel` and `complete` announce theirs: in the order the
+      // worker answered, and before a timer or a close can come in between.
+      return this.await(AbortablePromise.resolveValue(payload), 'signatures.prepare', () => {
+        this.publisher.publishWrite(write.opId, {
+          type: 'signatures.prepared',
+          ...prepared,
+          field,
+        });
+        return prepared;
       });
-      return payload.result;
     });
   }
 

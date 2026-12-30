@@ -1,6 +1,6 @@
 {
   "name": "@embedpdf/viewer-angular",
-  "version": "3.9.0",
+  "version": "3.11.0",
   "private": false,
   "description": "A complete PDF viewer as an Angular component: toolbars, annotations, forms and signatures, with the PDF engine built in.",
   "type": "module",
@@ -58,6 +58,7 @@
     "@angular/platform-browser": "~20.2.0",
     "@angular/platform-server": "~20.2.0",
     "@embedpdf/tooling-build": "workspace:*",
+    "@embedpdf/tooling-strict-policy": "workspace:*",
     "@types/node": "^22.0.0",
     "ng-packagr": "~20.2.0",
     "playwright-core": "^1.63.0",

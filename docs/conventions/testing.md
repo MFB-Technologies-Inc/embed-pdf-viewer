@@ -45,16 +45,17 @@ shaped by the test.
 
 The returned context adds:
 
-| Member                     | Behavior                                                                                                           |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `connect(instance)`        | Does what the kernel does after `create`: runs `connect`, then starts the mirrors' first loads. Returns the `api`. |
-| `emitDocumentEvent(event)` | Delivers a confirmed document event through the default `doc.events`.                                              |
-| `subscribe(listener)`      | Observes the change stream (state updates and `notify`).                                                           |
-| `capabilities`             | The token map, to add or replace capabilities during a test.                                                       |
-| `settle(signal?)`          | Runs every `ctx.onSettle` flush and waits for them, as `documents.download()` does before it reads the file.       |
-| `download(read)`           | Runs `read` inside every `ctx.aroundDownload` wrap, as `documents.download()` does after settling.                 |
-| `print(print)`             | Runs `print` inside every `ctx.aroundPrint` wrap, as a prepared print does around the print dialog.                |
-| `dispose()`                | Aborts the lifetime and runs every registered cleanup.                                                             |
+| Member                     | Behavior                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `connect(instance)`        | Does what the kernel does after `create`: runs `connect`, then starts the mirrors' first loads. Returns the `api`.                |
+| `emitDocumentEvent(event)` | Delivers a confirmed document event through the default `doc.events`.                                                             |
+| `subscribe(listener)`      | Observes the change stream (state updates and `notify`).                                                                          |
+| `capabilities`             | The token map, to add or replace capabilities during a test.                                                                      |
+| `settle(signal?)`          | Runs every `ctx.onSettle` flush and waits for them, as `documents.download()` does before it reads the file.                      |
+| `download(read)`           | Runs `read` inside every `ctx.aroundDownload` wrap, as `documents.download()` does after settling.                                |
+| `save(read, saveFile)`     | Does what `documents.save()` does after settling: `read` inside the wraps as a save, then `saveFile`, then every `ctx.afterSave`. |
+| `print(print)`             | Runs `print` inside every `ctx.aroundPrint` wrap, as a prepared print does around the print dialog.                               |
+| `dispose()`                | Aborts the lifetime and runs every registered cleanup.                                                                            |
 
 `manualClock(options?)` from `@embedpdf/core/testing` is time that moves only
 when the test moves it: `advance(ms)` runs the timers that fall due, earliest
@@ -64,7 +65,9 @@ that never paints. The same clock goes to `createKernel({ clock })` for a test
 through the kernel.
 
 Unless the test passes its own, `DocumentsToken` resolves to a read-only
-registry holding the one document; its mutating verbs throw `unsupported`. The
+registry holding the one document; its mutating verbs throw `unsupported`, and
+`PlatformToken` to a platform that takes the addresses a browser opens, and opens
+and saves nothing. A test through `createKernel` passes `platform` for anything to open or be saved. The
 test context does not check declared dependencies; a test through
 `createKernel` does.
 
@@ -245,6 +248,22 @@ exactly one event with the caller's result, that failed mutations publish
 nothing, that own mutations are `local` with a stable session id, that
 unsubscribing stops delivery, and that own mutations are published before
 their promise settles.
+
+## Browser tests run under the published policy
+
+A test that puts our code in a browser serves its pages through `strictPages()`
+from `tooling/strict-policy`: every response carries the
+Content-Security-Policy of
+[Security & CSP](../content/viewer/concepts/security.mdx), read from that page,
+and the browser reports each violation to the test's server. The viewer's and
+the framework viewers' helpers do this for every test and expect no violation
+after each, so whatever a test does in the viewer is also checked against the
+policy. A page's own `<style>` and `<script>` carry a nonce, which code of ours
+never has.
+
+`tooling/docs-samples` draws every example of the docs under the same policy, in
+every framework. An example is the only place some components are on a page in a
+browser, so give a new component one.
 
 ## Type tests
 

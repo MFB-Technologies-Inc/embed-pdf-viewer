@@ -1,6 +1,6 @@
 {
   "name": "@cloudpdf/viewer-svelte",
-  "version": "3.9.0",
+  "version": "3.11.0",
   "private": false,
   "description": "A complete PDF viewer as a Svelte component, with CloudPDF as its engine: the file stays on the server, and pages arrive as images.",
   "type": "module",
@@ -49,7 +49,7 @@
     "@embedpdf/tooling-build": "workspace:*",
     "rimraf": "^5.0.0",
     "typescript": "~5.8.3",
-    "svelte": "^5.39.5",
+    "svelte": "^5.63.0",
     "@sveltejs/package": "^2.5.0",
     "svelte-check": "^4.3.0"
   },
