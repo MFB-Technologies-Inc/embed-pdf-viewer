@@ -218,13 +218,6 @@ impl RenderCommandsPlatform for NativePlatform {
             Err(error) => Promise::rejected(error),
         }
     }
-
-    /// `snapshot:save`. Without a platform nothing is saved.
-    fn save_file(&self, bytes: Value, file_name: String, content_type: String) {
-        if let (Some(bytes), Ok(platform)) = (file_bytes(&bytes), self.platform()) {
-            platform.save_file(bytes, file_name, content_type);
-        }
-    }
 }
 
 /// A rendered picture's pixels, out of the `HostTable`, as a PNG.

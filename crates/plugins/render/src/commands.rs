@@ -1,18 +1,23 @@
 //! `commands.ts`: the snapshot's commands (`d6325f5ba`, `2e65f29e8`): the
 //! snapshot tool, and copy, save and clear for the snapshot it holds. Copy
-//! and save reach the clipboard and the file system, which plugins never
-//! touch, so the list is made with the host's part. The i18n plugin has
-//! their labels.
+//! reaches the clipboard, which plugins never touch, so the list is made
+//! with the host's part. Save goes through the kernel's platform, so an
+//! app's `save_file` gets the picture. The i18n plugin has their labels.
 
 use std::rc::Rc;
 
+use epdf_kernel::platform::{SaveFileKind, SavedFile};
 use epdf_kernel::rt::Promise;
-use epdf_kernel::{DOCUMENTS, undefined};
+use epdf_kernel::{DOCUMENTS, PLATFORM, undefined};
 use epdf_plugin_commands::{CommandCtx, CommandDef, Shortcut};
 use epdf_plugin_interaction::commands::tool_command;
 use serde_json::Value;
 
 use crate::{PageImage, RENDER, SNAPSHOT_TOOL, Snapshot};
+
+/// Gives the user bytes as a file: the bytes, the file's name and its
+/// content type.
+pub type SaveSnapshot = Rc<dyn Fn(Value, String, String)>;
 
 /// `RenderCommandsPlatform`: what the snapshot's commands need from the
 /// host.
@@ -24,8 +29,12 @@ pub trait RenderCommandsPlatform {
     /// rejection fails `snapshot:save` before anything is saved, as a blob
     /// that can't be made does upstream.
     fn image_bytes(&self, image: PageImage) -> Promise<Value>;
-    /// Give the user the bytes as a file of the given content type.
-    fn save_file(&self, bytes: Value, file_name: String, content_type: String);
+    /// `saveFile?`: a way of the list's own to give the user the picture, in
+    /// place of the viewer's `save_file`. With none, the snapshot is saved as
+    /// the viewer saves any file.
+    fn save_file(&self) -> Option<SaveSnapshot> {
+        None
+    }
 }
 
 fn snapshot_of(context: &CommandCtx) -> Option<Snapshot> {
@@ -89,11 +98,14 @@ pub fn create_render_commands(platform: Rc<dyn RenderCommandsPlatform>) -> Vec<C
                     });
                     let number = index.map_or(0, |index| index + 1);
                     let name = documents.get_document(id.as_deref()).and_then(|doc| doc.name);
-                    platform.save_file(
-                        bytes,
-                        snapshot_file_name_of(name.as_deref(), number),
-                        "image/png".into(),
-                    );
+                    let name = snapshot_file_name_of(name.as_deref(), number);
+                    let content_type = "image/png".to_owned();
+                    if let Some(save_file) = platform.save_file() {
+                        save_file(bytes, name, content_type);
+                        return Ok(undefined());
+                    }
+                    let file = SavedFile { name, content_type, bytes };
+                    context.get(&PLATFORM)?.save_file(file, SaveFileKind::SNAPSHOT).await?;
                     Ok(undefined())
                 })))
             })),

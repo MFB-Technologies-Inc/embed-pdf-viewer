@@ -770,8 +770,8 @@ impl ViewerHost {
 
     /// The clipboard and file parts of the standard commands
     /// (`ViewerConfig.standard_commands`). Read when a command runs; with
-    /// `None`, a copy fails with `invalid-input`, `document:download` with
-    /// `unsupported`, and `snapshot:save` saves nothing.
+    /// `None`, a copy fails with `invalid-input`, and `document:download` and
+    /// `snapshot:save` with `unsupported`.
     pub fn set_commands_platform(&self, platform: Option<Arc<dyn StandardCommandsPlatform>>) {
         *self.commands_platform.lock().unwrap() = platform;
     }
