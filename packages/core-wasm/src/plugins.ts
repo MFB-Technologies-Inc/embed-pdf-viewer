@@ -5,7 +5,7 @@
  * (`crates/plugins/<id>/src/harness.rs`, `build`), so `config` is the JSON
  * that adapter reads. Functions in it become `{"$fn": "js:<id>"}` when the
  * kernel is built. Where an adapter names its plugin's factory apart from
- * its test companions (`annotation-live`, `form-current`, `stamp-current`,
+ * its test companions (`annotation-live`, `form-current`, `stamp-live`,
  * ...), the descriptor names that factory.
  */
 import type { AnyPlugin } from '@embedpdf/core';
@@ -147,10 +147,11 @@ export const annotationPlugin: typeof AnnotationPlugin = (config = {}) =>
     ...(hosts.annotation ? { host: hosts.annotation } : {}),
   });
 
-/** `assetEngine` is not carried: the adapter only knows its scripted ones. */
+/** `assetEngine` is not carried: the adapter only knows its scripted ones. `stamp-current` is a
+ *  test case's plugin: it takes over the instance's random numbers, and refuses a second kernel. */
 export const stampPlugin: typeof StampPlugin = (config = {}) => {
   const { previewWidth, dynamic, fonts } = config;
-  const plugin = rust<RustPluginDef>('stamp-current', { previewWidth, dynamic });
+  const plugin = rust<RustPluginDef>('stamp-live', { previewWidth, dynamic });
   return { ...plugin, stampFonts: fonts } as unknown as Def<typeof StampPlugin>;
 };
 

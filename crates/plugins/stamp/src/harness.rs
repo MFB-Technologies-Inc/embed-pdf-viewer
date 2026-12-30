@@ -226,9 +226,17 @@ impl Engine for Forwarding {
     }
 }
 
+/// `stampPlugin(config)` as a conformance case has it: ids count from zero,
+/// and the case's host stands in for `Math.random` and the console.
 fn stamp_current(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
     reset_id_sequence();
-    let host = Rc::new(install_host(h)?);
+    let host = install_host(h)?;
+    Ok(stamp_plugin(config, h, Some(host)))
+}
+
+/// `stampPlugin(config)`, over the engine the kernel binds. Without a
+/// `host` it is the plugin an app gets, and a page can hold any number.
+fn stamp_plugin(config: &Value, h: &Harness, host: Option<HostGuard>) -> AnyPlugin {
     let bound: Rc<RefCell<Option<Rc<dyn Engine>>>> = Rc::default();
     let forwarding: Rc<dyn Engine> = Rc::new(Forwarding(bound.clone()));
     let input = |k: &str| config.get(k).filter(|v| !is_undefined(v));
@@ -240,7 +248,7 @@ fn stamp_current(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         dynamic: input("dynamic").and_then(Value::as_bool),
     };
     let (table, registered) = register(&registered);
-    Ok(crate::stamp_plugin_creating(
+    crate::stamp_plugin_creating(
         table,
         Some(registered),
         Rc::new(move |cx, table| {
@@ -249,7 +257,7 @@ fn stamp_current(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
             *bound.borrow_mut() = cx.engine();
             crate::create_stamp_controller(cx, table)
         }),
-    ))
+    )
 }
 
 // ── persistence drivers ───────────────────────────────────────────────────────
@@ -804,11 +812,17 @@ fn call_stamp(
 
 impl HarnessPlugin for Stamp {
     fn factories(&self) -> Vec<&'static str> {
-        vec!["stamp-current", "stamp-current-persistence", "stamp-mutation-persistence"]
+        vec![
+            "stamp-current",
+            "stamp-live",
+            "stamp-current-persistence",
+            "stamp-mutation-persistence",
+        ]
     }
 
     fn build(&self, factory: &str, config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         Ok(match factory {
+            "stamp-live" => stamp_plugin(config, h, None),
             "stamp-current-persistence" => persistence_plugin(config, h, false),
             "stamp-mutation-persistence" => persistence_plugin(config, h, true),
             _ => stamp_current(config, h)?,
