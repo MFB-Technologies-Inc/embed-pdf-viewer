@@ -19,8 +19,8 @@ cost: a pick for a plugin reads the whole file before the plugin can refuse it.
 ### CU-W-D3: a printed page's picture is the printer's from `stage()` on
 
 The kernel hands back the pictures no printer got (`UnstagedSheets` in `crates/epdf-kernel/src/kernel.rs`), also one
-that arrives when the print is already over. The bridge releases the others when `stage()` settles. The cost: every
-page's picture stays in memory until then.
+that arrives when the print is already over. The bridge releases the others once it has read each into a `Blob` of its
+own, before it calls the printer. The cost: while it reads, every page's picture is in memory twice.
 
 ### CU-W-D4: these differences in errors stay
 
