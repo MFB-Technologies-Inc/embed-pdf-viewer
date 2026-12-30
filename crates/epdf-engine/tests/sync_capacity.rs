@@ -293,6 +293,35 @@ fn a_complex_checked_transfer_fails_atomically_and_can_be_delivered_in_smaller_b
     assert_eq!(doc.snapshot().unwrap().resources, f.source.resources);
 }
 
+// ts: packages/engine/main/test/sync-capacity.test.ts:288
+#[test]
+fn loads_a_trusted_client_snapshot_larger_than_the_encoded_manifest_limit() {
+    let f = fixture();
+    let mut doc = f.open("Reader");
+    let contents = "x".repeat(DEFAULT_BUNDLE_LIMITS.manifest_bytes as usize / 2);
+    let records: Vec<SyncRecord> = ["Ana:one", "Ana:two"]
+        .iter()
+        .map(|name| {
+            let reply = f.row(name, Some("Ana:missing"));
+            let mut data = reply.data().cloned().unwrap();
+            data.insert("contents".into(), json!(contents));
+            reply.with("data", Value::Object(data))
+        })
+        .collect();
+    let refused = |doc: &mut Doc, author: Option<&Value>| {
+        let error = f.apply(doc, author, f.change(&records)).unwrap_err();
+        assert_eq!(error.code, EngineErrorCode::PayloadTooLarge);
+        assert_eq!(error.details.expect("details")["limit"], "manifestBytes");
+    };
+    refused(&mut doc, Some(&reviewer("Ana")));
+    let options = OpenOptions { sync: Some(SyncOrder::Server), ..OpenOptions::default() };
+    let source = Source::Bytes(&f.file.bytes);
+    let mut server = f.engine.open("sync-capacity", source, &options).expect("open");
+    refused(&mut server, None);
+    assert_eq!(f.apply(&mut doc, None, f.change(&records)).unwrap().waiting.len(), 2);
+    assert_eq!(doc.snapshot().unwrap().records.len(), 2);
+}
+
 // ts: packages/engine/main/test/sync-capacity.test.ts:310
 #[test]
 fn two_full_writers_different_drops_and_authenticated_replay_converge_through_delete_and_undo() {

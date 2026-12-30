@@ -13,8 +13,9 @@ through its passes, so a change refused in a later call still names its first se
 Rights and display name don't count, as upstream. Held changes with equal revisions are checked in
 the order they arrived.
 
-The UniFFI record in `crates/epdf-viewer-host/src/sync.rs` has the field, with a default of none. The
-Swift, Kotlin and C# types don't show it until CU-H.
+The UniFFI record in `crates/epdf-viewer-host/src/sync.rs` has the field, with a default of none.
+Swift and Kotlin show it as soon as their bindings are generated again. C# has a wrapper type of its
+own, which CU-H changes.
 
 ## Tests
 
@@ -24,7 +25,7 @@ Swift, Kotlin and C# types don't show it until CU-H.
 | `plan.test.ts:464` | already ported; it asserts no drop, so nothing changed |
 | `waiting.test.ts` | the existing tests in `src/sync/tests/waiting.rs` check the author |
 | `sync-author.test.ts:351`, `sync-author.test.ts:382`, `sync-author.test.ts:616` | one new and two changed in `tests/sync_author.rs` |
-| `sync-capacity.test.ts`, the six listed | new `tests/sync_capacity.rs` |
+| `sync-capacity.test.ts`, the six listed and `sync-capacity.test.ts:288` | new `tests/sync_capacity.rs` |
 | `sync-acceptance.test.ts:246` | new in `tests/sync_acceptance.rs` |
 | `sync-record-store.test.ts:122` | `src/features/sync/tests/record_store.rs` checks the author |
 
