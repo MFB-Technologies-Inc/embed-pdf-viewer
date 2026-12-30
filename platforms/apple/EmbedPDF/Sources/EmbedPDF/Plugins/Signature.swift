@@ -772,7 +772,9 @@ public struct SignatureCapability: Sendable {
   /// Phase one of an external signing: the digest to sign elsewhere.
   /// Cancelling the task either throws ``PDFError/Code/operationCancelled`` and
   /// leaves nothing parked, or comes too late and returns the signing. Then
-  /// complete it, or give it up with `cancelPending()`.
+  /// complete it, or give it up with `cancelPending()`. After the throw the
+  /// document takes changes again at once, though ``pending()`` can still name
+  /// the signing for a moment.
   public func prepareSignature(_ input: SignaturePrepareInput) async throws(PDFError) -> SignaturePrepared {
     try await bridgedCancellable { token in try await handle.prepareSignature(input: input, cancel: token) }
   }

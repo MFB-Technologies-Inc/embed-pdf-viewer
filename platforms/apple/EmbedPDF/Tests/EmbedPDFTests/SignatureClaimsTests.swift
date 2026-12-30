@@ -143,20 +143,28 @@ extension BaseSuite {
     }
 
     /// Cancelling throws and leaves nothing, or comes too late and gives the
-    /// signing: never an error with a signing left behind.
+    /// signing: never an error with a signing left behind, which would refuse
+    /// the write that follows here. `pending()` is read after that write,
+    /// since it only learns of the cancelled signing from an event.
     @Test func aCancelledPrepareLeavesNothingOrReturnsTheSigning() async throws {
       for delay in [0, 1, 2, 4, 8, 16] {
-        let (viewer, _, signatures) = try await opened("unsigned_sigfield")
+        let (viewer, document, signatures) = try await opened("unsigned_sigfield")
         let field = try #require(try await signatures.unsignedFields().first).field
         let task = Task { try await signatures.prepareSignature(SignaturePrepareInput(field: field)) }
         try await Task.sleep(for: .milliseconds(delay))
         task.cancel()
         let result = await task.result
-        let pending = try await signatures.pending()
         switch result {
-        case .success(let prepared): expectNoDifference(pending?.signingId, prepared.signingId)
+        case .success(let prepared):
+          let pending = try await signatures.pending()
+          expectNoDifference(pending?.signingId, prepared.signingId)
         case .failure(let error):
           expectNoDifference((error as? PDFError)?.code, .operationCancelled)
+          let page = try #require(try await viewer.pages(of: document).first).page
+          _ = try await viewer.form(for: document).create(
+            FormCreateFieldInput(
+              family: .text, name: "after", page: page, bounds: Rect(x: 10, y: 60, width: 80, height: 20)))
+          let pending = try await signatures.pending()
           expectNoDifference(pending, nil)
         }
         try await viewer.destroy()
