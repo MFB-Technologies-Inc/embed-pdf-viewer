@@ -78,27 +78,30 @@ fit a page of another size.
 
 With `"restore"`, each annotation keeps its author, its dates and its owner. That writes annotations
 in other people's names, so it needs `doc.annotate.modify` and `doc.annotate.import`, and it belongs
-in jobs you trust, such as loading from your own database.
+in jobs you trust, such as loading from your own database. Who ran the import is recorded too:
+`importedBy` in `FieldsJson` is the `UserId` of the viewer's <xref:EmbedPDF.PdfViewerOptions.Identity>,
+or `null` without one.
 
 With `"stamp"`, each annotation is a new one: it gets a new name and today's date, and the names in
-the bundle are left behind. It needs only the permission to create annotations. Use it when a user
+the bundle are left behind. It needs the permission to create annotations, and for one that's in a
+group other than the user's own, [the right to set that
+group](permissions.md#let-people-change-only-their-own-annotations). Use it when a user
 pastes. An attached file keeps its own dates either way. Here `source` and `target` are the capabilities
 of two documents and `selected` the refs to copy:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/ImportExport.cs#paste)]
 
-> [!IMPORTANT]
-> A stamped annotation has no author and no owner, even when the viewer has an
-> <xref:EmbedPDF.PdfViewerOptions.Identity>. A user whose scope covers only their own annotations,
-> such as `annotations:delete:self`, can paste but can't change or delete what they pasted. A
-> restoring import doesn't record who ran it either.
+With an `Identity`, a stamped annotation belongs to the viewer's user as if they had drawn it: its
+owner is the `UserId`, its author the `DisplayName` if there is one, and its group the user's unless
+it already has one. So a user whose scope covers only their own annotations, with
+`annotations:update:self` and `annotations:delete:self`, can change and delete what they pasted. The
+cost is that the user's name and id are then in the file. Without an `Identity` it has no author and no owner.
 
 A bundle that came from a user can claim any author. Import it with `"stamp"`, or check it on your
 server first.
 
 Exporting takes the annotations and the files in them out of the document, so it needs
-`doc.download`. That's the only permission it checks: leaving `doc.annotate.read` out of a scope
-doesn't keep annotations from someone who may download. A call without its permission throws
+`doc.annotate.read` and `doc.download`. A call without its permission throws
 `permission-denied`. [Permissions](permissions.md) explains scopes.
 
 ### Undo an import
@@ -144,7 +147,8 @@ again too and can differ a little, and so is a measurement's label, which anothe
 differently.
 
 When `DroppedJson` is empty, exporting the copy gives the same data and files again. Only the refs
-differ, and with `"stamp"` the names, the author and the dates.
+and `importedBy` differ, and with `"stamp"` the names, the author, the user ids, the group and the
+dates.
 
 ## Limits
 
@@ -155,9 +159,10 @@ Export fewer pages at a time to stay under them. They can't be changed.
 
 > [!IMPORTANT]
 > An import gets slow long before the limit, and the viewer's other calls wait for it, those on other
-> documents too. In one test, 200 annotations took 0.3 seconds and 1,600 took 17 to 23 seconds, with
-> other calls held up for as long as 13. Importing the same 1,600 in bundles of 50 took as long in
-> total, but no call waited more than 0.7 seconds. Each bundle is then an undo step of its own.
+> documents too. In one test on a 20-page document, 200 annotations took 0.2 seconds and 1,600 took
+> 7.3 seconds, with other calls held up for as long as 4.8. Importing the same 1,600 in bundles of 50
+> took as long in total, but no call waited more than 0.4 seconds. Each bundle is then an undo step of
+> its own. Many on one page take longer: 400 took 0.6 seconds over 20 pages and 4 on one.
 
 ## Keep annotations in your own database
 

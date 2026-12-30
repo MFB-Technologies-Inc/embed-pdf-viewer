@@ -259,7 +259,7 @@ A signature covers the exact bytes of the file, so a signed document refuses `Sa
 |---|---|---|
 | Not signed | Allowed | A `SaveMode.Rewrite` save, or [pictures](#when-a-rewrite-isnt-enough) |
 | Signed with an approval signature, also one that locks fields only | Allowed | Pictures. The rewrite is refused, and the incremental save still holds the removed content. |
-| Certified, or limited by a [lock's `Permission`](signature-workflows.md#lock-fields) | `CanApplyAsync` is `false`, but the apply still goes through: [ask first](#permissions). Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | Pictures |
+| Certified, or limited by a [lock's `Permission`](signature-workflows.md#lock-fields) | The apply is refused, and `CanApplyAsync` is `false`. Marking is refused at levels 1 and 2. At level 3 it's allowed, and the mark alone breaks the certification | Pictures |
 
 > [!IMPORTANT]
 > The middle row is the dangerous one. The redaction works, the document on screen looks right, and
@@ -308,7 +308,6 @@ saved, shared and opened as a new one. While server-ordered edits wait for an an
 A reviewer without `doc.redact` can prepare marks for somebody else to apply.
 [Permissions](permissions.md) explains scopes.
 
-> [!IMPORTANT]
-> The apply calls don't check these permissions themselves yet. `ApplyAsync`, `ApplyPagesAsync` and
-> `ApplyAllAsync` remove content even when `CanApplyAsync` is `false`, so
-> [ask it before every apply](permissions.md#applying-redactions-isnt-checked).
+Without all three, or on a document whose certification or lock forbids it, `ApplyAsync`,
+`ApplyPagesAsync` and `ApplyAllAsync` throw `permission-denied` and change nothing. Ask
+`CanApplyAsync` before the user confirms.

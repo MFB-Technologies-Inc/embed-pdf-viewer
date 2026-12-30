@@ -5,8 +5,6 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 
 ## Defects to work around
 
-- Applying redactions skips the permission check. Someone who may only comment can apply a mark, on a
-  certified document too. [Ask `CanApplyAsync` first](permissions.md#applying-redactions-isnt-checked).
 - A saved file can keep what you removed. `SaveMode.Rewrite` still holds a deleted page or
   attachment, or a deleted or redacted annotation or form field, when something else in the file
   refers to it, and a picture or drawing when something else lists it, such as another page.
@@ -20,9 +18,10 @@ mention a limit where you'd meet it; this page has the ones that decide what you
 - One bad bookmark hides the outline. When the engine can't follow a bookmark, such as one that runs
   a script or whose page was deleted, every read that includes it throws `invalid-state`.
   [Outline](document-structure.md#outline) lists the cases.
-- Field scripts that run more than once in a change. With JavaScript on, setting a field with a date
-  format, for example, fails with `operation-failed` and sets nothing.
-  [Run document JavaScript](actions.md#run-document-javascript) says which forms are affected.
+- [The first date set with JavaScript on can
+  fail](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/246). The default time limit for scripts can be too short
+  while .NET still compiles the script engine. A form with many calculations can fail on every write.
+  [Raise the limit](actions.md#give-form-scripts-enough-time).
 
 ## Fonts
 
@@ -146,7 +145,7 @@ search, select or redact by search.
 - A document timestamp by itself. One is added only
   [with validation data](signature-workflows.md#keep-a-signature-checkable-for-years).
 - Protection of signed documents. The engine refuses a change that a certification or a lock
-  forbids, except applying redactions, and no setting turns that off.
+  forbids, and no setting turns that off.
 - Qualified signatures. A verdict says whether you trust the signer, never that a certificate is
   [qualified under EU rules](forms-and-signatures.md#why-a-signer-isnt-trusted).
 

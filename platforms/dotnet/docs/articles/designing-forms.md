@@ -286,8 +286,7 @@ A field with a new `calculate` script goes last in the calculation order, and le
 script is removed or the field is deleted. `ReorderCalculationsAsync` moves fields that have one,
 and throws `not-found` for a field that doesn't. `FormSnapshot.CalculationOrder` reads the order.
 Writing a script needs `doc.forms.script`. To see it run, turn on [document
-JavaScript](actions.md#run-document-javascript), and read the note there first: this version can't
-run two calculations in one change, or a calculation and the total's `format` script.
+JavaScript](actions.md#run-document-javascript).
 
 A calculated total proves nothing. Another app can skip the script and save any number, so a server that relies on
 the total has to calculate it again.

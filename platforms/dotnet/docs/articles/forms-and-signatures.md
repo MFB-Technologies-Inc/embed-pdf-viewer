@@ -405,8 +405,8 @@ Here `form` is the <xref:EmbedPDF.FormCapability> from above:
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
 `ResetAsync` returns every field in this person's scope to its default, or only the fields you name.
 It returns the fields it changed, so not the ones that held their default already. With JavaScript
-on, an empty list can mean that [the scripts failed and every answer is still
-there](actions.md#run-document-javascript). It clears `ReadOnly` fields and the ones `Fillable`
+on, an empty list can mean that [the scripts ran out of time and every answer is still
+there](actions.md#give-form-scripts-enough-time). It clears `ReadOnly` fields and the ones `Fillable`
 leaves out too, so name the fields when your app filled some in itself. Another signer's fields and
 locked ones keep their values, and naming one throws `permission-denied`. You set the default of a
 text field or a drop-down with `DefaultValue` in a <xref:EmbedPDF.FormFieldPatch>, and of a list

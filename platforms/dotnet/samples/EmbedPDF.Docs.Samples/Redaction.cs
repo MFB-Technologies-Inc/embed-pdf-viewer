@@ -25,7 +25,7 @@ public static class Redaction
             throw new InvalidOperationException("Nothing matched, so nothing would be redacted.");
         }
 
-        // ApplyAllAsync doesn't check this itself.
+        // Without the permissions, or on a certified document, ApplyAllAsync would be refused.
         if (!await redaction.CanApplyAsync())
         {
             throw new InvalidOperationException("This document or this viewer's scope doesn't allow redaction.");
@@ -159,6 +159,7 @@ public static class Redaction
     public static async Task Apply(AnnotationCapability annotations, RedactionCapability redaction, Func<string, Task<bool>> confirm)
     {
         #region apply
+        // Ask first, before the user confirms something that would be refused.
         if (!await redaction.CanApplyAsync()) return;
 
         // Until the annotations are read, the count is 0, and ApplyAllAsync applies the marks anyway.
