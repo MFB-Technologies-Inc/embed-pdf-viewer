@@ -1,6 +1,6 @@
 {
   "total": {
-    "replayLines": "75741/138820",
+    "replayLines": "75734/138814",
     "unitOnlyLines": 49609,
     "files": 779,
     "excludedFiles": 81
@@ -11124,7 +11124,7 @@
       ]
     },
     "crates/epdf-kernel/src/rt.rs": {
-      "replayLines": "414/475",
+      "replayLines": "414/478",
       "unitOnlyLines": [
         "127-128",
         "152",
@@ -11139,11 +11139,11 @@
         "375-378",
         "393-397",
         "596",
-        "663-665",
-        "713",
-        "724-725",
-        "738",
-        "857-858"
+        "670-672",
+        "720",
+        "731-732",
+        "745",
+        "864-865"
       ]
     },
     "crates/epdf-kernel/src/save.rs": {
@@ -11378,7 +11378,7 @@
       "unitOnlyLines": []
     },
     "crates/epdf-web/src/runtime.rs": {
-      "replayLines": "0/165",
+      "replayLines": "0/163",
       "unitOnlyLines": []
     },
     "crates/epdf-web/src/sync.rs": {
@@ -13694,7 +13694,7 @@
       ]
     },
     "crates/plugins/render/src/snapshot.rs": {
-      "replayLines": "196/207",
+      "replayLines": "189/200",
       "unitOnlyLines": []
     },
     "crates/plugins/render/src/strategy.rs": {
