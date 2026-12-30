@@ -876,7 +876,7 @@ fn run_step(step: &Value, kernel: &Kernel, fake: &Rc<FakeEngine>, h: &Harness) {
             let name = step["signal"].as_str().unwrap_or_default();
             let signal = h.0.signals.borrow().get(name).cloned();
             let Some(signal) = signal else { panic!("[scenario] no signal \"{name}\"") };
-            signal.abort(Error::abort(None));
+            signal.abort(Error::dom_abort());
         }
         "drain" => {}
         other => panic!("[scenario] unknown op {other}"),
