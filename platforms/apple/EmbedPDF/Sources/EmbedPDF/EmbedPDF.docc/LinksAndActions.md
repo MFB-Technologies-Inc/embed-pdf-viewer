@@ -349,10 +349,10 @@ scripts at most. To keep
 form calculations but not the scripts that opening, turning a page or closing sets off, block the
 lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .block))`.
 
-> Warning: That doesn't stop the scripts a PDF keeps for the whole document. They run just
-> before the first script that does, such as a field's own script at a form write, or the script of a link
-> or button at a click, and they can show an alert and change other fields. No policy stops them when a
-> form's fields have scripts. For a file you don't trust, leave `javascript` out.
+> Warning: The scripts a PDF keeps for the whole document still run then, before the first script of any
+> kind does, but only to define their functions: they change no field, show no alert and send no form. No
+> policy stops the scripts of a form's fields, which run at each form write and can change other fields. For
+> a file you don't trust, leave `javascript` out.
 
 ### Scripts can't open websites
 

@@ -331,12 +331,14 @@ opens, saves or prints. `Block` for `JavaScript` in an <xref:EmbedPDF.ActionPoli
 those, but it covers actions only.
 
 > [!IMPORTANT]
-> Two kinds of script run whatever the policy, the open sequence and the triggers say: a field's own
-> scripts, each time a value is set, and the document's start-up scripts, before the first script of
-> any kind. Leaving JavaScript off stops them all. To keep button scripts and stop field scripts,
-> set `Validation = FormValidation.None` on the form's <xref:EmbedPDF.FormConfig>. Then values
-> aren't checked as they're set, totals aren't calculated, and `ValidateValuesAsync` and
-> `FinishAsync` still run the field scripts.
+> A field's own scripts run each time a value is set, whatever the policy, the open sequence and the
+> triggers say. The document's start-up scripts always run too, before the first script of any kind.
+> With `OpenSequence.Off`, the `Document` trigger off or `Block` for `JavaScript` under `Lifecycle`,
+> they only define their functions: they change no field, show no alert and send no form. Leaving
+> JavaScript off stops them all. To keep button scripts and stop field scripts, set
+> `Validation = FormValidation.None` on the form's <xref:EmbedPDF.FormConfig>. Then values aren't
+> checked as they're set, totals aren't calculated, and `ValidateValuesAsync` and `FinishAsync` still
+> run the field scripts.
 
 A script can read and write field values, show or hide fields, read annotations and, with the
 `Annotation` plugin and a scope that allows it, change them, show an alert, move to a page, and ask
@@ -367,11 +369,12 @@ returns an empty list, and only `ScriptFailed` in the [events](#watch-what-runs)
 
 > [!IMPORTANT]
 > Raise the limit for forms with dates or many calculated fields. The first date script in a process
-> also waits while .NET compiles the script engine. In one test on Linux, the first date set failed in
-> more than half of the new processes with 50 ms, and in none with 1,000. It took 0.4 seconds, most of
-> it outside the limit. The next took 13 ms. A form with 30 small calculations failed on nearly every
-> write with 50 ms. With 1,000, 60 worked, and 120 failed on the first write, so try your largest form
-> in a new process.
+> also waits while .NET compiles the script engine. In one test on Linux, on 29 December 2026 with a
+> build newer than `0.0.0-dotnet.12`, the first date set failed in more than half of the new
+> processes with 50 ms, and in none with 1,000. It took 0.4 seconds, most of it outside the limit.
+> The next took 13 ms. A form with 30 small calculations failed on nearly every write with 50 ms.
+> With 1,000, 60 worked, and 120 failed on the first write, so try your largest form in a new
+> process.
 
 Pass this as `JavaScript` in the <xref:EmbedPDF.ActionsConfig> above:
 
@@ -514,7 +517,7 @@ What you add is what it gains, so before you open files from strangers:
 2. Send every address through [one check](#open-web-links-safely) and show it before opening it.
 3. Install a submit handler only if your forms use one, and choose the endpoint yourself.
 4. Turn off the triggers and the open sequence if nothing should happen without a click. With
-   JavaScript on, [field scripts and start-up scripts](#run-document-javascript) can still run.
+   JavaScript on, [field scripts](#run-document-javascript) still run when a value is set.
 5. Treat file names, metadata, alerts and annotation text as text. Never render them as HTML.
 6. Take updates of the packages promptly. Native code reads the file inside your own process, so a
    hole in it is a hole in your app. On a server that opens strangers' files, do that in a process of
