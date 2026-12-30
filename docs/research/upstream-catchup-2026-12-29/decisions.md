@@ -158,6 +158,12 @@ code. These differences stay:
   upstream's, and code that looks at the element at once finds one that isn't defined yet. A page that imports the
   bundle and shows no viewer still downloads the kernel. An element from the HTML uses the engine's default routing;
   only `createViewer` turns `rustRouting` on.
+- An element that got a JavaScript property (`src`, `config`, `theme`) before it was defined shows its viewer in our
+  bundle. In upstream's snippet it doesn't: `packages/viewer/main/src/kernel/element.ts` defines the element before
+  `packages/viewer/main/src/doors/snippet.ts` registers the engine, so the element mounts at once and throws
+  `[embedpdf] no engine: this build has no default engine`. We ran `dist/embedpdf.js` and saw it. `elementAfterEngine` in
+  `packages/rust-viewer-bundle/vite.config.ts` moves the definition while it builds, and `packages/viewer` stays as
+  upstream has it. The build stops if upstream rewrites either place, so a later catch-up may have to adjust it.
 - What the plugins report in the background with `console.error` or `console.warn` (`src/console.rs` of the annotation,
   form, signature and stamp plugins) doesn't reach the browser's console: Rust writes it to stderr, which wasm32 drops.
   Upstream prints it. This is older than the catch-up, and we found it by reading.

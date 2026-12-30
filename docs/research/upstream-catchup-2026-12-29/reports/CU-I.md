@@ -118,11 +118,17 @@ a test that failed first.
 | `onSnapshotChanged` told another object than `getSnapshot()` | `dde9acba7a` | `packages/core-wasm/test/snapshot.test.ts` |
 | Destroying the first of two viewers kept its harness alive in the signature plugin's console sink. The annotation plugin did the same with the last one | `bc56ac0864` | `tests/live_console.rs` in both plugins |
 
+A second review found that the bundle still showed nothing for an element that got a property, such as `config` or
+`theme`, before it was defined. `8e3ab674e2` fixes it: the engine is registered first, and `initKernel()` resolves once the
+element is defined. `html-element.test.mjs` has six more tests for it; five were red before, and the sixth checks that `initKernel()` resolves in time to listen for `epdf:ready`. `$file` and `$snapshot` joined the
+marks that `packages/core-wasm/test/literal-keys.test.ts` checks. `core-wasm-test`, its typecheck, `test:csp` and
+upstream's viewer tests ran again after it: 1,103 tests in `core-wasm-test`, four of them for the two marks, and the other numbers as before.
+
 The bundle's fix costs a download: a page that imports it and shows no viewer has fetched the kernel's wasm.
 
 These rows ran again at `bc56ac0864`, all green: `cargo-test` with 5,216 tests in 468 binaries, `plugin-conformance` 97,
 `wire-contract` 22, `replay:check` 1,335, `core-wasm-test` 1,099, `core-wasm-gc` 23, `core-wasm-typecheck`, `epdf-web`
-82, and fmt and both clippy runs. `test:csp` passes 11 of 11, and the bundle's new `test:browser` 3 of 3. CI runs neither.
+82, and fmt and both clippy runs. `test:csp` passes 11 of 11, and the bundle's new `test:browser` 9 of 9. CI runs neither.
 Upstream's viewer tests give 758, 8 and 13 again, and the same eight fail. The other rows didn't run again.
 `rust-coverage:check` asked for a new file because the fixes moved Rust lines, so we measured again from an empty
 `target/llvm-cov-target`.
