@@ -515,7 +515,7 @@ fn unsigned_input(s: &SignatureHandle) -> SignatureSignInput {
     block_on(s.refresh(CancelToken::new())).unwrap();
     let field = block_on(s.unsigned_fields()).unwrap()[0].field.clone();
     SignatureSignInput {
-        field,
+        field: Some(field),
         mark: None,
         signer: None,
         certify: None,
@@ -533,8 +533,9 @@ fn signing_hands_the_engine_a_cms_from_the_foreign_signer() {
     let events = Arc::new(Events::default());
     let _sub = s.subscribe(events.clone());
     let input = unsigned_input(&s);
-    let done = block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new()))
-        .unwrap();
+    let done =
+        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new(), None))
+            .unwrap();
     assert!(done.signature.signed);
     let cms = cms.lock().unwrap().clone().unwrap();
     let der = epdf_kernel::bytes::Bytes::from_json(&cms).unwrap().0;
@@ -547,8 +548,9 @@ fn signing_hands_the_engine_a_cms_from_the_foreign_signer() {
 fn a_throwing_signer_leaves_nothing_pending() {
     let (_thread, s) = handle_with(SignatureConfig::default, || signing_spec(Arc::default()));
     let input = unsigned_input(&s);
-    let error = block_on(s.sign(input, Some(Arc::new(TestSigner::load(true))), CancelToken::new()))
-        .unwrap_err();
+    let error =
+        block_on(s.sign(input, Some(Arc::new(TestSigner::load(true))), CancelToken::new(), None))
+            .unwrap_err();
     assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
     assert_eq!(block_on(s.pending()).unwrap(), None);
     assert!(!block_on(s.is_busy()).unwrap());
@@ -558,7 +560,7 @@ fn a_throwing_signer_leaves_nothing_pending() {
 fn signing_without_a_signer_is_invalid_input() {
     let (_thread, s) = handle();
     let input = unsigned_input(&s);
-    let error = block_on(s.sign(input, None, CancelToken::new())).unwrap_err();
+    let error = block_on(s.sign(input, None, CancelToken::new(), None)).unwrap_err();
     assert_eq!(code(&error), Some("invalid-input"), "{error:?}");
 }
 
@@ -612,7 +614,7 @@ fn a_visual_fill_reaches_the_engine() {
     let input = unsigned_input(&s);
     let artwork = repo_file("packages/engine/main/test/fixtures/signature_artwork.pdf");
     block_on(s.fill_field(
-        input.field,
+        input.field.unwrap(),
         SignatureMark::Source { bytes: artwork },
         CancelToken::new(),
     ))
@@ -629,13 +631,13 @@ fn placing_a_mark_in_visual_mode_fills_the_field() {
     let artwork = repo_file("packages/engine/main/test/fixtures/signature_artwork.pdf");
     let result = block_on(s.place_mark(
         SignatureMark::Source { bytes: artwork },
-        SignaturePlaceTarget::Field { field: input.field.clone() },
+        SignaturePlaceTarget::Field { field: input.field.clone().unwrap() },
         CancelToken::new(),
     ))
     .unwrap();
     assert_eq!(
         result,
-        epdf_plugin_signature::ffi::SignaturePlaceResult::Filled { field: input.field }
+        epdf_plugin_signature::ffi::SignaturePlaceResult::Filled { field: input.field.unwrap() }
     );
 }
 
@@ -899,7 +901,8 @@ fn cms_of_the_prepared_digest() -> Vec<u8> {
     let seen = sealed.clone();
     let (_thread, s) = handle_with(SignatureConfig::default, move || signing_spec(seen));
     let input = unsigned_input(&s);
-    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new())).unwrap();
+    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new(), None))
+        .unwrap();
     let cms = sealed.lock().unwrap().take().unwrap();
     epdf_kernel::bytes::Bytes::from_json(&cms).unwrap().0
 }
@@ -936,7 +939,7 @@ fn a_signing_cancelled_right_behind_its_call_prepares_nothing() {
     let error = cancelled_right_behind(&thread, {
         let s = s.clone();
         move |token| async move {
-            s.sign(input, Some(Arc::new(TestSigner::load(false))), token).await.map(|_| ())
+            s.sign(input, Some(Arc::new(TestSigner::load(false))), token, None).await.map(|_| ())
         }
     });
     assert_eq!(code(&error), Some("operation-cancelled"), "{error:?}");
@@ -983,7 +986,7 @@ fn counting_marks() -> (Arc<AtomicUsize>, impl FnOnce() -> TestSpec + Send + 'st
 fn a_fill_cancelled_right_behind_its_call_stages_nothing() {
     let (sent, spec) = counting_marks();
     let (thread, s) = handle_with(SignatureConfig::default, spec);
-    let field = unsigned_input(&s).field;
+    let field = unsigned_input(&s).field.unwrap();
     let error = cancelled_right_behind(&thread, {
         let (s, field) = (s.clone(), field.clone());
         move |token| async move { s.fill_field(field, artwork(), token).await }
@@ -999,7 +1002,7 @@ fn a_fill_cancelled_right_behind_its_call_stages_nothing() {
 fn a_place_cancelled_right_behind_its_call_stages_nothing() {
     let (sent, spec) = counting_marks();
     let (thread, s) = handle_with(SignatureConfig::default, spec);
-    let field = unsigned_input(&s).field;
+    let field = unsigned_input(&s).field.unwrap();
     let error = cancelled_right_behind(&thread, {
         let s = s.clone();
         let target = SignaturePlaceTarget::Field { field };
@@ -1222,7 +1225,7 @@ fn appearance_written(log: &[Value]) -> Value {
 #[test]
 fn a_fill_cancelled_after_its_change_is_staged_keeps_the_change() {
     let (thread, s) = handle_with(SignatureConfig::default, || holding("apply", spec()));
-    let field = unsigned_input(&s).field;
+    let field = unsigned_input(&s).field.unwrap();
     let (error, log) = cancelled_while_held(
         &thread,
         "apply",
@@ -1244,7 +1247,7 @@ fn artwork_json() -> Value {
 #[test]
 fn a_clear_cancelled_after_its_change_is_staged_keeps_the_change() {
     let (thread, s) = handle_with(SignatureConfig::default, || holding("apply", spec()));
-    let field = unsigned_input(&s).field;
+    let field = unsigned_input(&s).field.unwrap();
     let (error, log) = cancelled_while_held(
         &thread,
         "apply",
@@ -1319,7 +1322,7 @@ fn a_calls_timestamp_authority_asks_through_the_foreign_transport() {
         ..unsigned_input(&s)
     };
     let error =
-        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new()))
+        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new(), None))
             .unwrap_err();
     assert!(
         detail(&error).contains("the timestamp authority at https://tsa.example/stamp did not answer: no reply within 5000 ms"),
@@ -1359,8 +1362,9 @@ fn a_call_without_an_authority_does_not_ask_the_settings_one() {
         timestamp_authority: Some(SignatureCallAuthority::Without),
         ..unsigned_input(&s)
     };
-    let done = block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new()))
-        .unwrap();
+    let done =
+        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new(), None))
+            .unwrap();
     assert!(done.signature.signed);
     assert!(host.sent().is_empty());
     // No `revocation` setting: nothing was asked for after the seal.
@@ -1474,7 +1478,8 @@ fn the_records_room_reaches_the_engines_prepare() {
     let (thread, s) = handle_with(SignatureConfig::default, || signing_spec(Arc::default()));
     let input = SignatureSignInput { contents_size_bytes: Some(32768), ..unsigned_input(&s) };
     let field = input.field.clone();
-    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new())).unwrap();
+    block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new(), None))
+        .unwrap();
     assert_eq!(prepare_input(&thread)["contentsSizeBytes"].as_f64(), Some(32768.0));
 
     let (thread, s) = handle_with(SignatureConfig::default, || signing_spec(Arc::default()));
@@ -1514,7 +1519,7 @@ fn an_authoritys_max_cms_bytes_sizes_the_room_sign_prepares() {
             ..unsigned_input(&s)
         };
         // The token is asked for after the key signed, and the authority is down.
-        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new()))
+        block_on(s.sign(input, Some(Arc::new(TestSigner::load(false))), CancelToken::new(), None))
             .unwrap_err();
         assert_eq!(
             prepare_input(&thread)["contentsSizeBytes"].as_f64(),

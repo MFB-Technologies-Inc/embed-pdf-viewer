@@ -376,14 +376,16 @@ fn a_website_goes_through_the_latest_opener() {
     }
     refuse.call();
     match rig.link.activate(&uri, None) {
-        LinkActivation::Uri { uri: opened_uri } => {
+        LinkActivation::Uri { uri: opened_uri, opened } => {
+            assert!(opened, "the opener took it");
             assert_eq!(opened_uri, json!("javascript:alert(1)"))
         }
         other => panic!("expected uri, got {}", other.status()),
     }
     assert_eq!(*opened.borrow(), vec![json!("javascript:alert(1)")]);
     accept.call();
-    assert_eq!(rig.link.activate(&uri, None).status(), "uri");
+    let handed_over = rig.link.activate(&uri, None);
+    assert!(matches!(handed_over, LinkActivation::Uri { opened: false, .. }));
     assert_eq!(opened.borrow().len(), 1);
 }
 

@@ -6,6 +6,7 @@
 //! `cancelPending`, verbs taking `OperationOptions`); compiled and tested
 //! since Task 13.33.
 
+pub mod claims;
 pub mod ports;
 pub mod records;
 pub mod transport;
@@ -21,12 +22,16 @@ use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::mirror::ResourceStatus as CoreStatus;
 use serde_json::{Value, json};
 
+pub use claims::{
+    claimed_bytes, claimed_bytes_of, claimed_email_address, claimed_email_address_oid,
+    claimed_text, claimed_text_of,
+};
 pub use ports::{
-    SignatureDigest, SignatureKeyAlgorithm, SignaturePoliciesOn, SignatureSignCompletion,
-    SignatureSigner, SignatureTrust, SignatureTrustAnchor, SignatureTrustAnswer,
-    SignatureTrustCompletion, SignatureTrustPeriod, SignatureTrustPort, SignatureTrustProvider,
-    SignatureTrustRequest, SignatureTrustUse, SignatureTrustedCertificate,
-    SignatureValidationTimeKind, TrustSlotValue, combine_trust, foreign_trust,
+    SignatureClaimsProvider, SignatureDigest, SignatureKeyAlgorithm, SignaturePoliciesOn,
+    SignatureSignCompletion, SignatureSigner, SignatureTrust, SignatureTrustAnchor,
+    SignatureTrustAnswer, SignatureTrustCompletion, SignatureTrustPeriod, SignatureTrustPort,
+    SignatureTrustProvider, SignatureTrustRequest, SignatureTrustUse, SignatureTrustedCertificate,
+    SignatureValidationTimeKind, SignerWithClaims, TrustSlotValue, combine_trust, foreign_trust,
     trusted_certificates,
 };
 pub use records::*;
@@ -70,6 +75,29 @@ fn none() -> crate::OperationOptions {
 /// A call's own signal as its options: what its `CancelToken` aborts.
 fn with_signal(signal: epdf_kernel::signal::AbortSignal) -> crate::OperationOptions {
     crate::OperationOptions { signal: Some(signal) }
+}
+
+/// The key of one call, or `None` for the viewer's own. Claims belong to the signer they are
+/// given with, so they need one.
+fn call_key(
+    signer: Option<Arc<dyn SignatureSigner>>,
+    claims: Option<Arc<dyn SignatureClaimsProvider>>,
+    post: KernelPost,
+) -> Result<Option<crate::SigningKey>, Error> {
+    match (signer, claims) {
+        (Some(signer), claims) => {
+            let port = ports::signer_port(ports::SignerWithClaims { signer, claims }, post)?;
+            Ok(Some(crate::SigningKey::port(port)))
+        }
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(plugin_error(
+            code::INVALID_INPUT,
+            "signature",
+            "claims without a signer: give this call the signer that states them, or set both on the viewer",
+            None,
+            None,
+        )),
+    }
 }
 
 /// One document's signature fields: reading, validating, signing and
@@ -546,11 +574,16 @@ impl SignatureHandle {
     /// the viewer has). Fails with the signer's own error as the cause of an
     /// `operation-failed` if it throws, and leaves nothing pending. A cancel
     /// before the seal leaves nothing signed; after it the call answers.
+    ///
+    /// `claims` are the facts `signer` states inside the signature. Without a
+    /// `signer` they fail with `invalid-input`: the viewer's has its own.
+    #[uniffi::method(default(claims = None))]
     pub async fn sign(
         &self,
         input: SignatureSignInput,
         signer: Option<Arc<dyn SignatureSigner>>,
         cancel: Arc<CancelToken>,
+        claims: Option<Arc<dyn SignatureClaimsProvider>>,
     ) -> Result<SignatureCompletion, ViewerError> {
         let post = self.post.clone();
         let transport = (self.transport.clone(), self.post.clone());
@@ -558,10 +591,7 @@ impl SignatureHandle {
             .call_promise_cancellable(
                 cancel,
                 move |c| {
-                    let key = signer
-                        .map(|signer| ports::signer_port(signer, post))
-                        .transpose()?
-                        .map(crate::SigningKey::port);
+                    let key = call_key(signer, claims, post)?;
                     let authority = call_authority(input.timestamp_authority.clone(), transport);
                     let c = open(c)?;
                     let input = input.into_core(key, authority);
@@ -579,12 +609,14 @@ impl SignatureHandle {
     /// with nothing signed, when something is missing or invalid at either
     /// check. Fails before anything is written for no field to sign, a field
     /// you may not sign, another `finish` running, a pending two-step
-    /// signing, or no key.
+    /// signing, or no key. `claims` go with `signer`, as `sign`'s do.
+    #[uniffi::method(default(claims = None))]
     pub async fn finish(
         &self,
         options: SignatureFinishOptions,
         signer: Option<Arc<dyn SignatureSigner>>,
         cancel: Arc<CancelToken>,
+        claims: Option<Arc<dyn SignatureClaimsProvider>>,
     ) -> Result<SignatureFinishResult, ViewerError> {
         let post = self.post.clone();
         let transport = (self.transport.clone(), self.post.clone());
@@ -592,10 +624,7 @@ impl SignatureHandle {
             .call_promise_cancellable(
                 cancel,
                 move |c| {
-                    let key = signer
-                        .map(|signer| ports::signer_port(signer, post))
-                        .transpose()?
-                        .map(crate::SigningKey::port);
+                    let key = call_key(signer, claims, post)?;
                     let authority = call_authority(options.timestamp_authority.clone(), transport);
                     let c = open(c)?;
                     let mut options = options.into_core(key, authority);

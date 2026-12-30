@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use epdf_ffi::{KernelPost, PluginErrorInfo, ViewerError};
-use epdf_kernel::Error;
 use epdf_kernel::types::{DocInfo, DocStatus};
+use epdf_kernel::{DocumentIdChanged, Error};
 use epdf_plugin_actions::ffi::ActionsConfig;
 use epdf_plugin_i18n::ffi::I18nConfig;
 use epdf_plugin_interaction::ffi::FeedbackConfig;
@@ -321,6 +321,10 @@ pub enum DocumentEvent {
     ActiveChanged { document_id: Option<String> },
     /// A document's pages changed: inserted, deleted, moved or rotated. Read `pages` again.
     PagesChanged { document_id: String },
+    /// A document got its own id while it opens, in place of the temporary one its tab started
+    /// with. Every method answers to the new id already. Opening bytes does this each time, before
+    /// `Opened`, which has the new id.
+    IdChanged { document_id: String, previous_document_id: String },
 }
 
 /// Receives the viewer's document events. Called on the viewer's own thread: return quickly and
@@ -340,6 +344,13 @@ pub trait ViewerDelegate: Send + Sync {
     fn state_changed(&self, revision: u64);
     /// A failure no call can return, such as a native port your app implements failing.
     fn report(&self, error: ViewerError);
+}
+
+impl From<DocumentIdChanged> for DocumentEvent {
+    fn from(changed: DocumentIdChanged) -> Self {
+        let DocumentIdChanged { document_id, previous_document_id } = changed;
+        DocumentEvent::IdChanged { document_id, previous_document_id }
+    }
 }
 
 impl From<DocInfo> for DocumentInfo {
@@ -366,7 +377,7 @@ fn string(value: &Value, field: &str, what: &str) -> Result<String, Error> {
         .ok_or_else(|| malformed(format!("{what} without \"{field}\": {value}")))
 }
 
-/// The six lifecycle hooks, as `Documents::events` names them.
+/// The lifecycle hooks with a JSON payload, as `Documents::events` names them.
 #[derive(Clone, Copy)]
 pub(crate) enum Lifecycle {
     Opened,

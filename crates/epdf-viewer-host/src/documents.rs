@@ -338,7 +338,7 @@ impl ViewerHost {
     /// Puts the viewer settings back to the values the viewer was created with.
     pub async fn reset_viewer_settings(&self) -> Result<(), ViewerError> {
         self.call(|s| {
-            s.kernel.reset_settings();
+            s.reset_settings();
             Ok(())
         })
         .await

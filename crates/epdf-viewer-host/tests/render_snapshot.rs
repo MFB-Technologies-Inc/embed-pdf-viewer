@@ -151,7 +151,7 @@ fn a_snapshot_is_saved_by_the_apps_platform_and_refused_without_one() {
     assert_eq!(code.as_deref(), Some("unsupported"), "{refused:?}");
 
     let app = Arc::new(Saves::default());
-    host.set_commands_platform(Some(app.clone()));
+    host.set_commands_platform(Some(app.clone()), true);
     assert_eq!(save().unwrap(), CommandExecuteResult::Executed);
     {
         let saved = app.0.lock().unwrap();
@@ -160,7 +160,7 @@ fn a_snapshot_is_saved_by_the_apps_platform_and_refused_without_one() {
         assert_eq!((name.as_str(), content_type.as_str()), ("Report p1.png", "image/png"));
     }
 
-    host.set_commands_platform(None);
+    host.set_commands_platform(None, true);
     assert!(save().is_err());
     assert_eq!(app.0.lock().unwrap().len(), 1);
 }

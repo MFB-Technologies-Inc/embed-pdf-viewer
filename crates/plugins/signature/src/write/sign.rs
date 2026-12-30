@@ -62,17 +62,32 @@ fn appearance_json(bytes: Option<Vec<u8>>) -> Value {
     bytes.map_or(Value::Null, |bytes| Bytes(bytes).to_json())
 }
 
+/// The engine's request for `field`. Left out, the engine makes a field that
+/// shows nowhere.
+fn request_for(field: &Value) -> Map<String, Value> {
+    let mut request = Map::new();
+    if !epdf_kernel::is_undefined(field) {
+        request.insert("field".into(), field.clone());
+    }
+    request
+}
+
 impl SignatureCapability {
     /// `assertMaySign(input, operation)`: refused before anything starts:
     /// signing the field (`doc.sign`, or `fields:sign` for its group), and
-    /// `doc.sign.certify` for a certification.
+    /// `doc.sign.certify` for a certification. A signing with no field is the
+    /// document's own, so it takes `doc.sign`.
     pub(crate) fn assert_may_sign(
         &self,
         field: &Value,
         certify: Option<&Value>,
         operation: &str,
     ) -> Result<(), Error> {
-        self.assert_allowed_field("sign", field, operation)?;
+        if epdf_kernel::is_undefined(field) {
+            self.cx().assert_allowed("doc.sign", operation)?;
+        } else {
+            self.assert_allowed_field("sign", field, operation)?;
+        }
         if certify.is_some_and(truthy) {
             self.cx().assert_allowed("doc.sign.certify", operation)?;
         }
@@ -235,8 +250,7 @@ impl SignatureCapability {
                 } else {
                     None
                 };
-            let mut request = Map::new();
-            request.insert("field".into(), input.field.clone());
+            let mut request = request_for(&input.field);
             request.insert("signer".into(), Value::Object(signer));
             if let Some(certify) = &input.certify {
                 request.insert("certify".into(), certify.clone());
@@ -356,8 +370,7 @@ impl SignatureCapability {
                             timestamp_authority.as_ref().map(|_| json!(TIMESTAMPED_CONTENTS_SIZE))
                         });
                     busy.require_typing_written().await?;
-                    let mut request = Map::new();
-                    request.insert("field".into(), input.field.clone());
+                    let mut request = request_for(&input.field);
                     for (key, value) in [
                         ("signer", &input.signer),
                         ("certify", &input.certify),
