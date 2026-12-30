@@ -143,7 +143,7 @@ A save doesn't end the editing. The document stays open with its undo history, a
 the document as it stands then. A second `.incremental` save holds the first one's edits too: it
 appends everything changed since the open to the bytes you opened, not to the file you saved last.
 
-Both saves return the whole result as one `Data`; there's no streaming to a file. For a large PDF, count
+``PDFViewer/save(_:mode:)`` and ``PDFViewer/saveLayer(_:)`` return the whole result as one `Data`, and a ``ViewerFileSaver`` gets it as one; there's no streaming to a file. For a large PDF, count
 on memory for the open document and the saved copy at the same time.
 
 A password-protected document stays protected in both modes, with the same password. The package has
@@ -157,7 +157,9 @@ them to a ``ViewerFileSaver`` of yours, and returns what that answers, `.saved` 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SaveThroughTheApp")
 
 Set the saver with ``PDFViewer/setPlatform(_:)`` before you open a document. The `document:download` command uses the same one
-(<doc:Commands>). Return `.cancelled` when the user cancels. Whatever you throw fails the save, a time limit of your own included: `saveDocument` throws
+(<doc:Commands>), unless you also set a commands platform that saves files. That command and `snapshot:save` then give their file to the commands
+platform, and `saveDocument` still goes to your saver. Pass `savesFiles: false` to
+``PDFViewer/setCommandsPlatform(_:savesFiles:)`` to send all of them to your saver. Return `.cancelled` when the user cancels. Whatever you throw fails the save, a time limit of your own included: `saveDocument` throws
 it with its message, and the document keeps its unsaved changes. Without a saver, or a commands platform that saves, it throws ``PDFError/Code/unsupported``.
 
 Saves of one document take turns, so two never finish in the wrong order. The cost is that each waits for the one before, without a time limit: a
@@ -166,8 +168,8 @@ Cancelling the task stops the save only until your saver has the file.
 
 ### Finish what's in progress
 
-Both saves first wait for the changes already on their way to the engine, such as an undo you just
-called. They also finish two kinds of work themselves, so you don't have to: an ink drawing that waits
+Every save, ``PDFViewer/saveDocument(_:mode:)`` included, first waits for the changes already on their way to the engine, such as an undo you just
+called. It also finishes two kinds of work itself, so you don't have to: an ink drawing that waits
 for its next stroke, and text sent with ``AnnotationDraftsCapability/draftContents(_:of:)``.
 
 Three things aren't in the file unless you commit them first:
@@ -208,7 +210,7 @@ the flag alone. It finishes that input, waits for edits that are still running a
 Text in an editor of your own is yours to send first.
 
 A save has to clear the flag whoever asks for it. The sample's `save(_:to:)` does, and its `TrackedSaver` passes ``PDFViewer/saveDocument(_:mode:)`` and
-the `document:download` command through it. The cost is that those two make the PDF twice. Without such a saver the flag stays set after them.
+the `document:download` command through it. The cost is that those two make the PDF twice. When something couldn't be finished, the file is written without it and the saver throws, so the save counts as failed. Without such a saver the flag stays set after them.
 
 Hand its answer to a dialog when the user closes a document:
 

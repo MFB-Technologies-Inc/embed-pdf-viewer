@@ -152,7 +152,10 @@ final class TrackedSaver: ViewerFileSaver {
     }
     // Not `file.bytes`: a change can land after they were made and before this call, and the flag
     // couldn't tell. `save(_:to:)` looks at the document first and then makes the bytes again.
-    _ = try await open.changes.save(open.session, to: open.url)
+    guard try await open.changes.save(open.session, to: open.url) else {
+      // The file is written, but without something the user typed or drew, so it doesn't count as saved.
+      throw PDFError(.operationFailed, detail: "Saved without a drawing or some text that isn't finished")
+    }
     return .saved
   }
 }

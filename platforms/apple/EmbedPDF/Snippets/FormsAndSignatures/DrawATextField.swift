@@ -171,7 +171,11 @@ private struct OwnTextField: View {
       let result = try await form.setValue(.value(value: typed.isEmpty ? nil : typed), for: item.fieldRef)
       isRefused = result.status == .rejected
       // The form may have cut or changed the text. A refused one stays, to be corrected.
-      if !isRefused, case let .text(value, _, _, _, _, _) = result.field.detail { typed = value }
+      if !isRefused, case let .text(value, _, _, _, _, _) = result.field.detail {
+        typed = value
+        // Now, and not once `items` is read again: leaving the box would write the same text a second time.
+        written = value
+      }
     } catch {
       isRefused = true
     }

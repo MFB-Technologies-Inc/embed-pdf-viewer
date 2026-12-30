@@ -5,6 +5,8 @@ import Foundation
 
 /// Your app's own dialog goes here.
 @MainActor func ask(_ message: String) { print(message) }
+/// And your app's own printing here.
+@MainActor func printDocument() { print("printing") }
 
 /// Called on the viewer's kernel thread: hand the work to the main actor and return.
 final class ActionUI: ActionUiHandler {
@@ -13,7 +15,12 @@ final class ActionUI: ActionUiHandler {
     guard let url = URL(string: uri) else { return }
     Task { @MainActor in ask("Open \(url)?") }
   }
-  func print(context: ActionUiContext?) {}
+  func print(context: ActionUiContext?) {
+    // No context: a Print action that the `print` row let through. Otherwise a script asks, whatever
+    // the row says, so check that a person set it off.
+    guard context.map({ $0.origin == .user && $0.phase == .user }) ?? true else { return }
+    Task { @MainActor in printDocument() }
+  }
   func alert(message: String, options: ActionAlertOptions) {
     // Drop what nobody asked for, such as an alert as the document opens. In the `.boot` phase
     // it's a start-up script talking, whatever the user did to start it.
@@ -30,7 +37,8 @@ let viewer = try PDFViewer(
   ViewerConfigBuilder().stage(StageConfig()).interaction().link()
     .actions(
       ActionsConfig(
-        // Nothing opens or prints without a click, and nothing submits at all.
+        // Nothing submits at all. The other rows keep their defaults: a web address or a Print action
+        // needs a click. A script's own print() isn't asked here, so the handler above checks it.
         policy: ActionPolicyPatch(submitForm: PartialActionPolicyRow(user: .block)),
         openSequence: .off)))
 try await viewer.start()
