@@ -4,7 +4,8 @@
 # usage: rows.sh <label> [row...]     run all rows, or only the named ones (rows.sh --list)
 #        rows.sh --compare <label>    run nothing: compare the rows <label> has with BASE's, all of them
 #   W=<checkout>    default: the checkout this script is in
-#   T=<target dir>  default: /workspaces/target (a parallel worktree uses /workspaces/target-<track>)
+#   T=<target dir>  default: /workspaces/target in /workspaces/embed-pdf-viewer. Any other checkout has
+#                   to give its own (/workspaces/target-<track>), except for --list and --compare
 #   BASE=<label>    also list, for the rows this run ran: the failures <label> doesn't have and the
 #                   ones that went away, and each row and package that passes fewer tests or skips
 #                   more. A run of all rows, and --compare, list the rows only <label> has as well
@@ -23,7 +24,8 @@ set -uo pipefail
 ENGINE_PKG=@embedpdf/tooling-engine-conformance
 PLUGIN_PKG=@embedpdf/tooling-plugin-conformance
 W=${W:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}
-T=${T:-/workspaces/target}
+W=$(realpath "$W") || exit 2
+[[ $W == /workspaces/embed-pdf-viewer ]] && T=${T:-/workspaces/target}
 cd "$W" || exit 2
 
 ENGINE_JSON=tooling/engine-conformance/package.json
@@ -53,6 +55,10 @@ if ((COMPARE)); then
   FULL=1; mapfile -t ROWS < <(cut -f1 "$OUT/results.tsv")
 elif ((${#ROWS[@]} == 0)); then
   FULL=1; ROWS=("${ALL[@]}")
+fi
+
+if ((!COMPARE)) && [[ -z "${T:-}" ]]; then
+  echo "rows.sh: set T to the target folder of $W, for example /workspaces/target-<track>" >&2; exit 2
 fi
 
 run_row() {
