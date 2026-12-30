@@ -38,6 +38,16 @@ belong to runtime `1461b0c5`. That is CU-C8-D4 of the
 [2026-12-18 decisions](../upstream-catchup-2026-12-18/decisions.md) again, and new hashes over old
 records would still be the wrong fix.
 
+### CU-C0-D4: the two `TS2352` errors stay
+
+`tooling/engine-conformance/src/generate-change-vectors.ts:1475` and
+`tooling/engine-conformance/src/generate-change-vectors.ts:1848` convert an object whose keys
+TypeScript only knows as `string` to a `Record` with named keys, and `tsc` refuses the conversion.
+The generator runs through `tsx`, which doesn't check types, and `changes:check` passes, so the
+vectors aren't affected. We leave both, as every catch-up since 2026-11-30 has. The cost is that
+`engine-typecheck` stays red, and a new type error there shows only in the comparison with the
+baseline.
+
 ### CU-C0-D5: the baseline's wasm payload is linked here, because none is published for the tip
 
 `runtime-payload-hash.sh` gives `57e998dc53468d12` at the starting tip and no release has it. The

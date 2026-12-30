@@ -35,7 +35,10 @@ in the fork's `emsdk-version.sh`, which now says `VERSION="3.1.72"`. The version
 ## Baseline
 
 `scripts/rows.sh CU-C0`, logs in `/workspaces/logs/CU-C0`. It ran in five parts, so that the runtime
-build could use the machine between them.
+build could use the machine between them. `rows.sh` then changed how it names failures and log files,
+and we ran `engine-typecheck`, `rust-coverage:check` and `core-wasm-gc` again with the changed script.
+The first two replaced their results here, and `core-wasm-gc` ran under a scratch label with the same
+18 passed. The other rows are from the first version.
 
 | Row | Result |
 |---|---|
@@ -119,6 +122,8 @@ Per package, for CU-M:
 
 `BASE=CU-C0 bash docs/research/upstream-catchup-2026-12-29/scripts/rows.sh <label> [row...]` runs all
 rows or the named ones, prints the table, and lists the failures that CU-C0 doesn't have and those
-that went away. `--list` names the rows. A parallel worktree sets `T=/workspaces/target-<track>`.
+that went away. It also lists each row and package that passes fewer tests or skips more, and a run
+of all rows lists the rows only CU-C0 has. `rows.sh --compare <label>` does the same over logs that
+exist, for a run made in parts. `--list` names the rows. A parallel worktree sets `T=/workspaces/target-<track>`.
 The script compares failures by name and drops line numbers, so a type error that only moved isn't
 reported as new. The cost: two identical errors in one file count as one.
