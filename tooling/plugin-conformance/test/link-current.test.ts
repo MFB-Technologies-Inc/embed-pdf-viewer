@@ -11,9 +11,11 @@ test('current links replace the removed cache reducer and use the current annota
   assert.match(source, /resolveLinkTarget/);
   assert.equal(
     suites.filter((s) => s.kind === 'scenario').reduce((n, s) => n + s.cases.length, 0),
-    29,
+    29 + linkCaughtUp.length,
   );
 });
+/** Cases the 2026-12-29 catch-up added for #1307: the app's openUri, and a framework's opener. */
+const linkCaughtUp = ['the-apps-open-uri-goes-first', 'a-frameworks-opener-judges-the-address'];
 import { runScenario, type TraceEntry } from '../src/scenario';
 import { canonical, snapshotHooks } from '../src/canonical';
 import { pr, objRef, link, doc } from '../src/suites/annotation-live-fixtures';
@@ -57,11 +59,6 @@ const actionResult = (type: string) => ({
   nodes: [{ path: [], type, status: 'executed' }],
   diagnostics: [],
 });
-const noAdapter = {
-  status: 'inert',
-  nodes: [{ path: [], type: 'uri', status: 'no-executor' }],
-  diagnostics: [{ code: 'no-adapter', message: 'uri: no UI adapter installed' }],
-};
 test('viewer cache filters visible page-space records, keeps refs and copies activation/hover/reply fields', async () => {
   const r = await scenario('viewer-only-page-cache');
   assert.deepEqual(value(r.trace[2]), []);
@@ -268,7 +265,12 @@ test('actions dispatch resolves goto, handles URI success and preserves exact li
   const r = await scenario('activate-dispatches-through-actions');
   assert.deepEqual(r.trace[4].settled, [{ promise: 2, resolved: actionResult('goto') }]);
   assert.equal(value(r.trace[5]), 1);
-  assert.deepEqual(r.trace[6].settled, [{ promise: 3, resolved: noAdapter }]);
+  // #1307: with no UI adapter the platform opens the address.
+  assert.deepEqual(r.trace[6].settled, [{ promise: 3, resolved: actionResult('uri') }]);
+  assert.deepEqual(
+    r.trace[6].callbacks.filter((c) => c.fn === 'platform.openUri').map((c) => c.args),
+    [['https://example.com']],
+  );
   assert.deepEqual(value(r.trace[7]), { status: 'revealed' });
   assert.equal(value(r.trace[8]), 0);
   const hit = await scenario('activate-at-dispatches-with-the-page');
@@ -458,9 +460,6 @@ test('every owned throw, rejection, callback report and nested action diagnostic
         value: { $error: { name: 'Error', message: 'listener broke' } },
       },
     ],
-    'activate-dispatches-through-actions': [
-      { step: 6, channel: 'action-result', value: noAdapter },
-    ],
     'list-all-links-and-loaded-events': [{ step: 4, channel: 'rejected', value: refused() }],
   };
   for (const s of suites) {
@@ -642,6 +641,8 @@ import { createHash } from 'node:crypto';
 const commandsCaughtUp = 2;
 /** Rows the 2026-11-30 catch-up's re-capture added: the two scratch-realm actions cases (CU-C6a). */
 const caughtUp20261130 = 2;
+/** And since then: the dispatcher's settings event (805aa986c8) and two commands cases (#1327, #1331). */
+const caughtUp20261229 = 3;
 const history = new URL('../historical/task-12b2c6/', import.meta.url);
 const read = (name: string): unknown => JSON.parse(readFileSync(new URL(name, history), 'utf8'));
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -669,7 +670,7 @@ test('all29 immutable original occurrences map one-to-one to complete current ca
   const current = read('current-inputs-runtime.json') as Saved[];
   assert.equal(original.length, 29);
   assert.equal(mappings.length, 29);
-  assert.equal(current.length, 37);
+  assert.equal(current.length, 37 + linkCaughtUp.length);
   assert.deepEqual(account.summary, {
     original: 29,
     current: 37,
@@ -690,7 +691,12 @@ test('all29 immutable original occurrences map one-to-one to complete current ca
     assert.equal(sha(c.input), m.currentInputSha256);
     assert.equal(m.currentKind, 'scenario');
   }
-  assert.equal(new Set(current.map((c) => c.file + '/' + c.name)).size, 37);
+  assert.equal(new Set(current.map((c) => c.file + '/' + c.name)).size, 37 + linkCaughtUp.length);
+  for (const name of linkCaughtUp)
+    assert.ok(
+      current.some((c) => c.name === name),
+      name,
+    );
   assert.deepEqual(read('task11-current-drift.json'), []);
 });
 test('all37 current definitions and complete outputs preserve every return, promise, callback, event, engine call and report', async () => {
@@ -752,7 +758,7 @@ test('prior current actions160 and commands83 keep their complete actual inputs 
       }
     }
   }
-  assert.equal(count, 243 + commandsCaughtUp + caughtUp20261130);
+  assert.equal(count, 243 + commandsCaughtUp + caughtUp20261130 + caughtUp20261229);
 });
 test('immutable evidence and the one-time prior-tooling audit manifest remain exact', () => {
   const manifest = object(read('preservation.json'));

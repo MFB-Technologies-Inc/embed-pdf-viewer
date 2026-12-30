@@ -139,7 +139,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/preservation.json",
-      "sha256": "03258d5820ab84c603fb85c0056c53484de1483552706b6199da82f8f7b23f42"
+      "sha256": "af5d522cf38f2cb0385d7869c3c18a3e5c6d16efc1dac04e4088ee240d0052c0"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/red.out.gz",

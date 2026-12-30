@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { suites } from '../src/suites/acrojs';
 import { runScenario } from '../src/scenario';
 import { canonical } from '../src/canonical';
+import { caughtUp20261118 } from './catchup-additions';
 const pure = suites.find((s) => s.kind === 'function')!;
 const live = suites.find((s) => s.kind === 'scenario')!;
 test('script host constructs and boots exactly once across transactions', async () => {
@@ -409,7 +410,9 @@ test('all pure occurrences preserve outcomes or explicitly migrate current field
   assert.equal(pure.kind, 'function');
   if (pure.kind !== 'function') return;
   const originals = read('original-pure-outcomes.json') as { name: string; outcome: unknown }[];
-  assert.equal(pure.cases.length, 116);
+  // 116, and the cases later catch-ups added, which have no earlier outcome.
+  const added = caughtUp20261118('core/acrojs.json');
+  assert.equal(pure.cases.length, 116 + added.length);
   const changed = new Set([
     'fields-from-snapshot',
     'fields-empty',
@@ -420,6 +423,7 @@ test('all pure occurrences preserve outcomes or explicitly migrate current field
     ...pure.cases.filter((c) => c.fn === 'resolveScriptIdentity').map((c) => c.name),
     // dates.ts arrived upstream (833b40015): 40 cases with no earlier outcome.
     ...pure.cases.filter((c) => c.name.startsWith('dates/')).map((c) => c.name),
+    ...added,
   ]);
   const negatives: string[] = [];
   for (const input of pure.cases) {
@@ -559,11 +563,15 @@ test('shared scripted exports remain unchanged', async () => {
       source.indexOf('export interface AnswerSpec'),
       source.indexOf('// ── the script-host driver'),
     );
-  // The one drift allowed: the sandbox's `disposed`/`dispose()` are
-  // `destroyed`/`destroy()` upstream (2ce3f7bc5).
+  // The drift allowed: the sandbox's `disposed`/`dispose()` are `destroyed`/`destroy()`
+  // upstream (2ce3f7bc5), and an answer may say what a callback calls and asks (27bb7ba43f).
   const renamed = block(original)
     .replace('      get disposed() {', '      get destroyed() {')
-    .replace('      dispose() {', '      destroy() {');
+    .replace('      dispose() {', '      destroy() {')
+    .replace(
+      '  readonly defer?: string;\n',
+      "  readonly defer?: string;\n  readonly calls?: FnSpec['calls'];\n  readonly asks?: string;\n",
+    );
   assert.equal(block(current), renamed);
 
 });

@@ -746,7 +746,7 @@ test('prior current actions160, commands83 and link37 keep their complete actual
       }
     }
   }
-  assert.equal(count, 280 + commandsCaughtUp + caughtUp20261130);
+  assert.equal(count, 280 + commandsCaughtUp + caughtUp20261130 + caughtUp20261229);
 });
 
 import { createHash } from 'node:crypto';
@@ -755,6 +755,10 @@ import { createHash } from 'node:crypto';
 const commandsCaughtUp = 2;
 /** Rows the 2026-11-30 catch-up's re-capture added: the two scratch-realm actions cases (CU-C6a). */
 const caughtUp20261130 = 2;
+/** And since then: the dispatcher's settings event
+ * (805aa986c8), two commands cases (#1327, #1331) and two
+ * link cases (#1307). */
+const caughtUp20261229 = 5;
 const history = new URL('../historical/task-12b2c7/', import.meta.url);
 const read = (p: string): unknown => JSON.parse(readFileSync(new URL(p, history), 'utf8'));
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');

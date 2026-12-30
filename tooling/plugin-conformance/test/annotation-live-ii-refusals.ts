@@ -35,7 +35,24 @@ export const expectedRefusals: Readonly<
     [2, 'outcome', ['Capability "annotation" unavailable: document "a" is error.']],
   ],
   'note-placement-and-ghost': [[14, 'callbacks', ['intended note refusal']]],
+  // #1329: with no picker the tool asks the platform, and there is none.
+  'file-picker-remover-clears-only-its-own': [
+    [
+      9,
+      'callbacks',
+      [
+        'nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile',
+      ],
+    ],
+  ],
   'stamp-prompt-through-the-file-picker': [
+    [
+      3,
+      'callbacks',
+      [
+        'nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile',
+      ],
+    ],
     [10, 'callbacks', ['dialog broke']],
     [
       17,

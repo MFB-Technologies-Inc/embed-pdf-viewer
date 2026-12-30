@@ -12,6 +12,11 @@ export const expectedRefusals: Record<string, readonly (readonly [number, string
   'engine-error-after-hits': [[3, 'operation-failed', 'boom']],
   'non-engine-errors-report-their-message': [[2, 'operation-failed', 'worker gone']],
   rerun: [[4, 'operation-failed', 'boom']],
+  // M27: every scene build throws in the TypeScript.
+  'grid-nan-columns': [
+    [3, 'RangeError', 'Invalid array length'],
+    [4, 'RangeError', 'Invalid array length'],
+  ],
   'verbs-carry-no-gate': [[3, 'permission-denied', 'search requires doc.text.search']],
   'session-events': [
     [17, 'operation-failed', 'boom'],

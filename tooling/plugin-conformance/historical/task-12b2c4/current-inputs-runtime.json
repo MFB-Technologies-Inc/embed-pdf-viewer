@@ -4,6 +4,12 @@
     "name": "a-script-node-is-one-transaction",
     "index": 0,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "a-script-node-is-one-transaction",
       "covers": "The javascript executor prefetches the page world (fields, script-addressable annots with their styles and defaults), boots the name tree once, runs the node with Field x Mouse Up and the target value, and commits form effects then annotation effects.",
       "plugins": [
@@ -1087,7 +1093,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -1108,6 +1117,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -1121,7 +1133,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -1266,7 +1281,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -1287,6 +1305,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -1300,7 +1321,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -1441,6 +1465,12 @@
     "name": "script-effects-commit",
     "index": 1,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "script-effects-commit",
       "covers": "Form effects reach the form sink and annotation effects the annotation sink (object-number refs with their page, other refs as -1 without one).",
       "plugins": [
@@ -2497,7 +2527,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -2518,6 +2551,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -2531,7 +2567,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -2653,7 +2692,16 @@
                       "value": "x"
                     }
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -2715,6 +2763,12 @@
     "name": "script-commit-failures",
     "index": 2,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "script-commit-failures",
       "covers": "No form sink drops form effects with no-commit-sink; a form failure skips the annotation effects; no annotation sink drops them; an annotation failure fails the node.",
       "plugins": [
@@ -3817,7 +3871,16 @@
                     "status": "executed"
                   }
                 ],
-                "diagnostics": []
+                "diagnostics": [
+                  {
+                    "code": "no-commit-sink",
+                    "message": "script form effects dropped: no form commit sink registered (1)"
+                  },
+                  {
+                    "code": "no-commit-sink",
+                    "message": "script annot effects dropped: no annotation commit sink registered (1)"
+                  }
+                ]
               }
             }
           ],
@@ -3883,7 +3946,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -3904,6 +3970,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -3917,7 +3986,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -4103,6 +4175,14 @@
                 "diagnostics": [
                   {
                     "code": "executor-failed",
+                    "message": "script annot effects skipped after form failure (1)"
+                  },
+                  {
+                    "code": "executor-failed",
+                    "message": "script commit: form effects: value refused"
+                  },
+                  {
+                    "code": "executor-failed",
                     "message": "javascript: form effects: value refused"
                   }
                 ]
@@ -4160,7 +4240,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -4181,6 +4264,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -4194,7 +4280,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -4316,7 +4405,16 @@
                       "value": "x"
                     }
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -4387,6 +4485,14 @@
                 "diagnostics": [
                   {
                     "code": "executor-failed",
+                    "message": "script annot effects skipped after form failure (1)"
+                  },
+                  {
+                    "code": "executor-failed",
+                    "message": "script commit: form effects: failed"
+                  },
+                  {
+                    "code": "executor-failed",
                     "message": "javascript: form effects: failed"
                   }
                 ]
@@ -4444,7 +4550,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -4465,6 +4574,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -4478,7 +4590,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -4600,7 +4715,16 @@
                       "value": "x"
                     }
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -4667,7 +4791,12 @@
                     "status": "executed"
                   }
                 ],
-                "diagnostics": []
+                "diagnostics": [
+                  {
+                    "code": "no-commit-sink",
+                    "message": "script annot effects dropped: no annotation commit sink registered (1)"
+                  }
+                ]
               }
             }
           ],
@@ -4722,7 +4851,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -4743,6 +4875,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -4756,7 +4891,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -4878,7 +5016,16 @@
                       "value": "x"
                     }
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -4947,6 +5094,10 @@
                 "diagnostics": [
                   {
                     "code": "executor-failed",
+                    "message": "script commit: annotation 6: locked"
+                  },
+                  {
+                    "code": "executor-failed",
                     "message": "javascript: annotation 6: locked"
                   }
                 ]
@@ -5004,7 +5155,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -5025,6 +5179,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -5038,7 +5195,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -5160,7 +5320,16 @@
                       "value": "x"
                     }
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -5242,6 +5411,10 @@
                 "diagnostics": [
                   {
                     "code": "executor-failed",
+                    "message": "script commit: annotation 6: failed"
+                  },
+                  {
+                    "code": "executor-failed",
                     "message": "javascript: annotation 6: failed"
                   }
                 ]
@@ -5299,7 +5472,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -5320,6 +5496,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -5333,7 +5512,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -5455,7 +5637,16 @@
                       "value": "x"
                     }
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -5529,6 +5720,12 @@
     "name": "boot-effects-and-a-refetched-world",
     "index": 3,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "boot-effects-and-a-refetched-world",
       "covers": "A boot that stages effects commits them in the first transaction, surfaces its UI effects as phase boot, and the run sees a refetched world; later nodes do not boot again.",
       "plugins": [
@@ -6643,17 +6840,6 @@
               "path": "page.annotations.list",
               "pon": 1,
               "args": []
-            },
-            {
-              "doc": "a",
-              "path": "forms.list",
-              "args": []
-            },
-            {
-              "doc": "a",
-              "path": "page.annotations.list",
-              "pon": 1,
-              "args": []
             }
           ],
           "callbacks": [
@@ -6700,7 +6886,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -6721,6 +6910,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -6734,7 +6926,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -6841,34 +7036,6 @@
               ]
             },
             {
-              "fn": "sink.form",
-              "args": [
-                [
-                  {
-                    "kind": "setValue",
-                    "ref": {
-                      "kind": "objectNumber",
-                      "objectNumber": 100
-                    },
-                    "value": {
-                      "value": "x"
-                    }
-                  }
-                ]
-              ]
-            },
-            {
-              "fn": "ui.alert",
-              "args": [
-                "booted",
-                {
-                  "origin": "user",
-                  "phase": "boot",
-                  "icon": 3
-                }
-              ]
-            },
-            {
               "fn": "onScriptDiagnosticReported",
               "args": [
                 {
@@ -6927,7 +7094,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -6948,6 +7118,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -6961,7 +7134,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -7104,7 +7280,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -7125,6 +7304,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -7138,7 +7320,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -7270,6 +7455,12 @@
     "name": "boot-without-effects",
     "index": 4,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "boot-without-effects",
       "covers": "A boot output with nothing to commit does not refetch the world.",
       "plugins": [
@@ -8222,7 +8413,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -8243,6 +8437,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -8256,7 +8453,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -8406,7 +8606,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -8427,6 +8630,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -8440,7 +8646,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -8572,6 +8781,12 @@
     "name": "run-errors-and-diagnostics",
     "index": 5,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "run-errors-and-diagnostics",
       "covers": "A run error fails the node with its message, after its diagnostics and error reach the script hooks; its effects are not committed.",
       "plugins": [
@@ -9711,7 +9926,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -9732,6 +9950,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -9745,7 +9966,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -9977,7 +10201,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -9998,6 +10225,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -10011,7 +10241,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -10169,6 +10402,12 @@
     "name": "external-effects-run-after-the-transaction",
     "index": 6,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "external-effects-run-after-the-transaction",
       "covers": "print and submitForm UI effects from boot and run are held back and fired after the transaction (print through will-print/adapter/did-print, submit through the sink chain); alert and gotoPage surface inline.",
       "plugins": [
@@ -11248,7 +11487,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -11269,6 +11511,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -11282,7 +11527,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -11423,7 +11671,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -11444,6 +11695,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -11457,7 +11711,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -11588,15 +11845,6 @@
               ]
             },
             {
-              "fn": "ui.print",
-              "args": [
-                {
-                  "origin": "user",
-                  "phase": "boot"
-                }
-              ]
-            },
-            {
               "fn": "resolver",
               "args": [
                 {
@@ -11685,11 +11933,17 @@
   },
   {
     "file": "plugins/actions-script.json",
-    "name": "script-print-obeys-the-print-policy",
+    "name": "script-print-goes-to-the-adapter-for-every-origin",
     "index": 7,
     "input": {
-      "name": "script-print-obeys-the-print-policy",
-      "covers": "A script's print() is gated by the print policy row for the dispatch origin: under the defaults a lifecycle script's print is blocked before the adapter, and a user script's still prints.",
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
+      "name": "script-print-goes-to-the-adapter-for-every-origin",
+      "covers": "With no printer in the kernel, a script's print() goes to the adapter for a lifecycle script as for a user's: the print policy row holds on the printer's path only (#1324).",
       "plugins": [
         {
           "factory": "actions-current",
@@ -12686,7 +12940,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -12707,6 +12964,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -12720,7 +12980,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -12829,14 +13092,11 @@
               ]
             },
             {
-              "fn": "onDiagnosticReported",
+              "fn": "ui.print",
               "args": [
                 {
-                  "code": "blocked",
-                  "action": "javascript",
-                  "source": {
-                    "kind": "api"
-                  }
+                  "origin": "lifecycle",
+                  "phase": "user"
                 }
               ]
             }
@@ -12923,7 +13183,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -12944,6 +13207,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -12957,7 +13223,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -13098,6 +13367,12 @@
     "name": "script-node-budget",
     "index": 8,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "script-node-budget",
       "covers": "maxScriptNodesPerDispatch caps JS nodes per dispatch: the rest are inert with the budget reason, and the next dispatch starts a fresh count.",
       "plugins": [
@@ -14107,7 +14382,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -14128,6 +14406,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -14141,7 +14422,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -14284,7 +14568,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -14305,6 +14592,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -14318,7 +14608,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -14533,7 +14826,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -14554,6 +14850,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -14567,7 +14866,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -14699,6 +15001,12 @@
     "name": "script-event-provenance",
     "index": 9,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "script-event-provenance",
       "covers": "event.type and event.name from the trigger provenance: Field, Link, Annot, Page, Doc, and every annotation, page and document event name; a widget target by object number or name, with a value only for a scalar.",
       "plugins": [
@@ -16434,7 +16742,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -16455,6 +16766,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -16468,7 +16782,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -16664,7 +16981,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -16685,6 +17005,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -16698,7 +17021,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -16895,7 +17221,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -16916,6 +17245,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -16929,7 +17261,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -17125,7 +17460,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -17146,6 +17484,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -17159,7 +17500,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -17355,7 +17699,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -17376,6 +17723,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -17389,7 +17739,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -17585,7 +17938,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -17606,6 +17962,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -17619,7 +17978,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -17782,7 +18144,7 @@
                     "id": "a",
                     "fileName": "document.pdf",
                     "pageCount": 2,
-                    "pageNumber": 0
+                    "pageNumber": 1
                   },
                   "identity": {
                     "name": "Ada",
@@ -17807,7 +18169,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -17828,6 +18193,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -17841,7 +18209,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -17919,7 +18290,7 @@
                     "id": "a",
                     "fileName": "document.pdf",
                     "pageCount": 2,
-                    "pageNumber": 0
+                    "pageNumber": 1
                   },
                   "identity": {
                     "name": "Ada",
@@ -17944,7 +18315,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -17965,6 +18339,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -17978,7 +18355,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -18081,7 +18461,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -18102,6 +18485,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -18115,7 +18501,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -18303,7 +18692,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -18324,6 +18716,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -18337,7 +18732,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -18525,7 +18923,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -18546,6 +18947,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -18559,7 +18963,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -18747,7 +19154,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -18768,6 +19178,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -18781,7 +19194,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -18944,7 +19360,7 @@
                     "id": "a",
                     "fileName": "document.pdf",
                     "pageCount": 2,
-                    "pageNumber": 0
+                    "pageNumber": 1
                   },
                   "identity": {
                     "name": "Ada",
@@ -18969,7 +19385,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -18990,6 +19409,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19003,7 +19425,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -19081,7 +19506,7 @@
                     "id": "a",
                     "fileName": "document.pdf",
                     "pageCount": 2,
-                    "pageNumber": 0
+                    "pageNumber": 1
                   },
                   "identity": {
                     "name": "Ada",
@@ -19106,7 +19531,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -19127,6 +19555,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19140,7 +19571,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -19218,7 +19652,7 @@
                     "id": "a",
                     "fileName": "document.pdf",
                     "pageCount": 2,
-                    "pageNumber": 0
+                    "pageNumber": 1
                   },
                   "identity": {
                     "name": "Ada",
@@ -19243,7 +19677,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -19264,6 +19701,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19277,7 +19717,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -19355,7 +19798,7 @@
                     "id": "a",
                     "fileName": "document.pdf",
                     "pageCount": 2,
-                    "pageNumber": 0
+                    "pageNumber": 1
                   },
                   "identity": {
                     "name": "Ada",
@@ -19380,7 +19823,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -19401,6 +19847,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19414,7 +19863,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -19517,7 +19969,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -19538,6 +19993,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19551,7 +20009,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -19739,7 +20200,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -19760,6 +20224,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19773,7 +20240,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -19961,7 +20431,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -19982,6 +20455,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -19995,7 +20471,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -20183,7 +20662,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -20204,6 +20686,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -20217,7 +20702,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -20405,7 +20893,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -20426,6 +20917,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -20439,7 +20933,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -20627,7 +21124,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -20648,6 +21148,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -20661,7 +21164,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -20849,7 +21355,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -20870,6 +21379,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -20883,7 +21395,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -21071,7 +21586,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -21092,6 +21610,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -21105,7 +21626,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -21234,6 +21758,12 @@
     "name": "no-page-to-anchor",
     "index": 10,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "no-page-to-anchor",
       "covers": "A document with no pages has nothing to anchor the world on: the node is inert.",
       "plugins": [
@@ -22044,6 +22574,12 @@
     "name": "an-unknown-page-fails-the-node",
     "index": 11,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "an-unknown-page-fails-the-node",
       "covers": "A source page that is not in the document makes the world read throw; the transaction rejects and the node fails.",
       "plugins": [
@@ -22982,6 +23518,12 @@
     "name": "environment-inputs",
     "index": 12,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "environment-inputs",
       "covers": "Configured now, UTC offset, seed, file name and a function identity reach every input; the defaults are the clock, zero, the FNV seed and the open name.",
       "plugins": [
@@ -23910,7 +24452,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -23931,6 +24476,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -23944,7 +24492,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -24101,7 +24652,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -24122,6 +24676,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -24135,7 +24692,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -24264,6 +24824,12 @@
     "name": "environment-defaults",
     "index": 13,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "environment-defaults",
       "covers": "With nothing configured: Date.now() from the clock, a zero offset, seedFrom(documentId, sequence), the name the document was opened with, and the engine identity.",
       "plugins": [
@@ -25205,7 +25771,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -25226,6 +25795,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -25239,7 +25811,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -25380,7 +25955,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -25401,6 +25979,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -25414,7 +25995,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -25557,7 +26141,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -25578,6 +26165,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -25591,7 +26181,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -25720,6 +26313,12 @@
     "name": "environment-file-name-fallback",
     "index": 14,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "environment-file-name-fallback",
       "covers": "A document opened without a name is document.pdf to scripts.",
       "plugins": [
@@ -26613,7 +27212,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -26634,6 +27236,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -26647,7 +27252,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -26788,7 +27396,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -26809,6 +27420,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -26822,7 +27436,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -26951,6 +27568,12 @@
     "name": "a-fault-rebuilds-the-realm",
     "index": 15,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "a-fault-rebuilds-the-realm",
       "covers": "A sandbox that faults during a run is rebuilt and booted again for the next node.",
       "plugins": [
@@ -27884,7 +28507,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -27905,6 +28531,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -27918,7 +28547,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -28059,7 +28691,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -28080,6 +28715,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -28093,7 +28731,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -28289,7 +28930,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -28310,6 +28954,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -28323,7 +28970,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -28464,7 +29114,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -28485,6 +29138,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -28498,7 +29154,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -28627,6 +29286,12 @@
     "name": "a-throwing-sandbox-fails-the-node",
     "index": 16,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "a-throwing-sandbox-fails-the-node",
       "covers": "A sandbox run that throws rejects the transaction; the node fails with the message.",
       "plugins": [
@@ -29557,7 +30222,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -29578,6 +30246,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -29591,7 +30262,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -29735,6 +30409,12 @@
     "name": "budget-reaches-the-sandbox",
     "index": 17,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "budget-reaches-the-sandbox",
       "covers": "A configured budget is the host default for every boot and run.",
       "plugins": [
@@ -30635,7 +31315,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -30656,6 +31339,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -30669,7 +31355,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -30810,7 +31499,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -30831,6 +31523,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -30844,7 +31539,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -30973,6 +31671,12 @@
     "name": "no-sandbox-host",
     "index": 18,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "no-sandbox-host",
       "covers": "Enabled scripting without a factory override exposes the default realm and actual settings. Close disposes it and refuses a new transaction; default-VM execution requires a host loader outside this runner.",
       "plugins": [
@@ -31872,19 +32576,24 @@
                   "lifecycle": "allow"
                 },
                 "uri": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "report",
                   "lifecycle": "report"
                 },
                 "print": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
                 },
                 "submit-form": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
+                },
+                "alert": {
+                  "user": "allow",
+                  "hover": "allow",
+                  "lifecycle": "report"
                 }
               },
               "triggers": {
@@ -32034,6 +32743,12 @@
     "name": "script-transaction-port",
     "index": 19,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "script-transaction-port",
       "covers": "With scripting on, the host lens has scriptRealm.transaction: a body shares the realm queue with the executor and resolves with the body result.",
       "plugins": [
@@ -32928,18 +33643,24 @@
               "registerFormFocus": {
                 "$ref": 8
               },
-              "setSubmitHandler": {
+              "registerPageNavigator": {
                 "$ref": 9
               },
-              "registerSubmitResolver": {
+              "setSubmitHandler": {
                 "$ref": 10
               },
-              "isScriptingEnabled": {
+              "registerSubmitAnnouncer": {
                 "$ref": 11
+              },
+              "registerSubmitResolver": {
+                "$ref": 12
+              },
+              "isScriptingEnabled": {
+                "$ref": 13
               },
               "scriptRealm": {
                 "transaction": {
-                  "$ref": 12
+                  "$ref": 14
                 },
                 "budget": {
                   "maxExecutionMs": 50,
@@ -32950,64 +33671,64 @@
                 }
               },
               "createDetachedScriptRealm": {
-                "$ref": 13
-              },
-              "createScratchScriptRealm": {
-                "$ref": 14
-              },
-              "surfaceScriptResult": {
                 "$ref": 15
               },
-              "surfaceScriptCommit": {
+              "createScratchScriptRealm": {
                 "$ref": 16
               },
-              "reportPageState": {
+              "surfaceScriptResult": {
                 "$ref": 17
               },
-              "setUiAdapter": {
+              "surfaceScriptCommit": {
                 "$ref": 18
               },
-              "runDocumentVerb": {
+              "setUiAdapter": {
                 "$ref": 19
               },
-              "execute": {
+              "reportPageState": {
                 "$ref": 20
               },
-              "canExecute": {
+              "runDocumentVerb": {
                 "$ref": 21
               },
-              "executeNamed": {
+              "execute": {
                 "$ref": 22
               },
-              "canExecuteNamed": {
+              "canExecute": {
                 "$ref": 23
               },
-              "readActionTree": {
+              "executeNamed": {
                 "$ref": 24
               },
-              "dispatch": {
+              "canExecuteNamed": {
                 "$ref": 25
               },
-              "canDispatch": {
+              "readActionTree": {
                 "$ref": 26
               },
-              "prepareClose": {
+              "dispatch": {
                 "$ref": 27
               },
-              "onExecuted": {
+              "canDispatch": {
                 "$ref": 28
               },
-              "onDiagnosticReported": {
+              "prepareClose": {
                 "$ref": 29
               },
-              "onScriptDiagnosticReported": {
+              "onExecuted": {
                 "$ref": 30
               },
-              "onScriptFailed": {
+              "onDiagnosticReported": {
                 "$ref": 31
               },
-              "onOpenSequenceCompleted": {
+              "onScriptDiagnosticReported": {
                 "$ref": 32
+              },
+              "onScriptFailed": {
+                "$ref": 33
+              },
+              "onOpenSequenceCompleted": {
+                "$ref": 34
               }
             }
           }
@@ -33093,7 +33814,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -33114,6 +33838,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -33127,7 +33854,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -33268,7 +33998,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -33289,6 +34022,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -33302,7 +34038,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -33480,6 +34219,12 @@
     "name": "closing-the-document-disposes-the-realm",
     "index": 20,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "closing-the-document-disposes-the-realm",
       "covers": "Closing the document disposes the script realm and releases the event subscription.",
       "plugins": [
@@ -34381,7 +35126,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -34402,6 +35150,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -34415,7 +35166,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -34556,7 +35310,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -34577,6 +35334,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -34590,7 +35350,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -35805,7 +36568,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -35826,6 +36592,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -35839,7 +36608,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -35956,7 +36728,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -35977,6 +36752,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -35990,7 +36768,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [],
@@ -36037,6 +36818,12 @@
     "name": "detached-script-realm",
     "index": 22,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "detached-script-realm",
       "covers": "createDetachedScriptRealm mints a realm for another document under this document's environment: a fresh sandbox from the same factory, the target's id and metadata, the owner's identity, a seed from the target id, the target's boot sources, and the configured budget. The caller owns it: the transaction port queues bodies, and dispose ends the realm.",
       "plugins": [
@@ -37280,7 +38067,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -37301,6 +38091,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -37314,7 +38107,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -37455,7 +38251,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -37476,6 +38275,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -37489,7 +38291,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -37884,6 +38689,12 @@
     "name": "detached-script-realm-without-metadata",
     "index": 23,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "detached-script-realm-without-metadata",
       "covers": "A target with no document metadata runs as document.pdf with zero pages; with scripting off there is nothing to mint.",
       "plugins": [
@@ -39840,6 +40651,12 @@
     "name": "scratch-script-realm",
     "index": 25,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "scratch-script-realm",
       "covers": "createScratchScriptRealm (#1181) mints a realm of this document with a sandbox of its own: a fresh build from the same factory, the document's identity, metadata and budget, and its name-tree scripts booted in it. What runs there leaves the document's realm as it was; each scratch realm is a new one; the caller destroys it, and the document's realm outlives it.",
       "plugins": [
@@ -40850,7 +41667,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -40871,6 +41691,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -40884,7 +41707,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -41025,7 +41851,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     },
                     {
                       "ref": {
@@ -41046,6 +41875,9 @@
                           "label": "One",
                           "value": "1"
                         }
+                      ],
+                      "pages": [
+                        0
                       ]
                     },
                     {
@@ -41059,7 +41891,10 @@
                       "defaultValue": null,
                       "display": "visible",
                       "readOnly": false,
-                      "required": false
+                      "required": false,
+                      "pages": [
+                        0
+                      ]
                     }
                   ],
                   "annots": [
@@ -42044,6 +42879,12 @@
     "name": "scripting-disabled",
     "index": 27,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "scripting-disabled",
       "covers": "javascript.enabled false: no realm, javascript nodes inert.",
       "plugins": [
@@ -42941,7 +43782,7 @@
     "index": 28,
     "input": {
       "name": "surface-ui-effects",
-      "covers": "alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; an adapter without alert or gotoPage ignores them; diagnostics and the error reach the script hooks.",
+      "covers": "alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; when the newest adapter has no alert or goToPage, the one before it gets them; diagnostics and the error reach the script hooks.",
       "plugins": [
         {
           "factory": "actions-current",
@@ -43517,7 +44358,29 @@
           "stateChanges": [],
           "documentEvents": [],
           "engine": [],
-          "callbacks": [],
+          "callbacks": [
+            {
+              "fn": "ui.alert",
+              "args": [
+                "m3",
+                {
+                  "origin": "user",
+                  "phase": "user",
+                  "icon": 1
+                }
+              ]
+            },
+            {
+              "fn": "ui.gotoPage",
+              "args": [
+                1,
+                {
+                  "origin": "user",
+                  "phase": "user"
+                }
+              ]
+            }
+          ],
           "reports": [],
           "status": "started",
           "engineState": {
@@ -43541,7 +44404,7 @@
     "index": 29,
     "input": {
       "name": "surface-refusals",
-      "covers": "No adapter is a no-adapter diagnostic; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.",
+      "covers": "With no adapter and no platform a message shows nowhere and nothing is reported; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.",
       "plugins": [
         {
           "factory": "actions-current",
@@ -44262,16 +45125,6 @@
           "documentEvents": [],
           "engine": [],
           "callbacks": [
-            {
-              "fn": "onDiagnosticReported",
-              "args": [
-                {
-                  "code": "no-adapter",
-                  "action": "javascript",
-                  "source": null
-                }
-              ]
-            },
             {
               "fn": "onScriptDiagnosticReported",
               "args": [

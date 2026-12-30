@@ -39,7 +39,17 @@ export const expectedRefusals: Readonly<
     [5, 'outcome', ['the annotations of this document are not loaded']],
   ],
   'v3-document-events': [[5, 'reports', ['intended busy']]],
-  'awaited-writes-and-pending-text': [[3, 'settled', ['intended locked rotation']]],
+  'awaited-writes-and-pending-text': [
+    [3, 'settled', ['intended locked rotation']],
+    // #1329: with its picker taken out, the tool asks the platform, and there is none.
+    [
+      16,
+      'callbacks',
+      [
+        'nobody picks files: pass createKernel({ platform }), such as browserPlatform() from @embedpdf/web, or a pickFile',
+      ],
+    ],
+  ],
   'stamp-preview-providers': [[5, 'callbacks', ['intended raster failure']]],
   'create-programmatically': [
     [4, 'settled', ['nope']],

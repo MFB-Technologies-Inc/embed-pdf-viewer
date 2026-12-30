@@ -251,9 +251,10 @@ const expected: Record<string, { results: unknown[]; calls: string[] }> = {
     ],
   },
   'get-action-tree': { results: [], calls: [] },
+  // #1307: with no adapter the platform opens the address.
   'uri-without-an-adapter': {
-    results: [one('inert', 'uri', 'no-executor', [noAdapter('uri')])],
-    calls: ['onDiagnosticReported'],
+    results: [done('uri')],
+    calls: ['platform.openUri'],
   },
   'named-print-goes-to-the-adapter': {
     results: [result('executed', [node('named', 'executed'), node('named', 'executed', [0])])],
@@ -411,11 +412,14 @@ const expected: Record<string, { results: unknown[]; calls: string[] }> = {
   'adapter-is-identity-safe': {
     results: [
       done('uri'),
-      one('inert', 'uri', 'no-executor', [noAdapter('uri')]),
-      one('inert', 'uri', 'no-executor', [noAdapter('uri')]),
+      // #1307: the platform once the adapter is taken out, and nobody once it is refused (#1317).
+      done('uri'),
+      one('inert', 'uri', 'no-executor', [diag('no-adapter', 'uri: nobody opens it')]),
     ],
-    calls: ['second.openUri'],
+    calls: ['second.openUri', 'platform.openUri'],
   },
+  // 805aa986c8: the settings event names the keys it changed; an empty patch announces nothing.
+  'settings-changes-are-announced': { results: [], calls: ['settingsChanged', 'settingsChanged'] },
   'sinks-and-resolver-are-identity-safe': {
     results: [done('hide'), noAnnotSink, done('submit-form'), done('submit-form'), noResolver],
     calls: [
@@ -485,7 +489,7 @@ const expected: Record<string, { results: unknown[]; calls: string[] }> = {
         [
           diag(
             'no-submit-sink',
-            'submit-form: no handler installed and the document has no submit-capable home',
+            "submit-form: nobody listens to the form's onSubmitted, and the document has no submit-capable home",
           ),
         ],
         'no submit sink',
@@ -731,6 +735,7 @@ test('raw tree resolution uses current refs, returns exact values and memoizes t
   );
 });
 
+// #1317: a form sink also hears what started the effects.
 test('hide resolves fields and widgets through the forms plane before annotation patches', async () => {
   const { trace } = await execute('hide-routes-by-plane');
   assert.deepEqual(
@@ -751,6 +756,7 @@ test('hide resolves fields and widgets through the forms plane before annotation
               display: 'visible',
             },
           ],
+          user,
         ],
       },
       { fn: 'sink.annot', args: [[{ annotObjectNumber: 7, patch: { flags: { hidden: false } } }]] },
@@ -764,6 +770,7 @@ test('hide resolves fields and widgets through the forms plane before annotation
               display: 'hidden',
             },
           ],
+          user,
         ],
       },
     ],
@@ -901,6 +908,8 @@ test('queued execution does not run or settle later work before the deferred exe
         origin: 'lifecycle',
         source: { kind: 'document' },
         event: { type: 'document', event: 'open' },
+        // #1317: a page it turns to is the one the document opens on.
+        view: 'opening',
       },
       user,
       user,
@@ -915,7 +924,8 @@ test('settings patches retain untouched policy origins and canExecute follows cu
   assert.deepEqual(
     policies.map((policy) => policy.uri),
     [
-      { user: 'adapter', hover: 'allow', lifecycle: 'report' },
+      // #1324: the policy decides, not the adapter.
+      { user: 'allow', hover: 'allow', lifecycle: 'report' },
       { user: 'block', hover: 'allow', lifecycle: 'report' },
       { user: 'block', hover: 'allow', lifecycle: 'report' },
     ],
@@ -1115,7 +1125,6 @@ const diagnosticEvents: Record<string, unknown[]> = {
   'a-print-typed-node-uses-the-print-row': [event('no-executor', 'print')],
   'policy-overrides': [event('blocked', 'uri'), event('blocked', 'goto')],
   'execute-named': [event('no-adapter', 'named')],
-  'uri-without-an-adapter': [event('no-adapter', 'uri')],
   'print-refusals': [event('no-adapter', 'named'), event('blocked', 'named')],
   'hide-reports-honestly': [
     event('no-commit-sink', 'hide'),
@@ -1240,10 +1249,10 @@ test('named execution events carry the current source/tree/result and preserve l
 });
 
 test('legacy registrations, builders and deferred scenario source sections remain byte exact', () => {
-  // The sections as the upstream 074a190c9 catch-up left them: triggers tagged
-  // `type` (2ce3f7bc5) and no flagsRaw (26a686502). original-actions.ts.txt
-  // keeps the task's own authority.
-  const original = readFileSync(new URL('catchup-074a190c9-actions.ts.txt', historical), 'utf8');
+  // The sections as the 2026-12-29 catch-up left them: some builders are exported for the
+  // suites it added, and the mock submit request has no flagsRaw (26a686502).
+  // original-actions.ts.txt keeps the task's own authority.
+  const original = readFileSync(new URL('catchup-b220b1d59a-actions.ts.txt', historical), 'utf8');
   const current = readFileSync(new URL('../src/suites/actions.ts', import.meta.url), 'utf8');
   for (const [start, end] of [
     ['// ── the observer-error host input', 'interface HoverPumpConfig'],

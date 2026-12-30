@@ -447,7 +447,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c2/negative-channels.json",
-      "sha256": "c19c109ecec6b0d70d80ff9519f751e8a25b30092a6ad18ef58c6c98875b511e"
+      "sha256": "37f65406295d86555e37a8002f9515a5b3d5d59aafe946a8e6ab071471fd5012"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c2/original-actions.ts.txt",
@@ -1239,7 +1239,7 @@
     },
     {
       "path": "tooling/plugin-conformance/test/annotation-live-refusals.ts",
-      "sha256": "a23ea35c6107d4ea6e3cb8b2bcb5b04ea72d72e7143d2c9a85d10afc0dc12a9f"
+      "sha256": "bf2803b831651b9cb75d2e918c80e6a99bae08e07885b3f2670d2946e095d780"
     },
     {
       "path": "tooling/plugin-conformance/test/annotation-live.test.ts",
@@ -1251,7 +1251,7 @@
     },
     {
       "path": "tooling/plugin-conformance/test/current-suite-refusals.ts",
-      "sha256": "14feedb677f935532fe249b7e1ade9cd73a9ec988837c1243752ebcc34315849"
+      "sha256": "b9d68bad1aa45dd79fed978e3c0853b3f43c76d20cf79ee2d4867455d803d832"
     },
     {
       "path": "tooling/plugin-conformance/test/current-suites.test.ts",

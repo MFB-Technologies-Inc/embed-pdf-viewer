@@ -453,7 +453,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c2/negative-channels.json",
-      "sha256": "c19c109ecec6b0d70d80ff9519f751e8a25b30092a6ad18ef58c6c98875b511e"
+      "sha256": "37f65406295d86555e37a8002f9515a5b3d5d59aafe946a8e6ab071471fd5012"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c2/original-actions.ts.txt",
@@ -929,7 +929,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c5/preservation.json",
-      "sha256": "5fd863173075fc73b497faa7b136cbc43a2d5205981721311d8cea5045ecf80a"
+      "sha256": "e24af2d8425760903fa3aa8527bdb66bcd1a2bdaebbf0d02f7ad82b384e220ec"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c5/red.out",
@@ -1057,7 +1057,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c6/fix1-preservation.json",
-      "sha256": "393de74f800b6348440f2b988b014aa70376612f8e560ce75bd12ecdb1e37eef"
+      "sha256": "6086c3df17acdc6f9a3ef569d1044e58361b3b6de6dd91064ac28f4eb01b6e1e"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c6/fix1-preservation.out",
@@ -1165,7 +1165,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c6/preservation.json",
-      "sha256": "06c0f112b66952d8c937a17959d994bbc97523e4f1e33e668351791e22aeec70"
+      "sha256": "19bc807a2665dfeb1d3adbd1f627ba601ab396bc6f98533fadd4294a9b0343de"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c6/red.out",
@@ -1401,7 +1401,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c7/preservation.json",
-      "sha256": "6200eecddf6e902d319ab8933d1456e82f85b109dd92e8d2aacdeea838735923"
+      "sha256": "e4abf94fce937c0d11c0c8be2bd596707b550af77e5698d906ce762388d00662"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c7/red.out",
@@ -1481,7 +1481,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/fix1/audit.json",
-      "sha256": "95ef38e0e28a9b4f2668f9d7dd738b5b8ce41ffd3c9188912f325db518858007"
+      "sha256": "b39bc7b580d7b05b3100fd645151aaa109d7ccd0ad42d9df64f9856507262f66"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/fix1/audit.out",
@@ -1509,7 +1509,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/fix1/integrity.json",
-      "sha256": "955345473105ea5f14e68e469ab839bec21c4ca18fcc3122ccb6f113f6c7a136"
+      "sha256": "b32803eda1d9f74ef62661e3c29ddb1b4611e0a8d46989bbbe7b0d130617c2ff"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/fix1/layout-tests.out",
@@ -1637,7 +1637,7 @@
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/preservation.json",
-      "sha256": "03258d5820ab84c603fb85c0056c53484de1483552706b6199da82f8f7b23f42"
+      "sha256": "af5d522cf38f2cb0385d7869c3c18a3e5c6d16efc1dac04e4088ee240d0052c0"
     },
     {
       "path": "tooling/plugin-conformance/historical/task-12b2c8/red.out.gz",
@@ -2081,7 +2081,7 @@
     },
     {
       "path": "tooling/plugin-conformance/test/annotation-live-refusals.ts",
-      "sha256": "a23ea35c6107d4ea6e3cb8b2bcb5b04ea72d72e7143d2c9a85d10afc0dc12a9f"
+      "sha256": "bf2803b831651b9cb75d2e918c80e6a99bae08e07885b3f2670d2946e095d780"
     },
     {
       "path": "tooling/plugin-conformance/test/annotation-live.test.ts",
@@ -2097,7 +2097,7 @@
     },
     {
       "path": "tooling/plugin-conformance/test/current-suite-refusals.ts",
-      "sha256": "14feedb677f935532fe249b7e1ade9cd73a9ec988837c1243752ebcc34315849"
+      "sha256": "b9d68bad1aa45dd79fed978e3c0853b3f43c76d20cf79ee2d4867455d803d832"
     },
     {
       "path": "tooling/plugin-conformance/test/current-suites.test.ts",

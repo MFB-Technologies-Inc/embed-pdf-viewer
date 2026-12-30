@@ -1,0 +1,1567 @@
+{
+  "start": "3070fac5c23457774a713db10ebf016609d64415",
+  "upstream": "401af2f8dbf90b36b7b6dcad165cf80ff31fa791",
+  "head": "5cc1a418187b29f5e5f2daa97cbd22eaed53de48",
+  "removed": [
+    {
+      "file": "kernel/lifecycle.json",
+      "name": "close-during-rollback-reports-the-failure"
+    }
+  ],
+  "additions": [
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-entry-vouches-for-every-use-named-after-its-certificate-unless-it-says-otherwise",
+      "newFile": true,
+      "covers": "anchors.test.ts:151: an entry vouches for every use, named after its certificate, unless it says otherwise."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-entry-whose-certificate-cannot-be-read-fails-at-once",
+      "newFile": true,
+      "covers": "anchors.test.ts:175: an entry whose certificate cannot be read fails at once."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-caller-that-knows-only-the-older-members-sees-nothing",
+      "newFile": true,
+      "covers": "anchors.test.ts:186: a caller that knows only the older members sees nothing."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-the-seal-reads-trusted-through-the-name-the-app-gave-it",
+      "newFile": true,
+      "covers": "anchors.test.ts:223: the seal reads trusted, through the name the app gave it."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-the-issuer-can-be-missing-from-the-signature-it-is-the-anchor",
+      "newFile": true,
+      "covers": "anchors.test.ts:234: the issuer can be missing from the signature: it is the anchor."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-listing-both-an-issued-signer-and-its-issuer-allows-the-issuer-path",
+      "newFile": true,
+      "covers": "anchors.test.ts:238: listing both an issued signer and its issuer allows the issuer path."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-another-signer-under-the-same-issuer-is-refused",
+      "newFile": true,
+      "covers": "anchors.test.ts:250: another signer under the same issuer is refused."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-two-pins-while-a-seal-is-being-replaced",
+      "newFile": true,
+      "covers": "anchors.test.ts:259: two pins, while a seal is being replaced."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-certificate-issued-again-with-the-same-name-and-key-is-another-certificate",
+      "newFile": true,
+      "covers": "anchors.test.ts:268: a certificate issued again with the same name and key is another certificate."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-listing-the-seals-own-certificate-says-to-list-its-issuer-instead",
+      "newFile": true,
+      "covers": "anchors.test.ts:282: listing the seal's own certificate says to list its issuer instead."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-listing-an-issued-seal-alone-gives-guidance-even-when-its-issuer-is-absent",
+      "newFile": true,
+      "covers": "anchors.test.ts:294: listing an issued seal alone gives guidance even when its issuer is absent."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-certificate-that-signed-itself-is-its-own-root",
+      "newFile": true,
+      "covers": "anchors.test.ts:303: a certificate that signed itself is its own root."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-certificate-that-signed-itself-neednt-be-a-certificate-authority",
+      "newFile": true,
+      "covers": "anchors.test.ts:315: a certificate that signed itself needn't be a certificate authority."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-certificate-that-signed-itself-is-trusted-only-within-its-own-dates",
+      "newFile": true,
+      "covers": "anchors.test.ts:337: a certificate that signed itself is trusted only within its own dates."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-issuing-anchor-that-did-not-sign-itself",
+      "newFile": true,
+      "covers": "anchors.test.ts:355: an issuing anchor that did not sign itself."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-source-order-picks-the-displayed-path-with-or-without-a-carried-issuer",
+      "newFile": true,
+      "covers": "anchors.test.ts:367: source order picks the displayed path, with or without a carried issuer."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-anchor-on-the-way-to-another-never-widens-its-own-limits",
+      "newFile": true,
+      "covers": "anchors.test.ts:386: an anchor on the way to another never widens its own limits."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-anchor-on-the-way-holds-the-path-to-its-signers-policies-and-periods",
+      "newFile": true,
+      "covers": "anchors.test.ts:416: an anchor on the way holds the path to its signers, policies and periods."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-listed-key-holds-every-certificate-for-it-whatever-its-name",
+      "newFile": true,
+      "covers": "anchors.test.ts:457: a listed key holds every certificate for it, whatever its name."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-the-certificate-that-signed-is-held-to-its-own-listing-too",
+      "newFile": true,
+      "covers": "anchors.test.ts:480: the certificate that signed is held to its own listing too."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-anchor-trusted-for-the-other-use-vouches-for-nothing-here",
+      "newFile": true,
+      "covers": "anchors.test.ts:494: an anchor trusted for the other use vouches for nothing here."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-policy-on-the-whole-path-and-on-the-signer-only",
+      "newFile": true,
+      "covers": "anchors.test.ts:516: a policy on the whole path, and on the signer only."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-time-outside-every-period",
+      "newFile": true,
+      "covers": "anchors.test.ts:572: a time outside every period."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-two-sources-with-the-same-certificate-and-different-limits",
+      "newFile": true,
+      "covers": "anchors.test.ts:600: two sources with the same certificate and different limits."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-certificate-that-signed-itself-from-two-sources-each-vouches-within-its-own-limits",
+      "newFile": true,
+      "covers": "anchors.test.ts:634: a certificate that signed itself, from two sources: each vouches within its own limits."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-the-same-sources-in-any-order-one-answer-and-the-first-that-vouches-is-named",
+      "newFile": true,
+      "covers": "anchors.test.ts:649: the same sources in any order: one answer, and the first that vouches is named."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-service-trusted-today-cannot-vouch-for-a-token-issued-before-its-first-period",
+      "newFile": true,
+      "covers": "anchors.test.ts:669: a service trusted today cannot vouch for a token issued before its first period."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-timestamp-authoritys-own-certificate-as-an-anchor-is-a-path-of-one",
+      "newFile": true,
+      "covers": "anchors.test.ts:713: a timestamp authority's own certificate as an anchor is a path of one."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-list-is-asked-with-the-signer-the-time-and-every-other-certificate-at-hand",
+      "newFile": true,
+      "covers": "anchors.test.ts:726: a list is asked with the signer, the time and every other certificate at hand."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-synchronous-source-failure-does-not-reject-a-check-of-an-unreadable-cms",
+      "newFile": true,
+      "covers": "anchors.test.ts:752: a synchronous source failure does not reject a check of an unreadable CMS."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-an-asynchronous-failure-also-reports-the-gap-for-unreadable-cms",
+      "newFile": true,
+      "covers": "anchors.test.ts:763: an asynchronous failure also reports the gap for unreadable CMS."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-malformed-certificate-in-a-bare-list-leaves-other-anchors-usable",
+      "newFile": true,
+      "covers": "anchors.test.ts:776: a malformed certificate in a bare list leaves other anchors usable."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-zero-trust-sources-means-none-configured-even-when-nested",
+      "newFile": true,
+      "covers": "anchors.test.ts:792: zero trust sources means none configured, even when nested."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-only-empty-bare-lists-give-no-configuration-even-when-combined-again",
+      "newFile": true,
+      "covers": "anchors.test.ts:813: only empty bare lists give no configuration, even when combined again."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-port-that-rejects-is-a-source-that-could-not-answer",
+      "newFile": true,
+      "covers": "anchors.test.ts:830: a port that rejects is a source that could not answer."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-source-that-vouches-next-to-one-that-did-not-load-trusted-with-the-gap-listed",
+      "newFile": true,
+      "covers": "anchors.test.ts:855: a source that vouches, next to one that did not load: trusted, with the gap listed."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-nothing-that-answered-vouches-and-a-source-is-missing-unknown",
+      "newFile": true,
+      "covers": "anchors.test.ts:866: nothing that answered vouches, and a source is missing: unknown."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-list-that-says-nothing-of-it-could-matter-has-answered-untrusted",
+      "newFile": true,
+      "covers": "anchors.test.ts:895: a list that says nothing of it could matter has answered: untrusted."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-no-port-or-one-of-the-older-kind-with-no-certificates-is-none-configured",
+      "newFile": true,
+      "covers": "anchors.test.ts:901: no port, or one of the older kind with no certificates, is none-configured."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-the-list-is-asked-again-with-them",
+      "newFile": true,
+      "covers": "anchors.test.ts:1803: the list is asked again with them."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-one-can-be-on-the-way-to-an-anchor-the-signature-does-not-reach-alone",
+      "newFile": true,
+      "covers": "anchors.test.ts:1834: one can be on the way to an anchor the signature does not reach alone."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-one-ends-no-path-also-when-it-signed-itself",
+      "newFile": true,
+      "covers": "anchors.test.ts:1853: one ends no path, also when it signed itself."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-another-source-can-name-it-and-one-that-cannot-be-read-is-left-out",
+      "newFile": true,
+      "covers": "anchors.test.ts:1863: another source can name it, and one that cannot be read is left out."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-restriction-holds-every-path-through-its-key-and-ends-none",
+      "newFile": true,
+      "covers": "anchors.test.ts:1887: a restriction holds every path through its key, and ends none."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-restriction-that-cannot-be-read-is-a-gap",
+      "newFile": true,
+      "covers": "anchors.test.ts:1936: a restriction that cannot be read is a gap."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-the-issuer-of-one-that-is-not-at-hand-can-be-fetched",
+      "newFile": true,
+      "covers": "anchors.test.ts:1969: the issuer of one that is not at hand can be fetched."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-key-usage-and-extended-key-usage-each-when-present-and-both",
+      "newFile": true,
+      "covers": "trust.test.ts:328: key usage and extended key usage, each when present, and both."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-from-every-source-a-certificate-listed-as-it-is-included",
+      "newFile": true,
+      "covers": "trust.test.ts:381: from every source, a certificate listed as it is included."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-source-that-could-not-answer-or-be-read-leaves-it-untrusted-with-its-gap",
+      "newFile": true,
+      "covers": "trust.test.ts:441: a source that could not answer or be read leaves it untrusted, with its gap."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-without-trust-or-with-no-anchors-it-is-not-checked",
+      "newFile": true,
+      "covers": "trust.test.ts:467: without trust, or with no anchors, it is not checked."
+    },
+    {
+      "file": "core/signature-anchors.json",
+      "name": "anchors-a-timestamp-authoritys-certificate-keeps-its-own-rule",
+      "newFile": true,
+      "covers": "trust.test.ts:480: a timestamp authority's certificate keeps its own rule."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-raw-rsa2048",
+      "newFile": false,
+      "covers": "A Rsa2048 chain of one to four certificates is measured: a room a byte short is refused, the measured one is asked for, and a small chain keeps the defaults (none, or 16384 with an authority)."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-raw-rsa4096",
+      "newFile": false,
+      "covers": "A Rsa4096 chain of one to four certificates is measured: a room a byte short is refused, the measured one is asked for, and a small chain keeps the defaults (none, or 16384 with an authority)."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-raw-p256",
+      "newFile": false,
+      "covers": "A P256 chain of one to four certificates is measured: a room a byte short is refused, the measured one is asked for, and a small chain keeps the defaults (none, or 16384 with an authority)."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-raw-p384",
+      "newFile": false,
+      "covers": "A P384 chain of one to four certificates is measured: a room a byte short is refused, the measured one is asked for, and a small chain keeps the defaults (none, or 16384 with an authority)."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-large-chain",
+      "newFile": false,
+      "covers": "A chain larger than the default gets its size rounded up, and a token 10 KB more, or its authority's maxCmsBytes."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-pkcs7",
+      "newFile": false,
+      "covers": "The PKCS#7 profile carries a signing time, and is measured with it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-past-16k",
+      "newFile": false,
+      "covers": "A raw key whose signature and token need more than 16 KB gets the room they need; 16384 asked for is prepared as asked."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-refused-before-prepare",
+      "newFile": false,
+      "covers": "A room a raw key cannot fit is refused before anything is prepared, with the room to ask for."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-cms-key",
+      "newFile": false,
+      "covers": "A CMS key's maxCmsBytes is the room it gets, with an authority's token on top; a size the defaults hold, or none, gets the defaults."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-call-wins",
+      "newFile": false,
+      "covers": "The room a call asks for wins over a key's maxCmsBytes."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-document-timestamp",
+      "newFile": false,
+      "covers": "A document timestamp's room is its authority's maxCmsBytes."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-rfc3161-raw-key",
+      "newFile": false,
+      "covers": "A raw key asked for an ETSI.RFC3161 signature is not measured: it gets the room asked for, or the engine's default."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-raw-past-4mib",
+      "newFile": false,
+      "covers": "A raw key whose signature passes 4 MiB is refused before anything is prepared, asked for a room or not: no room holds it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "room-max-cms-no-size",
+      "newFile": false,
+      "covers": "A maxCmsBytes that is no size is refused before anything is prepared, on a key or on an authority."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-the-verdict-says-through-which-source-along-which-path-and-with-which-gaps",
+      "newFile": false,
+      "covers": "anchors.test.ts:1030: the verdict says through which source, along which path, and with which gaps."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-is-judged-for-certification-and-nothing-else-vouches-for-it",
+      "newFile": false,
+      "covers": "anchors.test.ts:1084: is judged for certification, and nothing else vouches for it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-is-the-one-the-revision-it-seals-names-whatever-a-later-revision-says",
+      "newFile": false,
+      "covers": "anchors.test.ts:1122: is the one the revision it seals names, whatever a later revision says."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-is-never-a-later-signature-whose-revision-only-inherits-it",
+      "newFile": false,
+      "covers": "anchors.test.ts:1181: is never a later signature, whose revision only inherits it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-needs-a-docmdp-reference-also-when-the-catalog-of-the-revision-it-seals-names-it",
+      "newFile": false,
+      "covers": "anchors.test.ts:1237: needs a DocMDP reference, also when the catalog of the revision it seals names it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-when-the-revision-it-seals-cant-be-read-is-the-one-its-own-dictionary-says",
+      "newFile": false,
+      "covers": "anchors.test.ts:1260: when the revision it seals can't be read, is the one its own dictionary says."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-an-entry-without-uses-and-a-port-of-the-older-kind-vouch-for-it",
+      "newFile": false,
+      "covers": "anchors.test.ts:1287: an entry without uses, and a port of the older kind, vouch for it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-certifier-trusted-as-it-is-must-have-signed-itself",
+      "newFile": false,
+      "covers": "anchors.test.ts:1303: a certifier trusted as it is must have signed itself."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-port-is-told-how-the-time-it-is-asked-at-was-set",
+      "newFile": false,
+      "covers": "anchors.test.ts:1512: a port is told how the time it is asked at was set."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-every-request-of-one-check-carries-the-same-object-and-the-next-check-another",
+      "newFile": false,
+      "covers": "anchors.test.ts:1548: every request of one check carries the same object, and the next check another."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-port-that-rejects-the-check-resolves-and-every-other-fact-stands",
+      "newFile": false,
+      "covers": "anchors.test.ts:1572: a port that rejects: the check resolves, and every other fact stands."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-the-same-sources-in-any-order-give-the-same-answer-only-the-name-differs",
+      "newFile": false,
+      "covers": "anchors.test.ts:1593: the same sources in any order give the same answer; only the name differs."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-an-issuer-supplied-by-the-app-still-leads-to-the-root-that-withdrew-it",
+      "newFile": false,
+      "covers": "anchors.test.ts:1641: an issuer supplied by the app still leads to the root that withdrew it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-collecting-refuses-a-withdrawn-issuer-before-writing-any-certificates",
+      "newFile": false,
+      "covers": "anchors.test.ts:1661: collecting refuses a withdrawn issuer before writing any certificates."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-list-that-recognizes-only-the-proposed-store-can-still-stop-the-write",
+      "newFile": false,
+      "covers": "anchors.test.ts:1677: a list that recognizes only the proposed store can still stop the write."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-withdrawal-one-path-shows-is-never-hidden-by-another",
+      "newFile": false,
+      "covers": "anchors.test.ts:1699: a withdrawal one path shows is never hidden by another."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-timestamped-approval-can-prove-an-earlier-signature-only-with-good-revocation-evidence",
+      "newFile": false,
+      "covers": "anchors.test.ts:1722: a timestamped approval can prove an earlier signature only with good revocation evidence."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-only-our-seal-withdrawn-before-the-trusted-timestamp-and-after-it",
+      "newFile": false,
+      "covers": "anchors.test.ts:1768: only our seal: withdrawn before the trusted timestamp, and after it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-seal-that-signed-itself-and-isnt-a-certificate-authority-valid-and-nobody-to-ask",
+      "newFile": false,
+      "covers": "anchors.test.ts:1317: a seal that signed itself, and isn't a certificate authority: valid, and nobody to ask."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-signer-not-made-for-signing-isnt-trusted-and-its-timestamp-is",
+      "newFile": false,
+      "covers": "anchors.test.ts:1341: a signer not made for signing isn't trusted, and its timestamp is."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-signer-not-made-for-signing-is-still-asked-about-along-its-path-withdrawn-is-invalid",
+      "newFile": false,
+      "covers": "anchors.test.ts:1373: a signer not made for signing is still asked about along its path: withdrawn is invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-withdrawal-makes-a-signing-certificate-invalid",
+      "newFile": false,
+      "covers": "anchors.test.ts:1439: a withdrawal makes a signing certificate invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-withdrawal-makes-a-server-certificate-invalid",
+      "newFile": false,
+      "covers": "anchors.test.ts:1439: a withdrawal makes a server certificate invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-withdrawal-makes-an-encryption-certificate-invalid",
+      "newFile": false,
+      "covers": "anchors.test.ts:1439: a withdrawal makes an encryption certificate invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-withdrawal-makes-a-server-with-a-missing-issuer-invalid",
+      "newFile": false,
+      "covers": "anchors.test.ts:1439: a withdrawal makes a server with a missing issuer invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-withdrawal-makes-a-server-with-a-stored-list-and-a-missing-issuer-invalid",
+      "newFile": false,
+      "covers": "anchors.test.ts:1439: a withdrawal makes a server with a stored list and a missing issuer invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "anchors-a-certificate-refused-for-timestamping-needs-no-issuer-lookup",
+      "newFile": false,
+      "covers": "anchors.test.ts:1501: a certificate refused for timestamping needs no issuer lookup."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-a-failed-analysis-cannot-establish-full-coverage-of-the-file-or-working-copy",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:95: a failed analysis cannot establish full coverage of the file or working copy."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-an-edit-the-signature-permits-valid-in-both",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:120: an edit the signature permits: valid in both."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-an-edit-the-signature-forbids-invalid-once-saved-valid-in-the-file",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:134: an edit the signature forbids: invalid once saved, valid in the file."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-a-changed-signed-byte-invalid-in-both-whatever-is-unsaved",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:168: a changed signed byte: invalid in both, whatever is unsaved."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-a-forbidden-change-saved-in-the-file-invalid-in-both-whatever-is-unsaved",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:201: a forbidden change saved in the file: invalid in both, whatever is unsaved."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-a-forbidden-change-in-the-file-taken-back-and-not-saved-invalid-in-the-file-only",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:228: a forbidden change in the file, taken back and not saved: invalid in the file only."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-a-withdrawn-certificate-invalid-in-both-whatever-is-unsaved",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:249: a withdrawn certificate: invalid in both, whatever is unsaved."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-an-earlier-signature-the-file-is-judged-on-its-own-later-revisions",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:286: an earlier signature: the file is judged on its own later revisions."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "unsaved-edits-the-loaded-file-costs-one-more-analysis-and-only-where-unsaved-edits-were-judged",
+      "newFile": false,
+      "covers": "unsaved-edits.test.ts:315: the loaded file costs one more analysis, and only where unsaved edits were judged."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-store-past-its-limit-leaves-the-signer-and-both-kinds-of-timestamp-unchecked",
+      "newFile": false,
+      "covers": "verdict.test.ts:128: a store past its limit leaves the signer and both kinds of timestamp unchecked."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-later-timestamped-signature-proves-an-earlier-revision-including-its-expired-timestamp",
+      "newFile": false,
+      "covers": "verdict.test.ts:537: a later timestamped signature proves an earlier revision, including its expired timestamp."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-covering-timestamp-cannot-prove-a-token-dated-after-it",
+      "newFile": false,
+      "covers": "verdict.test.ts:606: a covering timestamp cannot prove a token dated after it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-signername-is-the-certificates-common-name-whatever-name-the-file-states",
+      "newFile": false,
+      "covers": "verdict.test.ts:783: `signerName` is the certificate's common name, whatever name the file states."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-file-changed-after-signing-keeps-its-trusted-certificate-and-its-name-only-summary-says-it-is-not-valid",
+      "newFile": false,
+      "covers": "verdict.test.ts:804: a file changed after signing keeps its trusted certificate and its name: only `summary` says it is not valid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-certificate-with-no-common-name-is-named-by-its-organization",
+      "newFile": false,
+      "covers": "verdict.test.ts:840: a certificate with no common name is named by its organization."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-certificate-with-neither-has-no-name",
+      "newFile": false,
+      "covers": "verdict.test.ts:855: a certificate with neither has no name."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-signature-whose-certificate-cannot-be-read-has-no-name-only-what-the-file-states",
+      "newFile": false,
+      "covers": "verdict.test.ts:868: a signature whose certificate cannot be read has no name, only what the file states."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-a-document-timestamps-signername-is-its-authoritys-name",
+      "newFile": false,
+      "covers": "verdict.test.ts:886: a document timestamp's `signerName` is its authority's name."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-it-never-reads-better-than-the-file-and-the-line-warns-where-it-reads-better-than-a-save",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:122: it never reads better than the file, and the line warns where it reads better than a save."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-a-document-with-nothing-signed-has-none",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:134: a document with nothing signed has none."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-invalid-once-saved-and-invalid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, invalid once saved and invalid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-invalid-once-saved-and-indeterminate-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, invalid once saved and indeterminate in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-invalid-once-saved-and-valid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, invalid once saved and valid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-indeterminate-once-saved-and-invalid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, indeterminate once saved and invalid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-indeterminate-once-saved-and-indeterminate-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, indeterminate once saved and indeterminate in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-indeterminate-once-saved-and-valid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, indeterminate once saved and valid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-valid-once-saved-and-invalid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, valid once saved and invalid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-valid-once-saved-and-indeterminate-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, valid once saved and indeterminate in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-valid-once-saved-and-valid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, valid once saved and valid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-invalid-once-saved-and-valid-untrusted-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, invalid once saved and valid-untrusted in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-indeterminate-once-saved-and-valid-untrusted-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, indeterminate once saved and valid-untrusted in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-valid-untrusted-once-saved-and-invalid-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, valid-untrusted once saved and invalid in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-valid-untrusted-once-saved-and-indeterminate-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, valid-untrusted once saved and indeterminate in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-signature-valid-untrusted-once-saved-and-valid-untrusted-in-the-file-its-own-answers",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:138: one signature, valid-untrusted once saved and valid-untrusted in the file: its own answers."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-the-worst-decides-and-among-equals-the-one-signed-first-is-named",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:182: the worst decides, and among equals the one signed first is named."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-a-save-would-invalidate-reads-worse-than-any-that-holds",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:195: one a save would invalidate reads worse than any that holds."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-one-that-seals-no-whole-revision-is-never-signed-first-or-last-before-one-that-does",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:211: one that seals no whole revision is never signed first or last before one that does."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-coverage-the-one-signed-last-and-whether-anything-follows-it",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:225: coverage: the one signed last, and whether anything follows it."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-the-certification-when-there-is-one",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:242: the certification, when there is one."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-nothing-signed-no-verdict",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:321: nothing signed: no verdict."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-an-approval-signature-then-changes-it-allows-and-changes-it-forbids",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:327: an approval signature, then changes it allows and changes it forbids."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-a-certification-and-a-document-timestamp",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:371: a certification and a document timestamp."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-once-saved-valid-in-the-file-valid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid once saved, valid in the file: valid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-once-saved-valid-untrusted-in-the-file-valid-untrusted",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid once saved, valid-untrusted in the file: valid-untrusted."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-once-saved-indeterminate-in-the-file-indeterminate",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid once saved, indeterminate in the file: indeterminate."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-once-saved-invalid-in-the-file-invalid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid once saved, invalid in the file: invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-untrusted-once-saved-valid-in-the-file-valid-untrusted",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid-untrusted once saved, valid in the file: valid-untrusted."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-untrusted-once-saved-valid-untrusted-in-the-file-valid-untrusted",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid-untrusted once saved, valid-untrusted in the file: valid-untrusted."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-untrusted-once-saved-indeterminate-in-the-file-indeterminate",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid-untrusted once saved, indeterminate in the file: indeterminate."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-valid-untrusted-once-saved-invalid-in-the-file-invalid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: valid-untrusted once saved, invalid in the file: invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-indeterminate-once-saved-valid-in-the-file-indeterminate",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: indeterminate once saved, valid in the file: indeterminate."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-indeterminate-once-saved-valid-untrusted-in-the-file-indeterminate",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: indeterminate once saved, valid-untrusted in the file: indeterminate."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-indeterminate-once-saved-indeterminate-in-the-file-indeterminate",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: indeterminate once saved, indeterminate in the file: indeterminate."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-indeterminate-once-saved-invalid-in-the-file-invalid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: indeterminate once saved, invalid in the file: invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-invalid-once-saved-valid-in-the-file-valid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: invalid once saved, valid in the file: valid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-invalid-once-saved-valid-untrusted-in-the-file-valid-untrusted",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: invalid once saved, valid-untrusted in the file: valid-untrusted."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-invalid-once-saved-indeterminate-in-the-file-invalid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: invalid once saved, indeterminate in the file: invalid."
+    },
+    {
+      "file": "core/signature-document.json",
+      "name": "document-verdict-invalid-once-saved-invalid-in-the-file-invalid",
+      "newFile": false,
+      "covers": "document-verdict.test.ts:99: invalid once saved, invalid in the file: invalid."
+    },
+    {
+      "file": "core/signature-long-term.json",
+      "name": "long-term-with-its-issuer-at-hand-the-issuer-is-asked",
+      "newFile": false,
+      "covers": "long-term.test.ts:539: with its issuer at hand, the issuer is asked."
+    },
+    {
+      "file": "core/signature-long-term.json",
+      "name": "long-term-a-directly-trusted-authority-can-use-an-issuer-supplied-only-by-the-app",
+      "newFile": false,
+      "covers": "long-term.test.ts:568: a directly trusted authority can use an issuer supplied only by the app."
+    },
+    {
+      "file": "core/signature-long-term.json",
+      "name": "long-term-a-withdrawal-its-issuer-shows-reads-revoked",
+      "newFile": false,
+      "covers": "long-term.test.ts:587: a withdrawal its issuer shows reads revoked."
+    },
+    {
+      "file": "core/signature-long-term.json",
+      "name": "long-term-with-no-issuer-at-hand-nobody-was-asked-unknown-never-good",
+      "newFile": false,
+      "covers": "long-term.test.ts:601: with no issuer at hand, nobody was asked: unknown, never good."
+    },
+    {
+      "file": "core/signature-long-term.json",
+      "name": "collect-a-list-is-asked-again-with-the-fetched-issuer-and-its-anchor-then-holds",
+      "newFile": false,
+      "covers": "collect.test.ts:631: a list is asked again with the fetched issuer, and its anchor then holds."
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossAnchorCaFirst",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossAnchorCopyFirst",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossAnchorExpired",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossTsa",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossIntOriginalFirst",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossIntCopyFirst",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-rollover",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-loopWithWayOut",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-loopWithout",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossAnchorCopyExpiredCaFirst",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-parse.json",
+      "name": "parse-crossAnchorCopyExpiredFirst",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-more-than-50-certificates-named-as-one-issuer-unknown-and-why",
+      "newFile": true,
+      "covers": "path-limits.test.ts:346: more than 50 certificates named as one issuer: unknown, and why."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-more-than-1000-checks-unknown-and-why",
+      "newFile": true,
+      "covers": "path-limits.test.ts:357: more than 1000 checks: unknown, and why."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-a-key-identifier-that-isnt-the-issuers-own-rules-that-issuer-out-whatever-its-name",
+      "newFile": true,
+      "covers": "path-limits.test.ts:422: a key identifier that isn't the issuer's own rules that issuer out, whatever its name."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-of-two-issuers-with-one-name-and-one-key-the-one-whose-key-identifier-is-named",
+      "newFile": true,
+      "covers": "path-limits.test.ts:437: of two issuers with one name and one key, the one whose key identifier is named."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-a-certificate-that-names-its-issuer-by-issuer-and-serial-number-alone-has-none",
+      "newFile": true,
+      "covers": "path-limits.test.ts:461: a certificate that names its issuer by issuer and serial number alone has none."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-a-certificate-that-signed-itself-is-where-its-search-ends",
+      "newFile": true,
+      "covers": "path-limits.test.ts:476: a certificate that signed itself is where its search ends."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-more-than-1000-certificates-unknown-and-the-trust-port-isnt-asked",
+      "newFile": true,
+      "covers": "path-limits.test.ts:506: more than 1000 certificates: unknown, and the trust port isn't asked."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-an-issuer-name-in-nfc-matches-its-other-unicode-form",
+      "newFile": true,
+      "covers": "path-limits.test.ts:576: an issuer name in NFC matches its other Unicode form."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-an-issuer-name-in-nfd-matches-its-other-unicode-form",
+      "newFile": true,
+      "covers": "path-limits.test.ts:576: an issuer name in NFD matches its other Unicode form."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-names-are-the-same-after-string-preparation-case-and-runs-of-spaces",
+      "newFile": true,
+      "covers": "path-limits.test.ts:596: names are the same after string preparation: case and runs of spaces."
+    },
+    {
+      "file": "core/signature-paths.json",
+      "name": "paths-an-issuer-name-with-a-soft-hyphen-chains-to-the-anchor-named-without-it",
+      "newFile": true,
+      "covers": "AttributeTypeAndValue.isEqual: an issuer name with a soft hyphen chains to the anchor named without it."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-qualified-both-summaries-valid-the-certificate-qualified-for-one-kind-the-device-qualified",
+      "newFile": true,
+      "covers": "qualification.test.ts:119: qualified: both summaries valid, the certificate qualified for one kind, the device qualified."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-invalid-in-either-summary-not-qualified-whatever-the-certificates-answer",
+      "newFile": true,
+      "covers": "qualification.test.ts:133: invalid in either summary: not qualified, whatever the certificate's answer."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-neither-summary-invalid-not-both-valid-undecided-for-want-of-the-signature",
+      "newFile": true,
+      "covers": "qualification.test.ts:152: neither summary invalid, not both valid: undecided, for want of the signature."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-qualified-for-neither-signatures-nor-seals-not-qualified-for-the-certificates-reason",
+      "newFile": true,
+      "covers": "qualification.test.ts:165: qualified for neither signatures nor seals: not qualified, for the certificate's reason."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-undecided-for-signatures-or-seals-qualified-for-neither-undecided-for-the-certificates-reason",
+      "newFile": true,
+      "covers": "qualification.test.ts:190: undecided for signatures or seals, qualified for neither: undecided, for the certificate's reason."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-qualified-certificate-whose-key-was-not-in-a-qualified-device-not-qualified",
+      "newFile": true,
+      "covers": "qualification.test.ts:213: a qualified certificate whose key was not in a qualified device: not qualified."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-valid-but-nobody-said-its-path-wasnt-withdrawn-undecided",
+      "newFile": true,
+      "covers": "qualification.test.ts:227: valid, but nobody said its path wasn't withdrawn: undecided."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-qualified-a-valid-token-from-a-qualified-authority",
+      "newFile": true,
+      "covers": "qualification.test.ts:243: qualified: a valid token from a qualified authority."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-an-invalid-token-is-not-qualified-one-not-checked-is-undecided",
+      "newFile": true,
+      "covers": "qualification.test.ts:251: an invalid token is not qualified; one not checked is undecided."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-valid-token-but-nobody-said-the-authoritys-path-wasnt-withdrawn-undecided",
+      "newFile": true,
+      "covers": "qualification.test.ts:266: a valid token, but nobody said the authority's path wasn't withdrawn: undecided."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-the-authoritys-answer-when-it-isnt-qualified",
+      "newFile": true,
+      "covers": "qualification.test.ts:275: the authority's answer when it isn't qualified."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-answers-that-agree-count-once-with-every-service-and-warning",
+      "newFile": true,
+      "covers": "qualification.test.ts:286: answers that agree count once, with every service and warning."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-equivalent-decisions-agree-across-property-order-and-time-offsets",
+      "newFile": true,
+      "covers": "qualification.test.ts:301: equivalent decisions agree across property order and time offsets."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-two-that-differ-decide-nothing-in-either-order",
+      "newFile": true,
+      "covers": "qualification.test.ts:329: two that differ decide nothing, in either order."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-source-without-its-list-leaves-the-deciding-to-the-others-and-its-gap-stays",
+      "newFile": true,
+      "covers": "qualification.test.ts:349: a source without its list leaves the deciding to the others, and its gap stays."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-source-that-fails-or-answers-the-other-question-is-a-gap",
+      "newFile": true,
+      "covers": "qualification.test.ts:382: a source that fails, or answers the other question, is a gap."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-source-that-answers-with-the-wrong-shape-is-a-gap-never-a-rejection",
+      "newFile": true,
+      "covers": "qualification.test.ts:405: a source that answers with the wrong shape is a gap, never a rejection."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-source-cannot-qualify-conflicting-kinds-or-override-either-time",
+      "newFile": true,
+      "covers": "qualification.test.ts:462: a source cannot qualify conflicting kinds or override either time."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-combinetrust-answers-only-when-one-of-its-sources-can",
+      "newFile": true,
+      "covers": "qualification.test.ts:501: combineTrust() answers only when one of its sources can."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-direct-match-still-requires-a-readable-certificate",
+      "newFile": true,
+      "covers": "qualification.test.ts:514: a direct match still requires a readable certificate."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-invalid-validation-times-cannot-produce-a-path",
+      "newFile": true,
+      "covers": "qualification.test.ts:525: invalid validation times cannot produce a path."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-path-from-the-listed-certificate-to-the-one-judged-at-a-time",
+      "newFile": true,
+      "covers": "qualification.test.ts:534: a path from the listed certificate to the one judged, at a time."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-the-anchor-counts-by-its-name-and-key-its-own-dates-and-whether-it-says-it-is-an-authority-dont",
+      "newFile": true,
+      "covers": "qualification.test.ts:572: the anchor counts by its name and key: its own dates and whether it says it is an authority don't."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-qualified-signature-asked-about-its-signer-in-the-same-check-as-trust",
+      "newFile": true,
+      "covers": "qualification.test.ts:702: a qualified signature, asked about its signer, in the same check as trust."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-signature-with-a-timestamp-its-signer-is-asked-at-the-time-the-timestamp-proves",
+      "newFile": true,
+      "covers": "qualification.test.ts:722: a signature with a timestamp: its signer is asked at the time the timestamp proves."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-signer-issued-by-a-listed-authority-qualified-only-with-an-answer-that-it-was-not-withdrawn",
+      "newFile": true,
+      "covers": "qualification.test.ts:766: a signer issued by a listed authority: qualified only with an answer that it was not withdrawn."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-qualification-needs-revocation-evidence-for-the-signature-timestamp-that-proves-the-time",
+      "newFile": true,
+      "covers": "qualification.test.ts:821: qualification needs revocation evidence for the signature timestamp that proves the time."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-qualification-needs-revocation-evidence-for-the-document-timestamp-that-proves-the-time",
+      "newFile": true,
+      "covers": "qualification.test.ts:821: qualification needs revocation evidence for the document timestamp that proves the time."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-qualification-needs-revocation-evidence-for-the-chain-timestamp-that-proves-the-time",
+      "newFile": true,
+      "covers": "qualification.test.ts:821: qualification needs revocation evidence for the chain timestamp that proves the time."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-document-timestamp-from-an-authority-an-issuer-certified-qualified-only-with-an-answer-about-it",
+      "newFile": true,
+      "covers": "qualification.test.ts:870: a document timestamp from an authority an issuer certified: qualified only with an answer about it."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-no-source-that-answers-null",
+      "newFile": true,
+      "covers": "qualification.test.ts:912: no source that answers: null."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-signer-nobody-vouches-for-the-certificate-is-still-judged-the-signature-undecided",
+      "newFile": true,
+      "covers": "qualification.test.ts:921: a signer nobody vouches for: the certificate is still judged, the signature undecided."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-save-that-would-break-a-qualified-signature-not-qualified",
+      "newFile": true,
+      "covers": "qualification.test.ts:938: a save that would break a qualified signature: not qualified."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-an-opened-file-whose-signature-doesnt-hold-not-qualified-though-a-save-would-mend-it",
+      "newFile": true,
+      "covers": "qualification.test.ts:951: an opened file whose signature doesn't hold: not qualified, though a save would mend it."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-source-that-answers-with-the-wrong-shape-leaves-the-verdict-whole",
+      "newFile": true,
+      "covers": "qualification.test.ts:969: a source that answers with the wrong shape leaves the verdict whole."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-source-that-fails-leaves-the-verdict-whole",
+      "newFile": true,
+      "covers": "qualification.test.ts:984: a source that fails leaves the verdict whole."
+    },
+    {
+      "file": "core/signature-qualification.json",
+      "name": "qualification-a-document-timestamp-no-signatures-answer-the-tokens-from-its-authority",
+      "newFile": true,
+      "covers": "qualification.test.ts:1001: a document timestamp: no signature's answer, the token's from its authority."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-reads-every-part-of-the-subject-by-name-however-its-text-is-encoded",
+      "newFile": false,
+      "covers": "certificateSubject reads each part by its OID, as UTF8String, PrintableString or IA5String (self-signed.test.ts:23)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-a-part-the-subject-does-not-have-is-null",
+      "newFile": false,
+      "covers": "certificateSubject: a subject with only a common name, then one with only an organization (self-signed.test.ts:46)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-a-part-without-text-is-null-as-one-that-is-not-there",
+      "newFile": false,
+      "covers": "certificateSubject: an empty common name is null (self-signed.test.ts:59)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-a-part-the-subject-gives-twice-is-the-first-one",
+      "newFile": false,
+      "covers": "certificateSubject: of two organizational units, the first (self-signed.test.ts:67)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-serial-number-is-the-subjects-own-not-the-certificates-serial-number",
+      "newFile": false,
+      "covers": "certificateSubject: the subject's serialNumber attribute, and null for a subject without one (self-signed.test.ts:78)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-throws-for-bytes-that-are-not-a-certificate",
+      "newFile": false,
+      "covers": "certificateSubject throws for BER that is not a certificate (self-signed.test.ts:90)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-is-the-subjects-common-name-or-null-when-it-has-none",
+      "newFile": false,
+      "covers": "certificateCommonName: a person with an organization, then an organization alone (self-signed.test.ts:96)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-is-the-common-name-the-organization-without-one-and-null-without-either",
+      "newFile": false,
+      "covers": "holderNameOf: a person, a company, and a subject with only a country (self-signed.test.ts:111)."
+    },
+    {
+      "file": "core/signature-signers.json",
+      "name": "signers-self-signed-country",
+      "newFile": false,
+      "covers": "createTestTimestampAuthority with a country: a PrintableString countryName before the common name, in the certificate's issuer and subject."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-cross-signed-anchor",
+      "newFile": false,
+      "covers": "A signer is trusted through its anchor when the CMS carries a cross-signed copy of it, in either order, and when that copy expired."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-cross-signed-intermediate",
+      "newFile": false,
+      "covers": "A cross-signed intermediate whose other issuer is not offered validates through the one that is."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-rolled-over-root",
+      "newFile": false,
+      "covers": "A root rolled over to a new key leads to the old root."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-cross-signed-dead-end",
+      "newFile": false,
+      "covers": "A dead end at the cross-signed copy is named when no anchor is reached."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-cross-signed-fails-at-anchor",
+      "newFile": false,
+      "covers": "A path that reaches the anchor and fails there is not blamed on the copy."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-issued-each-other",
+      "newFile": false,
+      "covers": "Certificates that issued each other end the search, with a way out and without one."
+    },
+    {
+      "file": "core/signature-trust.json",
+      "name": "trust-cyclic-issuers",
+      "newFile": false,
+      "covers": "Two CAs over one key that issue each other's children: the search toward the anchor ends."
+    },
+    {
+      "file": "kernel/lifecycle.json",
+      "name": "close-during-rollback-cancels-the-open",
+      "newFile": false,
+      "covers": "close() arriving while a failed open is still rolling back takes the tab for good: the open rejects as cancelled, the failure is not reported, and the tab closes instead of parking as error."
+    },
+    {
+      "file": "plugins/actions-dispatcher.json",
+      "name": "settings-changes-are-announced",
+      "newFile": false,
+      "covers": "onSettingsChanged hears an update with the settings and the keys it changed, an empty patch announces nothing, and resetSettings announces the way back."
+    },
+    {
+      "file": "plugins/annotation-crud.json",
+      "name": "settings-announced",
+      "newFile": false,
+      "covers": "onSettingsChanged hears an update with the settings and the keys it changed, a change to the same values announces nothing, and resetSettings announces the way back."
+    },
+    {
+      "file": "plugins/form-groups.json",
+      "name": "settings-changes-are-announced",
+      "newFile": false,
+      "covers": "onSettingsChanged hears an update with the settings and the keys it changed, the same change again announces nothing, and resetSettings announces the way back."
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "set-verdicts-clears-flags",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "set-verdicts-unchanged",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "mark-verdicts-pending",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "mark-verdicts-pending-already-pending",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "mark-verdicts-pending-after-a-failure",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "mark-validation-failed",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "mark-validation-failed-with-current-verdicts",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "mark-validation-failed-with-pending-verdicts",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "newly-invalidated-predicted",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "newly-invalidated-once-per-edge",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature-functions.json",
+      "name": "newly-invalidated-truthy-prediction",
+      "newFile": false,
+      "covers": ""
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "close-during-the-plugins-own-judgement",
+      "newFile": false,
+      "covers": "A document closed while the plugin's own judgement waits for the engine ends it at once: the judgement publishes nothing, fires no onValidated and logs nothing, also once the engine answers (#1211)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "close-overtakes-validate",
+      "newFile": false,
+      "covers": "A validate() the document closes during rejects instance-closed at once, without waiting for the engine, and publishes nothing; the late answer changes nothing (#1211)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "trust-change-marks-pending-and-rejudges",
+      "newFile": false,
+      "covers": "A change of trust marks the verdicts pending at once and judges again in the background, without the 300 ms wait; the new verdicts clear the flag and onValidated carries them with the document verdict, and a check after it asks the new port, which trusts the signer the old one did not. A change of mode, of the signing revocation source or of timestampTrust judges nothing. resetSettings, which puts the registered trust back, judges again (#1273)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "validation-revocation-opt-in",
+      "newFile": false,
+      "covers": "validationRevocation is the one source a check asks for an answer the file lacks: with only the signing source set the revocation reads unknown and that source is never asked; with validationRevocation the check asks it and reads good, and canAddValidationInfo stays false, so nothing is written to the file; a source that answers the signer withdrawn makes the verdict invalid; set to null the check reads unknown again. Each change of it judges again (#1282)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "timestamp-trust-for-a-seal",
+      "newFile": false,
+      "covers": "timestampTrust says which authorities may timestamp a seal, apart from trust: with trust vouching for the authority and timestampTrust not, sign refuses operation-failed with details.trust untrusted and the field stays unsigned; once timestampTrust names the authority the seal goes through, also while trust can't answer (#1273)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "trusted-certificates-reach-the-plugin",
+      "newFile": false,
+      "covers": "A port with trustAnchors, whose anchors answers nothing, as trustedCertificates() makes one: the check asks trustAnchors, every request of the check carrying the same check, and not anchors, and the signature it vouches for reads valid, trusted through the source the port names (#1273)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "document-verdict-on-validated",
+      "newFile": false,
+      "covers": "The whole document's verdict is made from the verdicts, published with them, read back by getDocumentVerdict and sent with onValidated; for a document with nothing signed it is null, in state and in the event (#1281)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "retry-after-a-failed-check",
+      "newFile": false,
+      "covers": "A check that fails after a change of trust leaves the old verdicts pending and marks the validation failed, logging the failure; a validate() that succeeds clears both flags and publishes (#1273)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "sign-reserves-the-room-asked-for",
+      "newFile": false,
+      "covers": "sign() prepares with the room the call asks for (#1207); asked for none, the room is core-signature's: none with a CMS key that declares nothing, a signing service's maxCmsBytes rounded up, and that plus its timestamp authority's on top (#1208). The engine refuses the prepare, so each call ends there and no key signs."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "sign-reserves-a-configured-services-room",
+      "newFile": false,
+      "covers": "A signing service and a timestamp authority in the settings carry their maxCmsBytes to the room sign() asks for when the call names none: 12000 and 9000, with the token's attribute, rounded up to 24576 (#1207, #1208)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "prepare-reserves-the-room-asked-for",
+      "newFile": false,
+      "covers": "prepareSignature() prepares with the room the call asks for, with or without a timestamp authority; asked for none, 16384 with an authority and the engine's default without one (#1207)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "finish-reserves-the-room-asked-for",
+      "newFile": false,
+      "covers": "finish() passes the room the call asks for on to the prepare, as sign() does (#1207)."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "update-settings-mode-and-key",
+      "newFile": false,
+      "covers": "updateSettings changes the settings while the app runs: 'finish' set over a registered key makes a mark placed in a field a fill that seals nothing; a null key and a null mode read as visual; a per-call key set later reads as sign again; resetSettings goes back to the registered key and no mode."
+    },
+    {
+      "file": "plugins/signature.json",
+      "name": "update-settings-announces",
+      "newFile": false,
+      "covers": "updateSettings with no key registered: onSettingsChanged hears the settings and the keys that changed, getSettings and the gates read the new values, an empty change and a change to the same value announce nothing, and resetSettings announces the way back."
+    }
+  ]
+}

@@ -439,7 +439,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "a-reset-action-without-a-batch-door",
-        "canonicalInputSha256": "9a2cf8e4e5e29221db3c0096dd7e373ba473a89de82036c432d992ec31a45b30",
+        "canonicalInputSha256": "73bbbc8da721aa733182cb9fa9368d41244a47f8366e82c3e59b33c03f7fb113",
         "intent": "The host reset action uses the same current forms.reset operation without an actions plugin or any removed batch API."
       },
       "disposition": "current-shipping-replacement",
@@ -583,7 +583,7 @@
       "after": {
         "file": "plugins/form-fill.json",
         "name": "reset-all",
-        "canonicalInputSha256": "4806621c249ef4af5b2b2155c281b98df22bc0c210e1478684dc28330aadb464",
+        "canonicalInputSha256": "8ac2b15e443ab5fb2170937fa8b92e1ee827ad07bdd153a3784ff04866d0fdda",
         "intent": "Current reset() selects every fillable resettable field, or explicit refs. Host action exclusion preserves ISO target selection; empty include selects none."
       },
       "disposition": "current-shipping-replacement",

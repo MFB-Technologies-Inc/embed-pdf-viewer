@@ -14307,50 +14307,6 @@
           "settled": [],
           "stateChanges": [],
           "documentEvents": [],
-          "engine": [],
-          "callbacks": [],
-          "reports": [],
-          "status": "started",
-          "engineState": {
-            "a": {
-              "subscribers": 3
-            }
-          },
-          "outcome": {
-            "returned": {
-              "$undefined": true
-            }
-          },
-          "state": {
-            "plugins": {}
-          }
-        },
-        {
-          "settled": [],
-          "stateChanges": [],
-          "documentEvents": [],
-          "engine": [],
-          "callbacks": [],
-          "reports": [],
-          "status": "started",
-          "engineState": {
-            "a": {
-              "subscribers": 3
-            }
-          },
-          "outcome": {
-            "returned": {
-              "$undefined": true
-            }
-          },
-          "state": {
-            "plugins": {}
-          }
-        },
-        {
-          "settled": [],
-          "stateChanges": [],
-          "documentEvents": [],
           "engine": [
             {
               "doc": "a",
@@ -14360,7 +14316,7 @@
             {
               "doc": "a",
               "path": "page.annotations.list",
-              "pon": 3,
+              "pon": 1,
               "args": []
             },
             {
@@ -14393,7 +14349,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
@@ -14414,10 +14371,71 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
+            {
+              "fn": "exec.named",
+              "args": [
+                {
+                  "type": "named",
+                  "subtype": "Named",
+                  "name": "O-1",
+                  "next": []
+                },
+                {
+                  "origin": "lifecycle",
+                  "source": {
+                    "kind": "page",
+                    "page": {
+                      "kind": "objectNumber",
+                      "objectNumber": 1
+                    }
+                  },
+                  "event": {
+                    "type": "page",
+                    "event": "open"
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [
+            {
+              "doc": "a",
+              "path": "page.annotations.list",
+              "pon": 3,
+              "args": []
+            },
+            {
+              "doc": "a",
+              "path": "forms.list",
+              "args": []
+            }
+          ],
+          "callbacks": [
             {
               "fn": "exec.named",
               "args": [
@@ -14444,6 +14462,28 @@
               ]
             }
           ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
           "reports": [],
           "status": "started",
           "engineState": {
@@ -15030,7 +15070,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
@@ -15669,7 +15710,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
@@ -15690,7 +15732,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
@@ -16402,7 +16445,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             }
@@ -22670,28 +22714,6 @@
           "settled": [],
           "stateChanges": [],
           "documentEvents": [],
-          "engine": [],
-          "callbacks": [],
-          "reports": [],
-          "status": "started",
-          "engineState": {
-            "a": {
-              "subscribers": 3
-            }
-          },
-          "outcome": {
-            "returned": {
-              "$undefined": true
-            }
-          },
-          "state": {
-            "plugins": {}
-          }
-        },
-        {
-          "settled": [],
-          "stateChanges": [],
-          "documentEvents": [],
           "engine": [
             {
               "doc": "a",
@@ -22737,6 +22759,28 @@
               ]
             }
           ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
           "reports": [],
           "status": "started",
           "engineState": {
@@ -25114,7 +25158,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
@@ -30644,6 +30689,12 @@
     "name": "an-open-uri-throw-rejects-execute",
     "index": 26,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "an-open-uri-throw-rejects-execute",
       "covers": "An adapter openUri that throws rejects execute; the counter does not move.",
       "plugins": [
@@ -30873,7 +30924,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "d7fbeb97a1129dd6487525b9185b5d7c3c0b8c72e54a88abc868839d4bcc3110",
+    "inputSha256": "cac9cc1d9ae8a7415ad901678ec0eda32c7ff8d77061de48f69e2146308b4a8c",
     "result": {
       "trace": [
         {

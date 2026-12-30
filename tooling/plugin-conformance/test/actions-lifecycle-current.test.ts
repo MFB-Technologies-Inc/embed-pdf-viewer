@@ -158,7 +158,13 @@ const expectedCalls: Record<string, string[]> = {
   ),
   'trigger-gates': [diagnosticCall, diagnosticCall, diagnosticCall],
   'gates-default-open': [],
-  'auto-fires-on-adapter-install': ['exec.goto:goto', 'exec.named:OpenAction', 'exec.named:O-3'],
+  // #1317: the first page the Stage shows starts the sequence, so page 1 opens as well.
+  'auto-fires-on-adapter-install': [
+    'exec.goto:goto',
+    'exec.named:OpenAction',
+    'exec.named:O-1',
+    'exec.named:O-3',
+  ],
   'auto-fires-ahead-of-the-first-user-dispatch': ['exec.named:OpenAction', 'exec.named:click'],
   'open-sequence-completed-event': [
     'exec.goto:goto',
@@ -494,7 +500,9 @@ import { registeredSettings } from '../../../packages/plugin/actions/src/setting
 import { createFakeEngine } from '../src/fake-engine';
 import * as current from '../src/suites/actions-current-fixtures';
 
-test('M14 executor print distinguishes kernel origin refusal, adapter policy and accepted user print', async () => {
+// #1324: the policy's `print` row decides for the kernel's printer, whatever the origin, and the
+// app's adapter gets every request. The refusal by origin this test used to pin is gone (#1309).
+test('M14 executor print follows the policy with a kernel printer and always reaches the adapter', async () => {
   for (const printer of [false, true]) {
     const calls: { fn: string; args: unknown[] }[] = [];
     const config = current.createCurrentActionsConfig(
@@ -550,45 +558,43 @@ test('M14 executor print distinguishes kernel origin refusal, adapter policy and
     const scriptDiagnostics: ScriptDiagnosticReportedEvent[] = [];
     actions.onDiagnosticReported((value) => diagnostics.push(value));
     actions.onScriptDiagnosticReported((value) => scriptDiagnostics.push(value));
+    const lifecyclePrint = async (diagnostics: unknown[] = []) => {
+      assert.deepEqual(
+        await actions.execute(current.tree(current.js('print()')), current.LIFECYCLE),
+        {
+          status: 'executed',
+          nodes: [{ path: [], type: 'javascript', status: 'executed' }],
+          diagnostics,
+        },
+      );
+      // Drain the detached kernel print wrapper through the same public queue.
+      await actions.dispatch(current.docEvent('did-save'));
+    };
+    const toAdapter = [{ adapter: { origin: 'lifecycle', phase: 'user' } }];
     try {
-      assert.deepEqual(
-        await actions.execute(current.tree(current.js('print()')), current.LIFECYCLE),
-        {
-          status: 'executed',
-          nodes: [{ path: [], type: 'javascript', status: 'executed' }],
-          diagnostics: [],
-        },
-      );
-      assert.deepEqual(
-        log,
-        [],
-        'lifecycle executor print never reaches either printer under defaults',
-      );
-      assert.deepEqual(diagnostics, [
-        { code: 'blocked', action: 'javascript', source: { kind: 'api' } },
-      ]);
+      await lifecyclePrint();
+      assert.deepEqual(log, printer ? [] : toAdapter, 'the default row blocks the kernel print');
+      assert.deepEqual(diagnostics, [], 'and blocks it quietly');
       assert.deepEqual(scriptDiagnostics, []);
-      diagnostics.length = 0;
-      actions.updateSettings({ policy: { print: { lifecycle: 'adapter' } } });
-      assert.deepEqual(
-        await actions.execute(current.tree(current.js('print()')), current.LIFECYCLE),
-        {
-          status: 'executed',
-          nodes: [{ path: [], type: 'javascript', status: 'executed' }],
-          diagnostics: [],
-        },
+      log.length = 0;
+      actions.updateSettings({ policy: { print: { lifecycle: 'report' } } });
+      await lifecyclePrint(
+        printer
+          ? [{ code: 'blocked', message: "print: policy 'report' for origin 'lifecycle'" }]
+          : [],
       );
-      assert.deepEqual(
-        log,
-        printer ? [] : [{ adapter: { origin: 'lifecycle', phase: 'user' } }],
-        'kernel origin refusal survives an adapter-allow policy row',
-      );
+      assert.deepEqual(log, printer ? [] : toAdapter);
       assert.deepEqual(
         diagnostics,
         printer ? [{ code: 'blocked', action: 'javascript', source: { kind: 'api' } }] : [],
       );
       log.length = 0;
       diagnostics.length = 0;
+      actions.updateSettings({ policy: { print: { lifecycle: 'allow' } } });
+      await lifecyclePrint();
+      assert.deepEqual(log, printer ? ['kernel.print', 'dialog'] : toAdapter);
+      assert.deepEqual(diagnostics, []);
+      log.length = 0;
       actions.updateSettings({ policy: { print: { lifecycle: 'block' } } });
       assert.deepEqual(await actions.execute(current.tree(current.js('print()')), current.USER), {
         status: 'executed',
@@ -603,7 +609,7 @@ test('M14 executor print distinguishes kernel origin refusal, adapter policy and
       );
       assert.deepEqual(diagnostics, []);
       log.length = 0;
-      // This is the separate form-pipeline surface carry, not an executor policy exemption.
+      // The form pipeline's requests follow the same rule.
       actions.surfaceScriptResult({
         uiEffects: [{ type: 'print' }],
         diagnostics: [],
@@ -611,18 +617,8 @@ test('M14 executor print distinguishes kernel origin refusal, adapter policy and
         phase: 'user',
         realm: 'document',
       });
-      assert.deepEqual(log, printer ? [] : [{ adapter: { origin: 'lifecycle', phase: 'user' } }]);
-      assert.deepEqual(
-        scriptDiagnostics,
-        printer
-          ? [
-              {
-                code: 'ui-effect-suppressed',
-                message: 'script print request from a lifecycle event suppressed',
-              },
-            ]
-          : [],
-      );
+      assert.deepEqual(log, printer ? [] : toAdapter);
+      assert.deepEqual(scriptDiagnostics, []);
       if (printer) {
         diagnostics.length = 0;
         print = async () => {
@@ -631,7 +627,8 @@ test('M14 executor print distinguishes kernel origin refusal, adapter policy and
         assert.deepEqual(await actions.execute(current.tree(current.js('print()')), current.USER), {
           status: 'executed',
           nodes: [{ path: [], type: 'javascript', status: 'executed' }],
-          diagnostics: [],
+          // The printer answers before the script's run ends, so the run's result lists it too.
+          diagnostics: [{ code: 'trigger-failed', message: 'print: kernel printer failed' }],
         });
         await actions.dispatch(current.docEvent('did-save'));
         assert.deepEqual(log, []);
@@ -681,7 +678,7 @@ const engineExpected: Record<string, unknown[]> = {
   ],
   'trigger-gates': annotationReads(1),
   'gates-default-open': [],
-  'auto-fires-on-adapter-install': [catalogOp(), ...pageReads(3)],
+  'auto-fires-on-adapter-install': [catalogOp(), ...pageReads(1, 3)],
   'auto-fires-ahead-of-the-first-user-dispatch': [catalogOp(), ...annotationReads(2)],
   'open-sequence-completed-event': [catalogOp()],
   'auto-a-submit-handler-does-not-arm': [catalogOp()],
@@ -813,39 +810,37 @@ test('six annotation events and first-party hints preserve full origin/source/ev
     { fn: 'onExecuted', args: [{ tree: treeValue(namedNode('e')), result: done(), source: hint }] },
   ]);
 });
-test('adapter installation coalesces reports and completion observers run once after both document steps', async () => {
+// #1317: the first page report starts the sequence, before any adapter, and what it runs counts
+// as the opening view.
+test('the first page report opens the document once and completion observers run after both document steps', async () => {
   const auto = (await all()).get('auto-fires-on-adapter-install')!;
   assert.deepEqual(
-    auto.trace.slice(0, 6).flatMap((s) => s.callbacks),
+    auto.trace.slice(0, 4).flatMap((s) => s.callbacks),
     [],
   );
-  assert.deepEqual(auto.trace[6]!.callbacks, [
-    {
-      fn: 'exec.goto',
-      args: [
-        gotoNode(3),
-        { origin: 'lifecycle', source: docSource, event: { type: 'document', event: 'open' } },
-      ],
-    },
-    {
-      fn: 'exec.named',
-      args: [
-        namedNode('OpenAction'),
-        { origin: 'lifecycle', source: docSource, event: { type: 'document', event: 'open' } },
-      ],
-    },
-    {
-      fn: 'exec.named',
-      args: [
-        namedNode('O-3'),
-        { origin: 'lifecycle', source: source(3), event: { type: 'page', event: 'open' } },
-      ],
-    },
+  const opening = {
+    origin: 'lifecycle',
+    source: docSource,
+    event: { type: 'document', event: 'open' },
+    view: 'opening',
+  };
+  const pageOpens = (pon: number) => ({
+    fn: 'exec.named',
+    args: [
+      namedNode(`O-${pon}`),
+      { origin: 'lifecycle', source: source(pon), event: { type: 'page', event: 'open' } },
+    ],
+  });
+  assert.deepEqual(auto.trace[4]!.callbacks, [
+    { fn: 'exec.goto', args: [gotoNode(3), opening] },
+    { fn: 'exec.named', args: [namedNode('OpenAction'), opening] },
+    pageOpens(1),
   ]);
+  assert.deepEqual(auto.trace[5]!.callbacks, [pageOpens(3)]);
   assert.deepEqual(
-    auto.trace.slice(7).flatMap((s) => s.callbacks),
+    auto.trace.slice(6).flatMap((s) => s.callbacks),
     [],
-    'replacement adapter never replays',
+    'no adapter ever replays',
   );
   const complete = (await all()).get('open-sequence-completed-event')!;
   const folded = triggerResult([
@@ -1010,14 +1005,14 @@ test('all registry event channels and canDispatch booleans remain explicit', asy
   }
 });
 
-test('prior C2 current 76 complete inputs and exact outcomes remain unchanged', async () => {
+test('prior C2 current 77 complete inputs and exact outcomes remain unchanged', async () => {
   const frozen = JSON.parse(
     readFileSync(
       new URL('../historical/task-12b2c2/current-inputs-runtime.json', import.meta.url),
       'utf8',
     ),
   ) as { file: string; name: string; input: unknown; outcome?: unknown; result?: unknown }[];
-  assert.equal(frozen.length, 76);
+  assert.equal(frozen.length, 77);
   for (const saved of frozen) {
     const suite = suites.find((suite) => suite.file === saved.file)!;
     const entry = suite.cases.find((entry) => entry.name === saved.name)!;

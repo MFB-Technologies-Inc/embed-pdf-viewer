@@ -546,7 +546,8 @@ test('rich text, typing switches and link previews retain actual successful cont
     ['second'],
   );
   assert.equal(read('awaited-writes-and-pending-text', 'placeAt', 0), true);
-  assert.equal(read('awaited-writes-and-pending-text', 'placeAt', 1), false);
+  // #1329: a prompt with no picker is taken as well, and the platform is asked for the file.
+  assert.equal(read('awaited-writes-and-pending-text', 'placeAt', 1), true);
   assert.equal(read('memoized-selectors-and-edges', 'isPending', 0), true);
   assert.equal(read('memoized-selectors-and-edges', 'isPending', 1), false);
   assert.equal(

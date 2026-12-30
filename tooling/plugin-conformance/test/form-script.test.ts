@@ -499,6 +499,7 @@ test('sandbox inputs carry current fields, configured environment and exact K/V/
           display: 'visible',
           readOnly: false,
           required: false,
+          pages: [0],
         },
       ],
       event: { kind: 'name-tree-boot' },
@@ -673,7 +674,7 @@ test('native scripted confirmation preserves complete fields, own widget rows, e
   assert.deepEqual(
     callbacks(trace, 'ui.alert').map((callback) => callback.args),
     [
-      ['boot nag', { origin: 'user', phase: 'boot', icon: 1 }],
+      // #1324: the start-up script's own message is dropped, since the open sequence is off.
       ['validated', { origin: 'user', phase: 'user', icon: 0 }],
     ],
   );
@@ -886,11 +887,12 @@ test('action refusals, explicit submit diagnostics and provenance stay exact at 
     1,
   );
 });
-test('form-pipeline lifecycle print preserves the known policy gap while an action-executor print respects M14', async () => {
+// #1324: with no printer in the kernel, the app's adapter gets both prints and decides.
+test('a lifecycle print reaches the adapter from the form pipeline and from the action executor', async () => {
   const { trace } = await run('reset-recalculates');
   assert.deepEqual(
     callbacks(trace, 'ui.print').map((callback) => callback.args),
-    [[{ origin: 'lifecycle', phase: 'user' }]],
+    [[{ origin: 'lifecycle', phase: 'user' }], [{ origin: 'lifecycle', phase: 'user' }]],
   );
   assert.deepEqual(
     callbacks(trace, 'ui.alert').map((callback) => callback.args),
@@ -898,7 +900,8 @@ test('form-pipeline lifecycle print preserves the known policy gap while an acti
   );
   assert.deepEqual(
     callbacks(trace, 'onScriptError').map((callback) => callback.args),
-    [[{ error: { kind: 'budget', message: 'recalc budget' }, source: null }]],
+    // #1317: what a script causes is told with what started it.
+    [[{ error: { kind: 'budget', message: 'recalc budget' }, source: { kind: 'api' } }]],
   );
   const actions = methodResolved('reset-recalculates', trace, 'execute').map(object);
   assert.equal(actions.length, 1);
@@ -907,7 +910,7 @@ test('form-pipeline lifecycle print preserves the known policy gap while an acti
   assert.deepEqual(actions[0]!.diagnostics, []);
   assert.deepEqual(
     callbacks(trace, 'actionDiagnostic').map((callback) => callback.args),
-    [[{ code: 'blocked', action: 'javascript', source: { kind: 'api' } }]],
+    [],
   );
 });
 import { definePlugin } from '@embedpdf/core';

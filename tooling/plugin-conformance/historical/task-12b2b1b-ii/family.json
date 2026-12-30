@@ -105,12 +105,12 @@
     "legacyFixture": "Byte-identical to BASE; no additional input drifts induced in deferred consumers. The three compiler diagnostics and all obsolete adapters remain owned by B2/B3/C then D removal."
   },
   "preserved": {
-    "src/scenario.ts": "20204dd9f226752580bc0c087b03e65f96ae25158b4ed4116099551f4582b813",
+    "src/scenario.ts": "ca1d727889ff11900dddfc46e141a098c1a3e6a6776fc988430c6a9ae076c3ea",
     "src/suites/annotation-current-fixtures.ts": "37836f4fd17feac76f9cc9530348ce7d159b3773ffe16c126c697f6fa2e25cdc",
     "src/suites/annotation-live-fixtures.ts": "01cdbff63619e5ed16b8a66e95be265fd54e78750ccd23e1c95c672279856fbd",
     "src/suites/annotation-reconciliation.ts": "c3c4c80471e59c79e2508ed30fceb3461d995e7db3f8d3d55ab1b65a18c5244a",
-    "test/annotation-live.test.ts": "44747ecd53490d3445728a3da3700866a7981a48f575af10a6e3884cb9304be0",
-    "test/annotation-live-refusals.ts": "a23ea35c6107d4ea6e3cb8b2bcb5b04ea72d72e7143d2c9a85d10afc0dc12a9f",
+    "test/annotation-live.test.ts": "dae779427bbcec3d85a48451c8334176b3d1ec3e1c8733418af794daa1210d4f",
+    "test/annotation-live-refusals.ts": "bf2803b831651b9cb75d2e918c80e6a99bae08e07885b3f2670d2946e095d780",
     "historical/task-12b2b1b-i/reconciliation.json": "51e72ed0a4723edf69341ab9240ca23803c25144ab5a1d06832d060ac619cdc5"
   },
   "legacyConsumers": [

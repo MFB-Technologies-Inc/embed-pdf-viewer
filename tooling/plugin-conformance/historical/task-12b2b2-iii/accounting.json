@@ -935,7 +935,7 @@
       "after": {
         "file": "plugins/form-scripting.json",
         "name": "reset-recalculates",
-        "canonicalInputSha256": "ffeabe8dc3bcc7491fad0d86abceb02f661fa2dcfdd7aa5642d7981293d79c4f",
+        "canonicalInputSha256": "c6c403b20cb9e240ebe36b9ca76fc0a45d1c36c1e80c86cddf26ea9157cc4357",
         "intent": "A reset and calculation share one atomic change, with the action origin carried to surfaced UI. Script failure cancels every requested reset."
       },
       "disposition": "current-shipping-replacement",
@@ -1174,7 +1174,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "reset-form-action-door",
-        "canonicalInputSha256": "2db73ba7979554927844534473405e9a8f92cb53b734bfa7c7eb223683674aab",
+        "canonicalInputSha256": "efc2a0dad2ab7b4dc6c5282f47c8d99b34056ee8df93b8e827fc9680241f927b",
         "intent": "The host reset uses the current mirrored form, defaults origin to user and does not force engine reads. Failed atomic reset rejects and preserves confirmed fields."
       },
       "disposition": "current-shipping-replacement",
@@ -1240,7 +1240,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "commit-script-form-effects",
-        "canonicalInputSha256": "68e54ffc96e809e979082ab49a17a43e12feda7c678907d94c2004fa0ab1e10f",
+        "canonicalInputSha256": "083598ed46fe1e5ee1a6c655d57df1f4878cf110726bbf29193e92abba84fdfd",
         "intent": "The script sink stages current ops immediately. Native refusal is reported by the queue; per-field authority refuses staging synchronously with a failed sink result."
       },
       "disposition": "current-shipping-replacement",
@@ -1264,7 +1264,7 @@
       "after": {
         "file": "plugins/form-actions.json",
         "name": "commit-sink-without-annotation",
-        "canonicalInputSha256": "b1fe0c2134be59771463e48448239c164d7dc863208c447585220c6ae42a33d1",
+        "canonicalInputSha256": "feae722b8d8b43e28b9c779d94234a226a338986feb4ee051e7d9931b45b90f9",
         "intent": "The same native sink confirms through form events without annotation and never reloads annotation pages."
       },
       "disposition": "current-shipping-replacement",

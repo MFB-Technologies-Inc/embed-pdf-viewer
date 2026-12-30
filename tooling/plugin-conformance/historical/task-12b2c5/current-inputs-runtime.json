@@ -8640,7 +8640,64 @@
           "stateChanges": [],
           "documentEvents": [],
           "engine": [],
-          "callbacks": [],
+          "callbacks": [
+            {
+              "fn": "enabled",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "visible",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "accent",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "active",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
           "reports": [],
           "status": "started",
           "engineState": {
@@ -8663,7 +8720,7 @@
               "enabled": true,
               "active": false,
               "pressable": true,
-              "visible": false,
+              "visible": true,
               "categories": []
             }
           },
@@ -34448,31 +34505,7 @@
               }
             }
           ],
-          "stateChanges": [
-            {
-              "slice": "shell::b",
-              "previous": {
-                "surfaces": {
-                  "left": {
-                    "open": true,
-                    "exclusive": "side",
-                    "focusRequest": 0
-                  }
-                },
-                "openMenus": []
-              },
-              "next": {
-                "surfaces": {
-                  "left": {
-                    "open": true,
-                    "exclusive": "side",
-                    "focusRequest": 0
-                  }
-                },
-                "openMenus": []
-              }
-            }
-          ],
+          "stateChanges": [],
           "documentEvents": [],
           "engine": [],
           "callbacks": [
@@ -34494,13 +34527,23 @@
               "fn": "probe.run:uses",
               "args": [
                 {
-                  "returned": true
+                  "threw": {
+                    "$error": {
+                      "name": "Error",
+                      "message": "Capability \"shell\" requires an active document."
+                    }
+                  }
                 },
                 {
-                  "returned": []
+                  "returned": null
                 },
                 {
-                  "returned": "resolved"
+                  "threw": {
+                    "$error": {
+                      "name": "Error",
+                      "message": "Capability \"shell\" requires an active document."
+                    }
+                  }
                 },
                 {
                   "returned": "en"
@@ -34520,12 +34563,24 @@
                   "returned": null
                 },
                 {
-                  "returned": "resolved"
+                  "threw": {
+                    "$error": {
+                      "name": "Error",
+                      "message": "Capability \"broken\" requires an active document."
+                    }
+                  }
                 },
                 {
-                  "returned": "resolved"
+                  "returned": null
                 },
-                {},
+                {
+                  "threw": {
+                    "$error": {
+                      "name": "Error",
+                      "message": "Capability \"shell\" requires an active document."
+                    }
+                  }
+                },
                 {
                   "returned": ""
                 },
@@ -37276,6 +37331,3881 @@
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
     "index": 18,
+    "name": "never-the-active-document-for-one-that-is-not-open",
+    "input": {
+      "name": "never-the-active-document-for-one-that-is-not-open",
+      "covers": "packages/plugin/commands/test/commands.plugin.test.ts: 'never runs on the active document for one that is not open'. A named document stays the one asked for, closed, never open or the empty string a closed scope reads; only no name at all is the active one.",
+      "plugins": [
+        {
+          "factory": "commands",
+          "config": {
+            "commands": [
+              {
+                "id": "read",
+                "labelKey": "read",
+                "run": {
+                  "$fn": "read.run",
+                  "uses": [
+                    {
+                      "context": "documentId"
+                    },
+                    {
+                      "get": "documents",
+                      "call": "get"
+                    }
+                  ]
+                },
+                "enabled": {
+                  "$fn": "read.enabled",
+                  "returns": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "engine": {
+        "documents": {
+          "a": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              }
+            ]
+          },
+          "b": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "start"
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "a",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "b",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "capability",
+          "args": [
+            {
+              "$token": "commands",
+              "doc": "a"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "close",
+          "args": [
+            "a"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands",
+            "doc": "a"
+          },
+          "method": "execute",
+          "args": [
+            "read"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "execute",
+          "args": [
+            "read",
+            {
+              "documentId": "a"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "execute",
+          "args": [
+            "read",
+            {
+              "documentId": ""
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "execute",
+          "args": [
+            "read",
+            {
+              "documentId": "never"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "resolveCommand",
+          "args": [
+            "read",
+            ""
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "resolveCommand",
+          "args": [
+            "read",
+            "never"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "canExecute",
+          "args": [
+            "read",
+            "never"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "execute",
+          "args": [
+            "read"
+          ]
+        }
+      ]
+    },
+    "inputSha256": "e1e279ae1d2e1f9b185632045e754200085ce440360fa66ee1b79f732c8e23da",
+    "result": {
+      "trace": [
+        {
+          "settled": [
+            {
+              "promise": 0,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {},
+          "outcome": {
+            "promise": 0
+          },
+          "state": {
+            "core": {
+              "documents": {},
+              "pending": {},
+              "order": [],
+              "activeId": null
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 1,
+              "resolved": {
+                "document": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "a",
+                "previousDocumentId": null
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "a",
+                "info": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "a",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "a",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "a",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 1
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a"
+              ],
+              "activeId": "a"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 2,
+              "resolved": {
+                "document": {
+                  "id": "b",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "b",
+                "previousDocumentId": "a"
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "b",
+                "info": {
+                  "id": "b",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "b",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "b",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "b",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 2
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                },
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a",
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "getSettings": {
+                "$ref": 0
+              },
+              "updateSettings": {
+                "$ref": 1
+              },
+              "resetSettings": {
+                "$ref": 2
+              },
+              "onSettingsChanged": {
+                "$ref": 3
+              },
+              "registerCommand": {
+                "$ref": 4
+              },
+              "registerCommands": {
+                "$ref": 5
+              },
+              "hasCommand": {
+                "$ref": 6
+              },
+              "getCommand": {
+                "$ref": 7
+              },
+              "listCommandIds": {
+                "$ref": 8
+              },
+              "resolveCommand": {
+                "$ref": 9
+              },
+              "listCommands": {
+                "$ref": 10
+              },
+              "searchCommands": {
+                "$ref": 11
+              },
+              "listShortcuts": {
+                "$ref": 12
+              },
+              "execute": {
+                "$ref": 13
+              },
+              "canExecute": {
+                "$ref": 14
+              },
+              "getRefusal": {
+                "$ref": 15
+              },
+              "getDisabledCategories": {
+                "$ref": 16
+              },
+              "isCategoryDisabled": {
+                "$ref": 17
+              },
+              "disableCategory": {
+                "$ref": 18
+              },
+              "enableCategory": {
+                "$ref": 19
+              },
+              "setDisabledCategories": {
+                "$ref": 20
+              },
+              "getDisabledCommands": {
+                "$ref": 21
+              },
+              "isCommandDisabled": {
+                "$ref": 22
+              },
+              "disableCommand": {
+                "$ref": 23
+              },
+              "enableCommand": {
+                "$ref": 24
+              },
+              "setDisabledCommands": {
+                "$ref": 25
+              },
+              "onExecuted": {
+                "$ref": 26
+              },
+              "onExecutionFailed": {
+                "$ref": 27
+              },
+              "matchStroke": {
+                "$ref": 28
+              },
+              "getMenuTarget": {
+                "$ref": 29
+              }
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                },
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a",
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 3,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "closed",
+              "value": {
+                "documentId": "a"
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": "a",
+              "path": "close",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 3
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 4,
+              "resolved": {
+                "status": "executed"
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "a",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run",
+              "args": [
+                {
+                  "documentId": "a",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run:uses",
+              "args": [
+                {
+                  "returned": "a"
+                },
+                {
+                  "returned": null
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 4
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 5,
+              "resolved": {
+                "status": "executed"
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "a",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run",
+              "args": [
+                {
+                  "documentId": "a",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run:uses",
+              "args": [
+                {
+                  "returned": "a"
+                },
+                {
+                  "returned": null
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 5
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 6,
+              "resolved": {
+                "status": "executed"
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run:uses",
+              "args": [
+                {
+                  "returned": ""
+                },
+                {
+                  "returned": null
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 6
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 7,
+              "resolved": {
+                "status": "executed"
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "never",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run",
+              "args": [
+                {
+                  "documentId": "never",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run:uses",
+              "args": [
+                {
+                  "returned": "never"
+                },
+                {
+                  "returned": null
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 7
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "id": "read",
+              "label": "read",
+              "shortcuts": [],
+              "enabled": true,
+              "active": false,
+              "pressable": false,
+              "visible": true,
+              "categories": []
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "never",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "id": "read",
+              "label": "read",
+              "shortcuts": [],
+              "enabled": true,
+              "active": false,
+              "pressable": false,
+              "visible": true,
+              "categories": []
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "never",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": true
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 8,
+              "resolved": {
+                "status": "executed"
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "read.enabled",
+              "args": [
+                {
+                  "documentId": "b",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run",
+              "args": [
+                {
+                  "documentId": "b",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "read.run:uses",
+              "args": [
+                {
+                  "returned": "b"
+                },
+                {
+                  "returned": {
+                    "id": "b",
+                    "status": "ready",
+                    "pageCount": 1,
+                    "hasUnsavedChanges": false
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 8
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        }
+      ],
+      "unmatched": []
+    }
+  },
+  {
+    "file": "plugins/commands/plugin.json",
+    "kind": "scenario",
+    "index": 19,
+    "name": "a-shortcut-is-the-active-documents",
+    "input": {
+      "name": "a-shortcut-is-the-active-documents",
+      "covers": "packages/plugin/commands/test/commands.plugin.test.ts: 'matches a shortcut to the command that can run for the active document'.",
+      "plugins": [
+        {
+          "factory": "commands",
+          "config": {
+            "commands": [
+              {
+                "id": "on-a",
+                "labelKey": "on-a",
+                "shortcut": "x",
+                "enabled": {
+                  "$fn": "on-a.enabled",
+                  "onlyIn": "a"
+                }
+              },
+              {
+                "id": "on-b",
+                "labelKey": "on-b",
+                "shortcut": "x",
+                "enabled": {
+                  "$fn": "on-b.enabled",
+                  "onlyIn": "b"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "engine": {
+        "documents": {
+          "a": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              }
+            ]
+          },
+          "b": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "start"
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "a",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "b",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "matchStroke",
+          "args": [
+            {
+              "key": "x",
+              "ctrlKey": false,
+              "metaKey": false,
+              "altKey": false,
+              "shiftKey": false
+            },
+            {
+              "isMac": false
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "setActive",
+          "args": [
+            "a"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "matchStroke",
+          "args": [
+            {
+              "key": "x",
+              "ctrlKey": false,
+              "metaKey": false,
+              "altKey": false,
+              "shiftKey": false
+            },
+            {
+              "isMac": false
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "close",
+          "args": [
+            "a"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "matchStroke",
+          "args": [
+            {
+              "key": "x",
+              "ctrlKey": false,
+              "metaKey": false,
+              "altKey": false,
+              "shiftKey": false
+            },
+            {
+              "isMac": false
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "close",
+          "args": [
+            "b"
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "commands"
+          },
+          "method": "matchStroke",
+          "args": [
+            {
+              "key": "x",
+              "ctrlKey": false,
+              "metaKey": false,
+              "altKey": false,
+              "shiftKey": false
+            },
+            {
+              "isMac": false
+            }
+          ]
+        }
+      ]
+    },
+    "inputSha256": "765cfc5f95f2110dd56be58b7224bdec10135a30b78a4accd1375c64dd7bc1b4",
+    "result": {
+      "trace": [
+        {
+          "settled": [
+            {
+              "promise": 0,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {},
+          "outcome": {
+            "promise": 0
+          },
+          "state": {
+            "core": {
+              "documents": {},
+              "pending": {},
+              "order": [],
+              "activeId": null
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 1,
+              "resolved": {
+                "document": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "a",
+                "previousDocumentId": null
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "a",
+                "info": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "a",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "a",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "a",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 1
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a"
+              ],
+              "activeId": "a"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 2,
+              "resolved": {
+                "document": {
+                  "id": "b",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "b",
+                "previousDocumentId": "a"
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "b",
+                "info": {
+                  "id": "b",
+                  "status": "ready",
+                  "pageCount": 1,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "b",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "b",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "b",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 2
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                },
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a",
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "on-a.enabled",
+              "args": [
+                {
+                  "documentId": "b",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "on-b.enabled",
+              "args": [
+                {
+                  "documentId": "b",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "commandId": "on-b",
+              "refusal": null
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                },
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a",
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "a",
+                "previousDocumentId": "b"
+              }
+            }
+          ],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                },
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a",
+                "b"
+              ],
+              "activeId": "a"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "on-a.enabled",
+              "args": [
+                {
+                  "documentId": "a",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 2
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "commandId": "on-a",
+              "refusal": null
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "a": {
+                  "id": "a",
+                  "instanceId": "a#1",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                },
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "a",
+                "b"
+              ],
+              "activeId": "a"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 3,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "b",
+                "previousDocumentId": "a"
+              }
+            },
+            {
+              "event": "closed",
+              "value": {
+                "documentId": "a"
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": "a",
+              "path": "close",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "promise": 3
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "on-a.enabled",
+              "args": [
+                {
+                  "documentId": "b",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "on-b.enabled",
+              "args": [
+                {
+                  "documentId": "b",
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 2
+            }
+          },
+          "outcome": {
+            "returned": {
+              "commandId": "on-b",
+              "refusal": null
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {
+                "b": {
+                  "id": "b",
+                  "instanceId": "b#2",
+                  "pageCount": 1,
+                  "pages": [
+                    {
+                      "index": 0,
+                      "ref": {
+                        "kind": "objectNumber",
+                        "objectNumber": 1
+                      },
+                      "label": null,
+                      "size": {
+                        "width": 600,
+                        "height": 800
+                      },
+                      "rotation": 0,
+                      "userUnit": 1,
+                      "tabOrder": null,
+                      "pdfCropBox": {
+                        "left": 0,
+                        "bottom": 0,
+                        "right": 600,
+                        "top": 800
+                      },
+                      "boxes": {
+                        "media": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "crop": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "bleed": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "trim": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        },
+                        "art": {
+                          "x": 0,
+                          "y": 0,
+                          "width": 600,
+                          "height": 800
+                        }
+                      }
+                    }
+                  ],
+                  "pageLabels": [],
+                  "pendingPages": {
+                    "$map": []
+                  },
+                  "pagesSequence": 0,
+                  "renderPolicy": {
+                    "kind": "continuous"
+                  },
+                  "hasUnsavedChanges": false
+                }
+              },
+              "pending": {},
+              "order": [
+                "b"
+              ],
+              "activeId": "b"
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 4,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": null,
+                "previousDocumentId": "b"
+              }
+            },
+            {
+              "event": "closed",
+              "value": {
+                "documentId": "b"
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": "b",
+              "path": "close",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 0
+            }
+          },
+          "outcome": {
+            "promise": 4
+          },
+          "state": {
+            "core": {
+              "documents": {},
+              "pending": {},
+              "order": [],
+              "activeId": null
+            },
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "on-a.enabled",
+              "args": [
+                {
+                  "documentId": null,
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            },
+            {
+              "fn": "on-b.enabled",
+              "args": [
+                {
+                  "documentId": null,
+                  "get": {
+                    "$function": true
+                  },
+                  "tryGet": {
+                    "$function": true
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 0
+            },
+            "b": {
+              "subscribers": 0
+            }
+          },
+          "outcome": {
+            "returned": {
+              "commandId": "on-a",
+              "refusal": null
+            }
+          },
+          "state": {
+            "core": {
+              "documents": {},
+              "pending": {},
+              "order": [],
+              "activeId": null
+            },
+            "plugins": {}
+          }
+        }
+      ],
+      "unmatched": []
+    }
+  },
+  {
+    "file": "plugins/commands/plugin.json",
+    "kind": "scenario",
+    "index": 20,
     "name": "follows-the-active-document",
     "input": {
       "name": "follows-the-active-document",
@@ -39708,7 +43638,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 19,
+    "index": 21,
     "name": "search",
     "input": {
       "name": "search",
@@ -40368,7 +44298,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 20,
+    "index": 22,
     "name": "match-stroke",
     "input": {
       "name": "match-stroke",
@@ -41149,7 +45079,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 21,
+    "index": 23,
     "name": "registered-functions",
     "input": {
       "name": "registered-functions",
@@ -41983,7 +45913,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 22,
+    "index": 24,
     "name": "re-entrant-registry",
     "input": {
       "name": "re-entrant-registry",
@@ -42506,7 +46436,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 23,
+    "index": 25,
     "name": "unregister-behind-a-search",
     "input": {
       "name": "unregister-behind-a-search",
@@ -42958,7 +46888,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 24,
+    "index": 26,
     "name": "register-many-shortcuts-and-can-execute",
     "input": {
       "name": "register-many-shortcuts-and-can-execute",
@@ -45328,7 +49258,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 25,
+    "index": 27,
     "name": "execute-events",
     "input": {
       "name": "execute-events",
@@ -48865,7 +52795,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 26,
+    "index": 28,
     "name": "get-and-list-commands",
     "input": {
       "name": "get-and-list-commands",
@@ -49820,7 +53750,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 27,
+    "index": 29,
     "name": "a-bad-config-refuses-the-kernel",
     "input": {
       "name": "a-bad-config-refuses-the-kernel",
@@ -49887,7 +53817,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 28,
+    "index": 30,
     "name": "a-bad-config-shortcut-refuses-the-kernel",
     "input": {
       "name": "a-bad-config-shortcut-refuses-the-kernel",
@@ -49954,7 +53884,7 @@
   {
     "file": "plugins/commands/plugin.json",
     "kind": "scenario",
-    "index": 29,
+    "index": 31,
     "name": "after-destroy",
     "input": {
       "name": "after-destroy",

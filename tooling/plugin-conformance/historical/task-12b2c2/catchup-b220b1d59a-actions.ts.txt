@@ -187,7 +187,10 @@ registerPlugin('hover-pump', {
  *  actions plugin of `owner` (default `a`), as the stamp plugin does for an
  *  asset. `meta` replaces the realm's document metadata (`null` is none);
  *  `bootSources` is a scripted callback (default: no programs). `run`
- *  boots and runs one program in a single transaction over an empty world. */
+ *  boots and runs one program in a single transaction over an empty world.
+ *  `mintScratch` holds a scratch realm of the driver's own document in its
+ *  place (#1181's `createScratchScriptRealm`), and `runOwn` runs a program the
+ *  same way in the document's own realm. */
 interface DetachedRealmConfig {
   readonly owner?: string;
   readonly meta?: DocumentMeta | null;
@@ -195,6 +198,13 @@ interface DetachedRealmConfig {
 }
 
 const EMPTY_WORLD: ScriptWorldInput = { fields: [], event: { kind: 'widget-activate' } };
+
+/** Boot and run one program in a single transaction of `realm` over an empty world. */
+const runIn = (realm: Pick<DetachedScriptRealm, 'transaction'>, program: string) =>
+  realm.transaction(async (txn) => ({
+    boot: await txn.boot(EMPTY_WORLD),
+    run: await txn.run(program, EMPTY_WORLD),
+  }));
 
 registerPlugin('detached-realm', {
   factory: (config, env) => {
@@ -230,11 +240,15 @@ registerPlugin('detached-realm', {
               });
               return realm;
             },
-            run: (program: string) =>
-              realm!.transaction(async (txn) => ({
-                boot: await txn.boot(EMPTY_WORLD),
-                run: await txn.run(program, EMPTY_WORLD),
-              })),
+            mintScratch: () => {
+              const mintScratch = ctx.tryGet(ActionsToken)?.createScratchScriptRealm;
+              if (!mintScratch) return null;
+              realm?.destroy();
+              realm = mintScratch();
+              return realm;
+            },
+            run: (program: string) => runIn(realm!, program),
+            runOwn: (program: string) => runIn(documentRealm!, program),
           },
         };
       },
@@ -336,38 +350,60 @@ const USER = { origin: 'user', source: { kind: 'api' }, event: { type: 'activate
 const HOVER = { origin: 'hover', source: { kind: 'api' }, event: { type: 'annotation', event: 'cursorEnter' } };
 const LIFECYCLE = { origin: 'lifecycle', source: { kind: 'api' }, event: { type: 'document', event: 'open' } };
 
-const start: Step = { op: 'call', target: 'kernel', method: 'start' };
-const open = (id = 'a', options?: Record<string, unknown>): Step => ({
+export const start: Step = { op: 'call', target: 'kernel', method: 'start' };
+export const open = (id = 'a', options?: Record<string, unknown>): Step => ({
   op: 'call',
   target: 'documents',
   method: 'open',
   args: [{ kind: 'bytes', id, bytes: { $bytes: '' } }, ...(options ? [options] : [])],
 });
-const close = (id = 'a'): Step => ({ op: 'call', target: 'documents', method: 'close', args: [id] });
-const cap = (method: string, ...args: unknown[]): Step => ({ op: 'call', target: { token: 'actions', doc: 'a' }, method, args });
-const settle = (label: string, value?: unknown): Step => ({ op: 'settle', label, value });
-const fail = (label: string, message: string): Step => ({ op: 'settle', label, error: { message } });
+const close = (id = 'a'): Step => ({
+  op: 'call',
+  target: 'documents',
+  method: 'close',
+  args: [id],
+});
+export const cap = (method: string, ...args: unknown[]): Step => ({
+  op: 'call',
+  target: { token: 'actions', doc: 'a' },
+  method,
+  args,
+});
+export const settle = (label: string, value?: unknown): Step => ({ op: 'settle', label, value });
+export const fail = (label: string, message: string): Step => ({
+  op: 'settle',
+  label,
+  error: { message },
+});
 const callRef = (ref: number, ...args: unknown[]): Step => ({ op: 'call', target: { ref }, args });
-const fnSpec = (name: string, answer: AnswerSpec = {}) => ({ $fn: name, ...answer });
+export const fnSpec = (name: string, answer: AnswerSpec = {}) => ({ $fn: name, ...answer });
 const EXECUTED = { returns: { status: 'executed' } };
-const reg = (type: string, answer: AnswerSpec = EXECUTED, name = `exec.${type}`) => cap('registerExecutor', type, fnSpec(name, answer));
-const adapter = (extra: Record<string, unknown> = {}) => ({ openUri: fnSpec('ui.openUri'), print: fnSpec('ui.print'), ...extra });
+export const reg = (type: string, answer: AnswerSpec = EXECUTED, name = `exec.${type}`) =>
+  cap('registerExecutor', type, fnSpec(name, answer));
+const adapter = (extra: Record<string, unknown> = {}) => ({
+  openUri: fnSpec('ui.openUri'),
+  print: fnSpec('ui.print'),
+  ...extra,
+});
 const listen = (hook = 'onDiagnostic', name = hook) => cap(hook, fnSpec(name));
 const FORM_OK = (count = 1) => ({
   returns: { results: Array.from({ length: count }, (_, index) => ({ index, status: 'applied', fields: [], changedWidgets: [] })), changedWidgets: [], meta: null },
 });
 const ANNOT_OK = (numbers: number[]) => ({ returns: { results: numbers.map((annotObjectNumber) => ({ annotObjectNumber, status: 'applied' })) } });
-const RESOLVED = { url: 'https://home.test/submit', method: 'post', format: 'fdf', flagsRaw: 0, entries: [{ name: 'plain', value: 'visible' }], origin: 'user', event: { type: 'activate' } };
+const RESOLVED = { url: 'https://home.test/submit', method: 'post', format: 'fdf', entries: [{ name: 'plain', value: 'visible' }], origin: 'user', event: { type: 'activate' } };
 const resolverEcho = (entries: unknown[] = RESOLVED.entries, extra: Record<string, unknown> = {}) =>
   fnSpec('resolver', { resolves: { ...RESOLVED, entries, ...extra } });
-const plugins = (config?: HarnessConfig) => [{ factory: 'actions', ...(config === undefined ? {} : { config }) }];
-const OFF: HarnessConfig = { openSequence: 'off' };
-const snap = ['actions::a'];
-const boot = [start, open()];
+const plugins = (config?: HarnessConfig) => [
+  { factory: 'actions', ...(config === undefined ? {} : { config }) },
+];
+export const OFF: HarnessConfig = { openSequence: 'off' };
+export const snap = ['actions::a'];
+export const boot = [start, open()];
 
 // ── the dispatcher ────────────────────────────────────────────────────────────
 
-const listenCurrent = (hook = 'onDiagnosticReported', name = hook) => cap(hook, fnSpec(name));
+export const listenCurrent = (hook = 'onDiagnosticReported', name = hook) =>
+  cap(hook, fnSpec(name));
 
 const dispatcherCases: ScenarioCase[] = [
   {
@@ -524,6 +560,21 @@ const dispatcherCases: ScenarioCase[] = [
     snapshot: snap,
   },
   {
+    name: 'settings-changes-are-announced',
+    covers:
+      'onSettingsChanged hears an update with the settings and the keys it changed, an empty patch announces nothing, and resetSettings announces the way back.',
+    plugins: current.plugins({ openSequence: 'off', policy: { uri: { hover: 'allow' } } }),
+    engine: current.engineWith(),
+    steps: [
+      ...boot,
+      cap('onSettingsChanged', { $fn: 'settingsChanged' }),
+      cap('updateSettings', { policy: { uri: { user: 'block' } } }),
+      cap('updateSettings', {}),
+      cap('resetSettings'),
+    ],
+    snapshot: snap,
+  },
+  {
     name: 'execute-named',
     covers:
       'executeNamed runs one Named verb as a user-origin api action through the same queue; a partial context overrides the origin, source or event; Print goes through the adapter door.',
@@ -588,7 +639,7 @@ const dispatcherCases: ScenarioCase[] = [
   },
   {
     name: 'uri-without-an-adapter',
-    covers: 'A user uri with no adapter installed is no-executor with a no-adapter diagnostic.',
+    covers: "A user uri with no adapter installed opens the host's way.",
     plugins: current.plugins(OFF),
     engine: current.engineWith(),
     steps: [...boot, listenCurrent(), cap('execute', current.tree(current.uri('https://a.test/')), current.USER)],
@@ -1028,7 +1079,7 @@ const activate = (pon: number, ref: unknown, source?: unknown) => ({ type: 'acti
 const annotationEvent = (event: string, pon: number, ref: unknown, source?: unknown) => ({ type: 'annotation', event, annotation: ref, page: pr(pon), ...(source === undefined ? {} : { source }) });
 const pageEvent = (event: string, pon: number) => ({ type: 'page', event, page: pr(pon) });
 const docEvent = (event: string) => ({ type: 'document', event });
-const dispatch = (trigger: unknown) => cap('dispatch', trigger);
+export const dispatch = (trigger: unknown) => cap('dispatch', trigger);
 const nmRef = (pon: number, nm: string) => ({ kind: 'nm', page: pr(pon), nm });
 const indexRef = (pon: number, index: number, revision: unknown = 'r1') => ({ kind: 'index', page: pr(pon), index, revision });
 
@@ -1038,13 +1089,13 @@ const baseRef = (page: number, baseIndex: number): AnnotationRef => ({
   page: current.pr(page),
   baseIndex,
 });
-const lifecycleAnnot = (
+export const lifecycleAnnot = (
   page: number,
   number: number,
   actions?: Annotation['actions'],
   over: { ref?: AnnotationRef } = {},
 ): Annotation => ({ ...current.annot(page, number, actions), ...over });
-const activateCurrent = (
+export const activateCurrent = (
   page: number,
   ref: AnnotationRef,
   source?: ActionSource,
@@ -1054,7 +1105,7 @@ const activateCurrent = (
   annotation: ref,
   ...(source ? { source } : {}),
 });
-const annotationCurrent = (
+export const annotationCurrent = (
   event: PdfAnnotationEventKind,
   page: number,
   ref: AnnotationRef,
@@ -1474,7 +1525,7 @@ const triggerCases: ScenarioCase[] = [
 
 // ── the open sequence, the barrier and the coordinator ─────────────────────────
 
-const reportCurrent = (
+export const reportCurrent = (
   currentPon: number | null,
   visiblePons: number[],
   cause: PageStateReport['cause'] = 'user',
@@ -1801,8 +1852,10 @@ const allTrees = {
   didPrint: current.tree(current.js('dp')),
   willClose: current.tree(current.js('wc')),
 };
-const docEngine = (over: Partial<DocumentActionsSnapshot> = {}, extra: ResponseSpec[] = []) =>
-  current.engineWith({ services: ['actions'], responses: [...extra, current.catalog(over)] });
+export const docEngine = (
+  over: Partial<DocumentActionsSnapshot> = {},
+  extra: ResponseSpec[] = [],
+) => current.engineWith({ services: ['actions'], responses: [...extra, current.catalog(over)] });
 const verb = (verbName: string, answer: AnswerSpec = { returns: 'done' }) =>
   cap('runDocumentVerb', verbName, fnSpec(`op.${verbName}`, answer));
 
@@ -2364,9 +2417,9 @@ const scriptCases: ScenarioCase[] = [
     snapshot: snap,
   },
   {
-    name: 'script-print-obeys-the-print-policy',
+    name: 'script-print-goes-to-the-adapter-for-every-origin',
     covers:
-      "A script's print() is gated by the print policy row for the dispatch origin: under the defaults a lifecycle script's print is blocked before the adapter, and a user script's still prints.",
+      "With no printer in the kernel, a script's print() goes to the adapter for a lifecycle script as for a user's: the print policy row holds on the printer's path only (#1324).",
     plugins: current.plugins(
       JS_OFF({ sandbox: { builds: [{ run: [out({ uiEffects: [{ type: 'print' }] })] }] } }),
     ),
@@ -2793,6 +2846,62 @@ const scriptCases: ScenarioCase[] = [
     ...UNSNAPSHOTTED_ACTIONS_SCRIPT,
   },
   {
+    name: 'scratch-script-realm',
+    covers:
+      "createScratchScriptRealm (#1181) mints a realm of this document with a sandbox of its own: a fresh build from the same factory, the document's identity, metadata and budget, and its name-tree scripts booted in it. What runs there leaves the document's realm as it was; each scratch realm is a new one; the caller destroys it, and the document's realm outlives it.",
+    plugins: [
+      {
+        factory: 'actions-current',
+        config: JS_OFF({
+          sandbox: {
+            builds: [
+              {},
+              { run: [{ output: { uiEffects: [{ type: 'alert', message: 'scratch', icon: 0 }] } }] },
+              {},
+            ],
+          },
+          budget: {
+            maxExecutionMs: 9,
+            maxMemoryBytes: 1024,
+            maxStackBytes: 256,
+            maxEffects: 2,
+            maxOutputBytes: 64,
+          },
+        }),
+      },
+      { factory: 'detached-realm' },
+    ],
+    engine: scriptEngine(),
+    steps: [
+      start,
+      open('a', { name: 'Form.pdf' }),
+      cap('execute', current.tree(current.js('own()')), current.USER),
+      realmCall('mintScratch', 'a'),
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'run', args: ['check()'] },
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'runOwn', args: ['mine()'] },
+      realmCall('mintScratch', 'a'),
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'run', args: ['second()'] },
+      realmCall('dispose', 'a'),
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'run', args: ['gone()'] },
+      { op: 'call', target: { token: 'detached-realm', doc: 'a' }, method: 'runOwn', args: ['still()'] },
+    ],
+    ...UNSNAPSHOTTED_ACTIONS_SCRIPT,
+  },
+  {
+    name: 'no-scratch-realm-without-scripting',
+    covers: 'With scripting off the host lens has no createScratchScriptRealm, so nothing is minted.',
+    plugins: [
+      {
+        factory: 'actions-current',
+        config: { openSequence: 'off', javascript: { enabled: false } },
+      },
+      { factory: 'detached-realm' },
+    ],
+    engine: { documents: { a: current.doc() } },
+    steps: [start, open('a'), realmCall('mintScratch', 'a')],
+    ...UNSNAPSHOTTED_ACTIONS_SCRIPT,
+  },
+  {
     name: 'scripting-disabled',
     covers: 'javascript.enabled false: no realm, javascript nodes inert.',
     plugins: current.plugins({ openSequence: 'off', javascript: { enabled: false } }),
@@ -2816,7 +2925,7 @@ const surfaceResult = (result: Partial<ScriptSurfaceResult>): ScriptSurfaceResul
   realm: 'document',
   ...result,
 });
-const surface = (result: Partial<ScriptSurfaceResult>) =>
+export const surface = (result: Partial<ScriptSurfaceResult>) =>
   cap('surfaceScriptResult', surfaceResult(result));
 const surfaceCommit = (
   result: ScriptCommitSurface,
@@ -2826,7 +2935,7 @@ const surfaceCases: ScenarioCase[] = [
   {
     name: 'surface-ui-effects',
     covers:
-      'alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; an adapter without alert or gotoPage ignores them; diagnostics and the error reach the script hooks.',
+      'alert (with and without a title), gotoPage and print reach the adapter with the origin and phase; when the newest adapter has no alert or goToPage, the one before it gets them; diagnostics and the error reach the script hooks.',
     plugins: current.plugins(OFF),
     engine: current.engineWith(),
     steps: [
@@ -2859,7 +2968,7 @@ const surfaceCases: ScenarioCase[] = [
   {
     name: 'surface-refusals',
     covers:
-      'No adapter is a no-adapter diagnostic; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.',
+      'With no adapter and no platform a message shows nowhere and nothing is reported; a print without doc.print is withheld with ui-effect-suppressed; a print during a document print event is suppressed as reentrant.',
     plugins: current.plugins(OFF),
     engine: {
       documents: {
@@ -3281,6 +3390,23 @@ const functionCases: FunctionCase[] = [
   },
 ];
 
+/** The host's way out of the viewer, for the cases that open a website: without
+ *  one no address opens, whatever adapter the document has. */
+const withPlatform = (cases: ScenarioCase[]): ScenarioCase[] =>
+  cases.map((scenario) =>
+    JSON.stringify(scenario).includes('"type":"uri"')
+      ? {
+          platform: {
+            addresses: {
+              'https://a.test/': 'https://a.test/',
+              'https://b.test/': 'https://b.test/',
+            },
+          },
+          ...scenario,
+        }
+      : scenario,
+  );
+
 export const suites: Suite[] = [
   {
     kind: 'function',
@@ -3292,22 +3418,40 @@ export const suites: Suite[] = [
   {
     kind: 'scenario',
     file: 'plugins/actions-dispatcher.json',
-    describes: 'packages/plugin/actions: execute, policy, the tree walk, deferred effects, hide, executors, registration and hooks.',
-    cases: dispatcherCases,
+    describes:
+      'packages/plugin/actions: execute, policy, the tree walk, deferred effects, hide, executors, registration and hooks.',
+    cases: withPlatform(dispatcherCases),
   },
-  { kind: 'scenario', file: 'plugins/actions-submit.json', describes: 'packages/plugin/actions: the submit intent, resolver and sink chain.', cases: submitCases },
-  { kind: 'scenario', file: 'plugins/actions-triggers.json', describes: 'packages/plugin/actions: trigger resolution, page fan-out and the lifecycle cache.', cases: triggerCases },
+  {
+    kind: 'scenario',
+    file: 'plugins/actions-submit.json',
+    describes: 'packages/plugin/actions: the submit intent, resolver and sink chain.',
+    cases: withPlatform(submitCases),
+  },
+  {
+    kind: 'scenario',
+    file: 'plugins/actions-triggers.json',
+    describes: 'packages/plugin/actions: trigger resolution, page fan-out and the lifecycle cache.',
+    cases: withPlatform(triggerCases),
+  },
   {
     kind: 'scenario',
     file: 'plugins/actions-lifecycle.json',
-    describes: 'packages/plugin/actions: the open sequence, the page-state coordinator, document events, verbs and print.',
-    cases: [...sequenceCases, ...docEventCases],
+    describes:
+      'packages/plugin/actions: the open sequence, the page-state coordinator, document events, verbs and print.',
+    cases: withPlatform([...sequenceCases, ...docEventCases]),
   },
   {
     kind: 'scenario',
     file: 'plugins/actions-script.json',
-    describes: 'packages/plugin/actions: the javascript executor over a scripted sandbox, and the script surface door.',
-    cases: [...scriptCases, ...surfaceCases],
+    describes:
+      'packages/plugin/actions: the javascript executor over a scripted sandbox, and the script surface door.',
+    cases: withPlatform([...scriptCases, ...surfaceCases]),
   },
-  { kind: 'scenario', file: 'plugins/actions-hover.json', describes: 'packages/plugin/actions createHoverPump, scripted and over the real dispatcher.', cases: hoverCases },
+  {
+    kind: 'scenario',
+    file: 'plugins/actions-hover.json',
+    describes: 'packages/plugin/actions createHoverPump, scripted and over the real dispatcher.',
+    cases: withPlatform(hoverCases),
+  },
 ];

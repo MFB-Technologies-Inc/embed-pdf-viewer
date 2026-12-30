@@ -21506,6 +21506,11 @@
     "index": 7,
     "name": "activate-without-a-stage",
     "input": {
+      "platform": {
+        "addresses": {
+          "https://example.com/x": "https://example.com/x"
+        }
+      },
       "name": "activate-without-a-stage",
       "covers": "With no stage a goto hands back its explicit destination; uri and named report their member; javascript, goto-remote, launch and unsupported are reported whole. An activate tree without the actions plugin takes the same classic path. onActivate sees every activation.",
       "plugins": [
@@ -22020,7 +22025,7 @@
         }
       ]
     },
-    "inputSha256": "02e10833daac74c5f37633f23c0460480d8459dc3db5aaadedab51b71efcb3ea",
+    "inputSha256": "498ca5a292ee12a794f502922e8f9fd47670c33438315c8b22757c2342d7e6b9",
     "result": {
       "trace": [
         {
@@ -22478,6 +22483,11 @@
     "index": 8,
     "name": "activate-without-a-listener",
     "input": {
+      "platform": {
+        "addresses": {
+          "https://example.com": "https://example.com"
+        }
+      },
       "name": "activate-without-a-listener",
       "covers": "Without an onActivate config activation still runs and returns its outcome.",
       "plugins": [
@@ -22860,7 +22870,7 @@
         }
       ]
     },
-    "inputSha256": "62c697887c37bc19ae629c2603bab46618f15a6661509e55f5e7c3ba60cf32ae",
+    "inputSha256": "e357453bc7f4b0dbdddf6e1fd15eae054337b5e3721159506c59390a1042dd01",
     "result": {
       "trace": [
         {
@@ -23007,6 +23017,11 @@
     "index": 9,
     "name": "activate-reveals-through-the-stage",
     "input": {
+      "platform": {
+        "addresses": {
+          "https://example.com": "https://example.com"
+        }
+      },
       "name": "activate-reveals-through-the-stage",
       "covers": "With a stage a goto to a page of the document reveals its destination smoothly (xyz, fit, fitH, fitR on an offset crop) and reports revealed; a goto to a page the document lacks hands back the destination.",
       "plugins": [
@@ -23589,7 +23604,7 @@
         }
       ]
     },
-    "inputSha256": "ca03678df0651b6f11a8e0d71db7c02761dfe91986b12cb02994499fee8b137d",
+    "inputSha256": "c191e8efe5424ecb56d8d297783f786dcc4bfdc4e62bbd02e8bbfe912ec2fe69",
     "result": {
       "trace": [
         {
@@ -33755,6 +33770,11 @@
     "index": 13,
     "name": "activate-dispatches-through-actions",
     "input": {
+      "platform": {
+        "addresses": {
+          "https://example.com": "https://example.com"
+        }
+      },
       "name": "activate-dispatches-through-actions",
       "covers": "With the actions plugin and an activate tree the action engine takes the activation as a user dispatch from a link source (ref and pon when given) and the outcome carries its promise, resolved with the dispatch result; the goto executor reveals. A context without a truthy tree, or none at all, takes the classic path even with actions present.",
       "plugins": [
@@ -34454,7 +34474,7 @@
         }
       ]
     },
-    "inputSha256": "7be80b85437679289c2ea46b4e281a2786c8ee332be6af5449c67056092f92ff",
+    "inputSha256": "1441cc6261e751c0b4d76b3a4156a47d24bf424dee5994e32b08e61e604c71b7",
     "result": {
       "trace": [
         {
@@ -40147,20 +40167,15 @@
             {
               "promise": 3,
               "resolved": {
-                "status": "inert",
+                "status": "executed",
                 "nodes": [
                   {
                     "path": [],
                     "type": "uri",
-                    "status": "no-executor"
+                    "status": "executed"
                   }
                 ],
-                "diagnostics": [
-                  {
-                    "code": "no-adapter",
-                    "message": "uri: no UI adapter installed"
-                  }
-                ]
+                "diagnostics": []
               }
             }
           ],
@@ -40181,6 +40196,12 @@
                     "dispatch": "[promise]"
                   }
                 }
+              ]
+            },
+            {
+              "fn": "platform.openUri",
+              "args": [
+                "https://example.com"
               ]
             }
           ],
@@ -40751,6 +40772,12 @@
     "index": 14,
     "name": "hit-testing-and-lookup",
     "input": {
+      "platform": {
+        "addresses": {
+          "https://example.com": "https://example.com",
+          "https://a.example": "https://a.example"
+        }
+      },
       "name": "hit-testing-and-lookup",
       "covers": "getLinkAt answers the smallest link whose bounds hold the point (edges included, the first of equal areas), null off every link; getLink finds a link by id or answers null. activateAt activates the link under the point with the page in its context, a Link input carrying its own ref and activate tree, and answers null off every link.",
       "plugins": [
@@ -41512,7 +41539,7 @@
         }
       ]
     },
-    "inputSha256": "1659aef222963c4a9a1d10ab8de986d2e56815f943e4095c031c8701e1b1ed44",
+    "inputSha256": "4ba08f17b5356c088567d3607f480c49711f5ee341381a1f2da40de7d09bfa8f",
     "result": {
       "trace": [
         {
@@ -42905,6 +42932,12 @@
     "index": 16,
     "name": "activate-at-dispatches-with-the-page",
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.example": "https://a.example",
+          "https://t.example": "https://t.example"
+        }
+      },
       "name": "activate-at-dispatches-with-the-page",
       "covers": "With the actions plugin activateAt dispatches the tree the link under the point carries, from a link source that names the hit page and the link ref. An empty context keeps both the page and the link's own tree.",
       "plugins": [
@@ -43456,7 +43489,7 @@
         }
       ]
     },
-    "inputSha256": "72b473aee27315d83993bb05e2bb106ba7104b273f598ce2fe47d4c0f4d5f718",
+    "inputSha256": "56c0a59714b9e01cdc1096e62062913f39d37605f1a0f79c2d3f6ce7ee1d0d65",
     "result": {
       "trace": [
         {
@@ -64379,6 +64412,1624 @@
           },
           "outcome": {
             "promise": 2
+          }
+        }
+      ],
+      "unmatched": []
+    }
+  },
+  {
+    "file": "plugins/link.json",
+    "kind": "scenario",
+    "index": 29,
+    "name": "the-apps-open-uri-goes-first",
+    "input": {
+      "name": "the-apps-open-uri-goes-first",
+      "covers": "packages/plugin/link/test/link.test.ts: 'opens a website with the viewer’s openUri at once, without a framework’s opener'.",
+      "plugins": [
+        {
+          "factory": "interaction"
+        },
+        {
+          "factory": "link",
+          "config": {
+            "onActivate": {
+              "$fn": "onActivate"
+            }
+          }
+        }
+      ],
+      "platform": {
+        "addresses": {
+          "https://x": "https://x",
+          "https://y": "https://y",
+          "https://z": "https://z"
+        }
+      },
+      "settings": {
+        "openUri": {
+          "$fn": "app.openUri"
+        }
+      },
+      "engine": {
+        "documents": {
+          "a": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              },
+              {
+                "index": 1,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 2
+                },
+                "label": null,
+                "size": {
+                  "width": 400,
+                  "height": 500
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 10,
+                  "bottom": 20,
+                  "right": 410,
+                  "top": 520
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  }
+                }
+              }
+            ],
+            "security": {
+              "allows": "*"
+            },
+            "objectNumbers": [
+              10001,
+              10002,
+              10003,
+              10004,
+              10005,
+              10006,
+              10007,
+              10008,
+              10009,
+              10010,
+              10011,
+              10012,
+              10013,
+              10014,
+              10015,
+              10016,
+              10017,
+              10018,
+              10019,
+              10020,
+              10021,
+              10022,
+              10023,
+              10024,
+              10025,
+              10026,
+              10027,
+              10028,
+              10029,
+              10030,
+              10031,
+              10032,
+              10033,
+              10034,
+              10035,
+              10036,
+              10037,
+              10038,
+              10039,
+              10040,
+              10041,
+              10042,
+              10043,
+              10044,
+              10045,
+              10046,
+              10047,
+              10048,
+              10049,
+              10050,
+              10051,
+              10052,
+              10053,
+              10054,
+              10055,
+              10056,
+              10057,
+              10058,
+              10059,
+              10060,
+              10061,
+              10062,
+              10063,
+              10064,
+              10065,
+              10066,
+              10067,
+              10068,
+              10069,
+              10070,
+              10071,
+              10072,
+              10073,
+              10074,
+              10075,
+              10076,
+              10077,
+              10078,
+              10079,
+              10080,
+              10081,
+              10082,
+              10083,
+              10084,
+              10085,
+              10086,
+              10087,
+              10088,
+              10089,
+              10090,
+              10091,
+              10092,
+              10093,
+              10094,
+              10095,
+              10096,
+              10097,
+              10098,
+              10099,
+              10100,
+              10101,
+              10102,
+              10103,
+              10104,
+              10105,
+              10106,
+              10107,
+              10108,
+              10109,
+              10110,
+              10111,
+              10112,
+              10113,
+              10114,
+              10115,
+              10116,
+              10117,
+              10118,
+              10119,
+              10120,
+              10121,
+              10122,
+              10123,
+              10124,
+              10125,
+              10126,
+              10127,
+              10128,
+              10129,
+              10130,
+              10131,
+              10132,
+              10133,
+              10134,
+              10135,
+              10136,
+              10137,
+              10138,
+              10139,
+              10140,
+              10141,
+              10142,
+              10143,
+              10144,
+              10145,
+              10146,
+              10147,
+              10148,
+              10149,
+              10150,
+              10151,
+              10152,
+              10153,
+              10154,
+              10155,
+              10156,
+              10157,
+              10158,
+              10159,
+              10160,
+              10161,
+              10162,
+              10163,
+              10164,
+              10165,
+              10166,
+              10167,
+              10168,
+              10169,
+              10170,
+              10171,
+              10172,
+              10173,
+              10174,
+              10175,
+              10176,
+              10177,
+              10178,
+              10179,
+              10180,
+              10181,
+              10182,
+              10183,
+              10184,
+              10185,
+              10186,
+              10187,
+              10188,
+              10189,
+              10190,
+              10191,
+              10192,
+              10193,
+              10194,
+              10195,
+              10196,
+              10197,
+              10198,
+              10199,
+              10200
+            ],
+            "responses": []
+          }
+        }
+      },
+      "snapshot": "none",
+      "reason": "Pins activation outcomes, reveals and hit tests, through call outcomes, onActivate callbacks and engine calls. Its dispatched actions are compared; the state they build is not.",
+      "steps": [
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "start"
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "a",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "https://x"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "javascript:alert(1)"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "registerUriOpener",
+          "args": [
+            {
+              "$fn": "opener",
+              "returns": true
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "https://z"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "updateSettings",
+          "args": [
+            {
+              "openUri": null
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "https://y"
+            }
+          ]
+        }
+      ]
+    },
+    "inputSha256": "cc2df4d764e7147a291f2e357867cc3aa15f2571ba7846d1b4c2cd2361fb485d",
+    "result": {
+      "trace": [
+        {
+          "settled": [
+            {
+              "promise": 0,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {},
+          "outcome": {
+            "promise": 0
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 1,
+              "resolved": {
+                "document": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 2,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "a",
+                "previousDocumentId": null
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "a",
+                "info": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 2,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "a",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "a",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "a",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "promise": 1
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "app.openUri",
+              "args": [
+                "https://x",
+                {
+                  "documentId": "a"
+                }
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "https://x"
+                  },
+                  "activation": {
+                    "status": "uri",
+                    "uri": "https://x"
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "uri",
+              "uri": "https://x"
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "javascript:alert(1)"
+                  },
+                  "activation": {
+                    "status": "reported",
+                    "target": {
+                      "kind": "uri",
+                      "uri": "javascript:alert(1)"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "reported",
+              "target": {
+                "kind": "uri",
+                "uri": "javascript:alert(1)"
+              }
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$ref": 0
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "app.openUri",
+              "args": [
+                "https://z",
+                {
+                  "documentId": "a"
+                }
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "https://z"
+                  },
+                  "activation": {
+                    "status": "uri",
+                    "uri": "https://z"
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "uri",
+              "uri": "https://z"
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "opener",
+              "args": [
+                "https://y"
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "https://y"
+                  },
+                  "activation": {
+                    "status": "uri",
+                    "uri": "https://y"
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "uri",
+              "uri": "https://y"
+            }
+          }
+        }
+      ],
+      "unmatched": []
+    }
+  },
+  {
+    "file": "plugins/link.json",
+    "kind": "scenario",
+    "index": 30,
+    "name": "a-frameworks-opener-judges-the-address",
+    "input": {
+      "name": "a-frameworks-opener-judges-the-address",
+      "covers": "packages/plugin/link/test/link.test.ts: 'opens a website through the framework’s opener, and reports one it won’t open': the opener hears the address as the PDF has it and says itself whether it opens; the latest opener wins.",
+      "plugins": [
+        {
+          "factory": "interaction"
+        },
+        {
+          "factory": "link",
+          "config": {
+            "onActivate": {
+              "$fn": "onActivate"
+            }
+          }
+        }
+      ],
+      "platform": {
+        "addresses": {
+          "https://x": "https://x",
+          "https://y": "https://y",
+          "https://z": "https://z",
+          "www.acme.com": "https://www.acme.com"
+        }
+      },
+      "engine": {
+        "documents": {
+          "a": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              },
+              {
+                "index": 1,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 2
+                },
+                "label": null,
+                "size": {
+                  "width": 400,
+                  "height": 500
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 10,
+                  "bottom": 20,
+                  "right": 410,
+                  "top": 520
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 500
+                  }
+                }
+              }
+            ],
+            "security": {
+              "allows": "*"
+            },
+            "objectNumbers": [
+              10001,
+              10002,
+              10003,
+              10004,
+              10005,
+              10006,
+              10007,
+              10008,
+              10009,
+              10010,
+              10011,
+              10012,
+              10013,
+              10014,
+              10015,
+              10016,
+              10017,
+              10018,
+              10019,
+              10020,
+              10021,
+              10022,
+              10023,
+              10024,
+              10025,
+              10026,
+              10027,
+              10028,
+              10029,
+              10030,
+              10031,
+              10032,
+              10033,
+              10034,
+              10035,
+              10036,
+              10037,
+              10038,
+              10039,
+              10040,
+              10041,
+              10042,
+              10043,
+              10044,
+              10045,
+              10046,
+              10047,
+              10048,
+              10049,
+              10050,
+              10051,
+              10052,
+              10053,
+              10054,
+              10055,
+              10056,
+              10057,
+              10058,
+              10059,
+              10060,
+              10061,
+              10062,
+              10063,
+              10064,
+              10065,
+              10066,
+              10067,
+              10068,
+              10069,
+              10070,
+              10071,
+              10072,
+              10073,
+              10074,
+              10075,
+              10076,
+              10077,
+              10078,
+              10079,
+              10080,
+              10081,
+              10082,
+              10083,
+              10084,
+              10085,
+              10086,
+              10087,
+              10088,
+              10089,
+              10090,
+              10091,
+              10092,
+              10093,
+              10094,
+              10095,
+              10096,
+              10097,
+              10098,
+              10099,
+              10100,
+              10101,
+              10102,
+              10103,
+              10104,
+              10105,
+              10106,
+              10107,
+              10108,
+              10109,
+              10110,
+              10111,
+              10112,
+              10113,
+              10114,
+              10115,
+              10116,
+              10117,
+              10118,
+              10119,
+              10120,
+              10121,
+              10122,
+              10123,
+              10124,
+              10125,
+              10126,
+              10127,
+              10128,
+              10129,
+              10130,
+              10131,
+              10132,
+              10133,
+              10134,
+              10135,
+              10136,
+              10137,
+              10138,
+              10139,
+              10140,
+              10141,
+              10142,
+              10143,
+              10144,
+              10145,
+              10146,
+              10147,
+              10148,
+              10149,
+              10150,
+              10151,
+              10152,
+              10153,
+              10154,
+              10155,
+              10156,
+              10157,
+              10158,
+              10159,
+              10160,
+              10161,
+              10162,
+              10163,
+              10164,
+              10165,
+              10166,
+              10167,
+              10168,
+              10169,
+              10170,
+              10171,
+              10172,
+              10173,
+              10174,
+              10175,
+              10176,
+              10177,
+              10178,
+              10179,
+              10180,
+              10181,
+              10182,
+              10183,
+              10184,
+              10185,
+              10186,
+              10187,
+              10188,
+              10189,
+              10190,
+              10191,
+              10192,
+              10193,
+              10194,
+              10195,
+              10196,
+              10197,
+              10198,
+              10199,
+              10200
+            ],
+            "responses": []
+          }
+        }
+      },
+      "snapshot": "none",
+      "reason": "Pins activation outcomes, reveals and hit tests, through call outcomes, onActivate callbacks and engine calls. Its dispatched actions are compared; the state they build is not.",
+      "steps": [
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "start"
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "a",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "registerUriOpener",
+          "args": [
+            {
+              "$fn": "opener",
+              "seq": [
+                {
+                  "returns": true
+                },
+                {
+                  "returns": true
+                },
+                {
+                  "returns": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "https://x"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "www.acme.com"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "javascript:alert(1)"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": ""
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "registerUriOpener",
+          "args": [
+            {
+              "$fn": "declines",
+              "returns": false
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "link",
+            "doc": "a"
+          },
+          "method": "activate",
+          "args": [
+            {
+              "kind": "uri",
+              "uri": "https://y"
+            }
+          ]
+        }
+      ]
+    },
+    "inputSha256": "3d4ab7f26293d5749e5570f7b3b0d10470c553ff3e2bffe742f0ac7a180c946b",
+    "result": {
+      "trace": [
+        {
+          "settled": [
+            {
+              "promise": 0,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {},
+          "outcome": {
+            "promise": 0
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 1,
+              "resolved": {
+                "document": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 2,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "a",
+                "previousDocumentId": null
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "a",
+                "info": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 2,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "a",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "a",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "a",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "promise": 1
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$ref": 0
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "opener",
+              "args": [
+                "https://x"
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "https://x"
+                  },
+                  "activation": {
+                    "status": "uri",
+                    "uri": "https://x"
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "uri",
+              "uri": "https://x"
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "opener",
+              "args": [
+                "www.acme.com"
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "www.acme.com"
+                  },
+                  "activation": {
+                    "status": "uri",
+                    "uri": "www.acme.com"
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "uri",
+              "uri": "www.acme.com"
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "opener",
+              "args": [
+                "javascript:alert(1)"
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "javascript:alert(1)"
+                  },
+                  "activation": {
+                    "status": "reported",
+                    "target": {
+                      "kind": "uri",
+                      "uri": "javascript:alert(1)"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "reported",
+              "target": {
+                "kind": "uri",
+                "uri": "javascript:alert(1)"
+              }
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "opener",
+              "args": [
+                ""
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": ""
+                  },
+                  "activation": {
+                    "status": "reported",
+                    "target": {
+                      "kind": "uri",
+                      "uri": ""
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "reported",
+              "target": {
+                "kind": "uri",
+                "uri": ""
+              }
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$ref": 1
+            }
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "declines",
+              "args": [
+                "https://y"
+              ]
+            },
+            {
+              "fn": "onActivate",
+              "args": [
+                {
+                  "target": {
+                    "kind": "uri",
+                    "uri": "https://y"
+                  },
+                  "activation": {
+                    "status": "reported",
+                    "target": {
+                      "kind": "uri",
+                      "uri": "https://y"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "status": "reported",
+              "target": {
+                "kind": "uri",
+                "uri": "https://y"
+              }
+            }
           }
         }
       ],

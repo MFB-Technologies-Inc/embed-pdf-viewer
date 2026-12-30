@@ -425,7 +425,13 @@ test('permission and setting refusals preserve hidden/disabled distinction and s
 import { createHash } from 'node:crypto';
 /** Commands cases the 2026-11-12 catch-up added after the migration archive, for upstream
  * 7af98f4df: labelParams that aren't finite, and the translated refusal sentences. */
-const caughtUp = ['label-params-that-are-not-finite', 'refusal-sentences-with-i18n'];
+const caughtUp = [
+  'label-params-that-are-not-finite',
+  'refusal-sentences-with-i18n',
+  // #1327, #1331: a command keeps to its own document, also once that has closed.
+  'never-the-active-document-for-one-that-is-not-open',
+  'a-shortcut-is-the-active-documents',
+];
 const history = new URL('../historical/task-12b2c5/', import.meta.url);
 const read = (name: string): unknown => JSON.parse(readFileSync(new URL(name, history), 'utf8'));
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -598,7 +604,14 @@ test('all intentional step, settled, callback and report failures have exact nam
     ],
     ['No capability "nope".'],
     ['No capability "nope".'],
-    ['No capability "nope".'],
+    // #1327: the id '' names no document, and the active one no longer stands in for it.
+    [
+      'Capability "shell" requires an active document.',
+      'Capability "shell" requires an active document.',
+      'No capability "nope".',
+      'Capability "broken" requires an active document.',
+      'Capability "shell" requires an active document.',
+    ],
     [
       'Capability "shell" unavailable: no document "zzz".',
       'Capability "shell" unavailable: no document "zzz".',

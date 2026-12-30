@@ -1958,8 +1958,8 @@
     },
     {
       "path": "packages/plugin/annotation/src/tools/definitions.ts",
-      "sha256": "3d4b9b97e735b4316db032512461cd8bfe26394317b742f8fa1ac8fe1dbd397a",
-      "commit": "1da74c405b4d0456dfb0e74f567d03efd7fb346e"
+      "sha256": "849c8a2db0a52d89b14a35ae0be08912b5a534d6afbf370410f8c52b20c82f30",
+      "commit": "b6cc92e156f288de158273c2f0ad7cc43b6a4ea1"
     },
     {
       "path": "packages/plugin/annotation/src/write/markup.ts",

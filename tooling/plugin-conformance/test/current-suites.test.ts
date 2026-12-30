@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import type { Suite, FunctionCase } from '../src/vectors';
 import { canonical, snapshotHooks } from '../src/canonical';
+import { caughtUp20261118In } from './catchup-additions';
 import { runScenario, type TraceEntry, type ScenarioCase } from '../src/scenario';
 import { createFakeEngine } from '../src/fake-engine';
 import { expectedRefusals } from './current-suite-refusals';
@@ -39,6 +40,11 @@ function decode(v: unknown): unknown {
   if ('$undefined' in o) return undefined;
   return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, decode(v)]));
 }
+const expectedReports: Record<string, { name: string; message: string }> = {
+  'change-hooks': { name: 'Error', message: 'listener' },
+  // The TypeScript's own failure, which the Rust port keeps out of (M27, divergences.json).
+  'grid-nan-columns': { name: 'RangeError', message: 'Invalid array length' },
+};
 const expectedDiagnostics: Record<string, readonly string[]> = {
   'navigation-executors': [
     'executor-failed:goto: the destination page is not in this document',
@@ -124,8 +130,7 @@ test('all owned cases have unique names and exactly their current shipping outco
               diagnostics.push(`callback:${String(first.code)}`);
           }
           for (const report of t.reports) {
-            assert.equal(c.name, 'change-hooks');
-            assert.deepEqual(report, { $error: { name: 'Error', message: 'listener' } });
+            assert.deepEqual(report, { $error: expectedReports[c.name] }, c.name);
           }
         });
         assert.deepEqual(
@@ -144,8 +149,12 @@ test('all owned cases have unique names and exactly their current shipping outco
   }
   // The 2026-11-12 catch-up added three stage-turns cases for upstream 13305a14b and 138c54fe7:
   // wheelBy, scrollChaining and coasting.
-  assert.equal(total, 1292 + 3);
-  assert.equal(scenarios, 176 + 3);
+  // Between that and the 2026-11-18 catch-up, whose additions and the later ones' are archived:
+  // six `digit-tie-to-even` cases of the affine and page geometry, and `grid-nan-columns`.
+  // None of the archived ones is a function case.
+  const added = caughtUp20261118In(suites).length;
+  assert.equal(total, 1292 + 3 + 7 + added);
+  assert.equal(scenarios, 176 + 3 + 1 + added);
   console.log(JSON.stringify({ total, functions, scenarios, unexpected: 0, duplicates: 0 }));
 });
 const geometry: PageGeometrySnapshot = {

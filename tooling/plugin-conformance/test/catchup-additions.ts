@@ -37,21 +37,32 @@ const newest = JSON.parse(
 ) as { removed: { file: string; name: string }[]; additions: { file: string; name: string }[] };
 
 /**
- * The names the 2026-11-18 catch-up added to `file`, in vector order, less the ones the
- * 2026-11-27, 2026-11-30 and 2026-12-01 catch-ups removed, then the ones each added.
+ * What changed after that: the 2026-12-07 and 2026-12-18 catch-ups together
+ * (`historical/catchup-2026-12-18/additions.json`), and the 2026-12-29 one
+ * (`historical/catchup-2026-12-29/additions.json`), for upstream `401af2f8db` and `b220b1d59a`.
+ */
+const since = ['2026-12-18', '2026-12-29'].map(
+  (date) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../historical/catchup-${date}/additions.json`, import.meta.url),
+        'utf8',
+      ),
+    ) as { removed: { file: string; name: string }[]; additions: { file: string; name: string }[] },
+);
+
+/**
+ * The names the 2026-11-18 catch-up added to `file`, in vector order, less the ones later
+ * catch-ups removed, then the ones each of those added.
  */
 export function caughtUp20261118(file: string): string[] {
+  const after = [later, latest, newest, ...since];
   const gone = new Set(
-    [...later.removed, ...latest.removed, ...newest.removed]
-      .filter((r) => r.file === file)
-      .map((r) => r.name),
+    after.flatMap((a) => a.removed.filter((r) => r.file === file).map((r) => r.name)),
   );
-  return [
-    ...archive.additions.filter((a) => a.file === file && !gone.has(a.name)).map((a) => a.name),
-    ...later.additions.filter((a) => a.file === file && !gone.has(a.name)).map((a) => a.name),
-    ...latest.additions.filter((a) => a.file === file).map((a) => a.name),
-    ...newest.additions.filter((a) => a.file === file).map((a) => a.name),
-  ];
+  return [archive, ...after].flatMap((a) =>
+    a.additions.filter((r) => r.file === file && !gone.has(r.name)).map((r) => r.name),
+  );
 }
 
 /** The same, over the distinct files of `suites`, as `[file, name]` pairs. */

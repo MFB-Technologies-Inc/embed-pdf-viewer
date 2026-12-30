@@ -2,28 +2,28 @@
   "base": "2f9e038a248a8667e8ce679b238904230a5d4a89",
   "sourceHashes": {
     "packages/plugin/actions/src/actions.plugin.ts": "bfe51e7c7ea20997d523a3a011a8f9eefd8c9c95718cdbe352bc22bcf9662204",
-    "packages/plugin/actions/src/contract.ts": "284b30e4512c5d54963edcf0c21a520ae6943859dfff3b7e6c9e6b3ac8506ba8",
-    "packages/plugin/actions/src/host-contract.ts": "e9fb6344c5e767b879bd2465ddb2d5a8957840c832cab8c5dc00acfe364610d5",
+    "packages/plugin/actions/src/contract.ts": "3592057f085851cffea617e356c4a09eb0e6473e7525bc2bb6465e7060c0a865",
+    "packages/plugin/actions/src/host-contract.ts": "f5aa945f870317f0cf0c35b57f1bc783bdb377084097da16b6ecf40b10bff0c0",
     "packages/plugin/actions/src/hover-pump.ts": "d4a1e99e4e9ab962dc5ff9230c69f7dcb6d8e23bb6f3a088635c015559fe1790",
-    "packages/plugin/actions/src/scripting/world.ts": "85de8e9cc1765386b366f3b61c4d0075e68ce0f575101355302fecba1e0454b1",
-    "packages/plugin/actions/src/scripting/executor.ts": "9f14115ef0c8aab2cdd26cf1157e03b45619194307475776e62814a6f75be3d4",
+    "packages/plugin/actions/src/scripting/world.ts": "096f55d73c35a400a0e91cb54969fad2f62c44bd2c3d56c9d83212323ee2441b",
+    "packages/plugin/actions/src/scripting/executor.ts": "ae34015da277a59c63902803077b3f0b8031b2a6c8ce60dfb6fbc40f60d9b07d",
     "packages/plugin/actions/src/scripting/environment.ts": "f429c645dfa877788406b35c2018f1724e2c4fa7a97ef718d518fad00aed843e",
-    "packages/plugin/actions/src/scripting/surface.ts": "f8076571d62d7499cd0104f100b6bdeaea4e2f6bc01e08c9f21a015abad8d9ea",
-    "packages/plugin/actions/src/scripting/realm.ts": "f38a35c05525ddf58fe1153e56450a280ec5190657bb51b88b91bce321c3b116",
+    "packages/plugin/actions/src/scripting/surface.ts": "396e52d924c3dbb762427f6885e2e5095815226c503396ee85b2f840b1f0513f",
+    "packages/plugin/actions/src/scripting/realm.ts": "603b09c6b349b3a46e3a932e4dc1bd20de2887b59dacca64b83113d9621ae7df",
     "packages/engine/core/src/identity/AnnotationRef.ts": "a86b50f7ccb02b0e82d3378fe8ef4323285bc2cbaf20c8e055664f6e5ff19b1b",
     "packages/engine/core/src/identity/annotationKey.ts": "708684e13d2c6fb5b5aa1e0f4ae7c2e79251c69ce1aa1651cd6c2d43d2d4b45a",
     "packages/engine/core/src/forms/effects.ts": "6c3b5fde1d926bbb6c802f42ca54277e944e2c9faec34f92d48a37030fceb83c",
     "packages/engine/core/src/forms/value.ts": "506244726101f716e0d0e8f92b41d750426984efd395ea469f8822398967788a",
     "packages/engine/core/src/auth/scope/types.ts": "ef78c0bf59ca95858a27dc28c3991f67c4d89b0a30cfb6c80e4649e57dda4212",
-    "tooling/plugin-conformance/src/suites/actions.ts": "b7bd683464118da21003086dbbcbd3f75bfdce4813ff5e4e62ceaabfc22039aa",
+    "tooling/plugin-conformance/src/suites/actions.ts": "142740753100c542077c0bc50301b97927c5dfe5b673fd70fb290af512d22ca9",
     "tooling/plugin-conformance/src/suites/actions-current-fixtures.ts": "4138e5c4ebc1cd09831e3281b2000eb755af36f4068d6b77b501c00f56af3764",
-    "tooling/plugin-conformance/src/suites/acrojs.ts": "0c9fa4c7c45daa5c5e87901299ac127702ec28a0c3da42aacded5993ae5bf4cc"
+    "tooling/plugin-conformance/src/suites/acrojs.ts": "5abfe9772d8d87d690c9578584075749c5439e7cc445c4f5c7eb9e3af42e572b"
   },
   "archiveHashes": {
     "original-actions.ts.txt": "859be9c7a47199490194841575c1753384aa793c7a6b85527a9cf5ee3319d3b3",
     "original-inputs.json": "4ba34e8d969162da429dd1fd0fdb7cb18790ad7828fd1d8debc75f791f1f7f99",
     "original-runtime.json": "8250f07725770b74695f5465275ec8f44827505f5cdabc5c8597afa54cb58733",
-    "current-inputs-runtime.json": "87f4b1f758c3ef919f4cc29e22cf80157b2a3c350409da4d1eb373da7c6b78c2",
+    "current-inputs-runtime.json": "35eb69b2571866c6bbe937642c4e28f05fd538498b41702a46a4db849d82fdb0",
     "accounting.json": "0a4357be842115808e706d83e8a177be90b4921bf9a78824ff0724b96fa1298d",
     "negative-channels.json": "31a135ebd5a1e307267b8606e1f2f0b071a30ef613472b28fd7f8695d70c9a74",
     "default-vm-pending-reproduction.json": "15d58f42b616aa32d90a7a06ddd178d16fc3f0be2e653ea32deb0129dd5f1343",
@@ -40,8 +40,8 @@
   },
   "immutableAuthorities": {
     "../task-12b2c2/deferred-runtime.json": "c877b94482b0093398e712a08fab37c831b41fbd59e1cd1f82490458f89c8145",
-    "../task-12b2c2/current-inputs-runtime.json": "eda9e19d056dad40aca48af6f974a67e31d320d9851cb29f1c23cc154a9b4e22",
-    "../task-12b2c3/current-inputs-runtime.json": "b3f95a8813bf01251f7378f25c2df3fc96c13eb2ccbaef4df39f040fb60a9687",
+    "../task-12b2c2/current-inputs-runtime.json": "cf4bd66b4c4bc52e0e76e2c08621daac4790a9b3443d99892e2a6c57a35067b9",
+    "../task-12b2c3/current-inputs-runtime.json": "033967777550b7732601310ee7f40758f0c92fa5e775ebc094a0ef9352713971",
     "../task-12b2c2/link-runtime.json": "4c0944fcbc1b405d03534dc88f9f9df1de3ba9518603676cffb0f5ede075eaa7"
   },
   "rulings": {

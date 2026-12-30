@@ -606,54 +606,6 @@
   },
   {
     "file": "plugins/actions-dispatcher.json",
-    "name": "uri-without-an-adapter",
-    "sourceOwner": "actions/dispatch/run.ts; services/policy.ts; lifecycle/document-events.ts print door",
-    "channels": [
-      {
-        "stepIndex": 3,
-        "returned": null,
-        "settled": [
-          {
-            "promise": 2,
-            "resolved": {
-              "status": "inert",
-              "nodes": [
-                {
-                  "path": [],
-                  "type": "uri",
-                  "status": "no-executor"
-                }
-              ],
-              "diagnostics": [
-                {
-                  "code": "no-adapter",
-                  "message": "uri: no UI adapter installed"
-                }
-              ]
-            }
-          }
-        ],
-        "callbacks": [
-          {
-            "fn": "onDiagnosticReported",
-            "args": [
-              {
-                "code": "no-adapter",
-                "action": "uri",
-                "source": {
-                  "kind": "api"
-                }
-              }
-            ]
-          }
-        ],
-        "reports": [],
-        "threw": null
-      }
-    ]
-  },
-  {
-    "file": "plugins/actions-dispatcher.json",
     "name": "print-refusals",
     "sourceOwner": "actions/dispatch/run.ts; services/policy.ts; lifecycle/document-events.ts print door",
     "channels": [
@@ -1736,34 +1688,6 @@
     "sourceOwner": "actions/dispatch/run.ts; services/policy.ts; lifecycle/document-events.ts print door",
     "channels": [
       {
-        "stepIndex": 7,
-        "returned": null,
-        "settled": [
-          {
-            "promise": 3,
-            "resolved": {
-              "status": "inert",
-              "nodes": [
-                {
-                  "path": [],
-                  "type": "uri",
-                  "status": "no-executor"
-                }
-              ],
-              "diagnostics": [
-                {
-                  "code": "no-adapter",
-                  "message": "uri: no UI adapter installed"
-                }
-              ]
-            }
-          }
-        ],
-        "callbacks": [],
-        "reports": [],
-        "threw": null
-      },
-      {
         "stepIndex": 10,
         "returned": null,
         "settled": [
@@ -1781,7 +1705,7 @@
               "diagnostics": [
                 {
                   "code": "no-adapter",
-                  "message": "uri: no UI adapter installed"
+                  "message": "uri: nobody opens it"
                 }
               ]
             }
@@ -2223,7 +2147,7 @@
               "diagnostics": [
                 {
                   "code": "no-submit-sink",
-                  "message": "submit-form: no handler installed and the document has no submit-capable home"
+                  "message": "submit-form: nobody listens to the form's onSubmitted, and the document has no submit-capable home"
                 }
               ]
             }

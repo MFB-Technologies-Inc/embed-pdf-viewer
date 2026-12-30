@@ -404,6 +404,8 @@ test('detached materialization uses target identity, environment and native form
           display: 'visible',
           readOnly: false,
           required: false,
+          // #1324: a script gets its fields' pages. The stamp's page isn't one of the target's.
+          pages: [-1],
         },
       ],
       event: { kind: 'name-tree-boot' },

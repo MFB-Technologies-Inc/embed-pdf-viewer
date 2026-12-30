@@ -59,16 +59,36 @@ const failed = (message: string) =>
     [diagnostic('executor-failed', `javascript: ${message}`)],
     'partial',
   );
+const dropped = (stream: string, sink: string) =>
+  diagnostic(
+    'no-commit-sink',
+    `script ${stream} effects dropped: no ${sink} commit sink registered (1)`,
+  );
+const annotsSkipped = diagnostic(
+  'executor-failed',
+  'script annot effects skipped after form failure (1)',
+);
+const commitFailed = (detail: string, ...before: unknown[]) =>
+  outcome(
+    [node('failed', detail)],
+    [
+      ...before,
+      diagnostic('executor-failed', `script commit: ${detail}`),
+      diagnostic('executor-failed', `javascript: ${detail}`),
+    ],
+    'partial',
+  );
 const scriptExpectations: Record<string, unknown[]> = {
   'a-script-node-is-one-transaction': [outcome()],
   'script-effects-commit': [outcome()],
+  // #1324: a run's result lists what the commit reported, not only the failure.
   'script-commit-failures': [
-    outcome(),
-    failed('form effects: value refused'),
-    failed('form effects: failed'),
-    outcome(),
-    failed('annotation 6: locked'),
-    failed('annotation 6: failed'),
+    outcome([node()], [dropped('form', 'form'), dropped('annot', 'annotation')]),
+    commitFailed('form effects: value refused', annotsSkipped),
+    commitFailed('form effects: failed', annotsSkipped),
+    outcome([node()], [dropped('annot', 'annotation')]),
+    commitFailed('annotation 6: locked'),
+    commitFailed('annotation 6: failed'),
   ],
   'boot-effects-and-a-refetched-world': [outcome([node(), node('executed', undefined, [0])])],
   'boot-without-effects': [outcome()],
@@ -279,7 +299,14 @@ test('scripts commit typed current form effects before annotation effects and sk
   assert.deepEqual(
     callbacks(result).filter((c) => c.fn.startsWith('sink.')),
     [
-      { fn: 'sink.form', args: [[formWrite]] },
+      // #1317: a form sink also hears what started the script.
+      {
+        fn: 'sink.form',
+        args: [
+          [formWrite],
+          { origin: 'user', source: { kind: 'api' }, event: { type: 'activate' } },
+        ],
+      },
       {
         fn: 'sink.annot',
         args: [
@@ -310,20 +337,16 @@ test('scripts commit typed current form effects before annotation effects and sk
       ['page.annotations.list', 1],
       ['forms.list', undefined],
       ['page.annotations.list', 1],
-      ['forms.list', undefined],
-      ['page.annotations.list', 1],
     ],
   );
+  // #1324: with the open sequence off, the start-up scripts only define what they define: no
+  // write, no message, and no second read of the world.
   assert.deepEqual(
     callbacks(boot)
       .filter((c) => ['sandbox.boot', 'sink.form', 'sandbox.run', 'ui.alert'].includes(c.fn))
       .map((c) => c.fn),
-    ['sandbox.boot', 'sink.form', 'ui.alert', 'sandbox.run', 'sandbox.run'],
+    ['sandbox.boot', 'sandbox.run', 'sandbox.run'],
   );
-  assert.deepEqual(callbacks(boot, 'ui.alert')[0]?.args, [
-    'booted',
-    { origin: 'user', phase: 'boot', icon: 3 },
-  ]);
 });
 const emptyIdentity = { name: 'Ada', loginName: 'u-1', corporation: '', email: '' };
 const budget = {
@@ -353,6 +376,7 @@ test('script world preserves current form values, page-space annotation conversi
         display: 'visible',
         readOnly: false,
         required: false,
+        pages: [0],
       },
       {
         ref: { kind: 'objectNumber', objectNumber: 101 },
@@ -363,6 +387,7 @@ test('script world preserves current form values, page-space annotation conversi
         display: 'visible',
         readOnly: false,
         required: false,
+        pages: [0],
         options: [{ label: 'One', value: '1' }],
       },
       {
@@ -374,6 +399,7 @@ test('script world preserves current form values, page-space annotation conversi
         display: 'visible',
         readOnly: false,
         required: false,
+        pages: [0],
       },
     ],
     annots: [
@@ -589,9 +615,12 @@ const surfaceCallbacks: Record<string, unknown[]> = {
     cb('ui.print', ui('boot', 'hover')),
     diagCall('unsupported-api', 'x'),
     errorCall('boom'),
+    // #1317: the newest adapter has neither, so the one before it answers.
+    cb('ui.alert', 'm3', { ...ui(), icon: 1 }),
+    cb('ui.gotoPage', 1, ui()),
   ],
+  // #1317: with no adapter and no platform, a message shows nowhere and nothing is reported.
   'surface-refusals': [
-    cb('onDiagnosticReported', { code: 'no-adapter', action: 'javascript', source: null }),
     diagCall('ui-effect-suppressed', 'script print request withheld: doc.print is not allowed'),
     cb('op.print'),
     cb('b.onScriptDiagnosticReported', {
@@ -676,7 +705,6 @@ test('external print and submit run after transaction outputs and respect execut
       'sandbox.run',
       'ui.gotoPage',
       'ui.alert',
-      'ui.print',
       'resolver',
       'handler',
       'ui.print',
@@ -687,7 +715,7 @@ test('external print and submit run after transaction outputs and respect execut
     [
       cb('ui.gotoPage', 2, ui()),
       cb('ui.alert', 'hi', { ...ui(), icon: 1, title: 'T' }),
-      cb('ui.print', ui('boot')),
+      // #1324: the start-up scripts' print() is dropped, since the open sequence is off.
       cb('ui.print', ui()),
     ],
   );

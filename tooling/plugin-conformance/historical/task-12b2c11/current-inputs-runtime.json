@@ -7090,6 +7090,13 @@
           ],
           "documentEvents": [
             {
+              "event": "idChanged",
+              "value": {
+                "documentId": "real",
+                "previousDocumentId": "pending:1"
+              }
+            },
+            {
               "event": "activeChanged",
               "value": {
                 "documentId": "real",
@@ -7992,7 +7999,7 @@
       ],
       "unmatched": []
     },
-    "outcomeSha256": "da71db64a4de842017fbfce22419390c08708c53690469c6b613634764301eeb"
+    "outcomeSha256": "2cdf63851be5199213040ec10b86e69222d4e644aed95a05cdb66ca0cfa16a35"
   },
   {
     "file": "plugins/view-manager/plugin.json",

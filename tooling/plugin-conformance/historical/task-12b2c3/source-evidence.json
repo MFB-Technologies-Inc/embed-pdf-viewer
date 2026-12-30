@@ -13,36 +13,36 @@
     }
   },
   "sourceHashes": {
-    "../../../packages/plugin/actions/src/contract.ts": "284b30e4512c5d54963edcf0c21a520ae6943859dfff3b7e6c9e6b3ac8506ba8",
-    "../../../packages/plugin/actions/src/host-contract.ts": "e9fb6344c5e767b879bd2465ddb2d5a8957840c832cab8c5dc00acfe364610d5",
-    "../../../packages/plugin/actions/src/dispatch/dispatcher.ts": "5ab0ceecde85c9b9358feb886d13329d65c85dcb601522be021b87d3d753e33f",
+    "../../../packages/plugin/actions/src/contract.ts": "3592057f085851cffea617e356c4a09eb0e6473e7525bc2bb6465e7060c0a865",
+    "../../../packages/plugin/actions/src/host-contract.ts": "f5aa945f870317f0cf0c35b57f1bc783bdb377084097da16b6ecf40b10bff0c0",
+    "../../../packages/plugin/actions/src/dispatch/dispatcher.ts": "adc62628908c1e5c9c089e8faf46cdd4344aa20d18d292544c42cb4a4677c37f",
     "../../../packages/plugin/actions/src/dispatch/triggers.ts": "6472ab5677b125527571b1bcdb890f6c7e913d9ddfa7fb8eec2776b5c5ce8768",
-    "../../../packages/plugin/actions/src/lifecycle/open-sequence.ts": "492b8e5f0d9a6229bfcd331180f94e4fae813deafc8b9aa1f46b25fbe129d987",
-    "../../../packages/plugin/actions/src/lifecycle/page-lifecycle.ts": "f0c4dcf42ae12ee60e428c27dddf682cf267ce7f33c72584ff8214bdf8183d03",
-    "../../../packages/plugin/actions/src/lifecycle/document-events.ts": "69f44b6c434eff6b6f0f8046852f3d7977348d121033cc62b50c7a419592526c",
+    "../../../packages/plugin/actions/src/lifecycle/open-sequence.ts": "39a6f5787fd16ba1f5957402fe11e3101529eb76c9ff5abd6518671963c5e55e",
+    "../../../packages/plugin/actions/src/lifecycle/page-lifecycle.ts": "67fc5d29f39ba50870fa6770960a6f0ebcdaf5c3385055ad97ce6d0fc4477ddf",
+    "../../../packages/plugin/actions/src/lifecycle/document-events.ts": "c4b93b9e86b566b31b477624800c9375b23f52d034b43ec082452291183dff34",
     "../../../packages/plugin/actions/src/services/catalog.ts": "0b10fdd60fa81f181dd12c3a7520183518dd2b6b8fcfb6b95b8d4eb9713cf80f",
     "../../../packages/plugin/actions/src/services/annotation-rows.ts": "4e9f3f5d46e781a488db92a95bc60682e03816d9f8354c1f6cdb2cc3c46210e0",
-    "../../../packages/plugin/actions/src/scripting/surface.ts": "f8076571d62d7499cd0104f100b6bdeaea4e2f6bc01e08c9f21a015abad8d9ea",
-    "../../../packages/plugin/actions/src/scripting/executor.ts": "9f14115ef0c8aab2cdd26cf1157e03b45619194307475776e62814a6f75be3d4",
+    "../../../packages/plugin/actions/src/scripting/surface.ts": "396e52d924c3dbb762427f6885e2e5095815226c503396ee85b2f840b1f0513f",
+    "../../../packages/plugin/actions/src/scripting/executor.ts": "ae34015da277a59c63902803077b3f0b8031b2a6c8ce60dfb6fbc40f60d9b07d",
     "../../../packages/engine/core/src/identity/AnnotationRef.ts": "a86b50f7ccb02b0e82d3378fe8ef4323285bc2cbaf20c8e055664f6e5ff19b1b",
     "../../../packages/engine/core/src/events/DocumentEvent.ts": "2bd27260e15123eae00046035d8f86030fd567ab3d3b4cb3cae264811a585a41",
     "../src/suites/actions-current-fixtures.ts": "4138e5c4ebc1cd09831e3281b2000eb755af36f4068d6b77b501c00f56af3764",
-    "../src/scenario.ts": "20204dd9f226752580bc0c087b03e65f96ae25158b4ed4116099551f4582b813",
-    "../src/fake-engine.ts": "59cfdf90b8012868056c8e1802358c9687135fd1bf91b8b1becbb8aa23f1257a",
-    "../src/canonical.ts": "3bf6b798044e1f54bb533bd7bdf9ef5d7b8997b498d1eb7962ebc7ad014334ad",
-    "../src/vectors.ts": "ec22a58a41c66ea086e59cd96cc017e831b53d9a9f70e33b60aa8406af312d95"
+    "../src/scenario.ts": "ca1d727889ff11900dddfc46e141a098c1a3e6a6776fc988430c6a9ae076c3ea",
+    "../src/fake-engine.ts": "eeea9fdf0f5bcf650262cd4278a1a6edf98f4836d045576659e34e7dc30eaf33",
+    "../src/canonical.ts": "69e92dd4aad74603416b882d6eb67e665e80fb92731feebb9855ceb520d094bd",
+    "../src/vectors.ts": "395f81b83f01077b8ed5e0b0b3ff9b06edb5afbfa5b4a2d8a7fd37a4b02438fa"
   },
   "archiveHashes": {
     "original-actions.ts.txt": "97cd9cec9be24b508b9f4cdf495ea30bbc33db6067e7c120c24cb69243d9a47b",
     "original-inputs.json": "e1da723c3c51ea2c3feaf3d6395504064736d0845bbc52aeb7ec7d1ccdc3e748",
     "original-runtime.json": "7ededd472fbff90ee2aca7c69a2943b8e75e71e42a2423887cf8c67eb3d263b0",
-    "current-inputs-runtime.json": "b3f95a8813bf01251f7378f25c2df3fc96c13eb2ccbaef4df39f040fb60a9687",
-    "accounting.json": "fe06d653fe9652540760bce90ff1abd0a15528b98a8674026012937eec8804d3",
+    "current-inputs-runtime.json": "033967777550b7732601310ee7f40758f0c92fa5e775ebc094a0ef9352713971",
+    "accounting.json": "6608015f3fc00ad0a3f79bf41b8c7e2310c367c26284f0713ea98010dbed391b",
     "negative-channels.json": "5c082739cd9c33328bfa9f1e44d25b2dc6dcb4c12fb759b7e09f84d4b9a319b6"
   },
   "immutableAuthorities": {
     "../task-12b2c2/deferred-runtime.json": "c877b94482b0093398e712a08fab37c831b41fbd59e1cd1f82490458f89c8145",
-    "../task-12b2c2/current-inputs-runtime.json": "eda9e19d056dad40aca48af6f974a67e31d320d9851cb29f1c23cc154a9b4e22",
+    "../task-12b2c2/current-inputs-runtime.json": "cf4bd66b4c4bc52e0e76e2c08621daac4790a9b3443d99892e2a6c57a35067b9",
     "../task-12b2c2/link-runtime.json": "4c0944fcbc1b405d03534dc88f9f9df1de3ba9518603676cffb0f5ede075eaa7"
   },
   "rulings": {

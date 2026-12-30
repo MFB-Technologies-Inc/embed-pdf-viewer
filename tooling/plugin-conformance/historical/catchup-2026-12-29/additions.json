@@ -1,0 +1,2579 @@
+{
+  "start": "5cc1a418187b29f5e5f2daa97cbd22eaed53de48",
+  "upstream": "b220b1d59aebda0f07307baf4579f3af51a4afbe",
+  "head": "4fbead2a74066f1c20a0ec64b13f95865c56ae81",
+  "removed": [
+    {
+      "file": "kernel/lifecycle.json",
+      "name": "a-rekey-onto-a-closing-id-refuses"
+    },
+    {
+      "file": "plugins/actions-script.json",
+      "name": "script-print-obeys-the-print-policy"
+    }
+  ],
+  "additions": [
+    {
+      "file": "core/acrojs.json",
+      "name": "fields-with-their-pages",
+      "newFile": false,
+      "covers": "The document's pages, in order, give each widget its page number: -1 for a page the document does not have, or for none."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "email-address",
+      "newFile": true,
+      "covers": "An address is one IA5String under PKCS #9 emailAddress."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "email-address-longest",
+      "newFile": true,
+      "covers": "An address of 255 characters is the longest."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "email-address-refused-empty",
+      "newFile": true,
+      "covers": "An address the type cannot hold is InvalidArg for `email`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "email-address-refused-beyond-ascii",
+      "newFile": true,
+      "covers": "An address the type cannot hold is InvalidArg for `email`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "email-address-refused-with-a-zero",
+      "newFile": true,
+      "covers": "An address the type cannot hold is InvalidArg for `email`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "email-address-refused-too-long",
+      "newFile": true,
+      "covers": "An address the type cannot hold is InvalidArg for `email`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text",
+      "newFile": true,
+      "covers": "A text is one UTF8String of the kind named."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-refused-empty",
+      "newFile": true,
+      "covers": "An empty text is InvalidArg for `text`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes",
+      "newFile": true,
+      "covers": "Bytes are one OCTET STRING of the kind named."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-refused-empty",
+      "newFile": true,
+      "covers": "No bytes is InvalidArg for `bytes`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-0-text",
+      "newFile": true,
+      "covers": "\"\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-0-bytes",
+      "newFile": true,
+      "covers": "\"\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-0-claims",
+      "newFile": true,
+      "covers": "\"\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-1-text",
+      "newFile": true,
+      "covers": "\"abc\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-1-bytes",
+      "newFile": true,
+      "covers": "\"abc\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-1-claims",
+      "newFile": true,
+      "covers": "\"abc\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-2-text",
+      "newFile": true,
+      "covers": "\"1\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-2-bytes",
+      "newFile": true,
+      "covers": "\"1\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-2-claims",
+      "newFile": true,
+      "covers": "\"1\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-3-text",
+      "newFile": true,
+      "covers": "\"1.\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-3-bytes",
+      "newFile": true,
+      "covers": "\"1.\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-3-claims",
+      "newFile": true,
+      "covers": "\"1.\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-4-text",
+      "newFile": true,
+      "covers": "\".1.2\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-4-bytes",
+      "newFile": true,
+      "covers": "\".1.2\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-4-claims",
+      "newFile": true,
+      "covers": "\".1.2\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-5-text",
+      "newFile": true,
+      "covers": "\"1..2\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-5-bytes",
+      "newFile": true,
+      "covers": "\"1..2\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-5-claims",
+      "newFile": true,
+      "covers": "\"1..2\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-6-text",
+      "newFile": true,
+      "covers": "\"3.1\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-6-bytes",
+      "newFile": true,
+      "covers": "\"3.1\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-6-claims",
+      "newFile": true,
+      "covers": "\"3.1\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-7-text",
+      "newFile": true,
+      "covers": "\"1.40.1\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-7-bytes",
+      "newFile": true,
+      "covers": "\"1.40.1\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-7-claims",
+      "newFile": true,
+      "covers": "\"1.40.1\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-8-text",
+      "newFile": true,
+      "covers": "\"0.40\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-8-bytes",
+      "newFile": true,
+      "covers": "\"0.40\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-8-claims",
+      "newFile": true,
+      "covers": "\"0.40\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-9-text",
+      "newFile": true,
+      "covers": "\"1.02.3\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-9-bytes",
+      "newFile": true,
+      "covers": "\"1.02.3\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-9-claims",
+      "newFile": true,
+      "covers": "\"1.02.3\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-10-text",
+      "newFile": true,
+      "covers": "\"1.2.-3\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-10-bytes",
+      "newFile": true,
+      "covers": "\"1.2.-3\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-10-claims",
+      "newFile": true,
+      "covers": "\"1.2.-3\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-11-text",
+      "newFile": true,
+      "covers": "\"1.2.3 \" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-11-bytes",
+      "newFile": true,
+      "covers": "\"1.2.3 \" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-11-claims",
+      "newFile": true,
+      "covers": "\"1.2.3 \" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-12-text",
+      "newFile": true,
+      "covers": "\"2.5.4.x\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-12-bytes",
+      "newFile": true,
+      "covers": "\"2.5.4.x\" is no object identifier."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-refused-12-claims",
+      "newFile": true,
+      "covers": "\"2.5.4.x\" is no object identifier, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-0.0",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-0.39",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-1.39.5",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-2.5.4.20",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-2.999.1",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-2.47",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-2.48",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-2.25.329800735698586629295641978511506172918",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-1.3.6.1.4.1.32473.1",
+      "newFile": true,
+      "covers": "An object identifier is encoded in groups of seven bits, whatever its size."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-longest-0",
+      "newFile": true,
+      "covers": "An object identifier of 256 bytes is the longest one."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-too-long-0",
+      "newFile": true,
+      "covers": "One byte more is refused."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-longest-1",
+      "newFile": true,
+      "covers": "An object identifier of 256 bytes is the longest one."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-too-long-1",
+      "newFile": true,
+      "covers": "One byte more is refused."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "oid-of-a-million-digits",
+      "newFile": true,
+      "covers": "A text too long to be one is refused before it is read as a number."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-email",
+      "newFile": true,
+      "covers": "An email address, 54 bytes."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-email-and-fingerprint",
+      "newFile": true,
+      "covers": "An email address and a fingerprint."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-keep-their-order",
+      "newFile": true,
+      "covers": "Claims keep their order, and the values of one go in the order of a set."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-none",
+      "newFile": true,
+      "covers": "No claims is no attribute."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-empty",
+      "newFile": true,
+      "covers": "An empty list is no attribute."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-one-kind-twice",
+      "newFile": true,
+      "covers": "One kind stated twice is refused at the second."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-a-kind-with-no-value",
+      "newFile": true,
+      "covers": "A kind with no value is refused."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-no-bytes",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-two-elements",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-length-past-the-end",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-length-in-the-long-form",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-an-indefinite-length",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-boolean-of-01",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-an-integer-with-a-spare-byte",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-set-out-of-order",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-text-built-of-parts",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-text-that-is-not-utf-8",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-such-a-text-inside-a-sequence",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-an-object-identifier-of-no-bytes",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-time-that-is-not-one",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "claims-refuse-a-type-nobody-checks",
+      "newFile": true,
+      "covers": "A value that is not one DER element is refused, at its place in the list."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-a-printable-text",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-a-printable-text",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-a-bmp-text",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-a-bmp-text",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-a-bmp-text-with-an-emoji",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-a-bmp-text-with-an-emoji",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-a-utf-8-text-that-is-not-utf-8",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-a-utf-8-text-that-is-not-utf-8",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-an-ia5-text-beyond-ascii",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-an-ia5-text-beyond-ascii",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-two-texts",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-two-texts",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-no-value",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-no-value",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-a-value-cut-short",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-a-value-cut-short",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-a-date",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-a-date",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "text-of-bytes",
+      "newFile": true,
+      "covers": "A claim is one text, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "bytes-of-bytes",
+      "newFile": true,
+      "covers": "A claim is one value of bytes, or null."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-no-attribute",
+      "newFile": true,
+      "covers": "No attribute states nothing."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-one",
+      "newFile": true,
+      "covers": "One claim is read."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-certified-only",
+      "newFile": true,
+      "covers": "A signature that states only what an authority certified states no claims."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-attribute-twice",
+      "newFile": true,
+      "covers": "The attribute twice is `repeated`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-value-twice",
+      "newFile": true,
+      "covers": "Two values in the attribute is `repeated`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-kind-twice",
+      "newFile": true,
+      "covers": "One kind twice is `repeated`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-attribute-with-no-value",
+      "newFile": true,
+      "covers": "An attribute with no value is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-a-value-that-is-no-sequence",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-two-lists",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-a-list-that-is-no-sequence",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-a-claim-that-is-no-sequence",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-a-claim-with-no-value",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-a-claim-with-a-third-member",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-a-claim-with-no-kind",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-an-object-identifier-cut-short",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-an-object-identifier-with-a-spare-byte",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "read-unreadable-an-object-identifier-larger-than-any-real-one",
+      "newFile": true,
+      "covers": "What is not written as the standard says is `unreadable`."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-sequence-of-everything",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-bit-string-of-no-bits",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-bit-string-with-4-unused-bits",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-an-octet-string-of-any-bytes",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-null",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-an-object-identifier",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-an-enumerated-value",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-utf-8-text",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-relative-object-identifier",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-bmp-text",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-value-under-a-tag-of-its-own",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-numeric-text",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-printable-text",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-a-visible-text",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-an-ia5-text-with-a-tab",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-utc-time-261222235959Z",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-utc-time-240229000000Z",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-utc-time-500101000000Z",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-generalized-time-20261222235959Z",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-generalized-time-19000228000000Z",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-takes-generalized-time-20261222235959.5Z",
+      "newFile": true,
+      "covers": "The strict reader takes DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-octet-string-made-of-parts",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-indefinite-length",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-short-length-in-the-long-form",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-boolean-of-01",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-integer-with-a-spare-byte",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-set-out-of-order",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-bytes-after-the-value",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-length-past-the-end",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-bit-string-of-no-bytes",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-bit-string-with-8-unused-bits",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-bit-string-with-unused-bits-of-nothing",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-bit-string-with-an-unused-bit-that-is-set",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-null-with-content",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-integer-of-no-bytes",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-object-identifier-of-no-bytes",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-object-identifier-that-stops-early",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-object-identifier-with-a-spare-byte",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-relative-object-identifier-of-no-bytes",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-enumerated-value-of-no-bytes",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-enumerated-value-with-a-spare-byte",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-text-that-is-not-utf-8",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-half-of-a-surrogate-pair-in-utf-8",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-ia5-text-beyond-ascii",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-bmp-text-of-an-odd-number-of-bytes",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-half-of-a-surrogate-pair-in-a-bmp-text",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-bmp-text-with-an-emoji",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-the-end-of-contents",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-real",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-teletex-text",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-an-external-value-built-of-members",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-tag-with-a-spare-byte",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-numeric-text-with-a-letter",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-printable-text-with-an-at-sign",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-a-visible-text-with-a-tab",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-empty",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-A",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-2612222359Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-261222235959",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-261222235959+0100",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-261322000000Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-260230000000Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-261222240000Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-261222236000Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-utc-time-261222235960Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-generalized-time-19000229000000Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-generalized-time-20261222235959.50Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-generalized-time-20261222235959.Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "der-refuses-generalized-time-261222235959Z",
+      "newFile": true,
+      "covers": "The strict reader says what is not DER."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "parse-claims",
+      "newFile": true,
+      "covers": "A parsed CMS gives back a text, bytes, an address and a kind nobody knows."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "parse-no-claims",
+      "newFile": true,
+      "covers": "A CMS that states nothing has no claims and no problem."
+    },
+    {
+      "file": "core/signature-claims.json",
+      "name": "parse-claims-among-the-unsigned",
+      "newFile": true,
+      "covers": "Claims among the unsigned attributes are not read."
+    },
+    {
+      "file": "core/signature-long-term.json",
+      "name": "lt-timestamped-enabled-claims",
+      "newFile": false,
+      "covers": "A signature that states claims, with a trusted timestamp and a stored answer good at its time: long-term enabled, and the claims come back."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "build-claims-email",
+      "newFile": true,
+      "covers": "The key is given bytes that hold the claims, and the CMS holds what it signed."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "build-claims-facts",
+      "newFile": true,
+      "covers": "An address, a text and bytes in one signature."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "build-claims-in-their-place",
+      "newFile": true,
+      "covers": "The attribute goes where the order of a set puts it, by its length."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "build-claims-empty",
+      "newFile": true,
+      "covers": "An empty list writes no attribute."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "build-claims-pkcs7",
+      "newFile": true,
+      "covers": "A signature that is not CAdES has no place for claims; an empty list is none."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "build-claims-refused",
+      "newFile": true,
+      "covers": "Claims that cannot be written are refused before the key is asked."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "sign-claims",
+      "newFile": true,
+      "covers": "sign() states what the key claims, and the gate takes it."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "sign-claims-refused-before-prepare",
+      "newFile": true,
+      "covers": "Claims a key cannot state are refused before anything is prepared, and before the key is asked: one twice, the PKCS#7 sub-filter, a CMS key."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "sign-cms-key-empty-claims",
+      "newFile": true,
+      "covers": "A CMS key with an empty list claims nothing."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "sign-claims-rfc3161",
+      "newFile": true,
+      "covers": "A raw key asked for an ETSI.RFC3161 signature has its claims left alone."
+    },
+    {
+      "file": "core/signature-stating.json",
+      "name": "room-claims",
+      "newFile": true,
+      "covers": "Claims are counted in the room reserved: 20,000 bytes of them, and a room a byte short of the measured one."
+    },
+    {
+      "file": "kernel/lifecycle.json",
+      "name": "a-rekey-onto-a-closing-id-waits",
+      "newFile": false,
+      "covers": "A ticket whose input names a document that is still closing takes the id at once, and the engine opens it when that close has finished."
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "open-uri-is-the-hosts",
+      "newFile": true,
+      "covers": "opening an address is the host’s when the app gives no function of its own"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "open-uri-is-the-apps",
+      "newFile": true,
+      "covers": "is the app’s function when it gives one, with the address checked and the document"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "an-address-that-must-not-open",
+      "newFile": true,
+      "covers": "opens an address that isn’t allowed nowhere: not the app’s function, not the host"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "open-uri-follows-the-setting",
+      "newFile": true,
+      "covers": "follows the setting while the viewer runs, and goes back to the host’s"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "open-uri-failures-are-reported",
+      "newFile": true,
+      "covers": "reports what the app’s function throws or rejects with, and answers that it was handled"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "no-platform-opens-nothing",
+      "newFile": true,
+      "covers": "opens nothing in a kernel whose host gave no platform"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "an-alert-is-the-hosts",
+      "newFile": true,
+      "covers": "a message is the host’s to show when the app gives no function of its own"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "an-alert-is-the-apps",
+      "newFile": true,
+      "covers": "is the app’s when it gives one, with its title and its document"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "alerts-never-wait",
+      "newFile": true,
+      "covers": "goes to the app one after another, and never waits for the one before"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "an-alert-follows-the-setting",
+      "newFile": true,
+      "covers": "a message follows the setting while the viewer runs, and goes back to the host’s"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "alert-failures-are-reported",
+      "newFile": true,
+      "covers": "reports what the app’s function throws or rejects with"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "a-host-without-an-alert",
+      "newFile": true,
+      "covers": "is shown nowhere by a host without an alert"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "no-platform-shows-nothing",
+      "newFile": true,
+      "covers": "is shown nowhere without a platform, and still reaches the app’s function in a kernel whose host gave no platform"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "save-file-is-the-hosts",
+      "newFile": true,
+      "covers": "saving a file is the host’s when the app gives no function of its own"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "save-file-is-the-apps",
+      "newFile": true,
+      "covers": "is the app’s function when it gives one, with the kind and the document; names no document for a stamp library or a signature; calls the app’s function at once"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "save-file-cancelled-or-failed",
+      "newFile": true,
+      "covers": "says when the user cancelled, and rejects with what else went wrong"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "nobody-saves-files",
+      "newFile": true,
+      "covers": "is refused when neither the app nor the host saves files"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "pick-file-is-the-hosts",
+      "newFile": true,
+      "covers": "asking for a file is the host’s when the app gives no function of its own"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "pick-file-is-the-apps",
+      "newFile": true,
+      "covers": "is the app’s when it gives one, with the document it goes into and the tool; names no document for a document, a stamp library or a signature; calls the app’s function at once"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "pick-file-answers",
+      "newFile": true,
+      "covers": "takes a file, a promise of one, null, and nothing at all"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "pick-file-cancelled-or-failed",
+      "newFile": true,
+      "covers": "is no file when the user cancelled, and rejects with what else went wrong"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "pick-file-follows-the-setting",
+      "newFile": true,
+      "covers": "follows the setting while the viewer runs, and goes back to the host’s"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "a-host-without-a-file-dialog",
+      "newFile": true,
+      "covers": "is refused by a host without a dialog, or without a platform; the app’s still works"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "no-platform-picks-nothing",
+      "newFile": true,
+      "covers": "is refused by a host without a dialog, or without a platform; the app’s still works"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "a-url-downloads-with-the-apps-fetch",
+      "newFile": true,
+      "covers": "is the app’s fetch before the host’s, the latest one, and the host’s once it goes"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "a-plugin-without-declaring-it-has-the-platform",
+      "newFile": true,
+      "covers": "resolves the platform for its own document"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "a-plugin-that-requires-it-has-the-platform",
+      "newFile": true,
+      "covers": "resolves the platform for its own document"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "a-plugin-that-names-it-optional-has-the-platform",
+      "newFile": true,
+      "covers": "resolves the platform for its own document"
+    },
+    {
+      "file": "kernel/platform.json",
+      "name": "the-platform-of-a-document-outlives-it",
+      "newFile": true,
+      "covers": "the documents and the platform keep to their document before it opens, once it closes and when it opens again (in-scope.test.ts)"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-after-a-ready-document",
+      "newFile": true,
+      "covers": "opens it after a ready document, without waiting for its close"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-after-a-loading-document",
+      "newFile": true,
+      "covers": "opens it after a loading document, without waiting for its close"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-after-a-failed-document",
+      "newFile": true,
+      "covers": "opens it after a failed document, without waiting for its close"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-after-an-awaited-close",
+      "newFile": true,
+      "covers": "opens it after a ready or failed document whose close was awaited"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-after-an-awaited-close-of-a-loading-document",
+      "newFile": true,
+      "covers": "opens it after a loading document whose close was awaited"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-gets-its-tab-at-once",
+      "newFile": true,
+      "covers": "gives it its tab at once, and asks the engine when the close has finished"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-with-an-id-its-source-gives",
+      "newFile": true,
+      "covers": "opens one whose id its source gives"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "reopen-with-an-id-only-the-engine-knows",
+      "newFile": true,
+      "covers": "opens one whose id only the engine knows"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "open-all-opens-a-closing-id",
+      "newFile": true,
+      "covers": "openAll() opens it too"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "a-second-reopen-is-refused",
+      "newFile": true,
+      "covers": "refuses a second one with conflict: the first has the id"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "closing-the-one-that-waits",
+      "newFile": true,
+      "covers": "cancels it at once, and resolves when both have closed"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "the-one-that-waits-leaves-its-id-to-the-next",
+      "newFile": true,
+      "covers": "leaves the id to the next one"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "destroy-waits-for-the-close-and-never-opens-it",
+      "newFile": true,
+      "covers": "destroy() waits for the close too, and never opens it"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "closed-just-as-the-other-close-ends",
+      "newFile": true,
+      "covers": "never opens it, and leaves the id free"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "no-password-prompt-once-closed",
+      "newFile": true,
+      "covers": "shows no password prompt for one whose id only the engine knows"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "an-open-is-never-answered-with-the-next-one",
+      "newFile": true,
+      "covers": "never answers its own open() with the new one"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "a-late-download-leaves-the-next-one-unsaved",
+      "newFile": true,
+      "covers": "leaves the new one its unsaved changes when a late download ends"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "a-failed-url-shows-once-the-old-one-has-closed",
+      "newFile": true,
+      "covers": "shows a failed download when the old one has closed, so a retry can open"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "a-failed-url-is-cancelled-at-once",
+      "newFile": true,
+      "covers": "cancels at once when it is closed after its download failed"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "a-retry-cancelled-before-it-began",
+      "newFile": true,
+      "covers": "leaves the failed document its tab and its id"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "a-ticket-onto-an-open-id-fails-cleanly",
+      "newFile": true,
+      "covers": "a ticket that reconciles onto an id that is already open fails cleanly"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "id-changed-for-a-function-and-a-source-without-an-id",
+      "newFile": true,
+      "covers": "says the id a tab gets while it opens, for a function and a source without an id"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "id-changed-on-a-retry",
+      "newFile": true,
+      "covers": "says the id a failed tab gets when a retry opens it"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "id-changed-stays-quiet-for-a-source-with-an-id",
+      "newFile": true,
+      "covers": "stays quiet for a source with an id, a retry included"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "id-changed-comes-first-on-an-open",
+      "newFile": true,
+      "covers": "comes before the store’s subscribers and onActiveChanged, on an open"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "id-changed-comes-first-on-a-retry",
+      "newFile": true,
+      "covers": "comes before the store’s subscribers and onActiveChanged, on a retry"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "an-id-changed-listener-closes-a-locked-document",
+      "newFile": true,
+      "covers": "lets a listener close the document, a locked one too"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "an-id-changed-listener-selects-the-document",
+      "newFile": true,
+      "covers": "says once which document is active when a listener selects the document"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "one-active-event-when-a-subscriber-selects-another-tab",
+      "newFile": true,
+      "covers": "fires once, after every subscriber has read, when a subscriber selects another tab"
+    },
+    {
+      "file": "kernel/reopen.json",
+      "name": "no-active-event-when-a-subscriber-selects-the-same-tab",
+      "newFile": true,
+      "covers": "stays quiet when a subscriber selects the active document again"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "the-host-saves-the-document",
+      "newFile": true,
+      "covers": "is the host without a saveFile, with the file named after the document"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "the-app-saves-the-document",
+      "newFile": true,
+      "covers": "is the app’s saveFile when it gave one, told what the file is and whose"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "one-saves-own-save-file",
+      "newFile": true,
+      "covers": "is one save’s own saveFile before the app’s"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "nobody-saves-the-document",
+      "newFile": true,
+      "covers": "is nobody in a kernel without either: refused before anything runs"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-save-that-may-not-run",
+      "newFile": true,
+      "covers": "refuses without doc.download, and with no document open"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-save-passes-the-mode-on",
+      "newFile": true,
+      "covers": "passes the mode on"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "what-a-save-runs",
+      "newFile": true,
+      "covers": "what a plugin wraps around the read, then the hand-over, then what follows a save; a download runs the same around its read, and nothing after it"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-save-file-reads-the-document-again",
+      "newFile": true,
+      "covers": "lets a saveFile read the document again, as part of the same save"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-download-during-a-save",
+      "newFile": true,
+      "covers": "a download during a save is settled at its end: saved with it when the file is stored"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-download-that-ends-after-the-save",
+      "newFile": true,
+      "covers": "a download that ends after the save does counts on its own when the save worked"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-download-that-ends-after-the-document-closed",
+      "newFile": true,
+      "covers": "a download that ends after the document closed leaves the one opened with its id unsaved"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-follow-up-that-fails",
+      "newFile": true,
+      "covers": "a follow-up that fails is reported, and the others still run: the file is stored"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-save-that-fails",
+      "newFile": true,
+      "covers": "rejects when saveFile fails, and the changes stay unsaved; leaves the next save free to run"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-save-the-user-cancels",
+      "newFile": true,
+      "covers": "is cancelled when saveFile rejects with an AbortError, and nothing is reported"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-saver-that-goes-while-the-file-is-made",
+      "newFile": true,
+      "covers": "is refused, and the next download is one of its own"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-change-while-the-file-is-on-its-way",
+      "newFile": true,
+      "covers": "stay on for a change made while the file is on its way"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-change-what-follows-the-save-makes",
+      "newFile": true,
+      "covers": "stay on for a change what follows the save makes"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "two-saves-of-one-document",
+      "newFile": true,
+      "covers": "run one after the other, the second with the newest changes"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "two-saves-across-a-reopen",
+      "newFile": true,
+      "covers": "run one after the other when the document closed and opened again in between"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "saves-of-two-documents",
+      "newFile": true,
+      "covers": "don’t wait for another document’s"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "stopping-a-save-that-waits",
+      "newFile": true,
+      "covers": "a signal stops one that waits for its turn, and the one after it still runs"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "stopping-a-save-whose-file-is-made",
+      "newFile": true,
+      "covers": "a signal stops one whose file is being made, and nothing is saved"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "a-signal-once-the-file-is-handed-over",
+      "newFile": true,
+      "covers": "a signal changes nothing once saveFile has the file"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "closing-stops-a-save-whose-file-is-made",
+      "newFile": true,
+      "covers": "closing the document stops one whose file is being made"
+    },
+    {
+      "file": "kernel/save.json",
+      "name": "closing-lets-a-handed-over-save-end",
+      "newFile": true,
+      "covers": "closing the document while the file is on its way lets the save end"
+    },
+    {
+      "file": "kernel/scope.json",
+      "name": "documents-in-scope-keep-to-their-document",
+      "newFile": true,
+      "covers": "keeps to its document before it opens, once it closes and when it opens again"
+    },
+    {
+      "file": "kernel/scope.json",
+      "name": "documents-in-scope-never-use-the-active-one",
+      "newFile": true,
+      "covers": "is empty and refuses once the document in scope closes, and never uses the active one"
+    },
+    {
+      "file": "kernel/scope.json",
+      "name": "an-empty-id-is-an-id",
+      "newFile": true,
+      "covers": "an empty string is an id, and not the active document"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-website-opens-with-the-browser",
+      "newFile": true,
+      "covers": "who opens a website: the browser, with nothing installed; the app's openUri when the viewer has one"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-website-opens-with-the-app",
+      "newFile": true,
+      "covers": "who opens a website: the browser, with nothing installed; the app's openUri when the viewer has one"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-website-without-a-platform",
+      "newFile": true,
+      "covers": "A host that gave no platform opens nothing: every address is one that must not open."
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-adapter-opens-before-the-viewers-open-uri",
+      "newFile": true,
+      "covers": "is the app's adapter for the document before the viewer's openUri"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "an-adapter-without-open-uri",
+      "newFile": true,
+      "covers": "is the viewer when the adapter has no openUri"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-newest-adapter-that-opens",
+      "newFile": true,
+      "covers": "is the newest of several adapters that has an openUri, and the one before once it goes"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "an-address-that-must-not-open-with-the-browser",
+      "newFile": true,
+      "covers": "reaches no adapter, no function and no browser, and the action says blocked"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "an-address-that-must-not-open-with-the-app",
+      "newFile": true,
+      "covers": "reaches no adapter, no function and no browser, and the action says blocked"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-adapter-gets-the-whole-address",
+      "newFile": true,
+      "covers": "is said in full to the adapter when it may open"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-message-shows-in-the-browser",
+      "newFile": true,
+      "covers": "shows in the browser, or in the app's alert, with nothing installed"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-message-nobody-asked-for-with-the-browser",
+      "newFile": true,
+      "covers": "is left out when nobody asked for it, and says so; shows though nobody asked for it, when the rules allow that; still reaches the document's handler"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-message-shows-in-the-app",
+      "newFile": true,
+      "covers": "shows in the browser, or in the app's alert, with nothing installed"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-message-nobody-asked-for-with-the-app",
+      "newFile": true,
+      "covers": "is left out when nobody asked for it, and says so; shows though nobody asked for it, when the rules allow that; still reaches the document's handler"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-message-for-the-documents-handler",
+      "newFile": true,
+      "covers": "shows in the document's handler alone when it has one"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-page-a-script-goes-to",
+      "newFile": true,
+      "covers": "is where the Stage goes, with nothing installed; nobody's without a Stage"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-page-the-stage-leaves-alone",
+      "newFile": true,
+      "covers": "says it was left alone when the Stage shows a page someone chose"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-start-up-script-a-click-started-goes-nowhere",
+      "newFile": true,
+      "covers": "is not where a document's start-up script goes once a click started it"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-page-for-the-documents-handler",
+      "newFile": true,
+      "covers": "is the document's handler's when it has one"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-alert-rule-decides-for-every-origin",
+      "newFile": true,
+      "covers": "the rule for what a script asks: 'alert' decides for every origin; a change applies to the next request"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-goto-rule-decides-for-every-origin",
+      "newFile": true,
+      "covers": "the rule for what a script asks: 'goto' decides for every origin; a change applies to the next request"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-goto-rule-allow-for-the-cursor",
+      "newFile": true,
+      "covers": "'goto' says whether the cursor may take the view with it, and says that it stopped one as it says that of any page move"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-goto-rule-report-for-the-cursor",
+      "newFile": true,
+      "covers": "'goto' says whether the cursor may take the view with it, and says that it stopped one as it says that of any page move"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-goto-rule-block-for-the-cursor",
+      "newFile": true,
+      "covers": "'goto' says whether the cursor may take the view with it, and says that it stopped one as it says that of any page move"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-goto-rule-and-a-field-in-view",
+      "newFile": true,
+      "covers": "but not for a field in view, which moves nothing"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "the-rules-leave-the-documents-handler-alone",
+      "newFile": true,
+      "covers": "leaves the document's handler alone: it gets every request and decides itself"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "no-adapter-turns-the-viewers-way-off",
+      "newFile": true,
+      "covers": "setUiAdapter(null) turns the viewer's own way off, and on again with what it returns"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "no-adapter-leaves-the-apps-functions",
+      "newFile": true,
+      "covers": "setUiAdapter(null) leaves the functions the app gave the viewer"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "an-adapter-after-no-adapter",
+      "newFile": true,
+      "covers": "setUiAdapter(null) lets a handler installed after it run"
+    },
+    {
+      "file": "plugins/actions-asks.json",
+      "name": "a-submit-for-the-forms-listeners",
+      "newFile": true,
+      "covers": "A submit goes to the submit handler and to the form's onSubmitted; a listener is enough on its own, and nobody took the submit once the last one left."
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "a-trigger-a-script-caused",
+      "newFile": true,
+      "covers": "a trigger a script caused counts for what started the script, and never for the user, and may do with the view what that script may"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-pages-own-actions-auto-without-the-documents",
+      "newFile": true,
+      "covers": "with the document's actions off, only the page's own run"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-pages-own-actions-auto-with-the-documents",
+      "newFile": true,
+      "covers": "with the document's actions off, only the page's own run"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-pages-own-actions-headless-without-the-documents",
+      "newFile": true,
+      "covers": "with the document's actions off, only the page's own run"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-pages-own-actions-headless-with-the-documents",
+      "newFile": true,
+      "covers": "with the document's actions off, only the page's own run"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-opening-waits-for-a-page-that-shows",
+      "newFile": true,
+      "covers": "a document's opening actions wait until the Stage shows a page, and run once, whatever says it first: a page, a click or an adapter"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-opening-at-a-users-first-action",
+      "newFile": true,
+      "covers": "run at a user's first action when there is no Stage"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-page-of-a-destination-shows-before-the-start-up-script",
+      "newFile": true,
+      "covers": "shows the page a destination or an action that only goes there names first, once, and then runs it"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-page-of-an-action-that-only-goes-there-shows-before-the-start-up-script",
+      "newFile": true,
+      "covers": "shows the page a destination or an action that only goes there names first, once, and then runs it"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-start-up-script-before-an-action-that-does-more",
+      "newFile": true,
+      "covers": "runs it before an opening action that does more, which may use its functions"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "a-start-up-script-that-fails-to-start",
+      "newFile": true,
+      "covers": "goes on with the opening action when the script fails to start"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "a-start-up-script-that-ran",
+      "newFile": true,
+      "covers": "says in the result what became of it, though it has no step"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "a-start-up-script-that-broke",
+      "newFile": true,
+      "covers": "says in the result what became of it, though it has no step: partial when it broke"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "a-start-up-script-the-rules-stop-with-report",
+      "newFile": true,
+      "covers": "loads no script engine for a document that may not run it, and says so in the result"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "a-start-up-script-the-rules-stop-with-block",
+      "newFile": true,
+      "covers": "loads no script engine for a document that may not run it, and says so in the result"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "no-start-up-script-loads-no-engine",
+      "newFile": true,
+      "covers": "loads no script engine for a document without one"
+    },
+    {
+      "file": "plugins/actions-opening.json",
+      "name": "the-shown-page-for-this-page-num",
+      "newFile": true,
+      "covers": "keeps this.pageNum with the annotations read for that action while the reader scrolls"
+    },
+    {
+      "file": "plugins/actions-save.json",
+      "name": "a-save-runs-will-save-and-did-save",
+      "newFile": true,
+      "covers": "runs /WS with the read, and /DS once the file is saved; a download still runs both around its read"
+    },
+    {
+      "file": "plugins/actions-save.json",
+      "name": "a-link-works-while-the-file-is-on-its-way",
+      "newFile": true,
+      "covers": "lets a link of the document work while the file is on its way"
+    },
+    {
+      "file": "plugins/actions-save.json",
+      "name": "the-app-reads-the-document-again-while-it-saves",
+      "newFile": true,
+      "covers": "lets the app read the document again while it saves it, and runs /DS once, after"
+    },
+    {
+      "file": "plugins/actions-save.json",
+      "name": "a-save-that-failed-runs-no-did-save",
+      "newFile": true,
+      "covers": "runs no /DS when the save failed"
+    },
+    {
+      "file": "plugins/actions-save.json",
+      "name": "a-save-though-its-actions-fail",
+      "newFile": true,
+      "covers": "saves though /WS and /DS fail"
+    },
+    {
+      "file": "plugins/actions-script.json",
+      "name": "script-print-goes-to-the-adapter-for-every-origin",
+      "newFile": false,
+      "covers": "With no printer in the kernel, a script's print() goes to the adapter for a lifecycle script as for a user's: the print policy row holds on the printer's path only (#1324)."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "the-stamp-tool-asks-the-viewer",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'asks the viewer: the stamp tool for a file of kind stamp'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "the-image-tool-asks-the-viewer",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'asks the viewer: the image tool for a file of kind stamp'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "the-attachment-tool-asks-the-viewer",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'asks the viewer: the attachment tool for a file of kind attachment'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "the-app-is-asked-before-the-host",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'asks the viewer', with the app's own pickFile."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "the-picture-lands-where-the-click-was",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'puts the picture, or the file, where the click was', the picture."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "the-file-lands-where-the-click-was",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'puts the picture, or the file, where the click was', the file."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-late-file-after-another-tool",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'places a file that comes after another tool was picked'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-late-file-after-another-tool-and-this-one",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'places a file that comes after another tool was picked, and this one again'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-late-file-after-this-tool-again",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'places a file that comes after this tool was picked again'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-pick-that-fails",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'says in the console when picking failed, and works again at the next click'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-documents-own-provider-goes-first",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'goes before the viewer’s, and the viewer’s is back once it is removed'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-null-provider-turns-the-tools-off",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'turns the tools off when it is null: the click goes to whatever is under it'."
+    },
+    {
+      "file": "plugins/annotation-pick.json",
+      "name": "a-provider-removes-only-itself",
+      "newFile": true,
+      "covers": "packages/plugin/annotation/test/write/click-then-pick.test.ts: 'removes only itself: one set after it stays'."
+    },
+    {
+      "file": "plugins/commands/lists.json",
+      "name": "document-download-the-viewers-way",
+      "newFile": false,
+      "covers": "packages/core/main/test/commands.test.ts: 'saves the document in scope through the kernel'. Made with no saveFile, the list saves as documents.save() does: with the host's saveFile, or the app's."
+    },
+    {
+      "file": "plugins/commands/lists.json",
+      "name": "only-an-open-document-downloads",
+      "newFile": false,
+      "covers": "packages/plugin/commands/test/commands.plugin.test.ts: 'can download only a document that is open'; the active one with no name."
+    },
+    {
+      "file": "plugins/commands/lists.json",
+      "name": "snapshot-save-the-viewers-way",
+      "newFile": false,
+      "covers": "packages/plugin/render/test/commands.test.ts: 'copies, saves and clears the snapshot, while there is one'. Made with no saveFile, the list saves the picture through the viewer, as a File of kind snapshot."
+    },
+    {
+      "file": "plugins/commands/plugin.json",
+      "name": "never-the-active-document-for-one-that-is-not-open",
+      "newFile": false,
+      "covers": "packages/plugin/commands/test/commands.plugin.test.ts: 'never runs on the active document for one that is not open'. A named document stays the one asked for, closed, never open or the empty string a closed scope reads; only no name at all is the active one."
+    },
+    {
+      "file": "plugins/commands/plugin.json",
+      "name": "a-shortcut-is-the-active-documents",
+      "newFile": false,
+      "covers": "packages/plugin/commands/test/commands.plugin.test.ts: 'matches a shortcut to the command that can run for the active document'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-script-of-a-document-that-opens",
+      "newFile": true,
+      "covers": "What the calculation asks for counts for what started the script that changed the field. packages/plugin/form/test/script-origin.integration.test.ts: 'a script of the document as it opens, which leaves the page the app chose'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-script-of-a-page-that-shows",
+      "newFile": true,
+      "covers": "What the calculation asks for counts for what started the script that changed the field. packages/plugin/form/test/script-origin.integration.test.ts: 'a page that shows'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-script-of-a-pointer-that-passes",
+      "newFile": true,
+      "covers": "What the calculation asks for counts for what started the script that changed the field. packages/plugin/form/test/script-origin.integration.test.ts: 'a pointer that passes, though a message still shows, as from the script itself'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-script-of-a-click",
+      "newFile": true,
+      "covers": "What the calculation asks for counts for what started the script that changed the field. packages/plugin/form/test/script-origin.integration.test.ts: 'with a click on a button whose script changes a field'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-script-once-the-app-chose-a-page",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'a script of the document as it opens, which leaves the page the app chose'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-reset-by-lifecycle",
+      "newFile": true,
+      "covers": "A ResetForm hands its whole context on, not only the origin. packages/plugin/form/test/script-origin.integration.test.ts: 'a reset as the document opens, which leaves the page the app chose'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-reset-by-hover",
+      "newFile": true,
+      "covers": "A ResetForm hands its whole context on, not only the origin. packages/plugin/form/test/script-origin.integration.test.ts: 'a reset as the document opens, which leaves the page the app chose'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-reset-by-user",
+      "newFile": true,
+      "covers": "A ResetForm hands its whole context on, not only the origin. packages/plugin/form/test/script-origin.integration.test.ts: 'a reset as the document opens, which leaves the page the app chose'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculation-after-a-value",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'with a value'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-calculations-again-after-a-refused-value",
+      "newFile": true,
+      "covers": "They count for nobody and leave the view: what the user's value asked for came with the value. packages/plugin/form/test/script-origin.integration.test.ts: 'the calculations again, after the engine refused a value'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-policy-that-allows-what-a-document-asks-for",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'a calculation after a script of a document that opens gets all it asks for'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-policy-that-blocks-what-a-value-asks-for",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'the calculation after a value gets nothing it asks for'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-document-that-opens-puts-the-cursor-in-a-box",
+      "newFile": true,
+      "covers": "The box's focus script counts for the document; the next move is the user's again. packages/plugin/form/test/script-origin.integration.test.ts: 'a document that opens puts it in a box', 'a document that opens in a window the user comes to later' and 'and the next move is the user’s again'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-document-that-opens-puts-the-cursor-in-a-late-box",
+      "newFile": true,
+      "covers": "The view goes there; the box takes the cursor when it comes in. packages/plugin/form/test/script-origin.integration.test.ts: 'a document that opens puts it in a box on a page that comes in later'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-page-that-shows-moves-no-cursor",
+      "newFile": true,
+      "covers": "What runs while someone reads ('stays') puts the cursor nowhere. packages/plugin/form/test/script-origin.integration.test.ts: 'the reader stays where they are when the focus script of a box the document put the cursor in puts the cursor in a box on one'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-document-that-opens-on-a-page-the-app-chose",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'when a document that opens puts the cursor in a box, on a page the app chose'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-pointer-that-passes-moves-the-cursor",
+      "newFile": true,
+      "covers": "Both the box it leaves and the box it enters count for the pointer. packages/plugin/form/test/script-origin.integration.test.ts: 'a pointer that passes puts it in a box' and 'a pointer that passes takes it out of a box'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-script-that-asks-for-the-box-the-cursor-is-in",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'a script that asks for the box it is in already changes nothing'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-control-that-takes-no-cursor-leaves-nothing-behind",
+      "newFile": true,
+      "covers": "A control whose focus() answers false took no cursor, so the next focus is the user’s."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-pointer-that-passes-hides-the-box",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'a pointer that passes hides the box it is in'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-box-hidden-and-shown-again",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'a box hidden and shown again is one the user leaves'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-calculation-hides-the-box",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'a pointer that passes changes a field, whose calculation hides the box it is in'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-late-box-after-the-reader-left-asked-for-by-a-document-that-opens",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'when a document that opens asked for a box that comes in late'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-late-box-after-the-reader-left-asked-for-by-a-button-they-clicked",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'when a button they clicked asked for a box that comes in late'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-late-box-after-the-reader-left-asked-for-by-the-app",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'when the app asked for a box that comes in late'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-late-box-on-the-page-they-are-on",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/script-origin.integration.test.ts: 'and the cursor still goes into a late box on the page they are on'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "the-rules-are-asked-for-a-box-out-of-view-only",
+      "newFile": true,
+      "covers": "mayMoveView is asked only for a box that isn't in view; a no keeps the view and the cursor. packages/plugin/form/test/script-origin.integration.test.ts: \"'goto' set to 'block' keeps a script's cursor out of a box that isn't in view\" and \"'goto' lets a script's cursor into a box that is in view, which moves nothing\"."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "a-script-moves-the-cursor-without-a-stage",
+      "newFile": true,
+      "covers": "With no Stage a drawn box takes the cursor, and one that is not drawn waits for its control."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "submitted-from-a-button-and-from-a-script",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/submit-form.integration.test.ts: 'gives the answers and what the PDF asks for, from a button and from a script'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "submitted-until-the-last-listener-left",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/submit-form.integration.test.ts: 'is enough on its own, and nobody took the submit once the last listener left' and 'nobody takes it: the node blocks with no-submit-sink — nothing ever leaves the viewer'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "submitted-beside-a-submit-handler",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/submit-form.integration.test.ts: 'fires as well when the app installed a submit handler, which still gets them'."
+    },
+    {
+      "file": "plugins/form-asks.json",
+      "name": "no-submit-that-the-policy-refuses",
+      "newFile": true,
+      "covers": "packages/plugin/form/test/submit-form.integration.test.ts: \"doesn't fire for a submit the policy refuses\"."
+    },
+    {
+      "file": "plugins/link.json",
+      "name": "the-apps-open-uri-goes-first",
+      "newFile": false,
+      "covers": "packages/plugin/link/test/link.test.ts: 'opens a website with the viewer’s openUri at once, without a framework’s opener'."
+    },
+    {
+      "file": "plugins/link.json",
+      "name": "a-frameworks-opener-judges-the-address",
+      "newFile": false,
+      "covers": "packages/plugin/link/test/link.test.ts: 'opens a website through the framework’s opener, and reports one it won’t open': the opener hears the address as the PDF has it and says itself whether it opens; the latest opener wins."
+    },
+    {
+      "file": "plugins/outline.json",
+      "name": "a-website-without-the-link-plugin",
+      "newFile": false,
+      "covers": "packages/plugin/outline/test/controller.test.ts: 'opens a website the app’s way without the link plugin'; an address that must not open is reported"
+    },
+    {
+      "file": "plugins/outline.json",
+      "name": "a-website-that-must-not-open",
+      "newFile": false,
+      "covers": "packages/plugin/outline/test/controller.test.ts: 'opens a website the app’s way without the link plugin', its refused address"
+    },
+    {
+      "file": "plugins/signature-reveal.json",
+      "name": "reveal-takes-the-stage-to-the-box",
+      "newFile": true,
+      "covers": "packages/plugin/signature/test/reveal.integration.test.ts: 'takes the stage to the field’s box, named by its name, its ref or its box'. It goes there smoothly, the box a third down the view."
+    },
+    {
+      "file": "plugins/signature-reveal.json",
+      "name": "reveal-leaves-the-stage-alone",
+      "newFile": true,
+      "covers": "packages/plugin/signature/test/reveal.integration.test.ts: 'leaves the stage alone for a field that shows nowhere, and for none'."
+    },
+    {
+      "file": "plugins/signature-reveal.json",
+      "name": "reveal-without-a-stage",
+      "newFile": true,
+      "covers": "packages/plugin/signature/test/reveal.integration.test.ts: 'does nothing without the stage plugin'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "the-page-a-pdf-opens-on",
+      "newFile": true,
+      "covers": "The page of the open action shows once the Stage does, at once, with nothing installed. packages/plugin/stage/test/opening-page.integration.test.ts: 'shows once the Stage does, with nothing installed'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-spot-asked-for-as-it-opens",
+      "newFile": true,
+      "covers": "revealFor() moves the view for a document that opens until the app or the user chose a place; what a user started always moves it. packages/plugin/stage/test/opening-page.integration.test.ts: 'shows a spot it asks for as it opens, until the app or the user chose a place'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-later-click-never-reopens-the-first-page",
+      "newFile": true,
+      "covers": "The opening page counts once: a click on a website after the reader moved leaves the view. packages/plugin/stage/test/opening-page.integration.test.ts: 'never moves a reader who is somewhere else, whatever they click first'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-page-the-app-went-to-as-it-opens",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: 'gives way to a page the app went to as the document opens'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "the-last-page-the-app-went-to-as-it-opens",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: 'gives way to a page the app went to by a page of its own'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-restored-view-wins",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: 'gives way to a view that was restored'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "zooming-chooses-no-page",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: 'is the first page of the document when the app only zoomed'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-script-names-the-first-page",
+      "newFile": true,
+      "covers": "A script's goToPage reaches the Stage under the same rule. packages/plugin/stage/test/opening-page.integration.test.ts: 'can be a page a script names, with the same rule'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-script-names-a-page-after-a-choice",
+      "newFile": true,
+      "covers": "A script's goToPage reaches the Stage under the same rule. packages/plugin/stage/test/opening-page.integration.test.ts: 'can be a page a script names, with the same rule'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "opening-actions-off",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: \"doesn't count when the opening actions are off\"."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "document-actions-off",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: \"doesn't count when the document's own actions are off\"."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "reset-view-before-the-first-page-shows",
+      "newFile": true,
+      "covers": "An adapter starts the opening actions at once and their page waits for the Stage; resetView() before that wins. packages/plugin/stage/test/opening-page.integration.test.ts: 'gives way to a resetView() asked for before the first page shows'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "go-to-first-page-before-the-first-page-shows",
+      "newFile": true,
+      "covers": "An adapter starts the opening actions at once and their page waits for the Stage; goToFirstPage() before that wins. packages/plugin/stage/test/opening-page.integration.test.ts: 'gives way to a goToFirstPage() asked for before the first page shows'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "a-later-action-goes-where-it-says",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/opening-page.integration.test.ts: 'is where an action goes later, even though someone chose a page'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "the-document-opens-with-nextpage",
+      "newFile": true,
+      "covers": "A page verb a document opens with lands at once, and is inert after the app chose a page."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "the-document-opens-with-prevpage",
+      "newFile": true,
+      "covers": "A page verb a document opens with lands at once, and is inert after the app chose a page."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "the-document-opens-with-firstpage",
+      "newFile": true,
+      "covers": "A page verb a document opens with lands at once, and is inert after the app chose a page."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "the-document-opens-with-lastpage",
+      "newFile": true,
+      "covers": "A page verb a document opens with lands at once, and is inert after the app chose a page."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "in-view-in-the-middle",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/navigation/in-view.test.ts: 'answers for a spot in the middle, and a reveal moves the view only when it is no'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "in-view-scrolled-past-above",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/navigation/in-view.test.ts: 'answers for a spot scrolled past above, and a reveal moves the view only when it is no'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "in-view-still-below",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/navigation/in-view.test.ts: 'answers for a spot still below, and a reveal moves the view only when it is no'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "in-view-cut-off-at-the-top",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/navigation/in-view.test.ts: 'answers for a spot cut off at the top, and a reveal moves the view only when it is no'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "in-view-aside",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/navigation/in-view.test.ts: 'answers for a spot aside, and a reveal moves the view only when it is no'."
+    },
+    {
+      "file": "plugins/stage-opening.json",
+      "name": "in-view-one-page-at-a-time",
+      "newFile": true,
+      "covers": "packages/plugin/stage/test/navigation/in-view.test.ts: 'is no spot of another page where one page shows at a time' and 'is no spot of a page the document does not have'."
+    }
+  ]
+}

@@ -1028,7 +1028,7 @@ test('prior actions160, commands83, link37 and metadata17 retain complete inputs
       }
     }
   }
-  assert.equal(count, 297 + commandsCaughtUp + caughtUp20261130);
+  assert.equal(count, 297 + commandsCaughtUp + caughtUp20261130 + caughtUp20261229);
 });
 test('reorder and whole-PDF insert label the exact history scope, and returned answers alone cannot change registry', async () => {
   const h = await harness([
@@ -1339,6 +1339,10 @@ import type { ChangeResult, DocumentEvent } from '@embedpdf/engine-core/runtime'
 const commandsCaughtUp = 2;
 /** Rows the 2026-11-30 catch-up's re-capture added: the two scratch-realm actions cases (CU-C6a). */
 const caughtUp20261130 = 2;
+/** And since then: the dispatcher's settings event
+ * (805aa986c8), two commands cases (#1327, #1331) and two
+ * link cases (#1307). */
+const caughtUp20261229 = 5;
 /** Read actual delivered values independently from the binding metadata chosen by the fixture. */
 const assertDirectIdentity = (h: Awaited<ReturnType<typeof harness>>, ordered = true) => {
   const requests = h.fake.log.filter(

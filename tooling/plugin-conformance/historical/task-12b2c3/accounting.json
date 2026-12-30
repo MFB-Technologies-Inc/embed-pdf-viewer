@@ -10,7 +10,7 @@
     "reports": 1,
     "settlements": 179,
     "rejected": 5,
-    "callbacks": 157,
+    "callbacks": 158,
     "console": 0,
     "changedInputs": 42,
     "wholeRetirements": 0,
@@ -2508,7 +2508,7 @@
         "$.steps.9.args.0.type"
       ],
       "originalOutcomeSha256": "ec68e473cd2c8064283737cfe62597bec1df871db2883c4f1e0499725520de25",
-      "currentOutcomeSha256": "a5389edd24d867e43aa3566c216fd54a223050f731081ea8fbebf68b6dd68c07",
+      "currentOutcomeSha256": "718677f7ea7b7c918d6fad3a01f57d29b3360b9dfb0b7db7c574870981e99f6a",
       "target": "shipping actionsPlugin dispatch/lifecycle/public APIs"
     },
     {
@@ -2609,7 +2609,7 @@
         "$.steps.3.args.0.annotation"
       ],
       "originalOutcomeSha256": "c1d5df440bdb7f06c3d5b0c74d6fbb59641618d1ebb168b0446f68f5f22e79e6",
-      "currentOutcomeSha256": "8d035251a4018eabde91fb9ae5978b8ec2457c3446de6af9b75e38fda0b46724",
+      "currentOutcomeSha256": "457dbbb737c83096379b36e8362f23fe7506ad3f355b2ac69fdcfc205beed1f8",
       "target": "shipping actionsPlugin dispatch/lifecycle/public APIs"
     },
     {
@@ -2688,7 +2688,7 @@
         "$.steps.9.args.0.type"
       ],
       "originalOutcomeSha256": "0ab166135fc54a627caa96c60ad6599b3cc2cce08549d7ef5245465ca2a3e5a4",
-      "currentOutcomeSha256": "4497aa31b6be08fd8e52c6552326b1ce0a5debecb25fb5f401c1873b8cccd91b",
+      "currentOutcomeSha256": "c6f0868d364b855cca125900abb50bd2dc8dfca1aa855a0d00d5adc66cdc1556",
       "target": "shipping actionsPlugin dispatch/lifecycle/public APIs"
     },
     {
@@ -2753,7 +2753,7 @@
         "$.engine.documents.a.responses.3"
       ],
       "originalOutcomeSha256": "3b3b2adabac94ba09e7f480311384b7d5752dbb39fcfb9ec72637258982657ec",
-      "currentOutcomeSha256": "711bc6bdee7e91278cfd2348f5f203276d0123c5dd00095986436c6031c9ca50",
+      "currentOutcomeSha256": "30a53f61e2d5eeae4ff6815dc191a29f2af56b88de321a537c1e37d5cfff1c51",
       "target": "shipping actionsPlugin dispatch/lifecycle/public APIs"
     },
     {
@@ -3590,7 +3590,7 @@
         "$.steps.16.args.0.currentPage.objectNumber"
       ],
       "originalOutcomeSha256": "732897e9895d0d4705843f83f8aa5c199d96d10226253df817ed4a736c887ebe",
-      "currentOutcomeSha256": "1d597603dad5deeca7c258e8069f9cbca08feb1324a06585c7e188ebc043340e",
+      "currentOutcomeSha256": "e70b7244b806378e1233b63d4466733cb281b04dd5d71766e74d831d9e3037a8",
       "target": "shipping actionsPlugin dispatch/lifecycle/public APIs"
     },
     {
@@ -3812,7 +3812,7 @@
         "$.steps.6.args.0.type"
       ],
       "originalOutcomeSha256": "2816193eb029882ff9be275e8a376c0773754fc2a0845992ba7be0367bf6e491",
-      "currentOutcomeSha256": "acb2157a06149b22857f525b383513ec3781ebcdd2d7601c5aecb53dbcb05e7d",
+      "currentOutcomeSha256": "e0f883a728230de2579bf8359d6a8c4bed570160b1c6882945fdc9ad4240c2d8",
       "target": "shipping actionsPlugin dispatch/lifecycle/public APIs"
     },
     {
@@ -4452,7 +4452,7 @@
       "name": "an-open-uri-throw-rejects-execute",
       "currentIndex": 26,
       "originalInputSha256": "ee797602a33ce0146c20badbd76fc3d03179b4e38d4c10c4af9927cca586e5d5",
-      "currentInputSha256": "d7fbeb97a1129dd6487525b9185b5d7c3c0b8c72e54a88abc868839d4bcc3110",
+      "currentInputSha256": "cac9cc1d9ae8a7415ad901678ec0eda32c7ff8d77061de48f69e2146308b4a8c",
       "changedInputPaths": [
         "$.plugins.0.factory",
         "$.engine.documents.a.pages.0.ref.pageObjectNumber",
@@ -4506,7 +4506,8 @@
         "$.engine.documents.a.responses.2",
         "$.steps.3.args.0.warningFlags",
         "$.steps.3.args.1.event.scope",
-        "$.steps.3.args.1.event.type"
+        "$.steps.3.args.1.event.type",
+        "$.platform"
       ],
       "originalOutcomeSha256": "d48464e6343ce1cf0196f84dd1cd4e5ae42d6150584bb21f48058a6cf8f5ad61",
       "currentOutcomeSha256": "d48464e6343ce1cf0196f84dd1cd4e5ae42d6150584bb21f48058a6cf8f5ad61",

@@ -914,13 +914,13 @@
     },
     {
       "path": "packages/engine/core/src/engine/LocalEngine.ts",
-      "sha256": "26c49891387a11f668687eb41c17e960c6f4fe568d1b2737f338f1a0964cc0fb",
-      "commit": "51d9e5ad05cf522d500186a591f2d89709ceb523"
+      "sha256": "357bbf62d4fc1c33a64b044528dfb7be3cd0ffb7c988ac5b3410149cca5c1fd6",
+      "commit": "17b869e17000cbfb362317f9a1583cfb5dc4115a"
     },
     {
       "path": "packages/engine/core/src/engine/LocalDocumentHandle.ts",
-      "sha256": "823dab28912f1995739f14488ef67955e7aa77b6b1a2b96e46105bee3a0c894f",
-      "commit": "fc19ded617932823a137d00b478e500adc3085c4"
+      "sha256": "ffbbce6335489c7258726b4da2fd151523a01112dda81ee71e56e066070ffa0d",
+      "commit": "17b869e17000cbfb362317f9a1583cfb5dc4115a"
     },
     {
       "path": "packages/engine/core/src/engine/LocalPageHandle.ts",
@@ -959,18 +959,18 @@
     },
     {
       "path": "packages/core/main/src/settings.ts",
-      "sha256": "bb73484c9c23fabe81535aa3f4f643f29b1af715af0783b9e43ce22753db63fb",
-      "commit": "2ce3f7bc57bf98998735c87e6393ee3d52d4be3f"
+      "sha256": "f8a92b17a772ad775fd1b73e844dc82a9a56b7cbadf4994e41ca5233ddb2acf1",
+      "commit": "3a411fb3a0fbfe7d86ff6e86a9a059c5b6c9cfdc"
     },
     {
       "path": "packages/core/main/src/types.ts",
-      "sha256": "9a64c7665bb025771067b21c97a8d6ed77fbff284412d7d3c6685c3d10a1f411",
-      "commit": "64f3e1ea2fcde81d682f5ce283edc0b8af00edd7"
+      "sha256": "4ad827dba7f5eaaa94e867af1d0a383ceedd5a6111a45ca26d95c3624d647af3",
+      "commit": "23907d1693a0d515d52e2349a81375a3ef8498a1"
     },
     {
       "path": "packages/core/main/src/testing.ts",
-      "sha256": "ac6a8ca548a71a2388200c0f6793029018cd7ecbc17e4da714be0a73d104d37c",
-      "commit": "ae9ad789fa2be79205c525feff63e15eeb7c1c74"
+      "sha256": "12f6b91cfd595f19d0a517331e78fc57e8297773966c2d406cd35988050a5b65",
+      "commit": "b6cc92e156f288de158273c2f0ad7cc43b6a4ea1"
     }
   ],
   "partialRetirements": {

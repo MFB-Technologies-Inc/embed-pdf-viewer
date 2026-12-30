@@ -2891,6 +2891,12 @@
     "name": "defers-navigation-and-external-effects",
     "index": 4,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "defers-navigation-and-external-effects",
       "covers": "goto, then javascript, then uri in PDF order: document work runs inline and the navigation and URI thunks fire after it, in node order.",
       "plugins": [
@@ -3171,7 +3177,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "6e74ba8499b0c089bcabdb7118c753dbf23a742dfc1d3c7adf412752c1001094",
+    "inputSha256": "12f3a1f13b56571990ae1ff77abb112be7ca8841fb848487b485164b5123b9f2",
     "result": {
       "trace": [
         {
@@ -3480,6 +3486,12 @@
     "name": "a-document-failure-drops-deferred-work",
     "index": 5,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "a-document-failure-drops-deferred-work",
       "covers": "A failed document node skips later document nodes (javascript, reset-form, hide) and drops every deferred thunk; the result is partial.",
       "plugins": [
@@ -3825,7 +3837,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "68dd795fa4c57731a4733819392d651592a96f067bce3dfc001d2ec65922875f",
+    "inputSha256": "03f7b8e42d1a36fcbf9dfbe4b4570b1630cc6e175fdc83b75cd7409b48c65bfd",
     "result": {
       "trace": [
         {
@@ -4194,6 +4206,12 @@
     "name": "policy-matrix-defaults",
     "index": 6,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "policy-matrix-defaults",
       "covers": "The default rows: a lifecycle uri reports, a hover submit blocks, a lifecycle Print blocks, launch and the other fixed types are never executable, recognized types without an interpreter and unknown types are no-executor; canExecute mirrors the root decision.",
       "plugins": [
@@ -4806,7 +4824,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "0ef5720218191644907a2d70b0bca3aed058322f186c9cd96166cf97666d9f78",
+    "inputSha256": "975d13bcbeb4edafdcca0e885b8e9bbc275f319b54df4c7d7a5d120d35f7d4be",
     "result": {
       "trace": [
         {
@@ -5906,6 +5924,12 @@
     "name": "policy-overrides",
     "index": 8,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "policy-overrides",
       "covers": "config.policy rows replace the defaults: block and report refuse with their names, allow executes even for a lifecycle uri.",
       "plugins": [
@@ -6302,7 +6326,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "f333c8e3dae439f7031858a59b3eab9d71440bc1ed60263722a04c9ebdf3d89c",
+    "inputSha256": "9bf4de479ed6943c1c047497415779e45108788c7c6e231f16e92929eddb9f37",
     "result": {
       "trace": [
         {
@@ -6688,6 +6712,12 @@
     "name": "policy-rows-merge-and-update-live",
     "index": 9,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "policy-rows-merge-and-update-live",
       "covers": "config.policy merges row-wise over the defaults (a partial row keeps the other origins); getSettings returns the effective policy; updateSettings merges policy rows, and an empty settings patch preserves them for later dispatches.",
       "plugins": [
@@ -7110,7 +7140,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "7646bc88a1beafaeb92c9f145cb65b08d90774635404d2d43d14aeebe62a3528",
+    "inputSha256": "5521ebead52d36d8ab50bcc7e0f29a85cfea796e311e93a23aa3ee88a8a1da58",
     "result": {
       "trace": [
         {
@@ -7321,19 +7351,24 @@
                   "lifecycle": "allow"
                 },
                 "uri": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "allow",
                   "lifecycle": "report"
                 },
                 "print": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
                 },
                 "submit-form": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
+                },
+                "alert": {
+                  "user": "allow",
+                  "hover": "allow",
+                  "lifecycle": "report"
                 }
               },
               "triggers": {
@@ -7467,14 +7502,19 @@
                   "lifecycle": "report"
                 },
                 "print": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
                 },
                 "submit-form": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
+                },
+                "alert": {
+                  "user": "allow",
+                  "hover": "allow",
+                  "lifecycle": "report"
                 }
               },
               "triggers": {
@@ -7652,14 +7692,19 @@
                   "lifecycle": "report"
                 },
                 "print": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
                 },
                 "submit-form": {
-                  "user": "adapter",
+                  "user": "allow",
                   "hover": "block",
                   "lifecycle": "block"
+                },
+                "alert": {
+                  "user": "allow",
+                  "hover": "allow",
+                  "lifecycle": "report"
                 }
               },
               "triggers": {
@@ -7685,8 +7730,582 @@
   {
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
-    "name": "execute-named",
+    "name": "settings-changes-are-announced",
     "index": 10,
+    "input": {
+      "name": "settings-changes-are-announced",
+      "covers": "onSettingsChanged hears an update with the settings and the keys it changed, an empty patch announces nothing, and resetSettings announces the way back.",
+      "plugins": [
+        {
+          "factory": "actions-current",
+          "config": {
+            "openSequence": "off",
+            "policy": {
+              "uri": {
+                "hover": "allow"
+              }
+            }
+          }
+        }
+      ],
+      "engine": {
+        "documents": {
+          "a": {
+            "pages": [
+              {
+                "index": 0,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 1
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              },
+              {
+                "index": 1,
+                "ref": {
+                  "kind": "objectNumber",
+                  "objectNumber": 2
+                },
+                "label": null,
+                "size": {
+                  "width": 600,
+                  "height": 800
+                },
+                "rotation": 0,
+                "userUnit": 1,
+                "tabOrder": null,
+                "pdfCropBox": {
+                  "left": 0,
+                  "bottom": 0,
+                  "right": 600,
+                  "top": 800
+                },
+                "boxes": {
+                  "media": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "crop": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "bleed": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "trim": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  },
+                  "art": {
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 800
+                  }
+                }
+              }
+            ],
+            "security": {
+              "allows": "*"
+            },
+            "responses": [
+              {
+                "path": "forms.list",
+                "value": {
+                  "formKind": "acroform",
+                  "needsAppearances": false,
+                  "fields": [],
+                  "widgets": [],
+                  "calculationOrder": []
+                }
+              },
+              {
+                "path": "page.annotations.list",
+                "value": {
+                  "annotations": []
+                }
+              },
+              {
+                "path": "actions.get",
+                "value": {
+                  "nameTreeScripts": [],
+                  "openAction": null,
+                  "openDestination": null
+                }
+              }
+            ]
+          }
+        }
+      },
+      "steps": [
+        {
+          "op": "call",
+          "target": "kernel",
+          "method": "start"
+        },
+        {
+          "op": "call",
+          "target": "documents",
+          "method": "open",
+          "args": [
+            {
+              "kind": "bytes",
+              "id": "a",
+              "bytes": {
+                "$bytes": ""
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "actions",
+            "doc": "a"
+          },
+          "method": "onSettingsChanged",
+          "args": [
+            {
+              "$fn": "settingsChanged"
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "actions",
+            "doc": "a"
+          },
+          "method": "updateSettings",
+          "args": [
+            {
+              "policy": {
+                "uri": {
+                  "user": "block"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "actions",
+            "doc": "a"
+          },
+          "method": "updateSettings",
+          "args": [
+            {}
+          ]
+        },
+        {
+          "op": "call",
+          "target": {
+            "token": "actions",
+            "doc": "a"
+          },
+          "method": "resetSettings",
+          "args": []
+        }
+      ],
+      "snapshot": [
+        "actions::a"
+      ]
+    },
+    "inputSha256": "8c0d6b959de2748d12a0c80e7ef5d476ee8a6131abb691c73166ad15af8204c3",
+    "result": {
+      "trace": [
+        {
+          "settled": [
+            {
+              "promise": 0,
+              "resolved": {
+                "$undefined": true
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {},
+          "outcome": {
+            "promise": 0
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [
+            {
+              "promise": 1,
+              "resolved": {
+                "document": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 2,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "stateChanges": [],
+          "documentEvents": [
+            {
+              "event": "activeChanged",
+              "value": {
+                "documentId": "a",
+                "previousDocumentId": null
+              }
+            },
+            {
+              "event": "opened",
+              "value": {
+                "documentId": "a",
+                "info": {
+                  "id": "a",
+                  "status": "ready",
+                  "pageCount": 2,
+                  "hasUnsavedChanges": false
+                }
+              }
+            }
+          ],
+          "engine": [
+            {
+              "doc": null,
+              "path": "open",
+              "args": [
+                {
+                  "kind": "bytes",
+                  "id": "a",
+                  "bytes": {
+                    "$bytes": ""
+                  }
+                },
+                {}
+              ]
+            },
+            {
+              "doc": "a",
+              "path": "pages.list",
+              "args": []
+            },
+            {
+              "doc": "a",
+              "path": "render.getPolicy",
+              "args": []
+            }
+          ],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "promise": 1
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$ref": 0
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "settingsChanged",
+              "args": [
+                {
+                  "settings": {
+                    "policy": {
+                      "goto": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "named": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "hide": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "reset-form": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "javascript": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "uri": {
+                        "user": "block",
+                        "hover": "allow",
+                        "lifecycle": "report"
+                      },
+                      "print": {
+                        "user": "allow",
+                        "hover": "block",
+                        "lifecycle": "block"
+                      },
+                      "submit-form": {
+                        "user": "allow",
+                        "hover": "block",
+                        "lifecycle": "block"
+                      },
+                      "alert": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "report"
+                      }
+                    },
+                    "triggers": {
+                      "document": true,
+                      "page": true,
+                      "annotation": true
+                    },
+                    "openSequence": "off",
+                    "javascript": {
+                      "enabled": false,
+                      "identity": null
+                    }
+                  },
+                  "changedKeys": [
+                    "policy"
+                  ]
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        },
+        {
+          "settled": [],
+          "stateChanges": [],
+          "documentEvents": [],
+          "engine": [],
+          "callbacks": [
+            {
+              "fn": "settingsChanged",
+              "args": [
+                {
+                  "settings": {
+                    "policy": {
+                      "goto": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "named": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "hide": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "reset-form": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "javascript": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "allow"
+                      },
+                      "uri": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "report"
+                      },
+                      "print": {
+                        "user": "allow",
+                        "hover": "block",
+                        "lifecycle": "block"
+                      },
+                      "submit-form": {
+                        "user": "allow",
+                        "hover": "block",
+                        "lifecycle": "block"
+                      },
+                      "alert": {
+                        "user": "allow",
+                        "hover": "allow",
+                        "lifecycle": "report"
+                      }
+                    },
+                    "triggers": {
+                      "document": true,
+                      "page": true,
+                      "annotation": true
+                    },
+                    "openSequence": "off",
+                    "javascript": {
+                      "enabled": false,
+                      "identity": null
+                    }
+                  },
+                  "changedKeys": [
+                    "policy"
+                  ]
+                }
+              ]
+            }
+          ],
+          "reports": [],
+          "status": "started",
+          "engineState": {
+            "a": {
+              "subscribers": 3
+            }
+          },
+          "outcome": {
+            "returned": {
+              "$undefined": true
+            }
+          },
+          "state": {
+            "plugins": {}
+          }
+        }
+      ],
+      "unmatched": []
+    }
+  },
+  {
+    "file": "plugins/actions-dispatcher.json",
+    "kind": "scenario",
+    "name": "execute-named",
+    "index": 11,
     "input": {
       "name": "execute-named",
       "covers": "executeNamed runs one Named verb as a user-origin api action through the same queue; a partial context overrides the origin, source or event; Print goes through the adapter door.",
@@ -8603,7 +9222,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "get-action-tree",
-    "index": 11,
+    "index": 12,
     "input": {
       "name": "get-action-tree",
       "covers": "readActionTree reads the raw tree behind each source kind: an annotation (activate by default, or the named /AA event; the /A-shadows-U rule is not applied), a field by object number (not the first numbered field) or by name, a page (open by default or close), and the catalog (OpenAction by default, or the Table-200 tree for a verb). Anything absent is null; the required actions service returns an empty catalog for the second document.",
@@ -10350,10 +10969,16 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "uri-without-an-adapter",
-    "index": 12,
+    "index": 13,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "uri-without-an-adapter",
-      "covers": "A user uri with no adapter installed is no-executor with a no-adapter diagnostic.",
+      "covers": "A user uri with no adapter installed opens the host's way.",
       "plugins": [
         {
           "factory": "actions-current",
@@ -10573,7 +11198,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "07ddfeb7b23bd57702cf9ce8ce31ee9239e76d9d95f045fb4c9b7b55bca18bde",
+    "inputSha256": "dc6a28ca4c8bc51dea1dacae81c478c038fd99cc1c8facfc5d3670b8d826481a",
     "result": {
       "trace": [
         {
@@ -10703,20 +11328,15 @@
             {
               "promise": 2,
               "resolved": {
-                "status": "inert",
+                "status": "executed",
                 "nodes": [
                   {
                     "path": [],
                     "type": "uri",
-                    "status": "no-executor"
+                    "status": "executed"
                   }
                 ],
-                "diagnostics": [
-                  {
-                    "code": "no-adapter",
-                    "message": "uri: no UI adapter installed"
-                  }
-                ]
+                "diagnostics": []
               }
             }
           ],
@@ -10725,15 +11345,9 @@
           "engine": [],
           "callbacks": [
             {
-              "fn": "onDiagnosticReported",
+              "fn": "platform.openUri",
               "args": [
-                {
-                  "code": "no-adapter",
-                  "action": "uri",
-                  "source": {
-                    "kind": "api"
-                  }
-                }
+                "https://a.test/"
               ]
             }
           ],
@@ -10759,7 +11373,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "named-print-goes-to-the-adapter",
-    "index": 13,
+    "index": 14,
     "input": {
       "name": "named-print-goes-to-the-adapter",
       "covers": "The Named Print verb reaches the adapter with no context, never the named executor; other named verbs use the executor.",
@@ -11238,7 +11852,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "print-refusals",
-    "index": 14,
+    "index": 15,
     "input": {
       "name": "print-refusals",
       "covers": "Print with no adapter is no-executor; print without doc.print authority is blocked before the adapter.",
@@ -12030,7 +12644,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-routes-by-plane",
-    "index": 15,
+    "index": 16,
     "input": {
       "name": "hide-routes-by-plane",
       "covers": "A hide name resolves to its field (form setDisplay), a widget object number to its owning field, and a plain object number to an annotation flag patch; the form plane commits first.",
@@ -12696,7 +13310,16 @@
                     },
                     "display": "visible"
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -12768,7 +13391,16 @@
                     },
                     "display": "hidden"
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             }
           ],
@@ -12794,7 +13426,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-and-later-document-work",
-    "index": 16,
+    "index": 17,
     "input": {
       "name": "hide-and-later-document-work",
       "covers": "An executed hide leaves later document nodes running; a failed hide skips them.",
@@ -13423,7 +14055,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-without-targets",
-    "index": 17,
+    "index": 18,
     "input": {
       "name": "hide-without-targets",
       "covers": "A hide with no targets reads nothing and executes.",
@@ -13779,7 +14411,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-reports-honestly",
-    "index": 18,
+    "index": 19,
     "input": {
       "name": "hide-reports-honestly",
       "covers": "Missing sinks are no-executor, an unresolved name is a diagnostic (the node still executes), an annotation refusal fails the node only when every entry failed, and a failure without an error string executes.",
@@ -14999,7 +15631,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-form-failures",
-    "index": 19,
+    "index": 20,
     "input": {
       "name": "hide-form-failures",
       "covers": "A form sink failure (with an error message or without one) fails the node and skips the annotation plane.",
@@ -15624,7 +16256,16 @@
                     },
                     "display": "hidden"
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -15699,7 +16340,16 @@
                     },
                     "display": "hidden"
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             },
             {
@@ -15768,7 +16418,16 @@
                     },
                     "display": "hidden"
                   }
-                ]
+                ],
+                {
+                  "origin": "user",
+                  "source": {
+                    "kind": "api"
+                  },
+                  "event": {
+                    "type": "activate"
+                  }
+                }
               ]
             }
           ],
@@ -15794,7 +16453,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-sink-throws",
-    "index": 20,
+    "index": 21,
     "input": {
       "name": "hide-sink-throws",
       "covers": "A sink that throws synchronously inside hide is not caught by the dispatcher: execute rejects and nothing is counted.",
@@ -16275,7 +16934,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hide-forms-read-rejects",
-    "index": 21,
+    "index": 22,
     "input": {
       "name": "hide-forms-read-rejects",
       "covers": "A forms.list rejection inside hide rejects execute.",
@@ -16655,7 +17314,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "document-executors",
-    "index": 22,
+    "index": 23,
     "input": {
       "name": "document-executors",
       "covers": "reset-form and javascript without an executor (javascript is inert, \"scripting unavailable\"); an executor that is inert, fails, throws, rejects, or answers later.",
@@ -17842,7 +18501,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "navigation-executors",
-    "index": 23,
+    "index": 24,
     "input": {
       "name": "navigation-executors",
       "covers": "Deferred goto/named: no executor, inert, throws, rejects, executed.",
@@ -18787,7 +19446,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "executors-are-last-wins-and-identity-safe",
-    "index": 24,
+    "index": 25,
     "input": {
       "name": "executors-are-last-wins-and-identity-safe",
       "covers": "A duplicate registration replaces the executor with a duplicate-executor diagnostic; a stale disposer leaves the successor; the current disposer removes it.",
@@ -19427,8 +20086,14 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "adapter-is-identity-safe",
-    "index": 25,
+    "index": 26,
     "input": {
+      "platform": {
+        "addresses": {
+          "https://a.test/": "https://a.test/",
+          "https://b.test/": "https://b.test/"
+        }
+      },
       "name": "adapter-is-identity-safe",
       "covers": "A stale adapter disposer leaves the successor; the current one clears it; setUiAdapter(null) force-clears.",
       "plugins": [
@@ -19790,7 +20455,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "7ffcb21fceec7ec14d62993769493d76c548597aefbcdd30e38ad71a633d8ece",
+    "inputSha256": "be4bda2cd0e3bbf53eb3239d0636ce7cb7343d16d9a6dad72d108863ff27a2d0",
     "result": {
       "trace": [
         {
@@ -20032,27 +20697,29 @@
             {
               "promise": 3,
               "resolved": {
-                "status": "inert",
+                "status": "executed",
                 "nodes": [
                   {
                     "path": [],
                     "type": "uri",
-                    "status": "no-executor"
+                    "status": "executed"
                   }
                 ],
-                "diagnostics": [
-                  {
-                    "code": "no-adapter",
-                    "message": "uri: no UI adapter installed"
-                  }
-                ]
+                "diagnostics": []
               }
             }
           ],
           "stateChanges": [],
           "documentEvents": [],
           "engine": [],
-          "callbacks": [],
+          "callbacks": [
+            {
+              "fn": "platform.openUri",
+              "args": [
+                "https://a.test/"
+              ]
+            }
+          ],
           "reports": [],
           "status": "started",
           "engineState": {
@@ -20127,7 +20794,7 @@
                 "diagnostics": [
                   {
                     "code": "no-adapter",
-                    "message": "uri: no UI adapter installed"
+                    "message": "uri: nobody opens it"
                   }
                 ]
               }
@@ -20203,7 +20870,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "sinks-and-resolver-are-identity-safe",
-    "index": 26,
+    "index": 27,
     "input": {
       "name": "sinks-and-resolver-are-identity-safe",
       "covers": "Commit sinks, the submit resolver and the submit handler all install last-wins and clear only while current.",
@@ -21568,7 +22235,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "dispatches-serialize",
-    "index": 27,
+    "index": 28,
     "input": {
       "name": "dispatches-serialize",
       "covers": "One queue: a slow execute holds the next until it settles; both dispatch results settle in submission order.",
@@ -22098,7 +22765,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "hooks-deliver-and-isolate",
-    "index": 28,
+    "index": 29,
     "input": {
       "name": "hooks-deliver-and-isolate",
       "covers": "onExecuted carries source, tree and result; a throwing observer is reported to the kernel error sink and its siblings still run; an unsubscribed listener hears nothing.",
@@ -22903,7 +23570,7 @@
     "file": "plugins/actions-dispatcher.json",
     "kind": "scenario",
     "name": "a-user-execute-arms-the-open-sequence",
-    "index": 29,
+    "index": 30,
     "input": {
       "name": "a-user-execute-arms-the-open-sequence",
       "covers": "Under auto, a user-origin execute runs the open sequence ahead of itself; a hover execute does not arm it.",
@@ -23428,7 +24095,8 @@
                   "event": {
                     "type": "document",
                     "event": "open"
-                  }
+                  },
+                  "view": "opening"
                 }
               ]
             },
@@ -25417,7 +26085,7 @@
                 "diagnostics": [
                   {
                     "code": "no-submit-sink",
-                    "message": "submit-form: no handler installed and the document has no submit-capable home"
+                    "message": "submit-form: nobody listens to the form's onSubmitted, and the document has no submit-capable home"
                   }
                 ]
               }
@@ -25737,7 +26405,6 @@
                     "url": "https://home.test/submit",
                     "method": "post",
                     "format": "fdf",
-                    "flagsRaw": 0,
                     "entries": [
                       {
                         "name": "plain",
@@ -25850,7 +26517,7 @@
         "actions::a"
       ]
     },
-    "inputSha256": "eeec046000d7925171f7965a1a58783db0b25c7d0d26527219868e7049949eb6",
+    "inputSha256": "214487d0190c5f75591dfe367f15273c0c124849663ae8490dd93e30ce04988c",
     "result": {
       "trace": [
         {

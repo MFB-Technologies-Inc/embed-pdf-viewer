@@ -18102,7 +18102,7 @@
       "currentKind": "scenario",
       "currentName": "activate-without-a-stage",
       "currentIndex": 7,
-      "currentInputSha256": "02e10833daac74c5f37633f23c0460480d8459dc3db5aaadedab51b71efcb3ea",
+      "currentInputSha256": "498ca5a292ee12a794f502922e8f9fd47670c33438315c8b22757c2342d7e6b9",
       "changedInputPaths": [
         "$.engine.documents.a.objectNumbers",
         "$.engine.documents.a.pages[0].boxes.art",
@@ -18464,7 +18464,7 @@
       "currentKind": "scenario",
       "currentName": "activate-without-a-listener",
       "currentIndex": 8,
-      "currentInputSha256": "62c697887c37bc19ae629c2603bab46618f15a6661509e55f5e7c3ba60cf32ae",
+      "currentInputSha256": "e357453bc7f4b0dbdddf6e1fd15eae054337b5e3721159506c59390a1042dd01",
       "changedInputPaths": [
         "$.engine.documents.a.objectNumbers",
         "$.engine.documents.a.pages[0].boxes.art",
@@ -21175,7 +21175,7 @@
       "currentKind": "scenario",
       "currentName": "activate-reveals-through-the-stage",
       "currentIndex": 9,
-      "currentInputSha256": "ca03678df0651b6f11a8e0d71db7c02761dfe91986b12cb02994499fee8b137d",
+      "currentInputSha256": "c191e8efe5424ecb56d8d297783f786dcc4bfdc4e62bbd02e8bbfe912ec2fe69",
       "changedInputPaths": [
         "$.engine.documents.a.objectNumbers",
         "$.engine.documents.a.pages[0].boxes.art",
@@ -31232,7 +31232,7 @@
       "currentKind": "scenario",
       "currentName": "activate-dispatches-through-actions",
       "currentIndex": 13,
-      "currentInputSha256": "7be80b85437679289c2ea46b4e281a2786c8ee332be6af5449c67056092f92ff",
+      "currentInputSha256": "1441cc6261e751c0b4d76b3a4156a47d24bf424dee5994e32b08e61e604c71b7",
       "changedInputPaths": [
         "$.engine.documents.a.objectNumbers",
         "$.engine.documents.a.pages[0].boxes.art",
@@ -32165,7 +32165,7 @@
       "currentKind": "scenario",
       "currentName": "hit-testing-and-lookup",
       "currentIndex": 14,
-      "currentInputSha256": "1659aef222963c4a9a1d10ab8de986d2e56815f943e4095c031c8701e1b1ed44",
+      "currentInputSha256": "4ba08f17b5356c088567d3607f480c49711f5ee341381a1f2da40de7d09bfa8f",
       "changedInputPaths": [
         "$.engine.documents.a.objectNumbers",
         "$.engine.documents.a.pages[0].boxes.art",
@@ -37990,7 +37990,7 @@
       "currentKind": "scenario",
       "currentName": "activate-at-dispatches-with-the-page",
       "currentIndex": 16,
-      "currentInputSha256": "72b473aee27315d83993bb05e2bb106ba7104b273f598ce2fe47d4c0f4d5f718",
+      "currentInputSha256": "56c0a59714b9e01cdc1096e62062913f39d37605f1a0f79c2d3f6ce7ee1d0d65",
       "changedInputPaths": [
         "$.engine.documents.a.objectNumbers",
         "$.engine.documents.a.pages[0].boxes.art",
