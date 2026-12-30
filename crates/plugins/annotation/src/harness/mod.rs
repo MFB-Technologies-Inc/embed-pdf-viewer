@@ -678,6 +678,18 @@ const MEMBERS: &[&str] = &[
     "onWriteFailed",
 ];
 
+fn install_console(h: &Harness) {
+    let log = h.clone();
+    crate::console::set_sink(Some(Rc::new(move |level, args| {
+        let first = args.first().and_then(Value::as_str).unwrap_or("");
+        if level == "error" && first.starts_with("[annotation]") {
+            log.log("console.error", args);
+        } else if level == "warn" {
+            log.log("console.warn", args);
+        }
+    })));
+}
+
 impl HarnessPlugin for Annotation {
     fn factories(&self) -> Vec<&'static str> {
         vec![
@@ -691,15 +703,11 @@ impl HarnessPlugin for Annotation {
     fn build(&self, factory: &str, config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
         match factory {
             "annotation-live" => {
-                let log = h.clone();
-                crate::console::set_sink(Some(Rc::new(move |level, args| {
-                    let first = args.first().and_then(Value::as_str).unwrap_or("");
-                    if level == "error" && first.starts_with("[annotation]") {
-                        log.log("console.error", args);
-                    } else if level == "warn" {
-                        log.log("console.warn", args);
-                    }
-                })));
+                // Only a case logs the console; a live harness would log
+                // nothing, and stay alive in the thread's sink.
+                if !h.is_live() {
+                    install_console(h);
+                }
                 // `inkEraser: true` builds the plugin with the ink eraser; the
                 // rest of the config is the plugin's settings.
                 let mut config = config.clone();

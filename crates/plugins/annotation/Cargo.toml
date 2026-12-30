@@ -58,6 +58,10 @@ name = "conformance"
 required-features = ["harness"]
 
 [[test]]
+name = "live_console"
+required-features = ["harness"]
+
+[[test]]
 name = "behavior"
 required-features = ["harness"]
 

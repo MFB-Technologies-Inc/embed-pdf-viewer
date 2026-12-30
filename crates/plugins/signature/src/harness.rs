@@ -905,7 +905,9 @@ impl HarnessPlugin for Signature {
         if factory == "signature-annotation" {
             return Ok(annotation_probe());
         }
-        let console = install_console(h);
+        // A live harness logs nothing, so its kernel leaves the thread's sink
+        // alone: two of them may go in any order.
+        let console = (!h.is_live()).then(|| install_console(h));
         if !h.is_live() {
             // A case's checks are numbered from 0.
             CHECK_ORDINALS.with(|ordinals| ordinals.borrow_mut().clear());
@@ -917,7 +919,10 @@ impl HarnessPlugin for Signature {
             // the settings from the definition, none registered.
             Some(_) => signature_plugin_with(Rc::new(PortTable::default()), None),
         };
-        Ok(keep_alive(plugin, console))
+        Ok(match console {
+            Some(console) => keep_alive(plugin, console),
+            None => plugin,
+        })
     }
 
     fn tokens(&self) -> Vec<AnyToken> {
