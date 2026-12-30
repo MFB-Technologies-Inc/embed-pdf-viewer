@@ -18,14 +18,17 @@ cost: a pick for a plugin reads the whole file before the plugin can refuse it.
 
 ### CU-W-D3: a printed page's picture is the printer's from `stage()` on
 
-The kernel hands back the pictures no printer got (`UnstagedSheets` in `crates/epdf-kernel/src/kernel.rs`), and the
-bridge releases the others when `stage()` settles. The cost: every page's picture stays in memory until then.
+The kernel hands back the pictures no printer got (`UnstagedSheets` in `crates/epdf-kernel/src/kernel.rs`), also one
+that arrives when the print is already over. The bridge releases the others when `stage()` settles. The cost: every
+page's picture stays in memory until then.
 
-### CU-W-D4: two differences in errors stay
+### CU-W-D4: these differences in errors stay
 
 A host whose `addressOf` throws is reported to the console, and the address doesn't open; upstream lets the error
 through. An error an app function throws reaches the kernel as a copy, so a later `cause` is equal to the app's error
-and not the same object. Both come from the Rust signatures, which have no place for a foreign error object.
+and not the same object. The reason of an app's `abort()` reaches its printer as a copy too: name, message and members
+are the app's, but `signal.reason === mine` is false, and an error of a class of the app's own is a plain `Error`. All of
+it comes from the Rust signatures, which have no place for a foreign object.
 
 ### CU-W-D5: an installed UI adapter is read at each call
 
