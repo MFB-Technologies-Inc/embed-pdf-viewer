@@ -284,24 +284,25 @@ fn a_scripts_print_reaches_the_adapter_whatever_the_print_rule_says() {
     assert!(reported.borrow().is_empty(), "{:?}", reported.borrow());
 }
 
-/// A click runs the start-up scripts ahead of its own. The adapter gets both
-/// prints with the click's origin, so only the phase tells them apart.
+/// A script that runs before the document opened starts the start-up scripts
+/// ahead of its own. The adapter gets both prints with that script's origin, so
+/// only the phase tells them apart.
 #[test]
-fn a_start_up_scripts_print_during_a_click_reaches_the_adapter_in_the_boot_phase() {
-    use epdf_plugin_actions::ActionOrigin::User;
+fn a_start_up_scripts_print_ahead_of_a_script_reaches_the_adapter_in_the_boot_phase() {
+    use epdf_plugin_actions::ActionOrigin::Hover;
     let sandbox: Rc<dyn ScriptSandbox> =
         Rc::new(PrintingSandbox { log: Rc::default(), boot: vec![ScriptUiEffect::Print] });
     let factory: ScriptSandboxFactory = Rc::new(move || Promise::resolved(sandbox.clone()));
-    let viewer = Viewer::new(scripting(Some(factory)));
+    let viewer = Viewer::new(ActionsConfig { open_sequence: None, ..scripting(Some(factory)) });
     let actions = viewer.open("scripted");
     let prints = Rc::new(RefCell::new(Vec::new()));
+    let _ = actions.execute(script("this.print()"), context("hover"), None);
     let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
-    let _ = actions.execute(script("this.print()"), context("user"), None);
     rt::run_until_stalled();
     assert_eq!(
         prints.take(),
         [ScriptPhase::Boot, ScriptPhase::User]
-            .map(|phase| Some(ActionUiContext { origin: User, phase }))
+            .map(|phase| Some(ActionUiContext { origin: Hover, phase }))
     );
 }
 
@@ -333,7 +334,8 @@ fn a_start_up_scripts_submit_never_counts_as_the_users() {
         let sandbox: Rc<dyn ScriptSandbox> =
             Rc::new(PrintingSandbox { log: Rc::default(), boot: vec![submit_form()] });
         let factory: ScriptSandboxFactory = Rc::new(move || Promise::resolved(sandbox.clone()));
-        let viewer = Viewer::new(ActionsConfig { policy, ..scripting(Some(factory)) });
+        let viewer =
+            Viewer::new(ActionsConfig { policy, open_sequence: None, ..scripting(Some(factory)) });
         let actions = viewer.open("scripted");
         let origins = Rc::new(RefCell::new(Vec::new()));
         let seen = origins.clone();

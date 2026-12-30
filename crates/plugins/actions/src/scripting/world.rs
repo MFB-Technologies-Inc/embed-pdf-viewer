@@ -9,6 +9,7 @@ use epdf_acrojs::{
 use std::rc::Rc;
 
 use epdf_kernel::Error;
+use epdf_kernel::rt::Promise;
 use serde_json::Value;
 
 use crate::ActionsCapability;
@@ -16,7 +17,7 @@ use crate::contract::{
     ActionContext, ActionSource, ActionTriggerEvent, DocumentTriggerEvent, PageEventKind,
     PdfAnnotationEventKind,
 };
-use crate::services::{get, same_number, str_of, truthy};
+use crate::services::{all, get, same_number, str_of, truthy};
 
 /// `parseInt(text, 16)`: the leading hex digits, `NaN` when there are none.
 fn parse_hex(text: &str) -> f64 {
@@ -101,25 +102,21 @@ fn script_annot(annotation: &Value, page_index: f64, crop: Option<&Value>) -> Sc
 }
 
 impl ActionsCapability {
-    /// The page-scoped world: the form as the user sees it plus the
-    /// script-addressable annotations of one page.
-    pub(crate) async fn script_world_for(
-        self,
-        pon: u32,
-    ) -> Result<(Rc<Value>, ScriptWorldInput), Error> {
-        let snapshot = self.read_form(None).await?;
+    fn page_index_of(&self, pon: u32) -> f64 {
         let layout = self.layout_of(pon);
-        let page_index = epdf_acrojs::js::max(
-            0.0,
-            layout.as_ref().and_then(|l| get(l, "index")).and_then(Value::as_f64).unwrap_or(-1.0),
-        );
+        layout.as_ref().and_then(|l| get(l, "index")).and_then(Value::as_f64).unwrap_or(0.0)
+    }
+
+    /// `annotsOf(page)`: a page's annotations, as a script reads them.
+    async fn script_annots_of(self, pon: u32) -> Result<Vec<ScriptAnnotInput>, Error> {
+        let layout = self.layout_of(pon);
+        let page_index = self.page_index_of(pon);
         let listed = self.doc()?.call("page.annotations.list", Some(pon), Vec::new()).await?;
         let crop = layout.as_ref().and_then(|l| get(l, "pdfCropBox"));
-        let annots = get(&listed, "annotations")
+        Ok(get(&listed, "annotations")
             .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-            .iter()
+            .into_iter()
+            .flatten()
             // Script-addressable: everything except links and widgets
             // (Link and Field objects in Acrobat, separate planes here).
             .filter(|a| {
@@ -127,17 +124,38 @@ impl ActionsCapability {
                 subtype != "link" && !subtype.starts_with("widget")
             })
             .map(|a| script_annot(a, page_index, crop))
-            .collect::<Vec<_>>();
+            .collect())
+    }
+
+    /// The page-scoped world: the form as the user sees it plus the
+    /// script-addressable annotations of the script's page and of the page
+    /// that shows.
+    pub(crate) async fn script_world_for(
+        self,
+        pon: u32,
+    ) -> Result<(Rc<Value>, ScriptWorldInput), Error> {
+        let snapshot = self.read_form(None).await?;
+        // The page the script belongs to, and the one it reads as
+        // `this.pageNum`: the page that shows now. The view can move on while
+        // the annotations are read.
+        let shown = self.shown_page();
+        let mut pages = vec![pon];
+        pages.extend(shown.filter(|shown| *shown != pon));
+        let page_number = self.page_index_of(shown.unwrap_or(pon));
+        let annot_pages: Vec<f64> = pages.iter().map(|page| self.page_index_of(*page)).collect();
+        let reads =
+            pages.iter().map(|page| Promise::spawn(self.clone().script_annots_of(*page))).collect();
+        let annots = all(reads).await?.concat();
         let document = self.0.cx.document();
-        let pages = document.as_ref().map(|meta| &*meta.pages);
-        let fields = script_fields_from_snapshot(&snapshot, pages)?;
-        let page_count = document.as_ref().map_or(0.0, |meta| f64::from(meta.page_count));
+        let fields =
+            script_fields_from_snapshot(&snapshot, document.as_ref().map(|meta| &*meta.pages))?;
+        let page_count = document.as_ref().map_or(0, |meta| meta.page_count as usize);
         let world = ScriptWorldInput {
             fields,
             annots: Some(annots),
-            annot_pages: Some(vec![page_index]),
-            annots_cover_document: Some(page_count <= 1.0),
-            page_number: None,
+            annot_pages: Some(annot_pages),
+            annots_cover_document: Some(page_count <= pages.len()),
+            page_number: Some(page_number),
             event: ScriptEventInput::of(ScriptEventKind::WidgetActivate),
         };
         Ok((snapshot, world))

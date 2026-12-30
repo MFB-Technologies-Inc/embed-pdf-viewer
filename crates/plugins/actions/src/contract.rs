@@ -800,13 +800,16 @@ pub struct ActionTriggers {
     pub annotation: bool,
 }
 
-/// When the document-open sequence fires.
+/// When the document's opening actions run: the page it opens on, its start-up
+/// scripts, the catalog /OpenAction, then the first page's /O. The page they ask
+/// for is left alone when the app or the user already chose one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 #[serde(rename_all = "camelCase")]
 pub enum OpenSequence {
-    /// At the earliest of a UI adapter installing or the first user-origin
-    /// dispatch (the default).
+    /// Once, at the first sign of someone: the Stage shows a page of the
+    /// document, the user starts an action, or a UI adapter installs (the
+    /// default).
     Auto,
     /// At bring-up, falling back to the first page for the initial open.
     Headless,

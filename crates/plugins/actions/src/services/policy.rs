@@ -160,7 +160,6 @@ impl ActionsCapability {
     }
 
     /// Whether the rules let this kind of thing happen for this origin.
-    #[allow(dead_code)] // its caller is the open sequence's start-up scripts
     pub(crate) fn rule_allows(&self, rule: Rule, origin: ActionOrigin) -> bool {
         rule.of(&self.current_policy()).get(origin).lets()
     }
@@ -181,7 +180,6 @@ impl ActionsCapability {
 
     /// Whether the document's start-up scripts may do anything: its opening
     /// actions run, and the rules let a script of the document run by itself.
-    #[allow(dead_code)] // its caller is the open sequence's start-up scripts
     pub(crate) fn starts_scripts(&self) -> bool {
         let settings = self.settings_now();
         settings.triggers.document

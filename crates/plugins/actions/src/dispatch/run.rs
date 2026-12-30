@@ -21,12 +21,12 @@ use serde_json::{Value, json};
 
 use crate::ActionsCapability;
 use crate::contract::{
-    ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionDispatchResult,
-    ActionExecutorResult, ActionNodeResult, ActionNodeStatus, ActionPolicyDecision,
-    ActionResultStatus, UriOptions,
+    ActionDiagnostic, ActionDiagnosticCode, ActionDispatchResult, ActionExecutorResult,
+    ActionNodeResult, ActionNodeStatus, ActionPolicyDecision, ActionResultStatus, UriOptions,
 };
 use crate::host_contract::{
-    AnnotCommitEntry, AnnotCommitResultEntry, AnnotCommitStatus, FormCommitStatus, StartedBy,
+    AnnotCommitEntry, AnnotCommitResultEntry, AnnotCommitStatus, FormCommitStatus,
+    HostActionContext, StartedBy,
 };
 use crate::services::policy::{DOCUMENT_TYPES, Decision, is_print_verb};
 use crate::services::ports::ExecutorKind;
@@ -154,18 +154,21 @@ impl ActionsCapability {
         }
     }
 
-    /// `executor(node, ctx)` as the promise `await` sees; `Err` is a
-    /// synchronous throw.
+    /// `executor(node, ctx, diagnose)` as the promise `await` sees; `Err` is a
+    /// synchronous throw. Only the built-in executor takes `diagnose`: what
+    /// the rules stop its script from is in the result of the run.
     fn invoke_executor(
         &self,
         executor: &ExecutorKind,
         node: &Value,
-        ctx: &ActionContext,
+        ctx: &HostActionContext,
+        diagnose: Diagnose,
     ) -> Result<Promise<ActionExecutorResult>, Error> {
         match executor {
-            ExecutorKind::Registered(run) => run(node, &ctx.clone().into()),
+            ExecutorKind::Registered(run) => run(node, ctx),
             ExecutorKind::Script => {
-                Ok(Promise::spawn(self.clone().script_executor(node.clone(), ctx.clone())))
+                let run = self.clone().script_executor(node.clone(), ctx.clone(), diagnose);
+                Ok(Promise::spawn(run))
             }
         }
     }
@@ -174,7 +177,7 @@ impl ActionsCapability {
     pub(crate) async fn run(
         self,
         tree: Value,
-        action_ctx: ActionContext,
+        action_ctx: HostActionContext,
         signal: Option<AbortSignal>,
     ) -> Result<ActionDispatchResult, Error> {
         let diagnostics: Rc<RefCell<Vec<ActionDiagnostic>>> = Rc::default();
@@ -271,7 +274,7 @@ enum Deferred {
 /// document-failure latch.
 struct Walk {
     this: ActionsCapability,
-    ctx: ActionContext,
+    ctx: HostActionContext,
     /// A `diagnose` for the action a diagnostic concerns.
     diagnose_for: Rc<dyn Fn(Option<String>) -> Diagnose>,
     signal: Option<AbortSignal>,
@@ -330,7 +333,8 @@ impl Walk {
 
     /// `try { settle(result, await executor(node, ctx)) } catch ...`.
     async fn execute_with(&self, index: usize, executor: Rc<ExecutorKind>, node: &Value) {
-        let outcome = match self.this.invoke_executor(&executor, node, &self.ctx) {
+        let diagnose = self.diagnose_node(index);
+        let outcome = match self.this.invoke_executor(&executor, node, &self.ctx, diagnose) {
             Ok(promise) => promise.await,
             Err(error) => Err(error),
         };

@@ -30,6 +30,7 @@ use crate::host_contract::{PageStateReport, ScriptRealmTarget};
 use crate::lifecycle::page_lifecycle::LastEmitted;
 use crate::scripting::environment::ScriptRealmFactory;
 use crate::services::ports::Ports;
+use crate::services::shown_page::ShownPage;
 use crate::services::ui::ActionUi;
 use crate::services::{DocumentPrint, Events};
 use crate::settings::IdentityTable;
@@ -53,6 +54,7 @@ pub(crate) struct Inner {
     pub(crate) ui: ActionUi,
     /// The one serial queue every dispatch, verb and open sequence rides.
     pub(crate) queue: SerialQueue,
+    pub(crate) shown_page: ShownPage,
     /// The JS nodes run in the current queue operation.
     pub(crate) script_nodes: Cell<f64>,
     /// The one memoized catalog-actions read; a rejected read is evicted.
@@ -67,6 +69,8 @@ pub(crate) struct Inner {
     /// What this document's realms are minted for: its own and each scratch realm.
     pub(crate) own: Option<ScriptRealmTarget>,
     pub(crate) script_host: Option<ScriptHost>,
+    /// Whether what the start-up scripts change and ask for still counts.
+    pub(crate) start_up_counts: Cell<bool>,
     // ── dispatch/triggers ──
     pub(crate) lifecycle_reads: RefCell<LifecycleReads>,
     // ── lifecycle/page-lifecycle ──
@@ -221,6 +225,7 @@ pub(crate) fn create_actions_controller(
             ui: ActionUi::new(cx.clone(), ports.clone()),
             ports,
             queue,
+            shown_page: ShownPage::default(),
             script_nodes: Cell::new(0.0),
             catalog: RefCell::new(None),
             document_print: DocumentPrint::new(&cx),
@@ -228,6 +233,7 @@ pub(crate) fn create_actions_controller(
             realms,
             own,
             script_host,
+            start_up_counts: Cell::new(true),
             lifecycle_reads: RefCell::new(LifecycleReads::default()),
             barrier_open: Cell::new(false),
             buffered_report: RefCell::new(None),

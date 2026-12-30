@@ -506,8 +506,10 @@ fn call_actions(
         )),
         "dispatch" => {
             let trigger = decoded(args, 0)?;
+            let started_by = arg(args, 1).and_then(|options| options.get("startedBy"));
+            let started_by = started_by.cloned().map(decode).transpose()?;
             Outcome::Promise(untyped(with_call_signal(arg(args, 1), |signal| {
-                cap.dispatch(trigger, Some(signal))
+                cap.dispatch_with(trigger, DispatchOptions { signal: Some(signal), started_by })
             })))
         }
         "canDispatch" => Outcome::Returned(json!(cap.can_dispatch(&decoded(args, 0)?))),

@@ -26,6 +26,14 @@ catalog, events, authority), `dispatch/` (dispatcher, run, triggers, fold), `lif
 sequence, page lifecycle, document events), `scripting/` (environment, realm, executor, world,
 surface) and `submit/` (intent, perform). Every verb still has one home.
 
+## How a document opens
+
+`lifecycle/open_sequence.rs` goes to the page the document names, runs its start-up scripts, runs the rest of
+`/OpenAction`, and then lets the first page's own open action go. It runs once, at the first sign of someone; a
+page the stage shows is one. What the start-up scripts change and ask for counts once (`scripting/realm.rs`), also
+when a fault makes the realm run them again. `StartedBy.view` goes along with everything the opening starts, and
+the stage refuses a move with `the app or the user already chose a page`.
+
 ## The two lenses
 
 The TypeScript splits the capability into a public lens (`/contract`) and a host lens
@@ -39,7 +47,7 @@ The TypeScript splits the capability into a public lens (`/contract`) and a host
 `OperationOptions` in the TypeScript take a trailing `Option<AbortSignal>`. The host lens adds
 `register_annot_commit_sink`, `register_form_commit_sink`, `register_form_reader`,
 `register_form_focus`, `register_page_navigator`, `register_submit_resolver`,
-`register_submit_announcer`, `report_page_state`,
+`register_submit_announcer`, `report_page_state`, `dispatch_with`,
 `surface_script_result`, `surface_script_commit`, `script_realm` and
 `create_detached_script_realm`.
 

@@ -58,7 +58,8 @@ impl ActionsCapability {
                 source: ActionSource::Document,
                 event: ActionTriggerEvent::Document { event },
             };
-            let result = rt::returned(self.clone().run_and_emit(tree.clone(), ctx, None)).await?;
+            let result =
+                rt::returned(self.clone().run_and_emit(tree.clone(), ctx.into(), None)).await?;
             Ok(Some(ActionStepResult { source: ActionSource::Document, tree, result }))
         }
         .await;
@@ -82,7 +83,7 @@ impl ActionsCapability {
         diagnose: Diagnose,
     ) -> ActionTriggerResult {
         let step = rt::returned(self.clone().run_doc_event_tree_safe(event, diagnose)).await;
-        fold_steps(step.into_iter().collect(), diagnostics.borrow().clone())
+        fold_steps(step.into_iter().collect(), diagnostics.borrow().clone(), None)
     }
 
     /// Both print paths (the Named Print verb, and script `print()` effects

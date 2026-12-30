@@ -85,18 +85,30 @@ impl ActionsCapability {
     /// Host lens: surface a script transaction's UI effects, diagnostics and
     /// error. `Err` is an adapter that threw.
     pub fn surface_script_result(&self, result: &ScriptSurfaceResult) -> Result<(), Error> {
+        self.surface_script(result, None)
+    }
+
+    /// [`surface_script_result`](Self::surface_script_result). `report` takes
+    /// the diagnostics, for a script whose run has a result that lists them.
+    pub(crate) fn surface_script(
+        &self,
+        result: &ScriptSurfaceResult,
+        report: Option<Diagnose>,
+    ) -> Result<(), Error> {
         let ui_context = ActionUiContext { origin: result.started_by.origin, phase: result.phase };
         let source = result.started_by.source.clone();
         // What the requests count for: the document's own scripts never count
         // for the script they started with.
         let started_by = match result.phase {
-            ScriptPhase::Boot => own_scripts_started_by(&result.started_by),
+            ScriptPhase::Boot => own_scripts_started_by(&result.started_by).into(),
             ScriptPhase::User => result.started_by.clone(),
         };
         let origin = started_by.origin;
-        let diagnose = self.reporter(DiagnosticPlace {
-            action: Some("javascript".into()),
-            source: source.clone(),
+        let diagnose = report.unwrap_or_else(|| {
+            self.reporter(DiagnosticPlace {
+                action: Some("javascript".into()),
+                source: source.clone(),
+            })
         });
         for effect in &result.ui_effects {
             // A detached realm has no document surface: only alerts have a
@@ -120,7 +132,7 @@ impl ActionsCapability {
                 };
                 let (this, diagnose) = (self.clone(), diagnose.clone());
                 rt::spawn(async move {
-                    this.perform_submit(intent, ctx, diagnose).await;
+                    this.perform_submit(intent, ctx.into(), diagnose).await;
                 });
                 continue;
             }

@@ -82,8 +82,9 @@ impl ActionsCapability {
         }
     }
 
-    /// Host lens: the stage's page-truth push door.
-    pub fn report_page_state(&self, report: PageStateReport) {
+    /// The coordinator's half of
+    /// [`report_page_state`](Self::report_page_state).
+    pub(crate) fn take_page_state(&self, report: PageStateReport) {
         if !report.placed {
             return;
         }

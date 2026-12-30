@@ -10,9 +10,10 @@ use epdf_kernel::rt;
 use super::intent::{iso_string, to_form_submission_request};
 use crate::ActionsCapability;
 use crate::contract::{
-    ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionNodeStatus, SubmitHandlerContext,
-    SubmitIntent, SubmitToDocumentHome,
+    ActionDiagnostic, ActionDiagnosticCode, ActionNodeStatus, SubmitHandlerContext, SubmitIntent,
+    SubmitToDocumentHome,
 };
+use crate::host_contract::HostActionContext;
 use crate::services::policy::Rule;
 use crate::services::{Diagnose, DiagnosticPlace};
 
@@ -30,7 +31,7 @@ impl ActionsCapability {
     pub(crate) async fn perform_submit(
         self,
         intent: SubmitIntent,
-        action_ctx: ActionContext,
+        action_ctx: HostActionContext,
         diagnose: Diagnose,
     ) -> (ActionNodeStatus, Option<String>) {
         if !self.permits(Rule::SubmitForm, action_ctx.origin, &diagnose) {

@@ -8,14 +8,17 @@ use crate::contract::{
     ActionContext, ActionOrigin, ActionSource, ActionTriggerEvent, ActionUiContext,
     DocumentTriggerEvent, ScriptPhase,
 };
-use crate::host_contract::{StartedBy, StartedView};
+use crate::host_contract::{HostActionContext, StartedBy, StartedView};
 
 /// `OPENING`: the context of everything a document does by itself as it opens.
-pub(crate) fn opening_context() -> ActionContext {
-    ActionContext {
-        origin: ActionOrigin::Lifecycle,
-        source: ActionSource::Document,
-        event: ActionTriggerEvent::Document { event: DocumentTriggerEvent::Open },
+pub(crate) fn opening_context() -> HostActionContext {
+    HostActionContext {
+        context: ActionContext {
+            origin: ActionOrigin::Lifecycle,
+            source: ActionSource::Document,
+            event: ActionTriggerEvent::Document { event: DocumentTriggerEvent::Open },
+        },
+        view: Some(StartedView::Opening),
     }
 }
 
@@ -23,12 +26,12 @@ pub(crate) fn opening_context() -> ActionContext {
 /// by the script they start with. A page comes up as the document opens; a
 /// click, a value, a pointer and a save come later, when the reader is
 /// somewhere already.
-pub(crate) fn own_scripts_started_by(first: &StartedBy) -> StartedBy {
+pub(crate) fn own_scripts_started_by(first: &StartedBy) -> HostActionContext {
     let opens = first.view == Some(StartedView::Opening)
         || matches!(first.event, Some(ActionTriggerEvent::Page { .. }));
-    StartedBy {
+    HostActionContext {
         view: Some(if opens { StartedView::Opening } else { StartedView::Stays }),
-        ..opening_context().into()
+        ..opening_context()
     }
 }
 

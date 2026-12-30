@@ -14,6 +14,7 @@ use epdf_kernel::Error;
 use epdf_kernel::engine::DocumentHandle;
 use epdf_kernel::geometry::PageRef;
 use epdf_kernel::rt::Promise;
+use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::types::DocumentMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -107,6 +108,17 @@ impl From<HostActionContext> for StartedBy {
     fn from(HostActionContext { context, view }: HostActionContext) -> Self {
         StartedBy { view, ..context.into() }
     }
+}
+
+/// `DispatchOptions`: how a sibling plugin reports a trigger.
+#[derive(Clone, Default)]
+pub struct DispatchOptions {
+    /// Stops the trigger, as in [`ActionsCapability::dispatch`](crate::ActionsCapability::dispatch).
+    pub signal: Option<AbortSignal>,
+    /// What set the trigger going, when a script did: a script that moves the
+    /// cursor fires the focus actions of a field. It can take the user out of
+    /// a trigger, never put them in one.
+    pub started_by: Option<StartedBy>,
 }
 
 /// `StartedBy['view']`.
@@ -282,6 +294,8 @@ pub struct ScriptRealmTarget {
 #[derive(Clone)]
 pub struct ScriptRealmPort {
     pub(crate) host: ScriptHost,
+    /// What this document adds to every transaction in the realm.
+    pub(crate) wrap: Rc<dyn Fn(ScriptTransaction) -> ScriptTransaction>,
     pub budget: ScriptBudget,
 }
 
@@ -292,7 +306,8 @@ impl ScriptRealmPort {
         &self,
         body: impl FnOnce(ScriptTransaction) -> Result<Promise<T>, Error> + 'static,
     ) -> Promise<T> {
-        self.host.transaction(body)
+        let wrap = self.wrap.clone();
+        self.host.transaction(move |transaction| body(wrap(transaction)))
     }
 }
 
