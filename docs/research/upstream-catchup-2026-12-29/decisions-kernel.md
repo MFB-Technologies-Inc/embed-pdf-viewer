@@ -183,3 +183,30 @@ other rows are required. The cost: a policy that forgot the row by mistake isn't
 Upstream lets `new URL` refuse what doesn't parse. We have no URL parser in `Cargo.lock`, so an `http` or `https`
 address needs a host and a port that can be one, and that is all. The cost: a malformed IPv4 address or an invalid
 IDNA label reaches the app, where upstream refuses it. Its scheme is still an allowed one.
+
+### CU-P2-D1: a sibling plugin says what caused a trigger through `dispatch_with`
+
+Upstream widens `dispatch`'s options for sibling plugins only. Rust has one capability for both, and `dispatch` takes
+an `Option<AbortSignal>`. A second method, `dispatch_with(trigger, DispatchOptions)`, leaves every caller of `dispatch`
+as it is. The cost: a plugin that forgets it compiles, and a trigger its script caused counts as the user's.
+
+### CU-P2-D2: an app's own executor doesn't learn `view`
+
+`ActionExecutor` in Rust gets a `HostActionContext`, whose `view` says what the action may do with the view. The
+foreign `ActionExecutor` in `crates/plugins/actions/src/ffi/ports.rs` still gets the public `ActionContext`, which is
+what upstream's public type promises. The cost: an app that replaces the Stage's `goto` in Swift, Kotlin or C# has
+only `origin` to go by, and must keep an opening document from moving a reader itself.
+
+### CU-P2-D3: the realm's rules sit on the transaction
+
+Upstream wraps `boot` and `run` in new closures. `ScriptTransaction` in Rust is a type, so it has two hooks,
+`with_world` and `with_boot_output`, and `ScriptRealmPort` puts them on every transaction it starts. A caller of the
+port can't pass them by. The cost: `epdf-acrojs` has two public methods that only the actions plugin uses.
+They hold the plugin weakly, so a realm that outlives its document gets no shown page, and its start-up scripts have
+no effects.
+
+### CU-P2-D4: an app that goes to a page inside the document's own navigation chose nothing
+
+The Stage marks a navigation as the document's while it runs. An app that answers `on_page_changed` at once with
+`go_to_page` is inside it, so its page doesn't count as chosen and a later start-up script may still move the view.
+Upstream does the same. The cost: that app has to go to its page a turn later.
