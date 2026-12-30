@@ -915,17 +915,9 @@ fn a_page_mirror_subscribes_to_the_handle_at_creation_between_the_kernel_and_con
     run(kernel.destroy()).unwrap();
 }
 
-/// `workspaceViewOf` (kernel.ts:1005): a workspace capability resolved for
-/// a document is its `inScope` view, the same object on every call; a
-/// rekey drops it (kernel.ts:537, "a view is bound to the id it was built
-/// for") and so does close (kernel.ts:568).
-#[test]
-fn a_workspace_view_is_kept_per_document_and_dropped_on_rekey_and_close() {
-    rt::reset();
-    let first = doc(false);
-    *first.id.borrow_mut() = "renamed".into();
-    let (snapshot, land) = Promise::pending();
-    *first.page_answer.borrow_mut() = Some(snapshot);
+/// A workspace plugin whose `inScope` view names its document, and how many
+/// views it built.
+fn scoped_plugin() -> (epdf_kernel::AnyPlugin, Token<Rc<String>>, Rc<Cell<usize>>) {
     let token = Token::<Rc<String>>::new("scoped");
     let built = Rc::new(Cell::new(0));
     let count = built.clone();
@@ -936,43 +928,81 @@ fn a_workspace_view_is_kept_per_document_and_dropped_on_rekey_and_close() {
             Rc::new(format!("view:{id}"))
         })
         .build();
-    // A document context held across the close keeps the session alive, so
-    // only the close-time clear can drop its views.
-    let held = Token::<epdf_kernel::plugin::Controller<Value, CoreAction>>::new("held");
-    let holder = define::<Value, CoreAction>("held")
-        .document_scoped()
-        .initial_state(|| json!(0))
-        .create(&held, |ctx| Ok((ctx, None)))
-        .build();
+    (plugin, token, built)
+}
+
+fn text(view: &Rc<dyn std::any::Any>) -> String {
+    view.downcast_ref::<Rc<String>>().expect("the scoped capability").to_string()
+}
+
+/// `workspaceViewOf`: a workspace capability resolved for a document is its
+/// `inScope` view, the same object on every call while anyone holds it. It
+/// depends only on the id, so neither a rekey nor a close moves it, and
+/// nothing falls back to the capability itself.
+#[test]
+fn a_workspace_view_is_shared_while_held_and_stays_through_a_rekey_and_a_close() {
+    rt::reset();
+    let first = doc(false);
+    *first.id.borrow_mut() = "renamed".into();
+    let (snapshot, land) = Promise::pending();
+    *first.page_answer.borrow_mut() = Some(snapshot);
+    let (plugin, token, built) = scoped_plugin();
     let kernel = Kernel::new(
         Rc::new(QueueEngine(RefCell::new([first.clone()].into()))),
-        vec![plugin, holder],
-        KernelOptions { release_closed_sessions: false, ..options() },
+        vec![plugin],
+        options(),
     )
     .unwrap();
     run(kernel.start()).unwrap();
-    let unscoped = kernel.capability(&token, None).unwrap();
-    assert_eq!(*unscoped, "workspace");
+    let view_of = |id: &str| kernel.capability_any(token.any(), Some(id)).unwrap();
+    assert_eq!(*kernel.capability(&token, None).unwrap(), "workspace");
     let opening = kernel.documents().open(input(), OpenOptions::default());
-    let before = kernel.capability(&token, Some("doc")).unwrap();
-    assert_eq!(*before, "view:doc");
-    assert!(Rc::ptr_eq(&before, &kernel.capability(&token, Some("doc")).unwrap()));
+    let before = view_of("doc");
+    assert_eq!(text(&before), "view:doc");
+    assert!(Rc::ptr_eq(&before, &view_of("doc")));
+    let tried = kernel.try_capability_any(token.any(), Some("doc")).unwrap().unwrap();
+    assert!(Rc::ptr_eq(&before, &tried));
     assert_eq!(built.get(), 1);
     rt::run_until_stalled();
     assert!(kernel.documents().has("renamed"));
-    let after = kernel.capability(&token, Some("renamed")).unwrap();
-    assert_eq!(*after, "view:renamed", "the rekey dropped the view built for the ticket id");
+    let after = view_of("renamed");
+    assert_eq!(text(&after), "view:renamed");
+    assert!(Rc::ptr_eq(&before, &view_of("doc")), "the id the tab had keeps its view");
     assert_eq!(built.get(), 2);
     land.resolve(json!({ "pageCount": 0, "pages": [], "labels": [] }));
     let _ = run(opening);
-    let kept = kernel.try_capability(&held, Some("renamed")).unwrap().unwrap();
-    let view = Rc::downgrade(&after);
-    drop(after);
-    assert!(view.upgrade().is_some(), "the session keeps its view while open");
     run(kernel.documents().close("renamed")).unwrap();
-    assert!(view.upgrade().is_none(), "close dropped the view (kernel.ts:568)");
-    drop(kept);
-    assert_eq!(*kernel.capability(&token, Some("renamed")).unwrap(), "workspace");
+    assert!(Rc::ptr_eq(&after, &view_of("renamed")), "the close keeps it");
+    assert_eq!(built.get(), 2);
+    drop(after);
+    assert_eq!(text(&view_of("renamed")), "view:renamed");
+    assert_eq!(text(&view_of("")), "view:", "an empty string is an id");
+    run(kernel.destroy()).unwrap();
+}
+
+// ts: packages/core/main/test/in-scope.test.ts:95
+#[test]
+fn goes_once_nobody_holds_it_whether_its_document_is_open_closed_or_never_was() {
+    rt::reset();
+    let named = |id: &str| {
+        let document = doc(false);
+        *document.id.borrow_mut() = id.into();
+        document
+    };
+    let engine = QueueEngine(RefCell::new([named("a"), named("b")].into()));
+    let (plugin, token, _) = scoped_plugin();
+    let kernel = Kernel::new(Rc::new(engine), vec![plugin], options()).unwrap();
+    run(kernel.start()).unwrap();
+    for id in ["a", "b"] {
+        let input = OpenSource::Input(json!({ "id": id }));
+        run(kernel.documents().open(input, OpenOptions::default())).unwrap();
+    }
+    run(kernel.documents().close("b")).unwrap();
+    for id in ["a", "b", "never"] {
+        let view = Rc::downgrade(&kernel.capability_any(token.any(), Some(id)).unwrap());
+        assert!(view.upgrade().is_none(), "{id}");
+        assert_eq!(*kernel.capability(&token, Some(id)).unwrap(), format!("view:{id}"));
+    }
     run(kernel.destroy()).unwrap();
 }
 

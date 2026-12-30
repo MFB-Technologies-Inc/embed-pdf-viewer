@@ -1462,8 +1462,12 @@ impl<S: Serialize + 'static, A: Action> PluginBuilder<S, A> {
         self
     }
 
-    /// `inScope(api, documentId)`: how the workspace capability looks from
-    /// a document's scope.
+    /// `inScope(api, documentId)`: this capability as seen from inside a
+    /// document's scope, where calls that leave out the document use
+    /// `document_id` instead of the active one. Workspace plugins only. The
+    /// kernel hands out the view whenever that document is named, open or
+    /// not. It is the same one while anyone holds it, and a typed lookup holds
+    /// only its own clone, so a view keeps no state of its own.
     pub fn in_scope<C: 'static>(mut self, view: impl Fn(&C, &str) -> C + 'static) -> Self {
         self.in_scope = Some(Rc::new(move |api: &Rc<dyn Any>, document_id: &str| {
             match api.downcast_ref::<C>() {

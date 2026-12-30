@@ -37,6 +37,7 @@ use crate::print::{
 };
 use crate::rt::{self, Promise};
 use crate::scope::{Scope, cancelled, is_cancelled};
+use crate::shared_by_key::SharedByKey;
 use crate::signal::AbortSignal;
 use crate::store::{Report, SliceLease, Store, Unsubscribe};
 use crate::sync_connection::{
@@ -271,9 +272,6 @@ struct Session {
     engine_op: RefCell<Option<Rc<dyn Fn(Option<Value>)>>>,
     cancel: AbortSignal,
     capabilities: RefCell<Vec<(*const PluginDef, Rc<dyn Any>)>>,
-    /// Workspace capabilities as this document's scope sees them
-    /// (`inScope`), by token.
-    views: RefCell<Vec<(AnyToken, Rc<dyn Any>)>>,
     /// The `connect` halves of `create`, run in the effects phase.
     connectors: RefCell<Vec<(*const PluginDef, ConnectFn)>>,
     leases: RefCell<Vec<(*const PluginDef, SliceLease)>>,
@@ -387,6 +385,38 @@ impl Sessions {
 
 // ── the kernel ────────────────────────────────────────────────────────────────
 
+/// `scopedViews`: how one workspace capability looks from inside a document's
+/// scope, with a view for each id somebody asked for, open or not.
+struct ScopedView {
+    token: AnyToken,
+    in_scope: crate::plugin::InScopeFn,
+    by_document: SharedByKey<String, dyn Any>,
+}
+
+impl ScopedView {
+    /// `declareView(token, inScope)`.
+    fn new(token: AnyToken, in_scope: crate::plugin::InScopeFn) -> Self {
+        ScopedView { token, in_scope, by_document: SharedByKey::default() }
+    }
+
+    /// Every view there is. The documents are built in, so theirs is declared
+    /// here; plugins declare theirs (`PluginDef::in_scope`).
+    fn declared(plan: &PluginPlan) -> Vec<ScopedView> {
+        let documents: crate::plugin::InScopeFn =
+            Rc::new(|capability, document_id| match capability.downcast_ref::<Documents>() {
+                Some(documents) => Rc::new(documents.in_scope(document_id)),
+                None => capability.clone(),
+            });
+        let mut views = vec![ScopedView::new(DOCUMENTS.any().clone(), documents)];
+        for plugin in plan.ordered.iter().filter(|p| p.scope != PluginScope::Document) {
+            if let (Some(token), Some(in_scope)) = (&plugin.token, &plugin.in_scope) {
+                views.push(ScopedView::new(token.clone(), in_scope.clone()));
+            }
+        }
+        views
+    }
+}
+
 struct Inner {
     viewer_settings: crate::settings::Settings,
     /// The connections the viewer's `sync` setting names, by handle.
@@ -399,6 +429,7 @@ struct Inner {
     settings: RefCell<std::collections::HashMap<String, crate::settings::Settings>>,
     document_plugins: Vec<AnyPlugin>,
     workspace_capabilities: RefCell<Vec<(AnyToken, Rc<dyn Any>)>>,
+    scoped_views: Vec<ScopedView>,
     workspace_leases: RefCell<Vec<(*const PluginDef, SliceLease)>>,
     workspace_connectors: RefCell<Vec<(*const PluginDef, ConnectFn)>>,
     workspace_cancel: AbortSignal,
@@ -643,7 +674,6 @@ impl Inner {
                 engine_op: RefCell::new(None),
                 cancel: AbortSignal::new(),
                 capabilities: RefCell::new(Vec::new()),
-                views: RefCell::new(Vec::new()),
                 connectors: RefCell::new(Vec::new()),
                 leases: RefCell::new(Vec::new()),
                 closing: RefCell::new(None),
@@ -935,8 +965,6 @@ impl Inner {
         self.claim_id(session, next_id)?;
         self.sessions.borrow_mut().delete(&previous_id);
         *session.id.borrow_mut() = next_id.to_string();
-        // A view is bound to the id it was built for (kernel.ts:537).
-        session.views.borrow_mut().clear();
         if let Some(slot) = core.pending.get(&previous_id).cloned() {
             let next = next_id.to_string();
             let changed = DocumentIdChanged {
@@ -1028,7 +1056,6 @@ impl Inner {
         if this.has_id(&s) {
             this.sessions.borrow_mut().delete(&id);
         }
-        s.views.borrow_mut().clear();
         this.events.closed.emit(&serde_json::json!({ "documentId": id }));
         // Nothing retries a closed session, and something may hold it
         // long after: its source goes now, and with it the host's bytes
@@ -1683,40 +1710,25 @@ impl Inner {
     }
 
     /// `workspaceViewOf`: a workspace capability as a document's scope sees
-    /// it, built once per document and kept on the session. Without a
-    /// document, or for one the kernel doesn't know, the capability itself.
+    /// it, the view its plugin declares (`inScope`), the same object on every
+    /// call while anyone holds it. The scope keeps to its document, open or
+    /// not: one that isn't has no pages, and its calls refuse. Only without a
+    /// document is it the capability itself, which follows the active one.
     fn workspace_view_of(
         &self,
         token: &AnyToken,
         capability: Rc<dyn Any>,
         document_id: Option<&str>,
     ) -> Rc<dyn Any> {
-        let in_scope = self
-            .plan
-            .ordered
-            .iter()
-            .find(|p| p.token.as_ref() == Some(token) && p.scope != PluginScope::Document)
-            .and_then(|p| p.in_scope.clone());
-        let session = document_id.and_then(|id| self.sessions.borrow().get(id));
-        // The documents capability is built in, so its view is declared here
-        // (`inScopeByToken` starts with `[DocumentsToken, documentsInScope]`).
-        let in_scope: Option<crate::plugin::InScopeFn> = if token == DOCUMENTS.any() {
-            Some(Rc::new(|capability: &Rc<dyn Any>, document_id: &str| {
-                match capability.downcast_ref::<Documents>() {
-                    Some(documents) => Rc::new(documents.in_scope(document_id)) as Rc<dyn Any>,
-                    None => capability.clone(),
-                }
-            }))
-        } else {
-            in_scope
-        };
-        let (Some(in_scope), Some(session)) = (in_scope, session) else { return capability };
-        if let Some((_, view)) = session.views.borrow().iter().find(|(t, _)| t == token) {
-            return view.clone();
+        let Some(id) = document_id else { return capability };
+        // PERF: the typed lookups (`Kernel::capability`, `ctx.get`) keep a
+        // clone and drop the view, so each of them builds one again: three
+        // small allocations. A caller that asks on every frame can hold what
+        // it got, or the `Rc` of `capability_any`.
+        match self.scoped_views.iter().find(|view| view.token == *token) {
+            Some(view) => view.by_document.get(id, |id| (view.in_scope)(&capability, id)),
+            None => capability,
         }
-        let view = in_scope(&capability, &session.id());
-        session.views.borrow_mut().push((token.clone(), view.clone()));
-        view
     }
 
     fn workspace_capability(&self, token: &AnyToken) -> Option<Rc<dyn Any>> {
@@ -2687,6 +2699,7 @@ impl Kernel {
         let plan = plan_plugins(&plugins, DOCUMENTS.any())?;
         let document_plugins =
             plan.ordered.iter().filter(|p| p.scope == PluginScope::Document).cloned().collect();
+        let scoped_views = ScopedView::declared(&plan);
         let workspace_scope = Scope::new(report.clone());
         let events = LifecycleEvents::new(&report);
         {
@@ -2721,6 +2734,7 @@ impl Kernel {
             settings: RefCell::new(std::collections::HashMap::new()),
             document_plugins,
             workspace_capabilities: RefCell::new(Vec::new()),
+            scoped_views,
             workspace_leases: RefCell::new(Vec::new()),
             workspace_connectors: RefCell::new(Vec::new()),
             workspace_cancel: AbortSignal::new(),

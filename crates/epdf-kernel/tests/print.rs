@@ -662,9 +662,9 @@ fn a_document_scope_sees_the_documents_capability_for_its_document() {
 }
 
 #[test]
-fn a_documents_view_is_kept_per_document_and_rebuilt_after_a_rekey() {
-    // `session.views` (kernel.ts:537): one view per document, the same on
-    // every get, and cleared when the session takes a new id.
+fn a_documents_view_is_kept_per_id_also_after_a_rekey() {
+    // `workspaceViewOf`: one view per id, the same on every get while it is
+    // held, whichever document has the id.
     let log: Log = Rc::default();
     let rig = rig(&log, Some(printer(&log)), vec![]);
     open(&rig.kernel, "a");
@@ -684,7 +684,7 @@ fn a_documents_view_is_kept_per_document_and_rebuilt_after_a_rekey() {
     resolver.resolve(doc as Rc<dyn DocumentHandle>);
     run(opening).unwrap();
     let after = rig.kernel.capability_any(DOCUMENTS.any(), Some("c2")).unwrap();
-    assert!(!Rc::ptr_eq(&before, &after), "the rekey builds the view again");
+    assert!(!Rc::ptr_eq(&before, &after), "another id has a view of its own");
     let after = after.downcast_ref::<epdf_kernel::Documents>().unwrap();
     assert_eq!(after.get_document(None).map(|d| d.id).as_deref(), Some("c2"));
     let before = before.downcast_ref::<epdf_kernel::Documents>().unwrap();

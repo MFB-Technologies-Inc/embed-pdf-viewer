@@ -43,6 +43,7 @@ pub mod scope;
 pub mod serial_queue;
 pub mod settings;
 pub mod settle;
+pub mod shared_by_key;
 pub mod signal;
 pub mod state;
 pub mod store;
