@@ -337,6 +337,14 @@ public typealias FormActivationResult = EmbedPDFBindings.FormActivationResult
 /// `FormCapability.setDesignAssignment(_:)` and
 /// `FormCapability.setGroups(_:)`.
 public typealias FormEvent = EmbedPDFBindings.FormEvent
+/// A form that was submitted, from `FormCapability.submissions`: the values by
+/// field name (`entries`), the address the PDF names (`url`, `nil` when it names
+/// none), the `method` (`post` or `get`) and the `format` (`html`, `fdf`, `xfdf`
+/// or `pdf`).
+///
+/// > Important: The PDF's author wrote the address. Check it before you send
+/// > anything there.
+public typealias FormSubmission = EmbedPDFBindings.FormSubmission
 /// How `FormCapability.focus(_:options:)` puts the cursor in a field:
 /// `select` selects a text box's text, so typing replaces it, and `widget`
 /// picks one box of a field that shows in several places. `nil` is the
@@ -485,7 +493,10 @@ public struct FormCapability: Sendable {
   /// on a widget, so the widget's own `/AA` action for it runs.
   ///
   /// `.focus` and `.blur` also tell the form where the cursor is, and the
-  /// first `.focus` starts the form's script engine. The action runs after
+  /// first `.focus` starts the form's script engine. When the cursor goes from
+  /// one control to another, tell the `.blur` first and wait for it. After the
+  /// other's `.focus`, the form takes that blur for one the user made, also
+  /// when a script moved the cursor. The action runs after
   /// this returns: its results come through the actions plugin's events,
   /// never as an error here. Without the actions plugin, only the focus
   /// is noted.
@@ -1108,6 +1119,31 @@ public struct FormCapability: Sendable {
   /// already has) or the viewer is destroyed. Each read is a new subscription.
   public var events: AsyncStream<FormEvent> {
     viewer.registry.stream { handle.subscribe(listener: $0) }
+  }
+
+  /// The submits of this document's form, by a button, an action or a script.
+  /// Finishes when the document closes (at once if it already has) or the
+  /// viewer is destroyed. Each read is a new subscription.
+  ///
+  /// The viewer sends nothing: the values are yours to send. The `submitForm`
+  /// row of the actions policy decides which submits arrive.
+  ///
+  /// > Important: While someone listens, a submit counts as taken: the action
+  /// > ends `.executed`, and no `noSubmitSink` diagnostic says that nobody sent
+  /// > it. An ``ActionSubmitHandler`` still gets it as well, so send it from one
+  /// > of the two.
+  public var submissions: AsyncStream<FormSubmission> {
+    viewer.registry.stream { handle.subscribeSubmits(listener: $0) }
+  }
+}
+
+extension EventRelay: FormSubmitListener where Event == FormSubmission {
+  func onSubmitted(submission: FormSubmission) {
+    continuation.yield(submission)
+  }
+
+  func onEnd() {
+    continuation.finish()
   }
 }
 

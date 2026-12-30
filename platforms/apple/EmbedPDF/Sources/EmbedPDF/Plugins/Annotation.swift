@@ -551,8 +551,9 @@ public struct AnnotationCapability: Sendable {
   }
 
   /// Install the file picker a placing tool (a stamp, an attachment) asks
-  /// for its file. `nil` removes it; without one, such a tool declines the
-  /// click. A file picked after the user switched tools is dropped.
+  /// for its file. `nil` removes it. Without one, such a tool asks the
+  /// ``ViewerFilePicker`` of ``PDFViewer/setPlatform(_:)``, and with neither it
+  /// declines the click. A file picked after the user switched tools is dropped.
   public func setFilePicker(_ picker: (any AnnotationFilePicker)?) async throws(PDFError) {
     try await bridged { try await handle.setFilePicker(picker: picker) }
   }

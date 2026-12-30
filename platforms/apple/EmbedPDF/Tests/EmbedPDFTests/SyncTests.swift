@@ -100,6 +100,7 @@ extension BaseSuite {
       for result in [ofChange, ofSnapshot] {
         expectNoDifference(result.applied, [])
         expectNoDifference(result.dropped.map(\.reason), [.permissionDenied])
+        expectNoDifference(result.dropped.map(\.authorId), ["reader"])
       }
       let records = try await second.sync.snapshot().records
       expectNoDifference(records, [])

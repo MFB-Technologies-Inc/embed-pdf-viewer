@@ -23,6 +23,11 @@ public typealias SyncSnapshot = EmbedPDFBindings.SyncSnapshot
 /// Why a sync `apply` left a record out.
 public typealias SyncDropReason = EmbedPDFBindings.SyncDropReason
 /// A record an `apply` left out, and why.
+///
+/// `authorId` is the user id of the ``SyncAuthor`` the record was applied as,
+/// in the `apply` that brought it. A later `apply` can report the refusal, when
+/// the annotation the record waited for arrives. It's `nil` for a record applied
+/// without an author.
 public typealias SyncDrop = EmbedPDFBindings.SyncDrop
 /// What one `apply` did with each record: `applied`, `waiting` for an
 /// annotation it needs, `keptAside` for a local write not yet answered,

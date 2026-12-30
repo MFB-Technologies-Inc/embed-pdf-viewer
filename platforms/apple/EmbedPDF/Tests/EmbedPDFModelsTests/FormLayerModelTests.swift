@@ -842,6 +842,27 @@ struct FormLayerModelTests {
       viewer: viewer, form: form, signatures: signatures, model: model, page0: page0, box: box, field: field)
   }
 
+  /// The claims overloads commit the drafts as the others do, and the seal
+  /// carries what the signer states.
+  @Test(arguments: [false, true])
+  func aSigningWithClaimsSealsTheDraftAndTheClaims(finishing: Bool) async throws {
+    let signing = try await signing()
+    let claims = SignatureClaims([try .emailAddress("dana@example.com")])
+    signing.model.setDraft("Typed", for: signing.box)
+    if finishing {
+      _ = try await signing.model.finish(
+        SignatureFinishOptions(field: signing.field), with: try Self.testSigner(), claims: claims)
+    } else {
+      _ = try await signing.model.sign(
+        SignatureSignInput(field: signing.field, mark: .source(bytes: pluginFixture("signature_artwork"))),
+        with: try Self.testSigner(), claims: claims)
+    }
+    #expect(try await signing.form.value(of: signing.box.fieldRef) == .value(value: "Typed"))
+    let verdict = try #require(try await signing.signatures.validate().first)
+    expectNoDifference(verdict.claimedAttributes, [try .emailAddress("dana@example.com")])
+    try await signing.viewer.destroy()
+  }
+
   @Test
   func pressingASignatureBoxMakesItTheTarget() async throws {
     let signing = try await signing()

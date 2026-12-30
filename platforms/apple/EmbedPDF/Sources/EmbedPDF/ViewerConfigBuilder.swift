@@ -160,8 +160,9 @@ public struct ViewerConfigBuilder: Sendable {
   public func commands(_ enabled: Bool = true) -> ViewerConfigBuilder { changing { $0.commands = enabled } }
 
   /// The owners' standard command lists, joined in upstream's order. Needs
-  /// `commands`; the clipboard and file parts go to
-  /// `PDFViewer.setCommandsPlatform(_:)`.
+  /// `commands`; the clipboard part goes to
+  /// `PDFViewer.setCommandsPlatform(_:)`, and files go there or to a
+  /// ``ViewerFileSaver``.
   public func standardCommands(_ lists: [StandardCommandList]) -> ViewerConfigBuilder {
     changing { $0.standardCommands = lists }
   }

@@ -105,6 +105,10 @@ public typealias HostFailure = EmbedPDFBindings.HostFailure
 ///   (`nil`).
 /// - `.pagesChanged(documentId:)`: the page list changed. Read
 ///   `PDFViewer.pages(of:)` again.
+/// - `.idChanged(documentId:previousDocumentId:)`: the tab has another id from
+///   now on. It comes before `.opened` when an open or a
+///   `PDFViewer.retry(_:)` gives the loading tab its final id. Move what you
+///   keep under the previous id.
 public typealias DocumentEvent = EmbedPDFBindings.DocumentEvent
 /// The transport for URL document sources, passed to
 /// `PDFViewer.init(_:documentFetcher:)`. `fetch(url:completion:)` reports

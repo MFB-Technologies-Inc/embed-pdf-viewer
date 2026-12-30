@@ -720,7 +720,8 @@ public final class StageReaderModel {
   /// Link activations the document reports while ``task()`` runs: the
   /// outcome of a tap that lands on a link, and also of an activation the
   /// app makes itself through `LinkCapability`. A `.uri` is the app's to
-  /// open. Never yields without a `LinkCapability`.
+  /// open, and an `.openedUri` isn't: the viewer's `ViewerURIOpener` has it.
+  /// Never yields without a `LinkCapability`.
   ///
   /// Each read is a new stream, and every stream open when an activation
   /// arrives gets it, so a second reader takes nothing from the first. A
