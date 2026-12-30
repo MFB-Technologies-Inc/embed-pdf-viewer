@@ -1901,9 +1901,9 @@ fn releasing_the_eraser_names_its_page() {
     assert!(calls.calls().iter().all(Vec::is_empty), "{:?}", calls.calls());
     touch(&thread, epdf_plugin_interaction::Phase::Up, 150.0, 320.0);
     calls.wait_for_commit(&thread);
-    let all = calls.calls();
-    assert_eq!(all.last(), Some(&vec![PAGE_ONE]), "{all:?}");
-    assert_one_commit_after(&all, before_up);
+    // The `up` that ends the draft shows the cut and sends it; the engine's answer then replaces
+    // the record, which is one more change and no commit. It may or may not be here by now.
+    assert_one_commit_after(&calls.calls(), before_up);
 }
 
 #[test]

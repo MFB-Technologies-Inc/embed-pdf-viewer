@@ -652,9 +652,12 @@ fn a_commit_answer_that_is_not_a_decision_fences_the_document() {
 fn a_valid_outcome_through_the_same_abi_path_is_stored() {
     let host = host();
     let storage = ThreadStorage::default();
-    let doc = open(&host, &storage, quick()).unwrap();
+    let doc = open(&host, &storage, SyncStorageOptions::default()).unwrap();
     storage.with(|s| s.commit = Some(Mode::AbiStored));
     draw(&host, &doc).unwrap();
+    // The host's thread notes the call's status after the call, which may already have let the
+    // edit resolve.
+    until(|| storage.with(|s| !s.garbage.is_empty()));
     assert_eq!(storage.with(|s| s.garbage.clone()), [0], "the call succeeded");
     assert_eq!(state(&host, &doc), SyncRecoveryState::Active);
     assert_eq!(storage.checkpoint().unwrap().pending.len(), 1);

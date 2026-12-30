@@ -1566,20 +1566,21 @@ mod tests {
         let doc = open_synced(&host);
         let (started, go) = stop_at(&host, "close");
         let (tx, answered) = std::sync::mpsc::channel();
-        // A call the open left running may still be in the count.
-        let before = pending_calls(&host);
         let jobs = block_on(host.call(move |s| {
             let doc = handle(s, &doc)?;
+            // A call the open left running may still be in the count. Its answer comes in a job
+            // of this thread, so it can't leave the count between the two reads here.
+            let before = crate::native_engine::pending_calls();
             for _ in 0..2 {
                 let tx = tx.clone();
                 doc.call("close", None, vec![]).on_settle(move |closed| {
                     let _ = tx.send(closed.is_ok());
                 });
             }
-            Ok(crate::native_engine::pending_calls())
+            Ok(crate::native_engine::pending_calls() - before)
         }))
         .unwrap();
-        assert_eq!(jobs - before, 1, "one close job for both calls");
+        assert_eq!(jobs, 1, "one close job for both calls");
         started.recv().unwrap();
         go.send(()).unwrap();
         assert!(answered.recv().unwrap());
