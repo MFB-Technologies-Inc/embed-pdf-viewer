@@ -2073,8 +2073,9 @@ impl FormHandle {
     }
     /// Send a widget's pointer or focus event to the actions plugin, which runs the widget's
     /// actions for it. When the cursor goes from one widget to another, send the `Blur` of the
-    /// first before the `Focus` of the second, and wait for each call: a `Focus` ends what the
-    /// plugin remembers about who moved the cursor, so a `Blur` after it counts as the user's.
+    /// first before the `Focus` of the second: a `Focus` ends what the plugin remembers about who
+    /// moved the cursor, so a `Blur` after it counts as the user's. Starting the calls in that
+    /// order is enough. You don't have to wait for the first before you start the second.
     pub async fn notify_widget_event(
         &self,
         field: FormFieldRef,

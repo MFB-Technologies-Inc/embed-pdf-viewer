@@ -197,7 +197,8 @@ impl AnnotationHandle {
     }
 
     /// Install this document's file picker, or `None` to remove it. Without
-    /// one, a tool that prompts for a file declines the click.
+    /// one, a tool that prompts for a file asks the app's `ViewerPlatform`
+    /// for it, and declines the click when that picks no files either.
     pub async fn set_file_picker(
         &self,
         picker: Option<Arc<dyn super::AnnotationFilePicker>>,
