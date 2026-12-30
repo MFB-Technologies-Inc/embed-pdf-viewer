@@ -944,6 +944,23 @@ struct Revealing {
 }
 
 fn revealing(rotation: u32) -> Revealing {
+    let rig = before_the_layout(rotation);
+    rig.lay_out();
+    rig
+}
+
+impl Revealing {
+    /// What the view does once it knows its size.
+    fn lay_out(&self) {
+        let size = json!({ "width": 300, "height": 200 });
+        let size = serde_json::from_value(size).expect("a size");
+        self.stage.set_viewport_size(size).expect("a viewport");
+        rt::run_until_stalled();
+    }
+}
+
+/// [`revealing`] for a view that hasn't said its size yet.
+fn before_the_layout(rotation: u32) -> Revealing {
     rt::reset();
     let mut options = StagePluginOptions::default();
     options.config.settings.view_units_per_point = Some(1.0);
@@ -960,9 +977,6 @@ fn revealing(rotation: u32) -> Revealing {
         .expect("open");
     let signature = kernel.capability(&SIGNATURE, Some("a")).expect("signature");
     let stage = kernel.capability(&STAGE, Some("a")).expect("stage");
-    let size = json!({ "width": 300, "height": 200 });
-    stage.set_viewport_size(serde_json::from_value(size).expect("a size")).expect("a viewport");
-    rt::run_until_stalled();
     Revealing { _kernel: kernel, signature, stage }
 }
 
@@ -1003,6 +1017,24 @@ fn takes_the_stage_to_the_fields_box_named_by_its_name_its_ref_or_its_box() {
             assert_eq!(stage.get_camera(), arrived, "{rotation} {field}");
         }
     }
+}
+
+/// A field asked for before the view has a size: the view opens on it.
+#[test]
+fn a_field_asked_for_before_the_first_layout_is_where_the_view_opens() {
+    let there = revealing(0);
+    there.signature.reveal(&field(1));
+    rt::advance(1000.0);
+    let there = there.stage.get_camera();
+
+    let first = revealing(0).stage.get_camera();
+    let rig = before_the_layout(0);
+    rig.signature.reveal(&field(1));
+    rt::run_until_stalled();
+    rig.lay_out();
+    rt::advance(1000.0);
+    assert_eq!(rig.stage.get_camera(), there);
+    assert_ne!(there, first);
 }
 
 // ts: packages/plugin/signature/test/reveal.integration.test.ts:97
