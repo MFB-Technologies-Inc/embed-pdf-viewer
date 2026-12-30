@@ -199,7 +199,8 @@ fields and the drawing tools.
 pinch zooms and a double tap zooms. Made with an `InteractionCapability`, the model sends
 touches to the active tool; made with a `LinkCapability` too, a tap activates the link under it,
 and the outcome reaches `onLinkActivation`. A link to a place in the document moves the stage
-there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you.
+there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you. With a
+`ViewerURIOpener` set on the viewer it reports `.openedUri` instead, and the opener has the address.
 
 [`StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-cd9074177c31d6dc6274f69d) lays your view over
 each visible page, above the page image. The overlay gets the page's frame, origin at the page's

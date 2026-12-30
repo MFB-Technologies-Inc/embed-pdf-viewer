@@ -250,7 +250,7 @@ the [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba
 
 A document's bookmarks over an [OutlineModel](/docs/native/android/reference/embedpdf-models#api-e46dfaa5ba4f81b2649f747a): a header with reload and add buttons, the rows the model shows, and forms to edit, move and delete a bookmark.
 
-A row with children has an expand or collapse button whose state TalkBack reads. Tapping a row activates its bookmark and passes the outcome to [onActivation](/docs/native/android/reference/embedpdf-compose#api-fb55676d6df05c494251134a); opening a `Uri` is the app's job. A long press on a row, or its actions button, opens a menu to select it and, while the model `canEdit`, to edit it, add a child or a sibling, move it or delete it. The current location and the selected bookmarks carry an icon with a label.
+A row with children has an expand or collapse button whose state TalkBack reads. Tapping a row activates its bookmark and passes the outcome to [onActivation](/docs/native/android/reference/embedpdf-compose#api-fb55676d6df05c494251134a); opening a `Uri` is the app's job, and an `OpenedUri` is already with your `ViewerUriOpener`. When the viewer has the link plugin, a bookmark's target goes through it, so a `StageReader` whose model has the `LinkCapability` reports the same activation to its `onLinkActivation`. Next to such a reader, act on [onActivation](/docs/native/android/reference/embedpdf-compose#api-fb55676d6df05c494251134a) only for a `LinkActivationDispatched`, which the reader doesn't report, or a web address opens twice. Without one, [onActivation](/docs/native/android/reference/embedpdf-compose#api-fb55676d6df05c494251134a) is the only report. A long press on a row, or its actions button, opens a menu to select it and, while the model `canEdit`, to edit it, add a child or a sibling, move it or delete it. The current location and the selected bookmarks carry an icon with a label.
 
 An open form or confirmation is saved state: it comes back after a configuration change with what was typed, and closes once the model shows its bookmark is gone.
 
@@ -416,7 +416,7 @@ A ready document shows a [StageReader](/docs/native/android/reference/embedpdf-c
 
 Touch on a ready document divides this way. A drag pans, a pinch zooms and a double tap zooms. With selection, a long press and then a drag selects text. A tap follows a link with links on. While a tool other than the default is active, a drag goes to that tool instead of the pan and text selection is off. With forms on, a tap on a field's box goes to the field, unless a tool other than the default is active: the form layer then passes every touch on. A long press in a field's tap area belongs to the field too and starts no text selection. With selection the reader sets the stage reader's `panBeginsOnMovement`, so a pan begins once the finger has moved 10 dp past the system's touch slop.
 
-[pageOverlay](/docs/native/android/reference/embedpdf-compose#api-75d9166663d03e46c84e7063) is laid over each visible page, above the search highlights, the text selection, the form fields and the annotations being made, in the page's frame. [onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-5aef4bef838773dafdbcfb97) receives each link activation while a document shows, from the pages and from the bookmarks; opening a `Uri` is the app's job. The reader runs the session's models, the form layer's and the annotation overlay's `start()` included; an app does not run them again.
+[pageOverlay](/docs/native/android/reference/embedpdf-compose#api-75d9166663d03e46c84e7063) is laid over each visible page, above the search highlights, the text selection, the form fields and the annotations being made, in the page's frame. [onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-5aef4bef838773dafdbcfb97) receives each link activation while a document shows, from the pages and from the bookmarks; opening a `Uri` is the app's job, and an `OpenedUri` is already with your `ViewerUriOpener`. The reader runs the session's models, the form layer's and the annotation overlay's `start()` included; an app does not run them again.
 
 ### Param model
 
@@ -432,7 +432,7 @@ PdfReader(
     model,
     Modifier.fillMaxSize(),
     tools = listOf(ToolId.POINTER, ToolId.HIGHLIGHT, ToolId.NOTE, ToolId.INK),
-    // The reader never opens a web link itself. The address comes from the PDF: check it first.
+    // Without a ViewerUriOpener, opening is the app's job. The address comes from the PDF: check it first.
     onLinkActivation = { activation ->
         if (activation is LinkActivationUri) openLink(context, activation.uri)
     },
@@ -597,7 +597,7 @@ In a [StageReader](/docs/native/android/reference/embedpdf-compose#api-e372c91d9
 StageReader(reader) { visiblePage ->    val info = pages.firstOrNull { it.page == visiblePage.page } ?: return@StageReader    Box(Modifier.fillMaxSize()) {        SearchHighlightOverlay(search, visiblePage, info, Modifier.fillMaxSize())        TextSelectionOverlay(selection, visiblePage, info, Modifier.fillMaxSize())    }}
 ```
 
-The colors and blend mode come from the settings unless given here, as a web layer's CSS variables win over them. A setting's color is read as CSS: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic color names, `orange` and `transparent`. A color it can't read draws the plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 only normal, screen, overlay, darken and lighten are drawn. Any other mode, the default multiply included, paints the plain color over the text there.
+The colors and blend mode come from the settings unless given here, as a web layer's CSS variables win over them. A setting's color is read as CSS: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()` and `rgba()`, the 16 basic color names, `orange` and `transparent`. A color it can't read draws the plugin's default for that slot, `#ffd500` or `#ff9632`. Below API 29 only normal, multiply, screen, overlay, darken and lighten are drawn. Any other mode multiplies there, [blendMode](/docs/native/android/reference/embedpdf-compose#api-bcc9eb073812a8011f1aca4e) included.
 
 ### Param model
 
@@ -703,7 +703,9 @@ A model made with an `InteractionCapability` also gets the reader's touches as p
 
 [pageOverlay](/docs/native/android/reference/embedpdf-compose#api-a597ca9b06c76bc0969a1a84) is laid over each visible page, in the page's frame with its origin at the page's top left; `StageVisiblePage.viewportPoint` turns a point in it into a viewport point. The overlay's own gestures take priority over the reader's drag, whether that drag pans or goes to the active tool: a touch whose down the overlay consumes never drags the reader, and a drag whose move the overlay consumes ends there, a pan with no fling and a forwarded drag cancelled. Set [StageReaderModel.isPanEnabled](/docs/native/android/reference/embedpdf-models#api-889e622e3cf97ac53a3aab6c) to false when the overlay needs every touch that would pan. The overlay does not take priority over the reader's tap: a tap the overlay handles still reaches [StageReaderModel.tapped](/docs/native/android/reference/embedpdf-models#api-87dbc0c5bb45de8435b56cc8), where a link under it activates.
 
-[onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-258723bd7e4e27a6ea199a07) receives each of the model's [StageReaderModel.linkActivations](/docs/native/android/reference/embedpdf-models#api-99e3934fad3bb7eb088bec11) while the reader is composed; opening a `Uri` is the app's job. The reader runs the model while it is composed, so the app does not run it as well, and a new model starts fresh. Pages lay out left to right whatever the layout direction, as the stage places them.
+[onLinkActivation](/docs/native/android/reference/embedpdf-compose#api-258723bd7e4e27a6ea199a07) receives each of the model's [StageReaderModel.linkActivations](/docs/native/android/reference/embedpdf-models#api-99e3934fad3bb7eb088bec11) while the reader is composed; opening a `Uri` is the app's job, and an `OpenedUri` is already with your `ViewerUriOpener`. The reader runs the model while it is composed, so the app does not run it as well, and a new model starts fresh. Pages lay out left to right whatever the layout direction, as the stage places them.
+
+At a zoom where a page's side passes 30,000 pixels, the page is laid out at a lower `LocalDensity` and drawn enlarged, since Compose can't measure a box that large. An overlay that places what it draws in dp, or by its own size, needs no change; one that keeps pixels from outside [pageOverlay](/docs/native/android/reference/embedpdf-compose#api-a597ca9b06c76bc0969a1a84) misses there.
 
 TalkBack reads the reader as "Document pages" and each visible page as "Page N of M", and scrolls the reader with its scroll actions, which the reader reports through its scroll ranges in pixels.
 

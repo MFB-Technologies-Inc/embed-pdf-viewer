@@ -35,17 +35,23 @@ import UIKit
 import AppKit
 #endif
 
-// Called on the viewer's kernel thread, so each method returns at once.
-final class AppCommandsPlatform: StandardCommandsPlatform {
+/// Stores what the commands save. What it throws, the command throws.
+struct FolderSaver: ViewerFileSaver {
   let folder: URL
-  init(folder: URL) { self.folder = folder }
 
-  func saveFile(bytes: Data, fileName: String, contentType: String) {
-    let file = folder.appending(path: fileName)
-    Task.detached {
-      // The name is the document's own, so never write over a file that's already there.
-      do { try bytes.write(to: file, options: .withoutOverwriting) } catch { print("Not saved:", error) }
-    }
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // The name comes from the document, so keep its last part only, and never write over a file.
+    let name = URL(fileURLWithPath: file.name).lastPathComponent
+    try file.bytes.write(to: folder.appending(path: name), options: .withoutOverwriting)
+    return .saved
+  }
+}
+
+/// The clipboard. Called on the viewer's kernel thread, so each method returns at once.
+final class Clipboard: StandardCommandsPlatform {
+  // Never called, because of `savesFiles: false` below.
+  func saveFile(bytes: Data, fileName: String, contentType: String) throws {
+    throw HostError.Failed(detail: "This only copies")
   }
 
   func copyText(text: String, completion: StandardCommandCompletion) {
@@ -76,7 +82,8 @@ final class AppCommandsPlatform: StandardCommandsPlatform {
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().selection().history()
     .commands().standardCommands([.selection, .history, .document]))
-viewer.setCommandsPlatform(AppCommandsPlatform(folder: .documentsDirectory))
+try viewer.setPlatform(FolderSaver(folder: .documentsDirectory))
+viewer.setCommandsPlatform(Clipboard(), savesFiles: false)
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
 
@@ -106,6 +113,10 @@ try await viewer.destroy()
 |                | `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                       | `snapshot`   |
 | `.document`    | `document:download`, `document:print`                                                    | `document`   |
 
+Each is enabled only when it can do something: `selection:copy` with a selection the user may copy, `annotation:delete` with a selected
+annotation they may delete, undo and redo with a step to take, the snapshot commands with a snapshot, and the page and zoom commands
+while there's another page or zoom step in that direction.
+
 A list doesn't install its plugin. Without the plugin its commands are there but disabled or
 hidden, so name only the lists whose plugins you install.
 
@@ -115,14 +126,62 @@ no document, or one that's still loading, locked or failed, it can still show. L
 menus by its id.
 
 > Important: Without [`PDFViewer/setCommandsPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-cc3998fbe30fd0455d1f2896), a copy throws
-> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` and `snapshot:save` report `.executed` and
-> save nothing.
+> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). `document:download` and `snapshot:save` throw
+> [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when nobody saves files: neither that platform nor a [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da).
 
-> Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
-> no argument names the command or the document's ID. The `fileName` is only made from the document's name. Check `contentType` before you store the bytes as the
-> document: it's `application/pdf` for the document and `image/png` for a snapshot. Otherwise a snapshot can
-> overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
-> later is yours to report.
+### Store what a command saves
+
+`document:download` and `snapshot:save` hand their file to your [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da), which you set with
+[`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637). The command waits for it. When it returns `.saved`, the command is `.executed`, and the document has no unsaved changes. When it throws,
+the command throws and the changes stay unsaved. For a user who cancels, return `.cancelled`: the command is `.executed` then too, and
+the changes stay unsaved. To tell the two apart, call [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) instead of the command. It returns `.saved` or `.cancelled`.
+If you keep a flag for unsaved changes, clear it for this command too, as [Opening and saving documents](/docs/native/apple/opening-and-saving) shows.
+
+> Warning: Check `context.kind` before you store the bytes as the document. It's `.document` for the document and `.snapshot`
+> for a snapshot, and a snapshot can overwrite the PDF otherwise. The `name` is the document's name, ending in `.pdf`, or
+> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`.
+
+This one uploads:
+
+```swift
+import EmbedPDF
+import Foundation
+
+struct Uploader: ViewerFileSaver {
+  let address: URL
+
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // A snapshot arrives here too, and must not replace the PDF.
+    guard context.kind == .document else {
+      throw PDFError(.unsupported, detail: "Only the document goes to the server")
+    }
+    var request = URLRequest(url: address)
+    request.httpMethod = "PUT"
+    request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
+    let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
+    guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+      throw URLError(.badServerResponse)
+    }
+    return .saved  // The document has no unsaved changes now.
+  }
+}
+
+/// Runs the command. Returns what to tell the user, or `nil` when there's nothing to say.
+func download(_ document: DocumentInfo, in viewer: PDFViewer) async -> String? {
+  do {
+    _ = try await viewer.commands().execute("document:download", document: document)
+    return nil
+  } catch {
+    return "The document wasn't saved: \(error.localizedDescription)"
+  }
+}
+```
+
+A [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) has a `saveFile(bytes:fileName:contentType:)` of its own, and it goes first for these commands. Pass
+`savesFiles: false` to [`PDFViewer/setCommandsPlatform(_:savesFiles:)`](/docs/native/apple/reference/embedpdf#api-0a9817df85cc0c9985a960b3), as the first sample does, to leave files to the [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da). An app
+that saves there already can stay as it is, but it runs on the viewer's thread and has two limits. Returning counts
+as saved, so a write that you start there and that fails later leaves the document marked as saved. And it can't say that the user cancelled.
+Throw to fail the command.
 
 ## Show a command
 
@@ -158,7 +217,7 @@ struct CommandReaderScreen: View {
               Task { await run(command.id) }
             }
             .disabled(!command.enabled)
-            .help(command.disabledReason ?? command.label)
+            .help(command.disabledReason ?? ([command.label] + command.shortcuts.prefix(1)).joined(separator: "  "))
           }
         }
     }
@@ -205,6 +264,34 @@ struct CommandReaderScreen: View {
 
 A scroll is a revision too, so the read runs often. Compare before you redraw, as the snippet does.
 
+In a menu, a `Toggle` draws the check mark of a command that's on:
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct CommandMenu: View {
+  let title: String
+  let commands: [ResolvedCommand]
+  let run: (String) -> Void
+
+  var body: some View {
+    Menu(title) {
+      ForEach(commands.filter(\.visible), id: \.id) { command in
+        Group {
+          if command.pressable {
+            Toggle(command.label, isOn: Binding(get: { command.active }, set: { _ in run(command.id) }))
+          } else {
+            Button(command.label) { run(command.id) }
+          }
+        }
+        .disabled(!command.enabled)
+      }
+    }
+  }
+}
+```
+
 | Member                      | Use it for                                                                                                                                                                                             |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `label`                     | the button's title, already translated. A `tool:` command's is the tool's id, such as `free-text-callout`, unless the translation plugin is installed: [Translations](/docs/native/apple/translations) |
@@ -216,7 +303,26 @@ A scroll is a revision too, so the read runs often. Compare before you redraw, a
 | `menu`                      | the menu it opens, when it opens one                                                                                                                                                                   |
 
 `icon` is only a name, such as `zoom-in`. The package ships no artwork for it, so map the names you
-use to SF Symbols or images of your own.
+use to SF Symbols or images of your own. The standard commands use these:
+
+| Commands                                                 | `icon`                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page` | `zoom-in`, `zoom-out`, `fit-width`, `fit-page`          |
+| `page:next`, `page:previous`, `page:first`, `page:last`  | `next-page`, `previous-page`, `first-page`, `last-page` |
+| `view:rotate-clockwise`, `view:rotate-counterclockwise`  | `rotate-clockwise`, `rotate-counterclockwise`           |
+| `selection:copy`, `snapshot:copy`                        | `copy`                                                  |
+| `annotation:delete`, `history:undo`, `history:redo`      | `delete`, `undo`, `redo`                                |
+| `document:download`, `snapshot:save`                     | `download`                                              |
+| `document:print`                                         | `print`                                                 |
+| `tool:<id>`                                              | the tool's id                                           |
+| `snapshot:clear`                                         | none                                                    |
+
+### Look one up
+
+[`CommandsCapability/commandIds()`](/docs/native/apple/reference/embedpdf#api-a83ee11cabe3a80e7c325ecd) lists every id, [`CommandsCapability/hasCommand(_:)`](/docs/native/apple/reference/embedpdf#api-274f295a75ac254ef0ca616a) checks one, and
+[`CommandsCapability/command(_:)`](/docs/native/apple/reference/embedpdf#api-559417c1acab68c17817ad43) gives its definition. [`CommandsCapability/canExecute(_:document:)`](/docs/native/apple/reference/embedpdf#api-2037904517862fc5490e3de2) says whether it exists and is
+enabled and visible right now. [`CommandsCapability/resolve(_:document:)`](/docs/native/apple/reference/embedpdf#api-f6954a07ac061fe8a2e41949) is `nil` for an id that no command has, so hide that
+button yourself.
 
 ## Define a command
 
@@ -251,7 +357,7 @@ case let .rejected(reason): print("Refused:", reason)
 moment out of date can't run a disabled command. If `run` throws, [`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d)
 reports `.executionFailed` and `execute` throws a [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5): yours if `run` threw one, `operation-cancelled`
 for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `args` reach `run` as
-`argsJson`.
+`argsJson`. Cancelling the task that waits in `execute` doesn't stop `run`.
 
 > Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel
 > thread. Answer from state you already have. A hook that
@@ -266,6 +372,9 @@ the command's state and write that label yourself. [Translations](/docs/native/a
 
 A command can also open a panel, a menu or a sheet instead of running code. That's
 [Panels and toolbars](/docs/native/apple/panels-and-toolbars).
+
+`register` also takes a list, under one [`Registration`](/docs/native/apple/reference/embedpdf#api-dbce305e0904e4ef4aad7186). A tool you register gets a `tool:<id>` command by itself. Give it a label with
+the string `commands.tool.<id>` ([Translations](/docs/native/apple/translations)), or a shortcut by registering a command of your own under that id.
 
 ### Replace a standard command
 
@@ -284,6 +393,40 @@ print(try await commands.execute("zoom:in", document: document))
 
 // The standard command comes back.
 replacement.unregister()
+```
+
+Download and print are worth replacing: one to save your own way, the other because the standard one never prints. The standard ones also
+hide when the user may not download or print. A replacement doesn't, so ask [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) before you print. With your print
+code in a function, the command, its key and your button all call the same one:
+
+```swift
+import EmbedPDF
+import Foundation
+
+// `store` and `printDocument` are your app's own functions.
+let commands = try await viewer.commands()
+let registration = try await commands.register(
+  [
+    CommandDefinition(
+      id: "document:download", labelKey: "Save to my files", icon: "folder", shortcuts: ["Mod+S"],
+      handler: CommandHandler(
+        run: { context in
+          guard let id = context.documentId, let document = try await viewer.document(id: id) else { return }
+          try await store(viewer.save(document))
+        },
+        enabled: { $0.documentId != nil })),
+    CommandDefinition(
+      id: "document:print", labelKey: "Print", icon: "printer", shortcuts: ["Mod+P"],
+      handler: CommandHandler(
+        run: { context in
+          // The standard command hides when the user may not print. This one has to ask.
+          guard let id = context.documentId, let document = try await viewer.document(id: id),
+            try await viewer.allows(.print, in: document)
+          else { return }
+          try await printDocument()
+        },
+        enabled: { $0.documentId != nil })),
+  ], replace: true)
 ```
 
 ## Keyboard shortcuts
@@ -374,7 +517,8 @@ struct ShortcutsSheet: View {
 
 SwiftUI wants to know at once whether you took the key, and the match is a call to the engine, so the
 sample takes every key the reader sees. The cost is that nothing behind it gets a key you don't use.
-Don't put it around a view with a text field. If you do handle keys while text is being edited, pass
+Don't put it around a view with a text field. Two readers on screen each need a focus state of their own, so that a key goes only to
+the one with the focus. If you do handle keys while text is being edited, pass
 `inTextField: true`: then none of your commands match.
 
 A shortcut is modifiers and a key joined with `+`, such as `Mod+Shift+A`. The modifiers are `Mod`,
@@ -399,7 +543,9 @@ them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `reg
 The two `Numpad` shortcuts match only a [`CommandKeyStroke`](/docs/native/apple/reference/embedpdf#api-58b1d38e38ace44100e34482) with its `code` set. SwiftUI's `KeyPress`
 doesn't have one, so the sample can't zoom in with the keypad's plus key.
 
-When several commands share a stroke, one that can run wins. A match can carry a `refusal`, for a
+When several commands share a stroke, the first one that can run wins, in the order they were registered. The standard
+commands always come before yours, so yours gets a key such as `Mod+S` only while the standard one can't run. To take
+the key for good, turn the standard command off, or register yours under its id with `replace: true`. A match can carry a `refusal`, for a
 command that's turned off, not allowed or locked: show its `message` instead of running it.
 
 On the Mac you can also give a menu item SwiftUI's `keyboardShortcut` and call `execute` from it. The
@@ -486,7 +632,10 @@ if let refusal = try await commands.refusal("review:approve", document: document
 try await commands.enableCategory("review")
 ```
 
-A category covers the ones under it, so `review` also covers `review.approve`.
+A category covers the ones under it, so `review` also covers `review.approve`. [`CommandsCapability/disableCommand(_:)`](/docs/native/apple/reference/embedpdf#api-50a11ab5275a7884adf14a08) and
+[`CommandsCapability/enableCommand(_:)`](/docs/native/apple/reference/embedpdf#api-5aaa43ce0b997a901b8cc0c6) take one command, which stays off while one of its categories is.
+[`CommandsCapability/disabledCategories()`](/docs/native/apple/reference/embedpdf#api-b39fee7fdeba533edc25b9a0) and [`CommandsCapability/disabledCommands()`](/docs/native/apple/reference/embedpdf#api-9c57a35e49c26724780a4416) list what you turned off, and
+[`CommandsCapability/isCategoryDisabled(_:)`](/docs/native/apple/reference/embedpdf#api-341573f393e29e4dcd2d8249) and [`CommandsCapability/isCommandDisabled(_:)`](/docs/native/apple/reference/embedpdf#api-2370a4f3bef1c540e0b35b8e) answer for one, the second also when a category did it.
 [`CommandsCapability/setDisabledCategories(_:)`](/docs/native/apple/reference/embedpdf#api-586bf9addba4ae5a36f9fa85) and [`CommandsCapability/setDisabledCommands(_:)`](/docs/native/apple/reference/embedpdf#api-f204a402786e3d936f398eb3)
 replace the whole list, and `disabledCategories` and `disabledCommands` in [`CommandsSettingsPatch`](/docs/native/apple/reference/embedpdf#api-7b1d8f1676dadad7873105e3)
 do the same through [`CommandsCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-45b4d5437c45a5ab38763fb1). The builder has no place for these, so
@@ -513,9 +662,12 @@ from state you hold, or let the capability in `run` throw [`PDFError/Code/permis
 
 The sentences are English in every language the package ships. Translate them under the keys
 `commands.turnedOff`, `commands.notAllowed.default` and `commands.locked.default`; `{label}` is the
-command's label.
+command's label. A sentence for one permission comes first when there is one: `commands.notAllowed.doc-download`,
+`commands.notAllowed.doc-print` or `commands.notAllowed.doc-content-copy`. A [`CommandSettingLock`](/docs/native/apple/reference/embedpdf#api-e14409daa195fe4c169477a7) can name its own in `reasonKey`.
+
+A locked command shows disabled whatever `notAllowed` says, and still reads as `active` when its `active` hook says so.
 
 ## Follow what ran
 
 [`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d) yields `.executed` and `.executionFailed`, each with the command's id
-and the document's. A refused command yields neither.
+and the document's. `.executed` has the `argsJson` it ran with too. A refused command yields neither.

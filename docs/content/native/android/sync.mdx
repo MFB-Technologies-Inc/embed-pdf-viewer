@@ -113,8 +113,8 @@ this, and never one in server order.
 
 Go through all of `dropped` before you retry. One result can hold a `WAITING_FULL`, which can work later, next
 to a `PERMISSION_DENIED`, which never will and which the retry may not report again. A `SyncDrop` has the
-`record` and the `reason`, not who sent it. It can be a record from an earlier call that waited until now, so
-don't take the author of this call for its sender: keep a note of who sent which change.
+`record`, the `reason`, and the `authorId` of the `SyncAuthor` it was applied as, `null` without one. It can be a record from an earlier call that waited until now, so
+take the author from there and not from this call.
 
 In rare cases `apply` throws `sync-too-complex`, when many records from someone past those limits depend on
 each other. It has applied nothing then. Go on with the next change and apply this one again later, or have
@@ -128,7 +128,7 @@ synced, and both keep working while the exchange is paused. Both need `doc.annot
 annotation that is deleted or waits, while its key goes on naming it. `keyOf` still answers for one you deleted in
 this session.
 
-No call turns a [`SyncKey`](https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-key/index.html) into text. For a log, or a row's id, make one from its parts: the page and the name of a
+No call turns a [`SyncKey`](/docs/native/android/reference/embedpdf#api-c8ff87fb1fff88b473dcab2e) into text. For a log, or a row's id, make one from its parts: the page and the name of a
 `SyncKeyNamed`, or the ref of a `SyncKeyBase`. A record's `json` has the key too, also for a deletion.
 
 ### Bring a late copy up to date
@@ -459,7 +459,7 @@ because it refuses every other call.
 `acquire`, `load` and `commit` run on `Dispatchers.Default`, so switch to `Dispatchers.IO` for file
 work. The viewer cancels a call it has given up on. Keep every list in the order you got it, and
 store `json` and `changeJson` unchanged. The SDK's own tests include [a storage that keeps each slot
-in a file](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncStorageSupport.kt), which is a starting point and not a supported class. The package has no test suite for a
+in a file](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncStorageSupport.kt), which is a starting point and not a supported class. The package has no test suite for a
 storage of your own. Test at least a commit that's repeated, one with an old generation, a crash halfway, and
 two writers at once.
 

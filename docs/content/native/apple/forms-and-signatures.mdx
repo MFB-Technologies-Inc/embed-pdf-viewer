@@ -317,8 +317,8 @@ actions plugin and a JavaScript engine (see [Links and actions](/docs/native/app
 A refused value comes back with the status `.rejected`. The old value stands, and
 `.validationRejected` names the field. Without JavaScript, its `messages` has a reason to show: the date or time doesn't
 fit its format. With JavaScript on, don't show `messages`. It's usually empty, and otherwise holds technical notes, such
-as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your [`ActionUiHandler`](/docs/native/apple/reference/embedpdf#api-e2434072ade1196542d69529)
-([Links and actions](/docs/native/apple/links-and-actions)), so show a text of your own.
+as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your [`ActionUiHandler`](/docs/native/apple/reference/embedpdf#api-e2434072ade1196542d69529),
+or to your [`ViewerAlertPresenter`](/docs/native/apple/reference/embedpdf#api-02bc8faab3d19f87aa853727) when there is none ([Links and actions](/docs/native/apple/links-and-actions)), so show a text of your own.
 
 A script with an error in it doesn't stop the write. A broken rule accepts any value, and a broken calculation leaves
 the old total. The error arrives only as `.scriptDiagnosticReported` on the `events` of [`ActionsCapability`](/docs/native/apple/reference/embedpdf#api-41f7fb09803e0855cd42bfb6).
@@ -329,21 +329,8 @@ A script that sets a field this user may not fill in, or one a signature locked,
 [`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4).
 
 When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
-`importValues` list every entry in `failed`, and `reset` returns no fields.
-
-> Warning: With JavaScript on, a write that has to run more than one script currently throws
-> `operation-failed` with the message `ScriptBudget.maxExecutionMs must be a positive safe integer`.
-> Two calculated fields are enough. So is one field with a keystroke script, which runs twice, and
-> that includes every text field with a date or time format. [`FormCapability/setValues(_:)`](/docs/native/apple/reference/embedpdf#api-c2756e4d6c13b34897f508d5) and
-> [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d) skip keystroke scripts, so dates get in. With two calculated fields
-> they don't throw either: they list every entry in `failed`.
-> [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56) says nothing at all, returns no fields and leaves the values as they
-> were. Raising the script budget doesn't help.
->
-> `FormValidation.none` takes the values without any scripts, but [`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c) and
-> [`SignatureCapability/finish(_:with:)`](/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c) still run keystroke and validate scripts, and throw while a field with a keystroke script holds a value. Only
-> a field that takes the day of signing is spared. So leave JavaScript out when your forms have
-> them: dates and times are still checked, but totals don't update.
+`importValues` list every entry in `failed`, and `reset` returns no fields. All the scripts of one write share the time:
+50 ms, unless you set another `budget` ([Links and actions](/docs/native/apple/links-and-actions)).
 
 ## Dates
 
@@ -409,10 +396,6 @@ Only fields this user can fill in now get a tint. It's the group's color, else `
 fills in, else `tintColor`. A `tint` of 0 turns them all off, and `clearAnyoneTintColor: true` gives fields for anyone the
 `tintColor`. A tint brings an edge of its color, so `fields.border` shows only on a field with neither a tint nor a border of
 its own. `fields.required` goes before both. Follow the same order in controls you draw.
-
-> Important: A form that's already on screen keeps its old `fillable`, `tint`, `tintColor` and
-> `anyoneTintColor`, so its boxes still take input after `FormFillable.none`. Call [`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4) after the
-> change, for each document on screen.
 
 `fillable` is about the interface, not security: your code can still write, and
 [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) doesn't change. To stop writes, leave `doc.forms.fill` out of the scope.
@@ -599,10 +582,41 @@ struct ReaderWithOwnFields: View {
   let data: Data
   // The form plugin without `.forms`, which would add the built-in `FormLayer`.
   @State private var reader = PDFReaderModel(configure: { $0.form(FormConfig()) })
+  @State private var cursor = CursorMoves()
 
   var body: some View {
-    PDFReaderView(model: reader) { page, session in OwnTextFields(page: page, session: session) }
+    PDFReaderView(model: reader) { page, session in
+      OwnTextFields(page: page, session: session, cursor: cursor)
+    }
       .task { await reader.open(data) }
+  }
+}
+
+/// Tells the form where the cursor is, one move at a time. Every page's fields share it, because the
+/// form has to hear that a field was left before it hears which one was entered.
+@MainActor
+final class CursorMoves {
+  private var current: (widget: AnnotationRef, leave: () async -> Void)?
+  private var last: Task<Void, Never>?
+
+  func entered(_ widget: AnnotationRef, tell: @escaping () async -> Void, leave: @escaping () async -> Void) {
+    // SwiftUI can report the field that was entered first.
+    if let current, current.widget != widget { left(current.widget) }
+    current = (widget, leave)
+    inOrder(tell)
+  }
+
+  func left(_ widget: AnnotationRef) {
+    guard let current, current.widget == widget else { return }
+    self.current = nil
+    inOrder(current.leave)
+  }
+
+  private func inOrder(_ work: @escaping () async -> Void) {
+    last = Task { [last] in
+      await last?.value
+      await work()
+    }
   }
 }
 
@@ -610,6 +624,7 @@ struct ReaderWithOwnFields: View {
 struct OwnTextFields: View {
   let page: StageVisiblePage
   let session: PDFReaderModel.Session
+  let cursor: CursorMoves
   @State private var form: FormCapability?
   @State private var items: [FormFillItem] = []
   @State private var mode: FormLayerMode = .fill
@@ -620,7 +635,7 @@ struct OwnTextFields: View {
         let scale = page.localRect(Rect(x: 0, y: 0, width: 1, height: 1), info: info).width
         ForEach(items.filter(isText), id: \.annotObjectNumber) { item in
           let box = page.localRect(item.bounds, info: info)
-          OwnTextField(item: item, form: form, scale: scale)
+          OwnTextField(item: item, form: form, cursor: cursor, scale: scale)
             // Laid out as the box is before its turn, then turned with it and with the page.
             .frame(width: item.frame.width * scale, height: item.frame.height * scale)
             .rotationEffect(.degrees(item.rotation + page.transform.rotation))
@@ -665,8 +680,11 @@ private struct OwnTextField: View {
 
   let item: FormFillItem
   let form: FormCapability
+  let cursor: CursorMoves
   let scale: CGFloat
   @State private var typed = ""
+  /// The value the form has.
+  @State private var written = ""
   @State private var isRefused = false
   @FocusState private var isFocused: Bool
 
@@ -697,16 +715,21 @@ private struct OwnTextField: View {
     .focused($isFocused)
     .onSubmit { Task { await write() } }
     .onChange(of: isFocused) { _, entered in
-      Task {
-        // Write first, so an action on leaving the field sees the new value.
-        if !entered { await write() }
-        if let widget = item.annotationRef {
-          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: entered ? .focus : .blur)
-        }
-      }
+      guard let widget = item.annotationRef else { return }
+      guard entered else { return cursor.left(widget) }
+      cursor.entered(
+        widget, tell: { try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: .focus) },
+        leave: {
+          // Write first, so an action on leaving the field sees the new value.
+          await write()
+          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: .blur)
+        })
     }
     // Another box of the field, a script or an undo can change the value.
-    .onChange(of: stored, initial: true) { if !isFocused { typed = stored } }
+    .onChange(of: stored, initial: true) {
+      written = stored
+      if !isFocused { typed = stored }
+    }
     .task(id: item.annotationRef) { await joinTabOrder() }
   }
 
@@ -715,12 +738,16 @@ private struct OwnTextField: View {
   }
 
   private func write() async {
-    guard typed != stored else { return }
+    guard typed != written else { return }
     do {
       let result = try await form.setValue(.value(value: typed.isEmpty ? nil : typed), for: item.fieldRef)
       isRefused = result.status == .rejected
       // The form may have cut or changed the text. A refused one stays, to be corrected.
-      if !isRefused, case let .text(value, _, _, _, _, _) = result.field.detail { typed = value }
+      if !isRefused, case let .text(value, _, _, _, _, _) = result.field.detail {
+        typed = value
+        // Now, and not once `items` is read again: leaving the box would write the same text a second time.
+        written = value
+      }
     } catch {
       isRefused = true
     }
@@ -828,10 +855,17 @@ func mount(
   return try await form.attachFocusTarget(widget, target: ControlTarget(moveCursor: moveCursor))
 }
 
-/// Call it as the control gains and loses the cursor, so `focusNext(_:)` knows where to go on from.
-func cursorMoved(_ item: FormFillItem, focused: Bool, in form: FormCapability) async throws {
-  guard let widget = item.annotationRef else { return }
-  try await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: focused ? .focus : .blur)
+/// Call it once for each move of the cursor, so `focusNext(_:)` knows where to go on from. The control
+/// it left comes first, and `nil` stands for no control. Wait for one call before you make the next.
+func cursorMoved(
+  from left: FormFillItem?, to entered: FormFillItem?, in form: FormCapability
+) async throws {
+  if let left, let widget = left.annotationRef {
+    try await form.notifyWidgetEvent(left.fieldRef, widget: widget, event: .blur)
+  }
+  if let entered, let widget = entered.annotationRef {
+    try await form.notifyWidgetEvent(entered.fieldRef, widget: widget, event: .focus)
+  }
 }
 ```
 

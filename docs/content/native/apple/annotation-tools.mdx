@@ -389,18 +389,17 @@ only Cancel helps there.
 
 [`AnnotationDraftsCapability/creationDraft()`](/docs/native/apple/reference/embedpdf#api-975da54b44e32c1ea79db952) describes the unfinished shape. Its `draftJson` has
 `bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
-and the second of a polyline. Finishing earlier drops the shape. To put the buttons beside the shape, decode `bounds`, a
+and the second of a polyline. Finishing earlier drops the shape. `finishCreationDraft()` returns the ref of
+the annotation it made, or `nil` when the shape was dropped. To put the buttons beside the shape, decode `bounds`, a
 rectangle in page points, mark that place in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, and put the
 buttons over the reader, as the menu below does.
-
-> Note: `finishCreationDraft()` returns `nil` even when it made the shape. The new annotation is
-> selected, so read it from [`AnnotationCapability/selected()`](/docs/native/apple/reference/embedpdf#api-dd2c00fcc119b3adce0912f7).
 
 ## Pick a file for a tap
 
 The `.stamp` and `.attachment` tools ask for a file when nothing is armed. The viewer has no file
-picker of its own: without yours, the tap does nothing. Install one with
-[`AnnotationCapability/setFilePicker(_:)`](/docs/native/apple/reference/embedpdf#api-1c5e38494eaedc6e01e990ce):
+picker of its own: without yours, the tap does nothing. Install one for a document with
+[`AnnotationCapability/setFilePicker(_:)`](/docs/native/apple/reference/embedpdf#api-1c5e38494eaedc6e01e990ce), or one for every document with a [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7)
+([Links and actions](/docs/native/apple/links-and-actions)). A document's own goes first:
 
 ```swift
 import EmbedPDF
@@ -467,7 +466,7 @@ struct PlacingReaderScreen: View {
 A `nil` answer places nothing, and so does a file that arrives after the user switched tools. The
 [`AnnotationFilePromptRequest`](/docs/native/apple/reference/embedpdf#api-c2cf387f0d174d00e8877a5a) holds the `toolId`, the `subtype`, the types to `accept`, and the `page` and `point` of the
 tap, so you can answer each tool in its own way, such as with a picture library of yours for `stamp`.
-`setFilePicker(nil)` takes the picker away again.
+`setFilePicker(nil)` takes the document's picker away again, and the [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7) is asked from then on, if you set one.
 
 ## Preview before placing
 

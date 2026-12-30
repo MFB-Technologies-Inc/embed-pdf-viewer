@@ -123,10 +123,10 @@ record in one list:
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](/docs/native/dotnet/articles/sync#size-limits). Read every entry before you do, because the same result can hold a
-refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with
-[name prefixes](/docs/native/dotnet/articles/sync#check-whose-change-it-is) it can be one that somebody else sent in an earlier
-call. For a log or a database, make a text of the key yourself, because [SyncKey](/docs/native/dotnet/reference/embedpdf-viewer#api-f261861cd563be0d22c7f786) has
-none. This one works for a deleted annotation too:
+refusal that a second attempt won't repeat. With [name prefixes](/docs/native/dotnet/articles/sync#check-whose-change-it-is) an entry
+can be one that somebody else sent in an earlier call. `AuthorId` is the user id of the author it was
+applied as, or `null` for one applied without an author. For a log or a database, make a text of the
+key yourself, because [SyncKey](/docs/native/dotnet/reference/embedpdf-viewer#api-f261861cd563be0d22c7f786) has none. This one works for a deleted annotation too:
 
 ```csharp
 public static string KeyText(SyncKey key) => key switch
@@ -221,7 +221,7 @@ var author = new SyncAuthor(new SyncIdentity(userId) { DisplayName = displayName
 };
 var result = await viewer.GetClientSync(document)
     .ApplyAsync(DocumentSync.ParseChange(text), new SyncApplyOptions { Author = author });
-foreach (var drop in result.Dropped) Console.WriteLine($"left out {drop.Record.Key}: {drop.Reason}");
+foreach (var drop in result.Dropped) Console.WriteLine($"left out {drop.Record.Key} of {drop.AuthorId}: {drop.Reason}");
 ```
 
 Setting `Author` to `null` throws `ArgumentNullException`, so a lookup that found nobody can't fall
@@ -455,7 +455,7 @@ user, and returns `null` when another writer holds it, which fails the open with
 Within a list, an entry with a value replaces the one with its key in place, or goes last when the
 key is new. An entry with `null` removes it. Keep every list in that order, because it decides which
 annotation is on top, and store `Json` and `ChangeJson` unchanged. The library's own tests include
-[a storage that keeps each slot in a file](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.12/platforms/dotnet/EmbedPDF.Viewer.Tests/SyncStorageTests.cs), a starting point rather than a supported class: its
+[a storage that keeps each slot in a file](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.13/platforms/dotnet/EmbedPDF.Viewer.Tests/SyncStorageTests.cs), a starting point rather than a supported class: its
 reservation holds within one process only. No test suite for a storage ships with the packages. Test
 at least a retried commit, a stale one, a second writer, a commit after `Release`, and that every
 list comes back in its order.

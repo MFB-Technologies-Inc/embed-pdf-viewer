@@ -5448,7 +5448,7 @@ What a script alert carries.
 
 ## origin
 
-Why the script ran.
+What started the script, or for a start-up script, the script it ran ahead of.
 
 <a id="api-fadbd82075fdb4f575fd812b" />
 
@@ -5494,7 +5494,7 @@ Acrobat's `app.alert` icon number.
 var origin: ActionOrigin
 ```
 
-Why the script ran.
+What started the script, or for a start-up script, the script it ran ahead of.
 
 <a id="api-3261fce79a9b632e956c7e4e" />
 
@@ -6751,66 +6751,86 @@ object Companion
 ## ActionPolicy
 
 ```kotlin
-data class ActionPolicy(var goto: ActionPolicyRow, var named: ActionPolicyRow, var hide: ActionPolicyRow, var resetForm: ActionPolicyRow, var javascript: ActionPolicyRow, var uri: ActionPolicyRow, var print: ActionPolicyRow, var submitForm: ActionPolicyRow)
+data class ActionPolicy(var goto: ActionPolicyRow, var named: ActionPolicyRow, var hide: ActionPolicyRow, var resetForm: ActionPolicyRow, var javascript: ActionPolicyRow, var uri: ActionPolicyRow, var print: ActionPolicyRow, var submitForm: ActionPolicyRow, var alert: ActionPolicyRow)
 ```
 
-The policy per action type and origin. Remote go-to, embedded go-to, launch, media and import-data actions never run and aren't configurable.
+`ActionPolicy`: the rules, one row per kind of thing a document can do, each with a decision per origin.
 
-<a id="api-d141a6935654f37f4a2e67e8" />
+What a document asks of the viewer (`goto`, `print`, `submit-form`, `alert`) follows its row whoever asks: an action of the document or one of its scripts. The app's own UI handler is the exception: it gets every request a script makes, and decides for itself. What a script changes in the document, such as a field it resets or hides, belongs to running the script and follows `javascript`.
+
+Starting a program, opening another file, playing media and importing data never happen, and a script never opens a website. No rule changes that.
+
+<a id="api-11e93ce43461bd1af0aab871" />
 
 ## goto
 
-Go-to actions within the document.
+Going to a page or a destination, also from a script.
 
-<a id="api-220ac7ef8c16f8c56633acfa" />
+<a id="api-a31251161412e45d5d19176c" />
 
 ## named
 
-Named verbs such as `NextPage`, apart from `Print`.
+The next, previous, first and last page.
 
-<a id="api-687dfc48fdda09b219a86763" />
+<a id="api-ade5cb8668c70939abdeed44" />
 
 ## hide
 
-Hide and show actions.
+Showing or hiding form fields and annotations.
 
-<a id="api-d12edfdd8f96b12f6c944e28" />
+<a id="api-80c9ea17c34c1770c18f7790" />
 
 ## resetForm
 
 Form reset actions.
 
-<a id="api-810e36f98e51e88031d63ff5" />
+<a id="api-1b1e98c5b7d64ddc80f377a3" />
 
 ## javascript
 
 JavaScript actions.
 
-<a id="api-1b1ca40a5dfec07a2068fd17" />
+<a id="api-7bb691f923d4de126359ac80" />
 
 ## uri
 
-Link actions to a URI.
+Opening a website.
 
-<a id="api-a74df90afd88683acaea8a48" />
+<a id="api-f512048f3c51519f89d81964" />
 
 ## print
 
-The Named `Print` verb.
+Printing the document: the Named `Print` action, and a script's `print()` where the viewer has a printer. Without one, the app's UI handler gets a script's request whatever this says.
 
-<a id="api-15fa2f97b3b7c0db3023a501" />
+<a id="api-01d1d83e0a1d5d0d8d12debb" />
 
 ## submitForm
 
-Form submit actions. By default only user actions submit; hover and lifecycle submits stay blocked.
+Submitting the form: the submit action and a script's `submitForm()`. By default only a user action submits.
 
-<a id="api-e46f15661573cae16a301e48" />
+<a id="api-d7021a6840ed61cb26802c3a" />
+
+## alert
+
+Showing a script's message (`app.alert()`). A stored policy without this row reads as one with the default row.
+
+<a id="api-212d8dce96f1a14fb1f3534d" />
 
 ## ActionPolicy
 
 ```kotlin
-constructor(goto: ActionPolicyRow, named: ActionPolicyRow, hide: ActionPolicyRow, resetForm: ActionPolicyRow, javascript: ActionPolicyRow, uri: ActionPolicyRow, print: ActionPolicyRow, submitForm: ActionPolicyRow)
+constructor(goto: ActionPolicyRow, named: ActionPolicyRow, hide: ActionPolicyRow, resetForm: ActionPolicyRow, javascript: ActionPolicyRow, uri: ActionPolicyRow, print: ActionPolicyRow, submitForm: ActionPolicyRow, alert: ActionPolicyRow)
 ```
+
+<a id="api-f3bc83c4a92e4c7ed1905485" />
+
+## alert
+
+```kotlin
+var alert: ActionPolicyRow
+```
+
+Showing a script's message (`app.alert()`). A stored policy without this row reads as one with the default row.
 
 <a id="api-8c62844521fa3cdff930e8d1" />
 
@@ -6820,7 +6840,7 @@ constructor(goto: ActionPolicyRow, named: ActionPolicyRow, hide: ActionPolicyRow
 var goto: ActionPolicyRow
 ```
 
-Go-to actions within the document.
+Going to a page or a destination, also from a script.
 
 <a id="api-4062a9fee69acd90adc344da" />
 
@@ -6830,7 +6850,7 @@ Go-to actions within the document.
 var hide: ActionPolicyRow
 ```
 
-Hide and show actions.
+Showing or hiding form fields and annotations.
 
 <a id="api-b1d536ab8685b3c3249047dc" />
 
@@ -6850,7 +6870,7 @@ JavaScript actions.
 var named: ActionPolicyRow
 ```
 
-Named verbs such as `NextPage`, apart from `Print`.
+The next, previous, first and last page.
 
 <a id="api-d8f05f8b6770a1a24865bc50" />
 
@@ -6860,7 +6880,7 @@ Named verbs such as `NextPage`, apart from `Print`.
 var print: ActionPolicyRow
 ```
 
-The Named `Print` verb.
+Printing the document: the Named `Print` action, and a script's `print()` where the viewer has a printer. Without one, the app's UI handler gets a script's request whatever this says.
 
 <a id="api-6d20ecf4126fb1926fe1fdac" />
 
@@ -6880,7 +6900,7 @@ Form reset actions.
 var submitForm: ActionPolicyRow
 ```
 
-Form submit actions. By default only user actions submit; hover and lifecycle submits stay blocked.
+Submitting the form: the submit action and a script's `submitForm()`. By default only a user action submits.
 
 <a id="api-533e326ad27ed2af0d73a4c9" />
 
@@ -6890,7 +6910,7 @@ Form submit actions. By default only user actions submit; hover and lifecycle su
 var uri: ActionPolicyRow
 ```
 
-Link actions to a URI.
+Opening a website.
 
 <a id="api-6e53207095d8012ff66ff825" />
 
@@ -6900,7 +6920,7 @@ Link actions to a URI.
 ADAPTER
 ```
 
-Send it to its port: the UI handler, or for a form submit, the submit chain.
+The same as `Allow`. Write `Allow`.
 
 <a id="api-f896ff1dc20d318301cfca62" />
 
@@ -6910,7 +6930,7 @@ Send it to its port: the UI handler, or for a form submit, the submit chain.
 ALLOW
 ```
 
-Run it.
+Let it happen: the viewer goes to the page, prints, shows the message, opens the website, or submits the form.
 
 <a id="api-2e8277ec545ac99be74f0f0f" />
 
@@ -6920,7 +6940,7 @@ Run it.
 BLOCK
 ```
 
-Refuse it quietly, with no diagnostic (unlike `Report`).
+Stop it quietly.
 
 <a id="api-87027af6ff25fd8a7c95bc22" />
 
@@ -6938,7 +6958,7 @@ object Companion
 REPORT
 ```
 
-Record it as blocked without running it.
+Stop it, and say so with a diagnostic.
 
 <a id="api-f13c3bdb90492b252a4ac3f4" />
 
@@ -6948,7 +6968,7 @@ Record it as blocked without running it.
 enum class ActionPolicyDecision : Enum<ActionPolicyDecision> 
 ```
 
-What the policy does with an action type from one origin.
+`ActionPolicyDecision`: what a rule decides.
 
 <a id="api-ddd15b4a4521d4cef8b75982" />
 
@@ -7005,66 +7025,82 @@ object Companion
 ## ActionPolicyPatch
 
 ```kotlin
-data class ActionPolicyPatch(var goto: PartialActionPolicyRow? = null, var named: PartialActionPolicyRow? = null, var hide: PartialActionPolicyRow? = null, var resetForm: PartialActionPolicyRow? = null, var javascript: PartialActionPolicyRow? = null, var uri: PartialActionPolicyRow? = null, var print: PartialActionPolicyRow? = null, var submitForm: PartialActionPolicyRow? = null)
+data class ActionPolicyPatch(var goto: PartialActionPolicyRow? = null, var named: PartialActionPolicyRow? = null, var hide: PartialActionPolicyRow? = null, var resetForm: PartialActionPolicyRow? = null, var javascript: PartialActionPolicyRow? = null, var uri: PartialActionPolicyRow? = null, var print: PartialActionPolicyRow? = null, var submitForm: PartialActionPolicyRow? = null, var alert: PartialActionPolicyRow? = null)
 ```
 
 `ActionPolicyPatch`: row-wise overrides. A row names only the origins it changes; an absent or `null` row is left alone.
 
-<a id="api-652feafe3cb3303cede8879a" />
+<a id="api-7077b7546dabd44a86495234" />
 
 ## goto
 
 Changes to the go-to row. When absent, it stays as it is.
 
-<a id="api-f93d31dc58fd38e25196dc88" />
+<a id="api-64c657716c8d206a197d5063" />
 
 ## named
 
 Changes to the named-verb row. When absent, it stays as it is.
 
-<a id="api-26cd2d576a90101ebebad162" />
+<a id="api-25cd26d5ddd28496e1548636" />
 
 ## hide
 
 Changes to the hide row. When absent, it stays as it is.
 
-<a id="api-ae23408623099cee067d6df2" />
+<a id="api-f7086fb1d54c386b53c964ba" />
 
 ## resetForm
 
 Changes to the reset-form row. When absent, it stays as it is.
 
-<a id="api-bb39dc7b8d4ae87df93b4b86" />
+<a id="api-79e2b77fe0ee9c654f5df65e" />
 
 ## javascript
 
 Changes to the JavaScript row. When absent, it stays as it is.
 
-<a id="api-2c34239d8378c2b0937699c5" />
+<a id="api-4b2db080ceecef80e23807e3" />
 
 ## uri
 
 Changes to the URI row. When absent, it stays as it is.
 
-<a id="api-e94c239b907c4683e61ffbb2" />
+<a id="api-ababa458edaa916b510630af" />
 
 ## print
 
 Changes to the print row. When absent, it stays as it is.
 
-<a id="api-6986fef9094b823a3cf06a78" />
+<a id="api-0ef19b450a3a598a10d4daae" />
 
 ## submitForm
 
 Changes to the submit-form row. When absent, it stays as it is.
 
-<a id="api-1fcb51b1688816fbb1618d71" />
+<a id="api-a06f7e49beed9ffb24f33671" />
+
+## alert
+
+Changes to the alert row. When absent, it stays as it is.
+
+<a id="api-1dcf66ed4de571d0522668ad" />
 
 ## ActionPolicyPatch
 
 ```kotlin
-constructor(goto: PartialActionPolicyRow? = null, named: PartialActionPolicyRow? = null, hide: PartialActionPolicyRow? = null, resetForm: PartialActionPolicyRow? = null, javascript: PartialActionPolicyRow? = null, uri: PartialActionPolicyRow? = null, print: PartialActionPolicyRow? = null, submitForm: PartialActionPolicyRow? = null)
+constructor(goto: PartialActionPolicyRow? = null, named: PartialActionPolicyRow? = null, hide: PartialActionPolicyRow? = null, resetForm: PartialActionPolicyRow? = null, javascript: PartialActionPolicyRow? = null, uri: PartialActionPolicyRow? = null, print: PartialActionPolicyRow? = null, submitForm: PartialActionPolicyRow? = null, alert: PartialActionPolicyRow? = null)
 ```
+
+<a id="api-34757d2d208e546542d7a4e7" />
+
+## alert
+
+```kotlin
+var alert: PartialActionPolicyRow?
+```
+
+Changes to the alert row. When absent, it stays as it is.
 
 <a id="api-29420000c1095e58f97c25c7" />
 
@@ -7748,7 +7784,7 @@ object Companion
 interface ActionSubmitHandler
 ```
 
-Sink 1 of the submit chain. Return to accept (the network call is yours, and its outcome is yours to report); throw to fail the node.
+The app's own handler for submits. Return to accept (the network call is yours, and its outcome is yours to report); throw to fail the node.
 
 <a id="api-5e9c3c359b089e27b0ceef62" />
 
@@ -7772,7 +7808,7 @@ Take the submission. Return to accept it: the network call and its outcome are y
 open class ActionSubmitHandlerImpl : Disposable, AutoCloseable, ActionSubmitHandler
 ```
 
-Sink 1 of the submit chain. Return to accept (the network call is yours, and its outcome is yours to report); throw to fail the node.
+The app's own handler for submits. Return to accept (the network call is yours, and its outcome is yours to report); throw to fail the node.
 
 <a id="api-a171bfd210c13bac1f5de4b8" />
 
@@ -8858,11 +8894,13 @@ data class ActionUiContext(var origin: ActionOrigin, var phase: ScriptPhase)
 
 Origin and phase context every script-produced UI request carries.
 
+The user asked for it only when `origin` is `User` and `phase` is `User`. A start-up script that a click started comes as `User` and `Boot`, and the document asked for that by itself.
+
 <a id="api-495994c7839add06d7ad8c82" />
 
 ## origin
 
-Why the script ran.
+What started the script, or for a start-up script, the script it ran ahead of.
 
 <a id="api-87ef5934bf1c2ec8fec07c03" />
 
@@ -8886,7 +8924,7 @@ constructor(origin: ActionOrigin, phase: ScriptPhase)
 var origin: ActionOrigin
 ```
 
-Why the script ran.
+What started the script, or for a start-up script, the script it ran ahead of.
 
 <a id="api-9afa54720c3eb805df537928" />
 
@@ -8914,7 +8952,7 @@ object Companion
 interface ActionUiHandler
 ```
 
-The UI a document's actions reach. A throw propagates into the dispatch.
+The app's own UI for one document's actions, over the viewer's way. A throw propagates into the dispatch.
 
 <a id="api-5f19abb01f68142d461c8416" />
 
@@ -8932,7 +8970,7 @@ The UI a document's actions reach. A throw propagates into the dispatch.
 abstract fun alert(message: String, options: ActionAlertOptions)
 ```
 
-Show a script's alert with `message`.
+Show a script's alert with `message`, also one nobody asked for. The user's own action led to it only when `options.origin` and `options.phase` are both `User`: a start-up script that a click started comes with the origin `User` and the phase `Boot`.
 
 <a id="api-05e25e37c73df7a30515ceda" />
 
@@ -8968,7 +9006,7 @@ abstract fun gotoPage(page: Double, context: ActionUiContext)
 abstract fun openUri(uri: String, options: ActionUriOptions)
 ```
 
-Already through the scheme allowlist (http, https, mailto, tel), but still document-supplied: treat it as untrusted.
+Open a website. `uri` is complete (`www.acme.com` arrives as `https://www.acme.com`) and has an allowed scheme (http, https, mailto, tel). It is still document-supplied: treat it as untrusted.
 
 <a id="api-e976ce8c3903ecdb2beaf7d0" />
 
@@ -8982,7 +9020,7 @@ Already through the scheme allowlist (http, https, mailto, tel), but still docum
 abstract fun print(context: ActionUiContext?)
 ```
 
-The Named Print verb and script `print()`.
+Print the document. `context` is absent for the document's own print action, which the `print` rule already let through. A script's `print()` always arrives, whatever that rule says, also one nobody asked for. The user asked only when `context.origin` and `context.phase` are both `User`: a start-up script that a click started comes with the origin `User` and the phase `Boot`.
 
 <a id="api-6f3adc15dd42549ac67f769a" />
 
@@ -8992,7 +9030,7 @@ The Named Print verb and script `print()`.
 open class ActionUiHandlerImpl : Disposable, AutoCloseable, ActionUiHandler
 ```
 
-The UI a document's actions reach. A throw propagates into the dispatch.
+The app's own UI for one document's actions, over the viewer's way. A throw propagates into the dispatch.
 
 <a id="api-469d6efe51a2279f301bd2d6" />
 
@@ -9010,7 +9048,7 @@ The UI a document's actions reach. A throw propagates into the dispatch.
 open override fun alert(message: String, options: ActionAlertOptions)
 ```
 
-Show a script's alert with `message`.
+Show a script's alert with `message`, also one nobody asked for. The user's own action led to it only when `options.origin` and `options.phase` are both `User`: a start-up script that a click started comes with the origin `User` and the phase `Boot`.
 
 <a id="api-8f6ef5a7f2055f551a0f248c" />
 
@@ -9062,7 +9100,7 @@ open override fun gotoPage(page: Double, context: ActionUiContext)
 open override fun openUri(uri: String, options: ActionUriOptions)
 ```
 
-Already through the scheme allowlist (http, https, mailto, tel), but still document-supplied: treat it as untrusted.
+Open a website. `uri` is complete (`www.acme.com` arrives as `https://www.acme.com`) and has an allowed scheme (http, https, mailto, tel). It is still document-supplied: treat it as untrusted.
 
 <a id="api-6dc39261dbf6dc32cc8fc0d0" />
 
@@ -9076,7 +9114,7 @@ Already through the scheme allowlist (http, https, mailto, tel), but still docum
 open override fun print(context: ActionUiContext?)
 ```
 
-The Named Print verb and script `print()`.
+Print the document. `context` is absent for the document's own print action, which the `print` rule already let through. A script's `print()` always arrives, whatever that rule says, also one nobody asked for. The user asked only when `context.origin` and `context.phase` are both `User`: a start-up script that a click started comes with the origin `User` and the phase `Boot`.
 
 <a id="api-5a250c3bb4f9fbeef3501c55" />
 
@@ -9101,29 +9139,35 @@ object Companion
 ## ActionUiSupport
 
 ```kotlin
-data class ActionUiSupport(var alert: Boolean = true, var gotoPage: Boolean = true)
+data class ActionUiSupport(var alert: Boolean = true, var gotoPage: Boolean = true, var openUri: Boolean = true)
 ```
 
-Which optional UI members the handler implements. Without `alert`, a script alert is suppressed with a diagnostic; without `goto_page`, a script page change is.
+Which optional UI members the handler implements. What a handler leaves out goes to the one installed before it, and then to the viewer. When nobody takes it, a diagnostic says so.
 
-<a id="api-9b237e6e6a9a29908897716e" />
+<a id="api-15baf239eb9372e768dafdb9" />
 
 ## alert
 
 `true` when the handler implements `alert`.
 
-<a id="api-b5d76b46a7e8d7c1b3abde89" />
+<a id="api-a19a7258ee65018814c92af5" />
 
 ## gotoPage
 
 `true` when the handler implements `gotoPage`.
 
-<a id="api-daa1c007fb66f13cb4eababc" />
+<a id="api-02101b8a740dc2e00aa93318" />
+
+## openUri
+
+`true` when the handler implements `openUri`. Say `false` in a handler that is there for something else, such as `print`: it would take every address otherwise, and the viewer's platform would get none.
+
+<a id="api-8f1c6815eff5835a2020e2b5" />
 
 ## ActionUiSupport
 
 ```kotlin
-constructor(alert: Boolean = true, gotoPage: Boolean = true)
+constructor(alert: Boolean = true, gotoPage: Boolean = true, openUri: Boolean = true)
 ```
 
 <a id="api-16dc7c5b621df51ec6f59da3" />
@@ -9145,6 +9189,16 @@ var gotoPage: Boolean
 ```
 
 `true` when the handler implements `gotoPage`.
+
+<a id="api-38a5b5444f8eeb90ce559114" />
+
+## openUri
+
+```kotlin
+var openUri: Boolean
+```
+
+`true` when the handler implements `openUri`. Say `false` in a handler that is there for something else, such as `print`: it would take every address otherwise, and the viewer's platform would get none.
 
 <a id="api-ecfab84fbaa24f6cc4c841e4" />
 
@@ -9240,7 +9294,7 @@ Trigger-family gates, default all on.
 
 ## openSequence
 
-When the document-open sequence fires. Default `auto`: when a UI adapter installs or on the first user dispatch.
+When the document-open sequence fires. Default `auto`: when the stage first shows a page of the document, when a UI adapter installs or on the first user dispatch, whichever comes first.
 
 <a id="api-2515fa56e1d20c70822e74e4" />
 
@@ -9308,7 +9362,7 @@ PDF JavaScript. `None` leaves scripting off; `enabled` without an engine gives t
 var openSequence: OpenSequence?
 ```
 
-When the document-open sequence fires. Default `auto`: when a UI adapter installs or on the first user dispatch.
+When the document-open sequence fires. Default `auto`: when the stage first shows a page of the document, when a UI adapter installs or on the first user dispatch, whichever comes first.
 
 <a id="api-11b6f9afac76412133cfd601" />
 
@@ -9924,7 +9978,11 @@ open suspend override fun setSubmitHandler(handler: ActionSubmitHandler?): Regis
 open suspend override fun setUiAdapter(handler: ActionUiHandler?, support: ActionUiSupport): RegistrationHandle
 ```
 
-`None` uninstalls. Installing one releases an `auto` open sequence.
+Install the app's UI for this document. With several, the newest that implements a member runs it, and `unregister` takes out this one alone. Installing one releases an `auto` open sequence.
+
+A new handler doesn't replace the one before. That one stays until it is unregistered or the document closes, and gets what the newer one doesn't implement: after a handler with `alert: false`, alerts still go to the old one. To replace a handler, unregister it first.
+
+`None` takes out all of them, and turns the viewer's own way off for this document until the registration it returns is unregistered.
 
 <a id="api-020d3b9f96be5e3a91831ef4" />
 
@@ -10226,7 +10284,11 @@ abstract suspend fun setSubmitHandler(handler: ActionSubmitHandler?): Registrati
 abstract suspend fun setUiAdapter(handler: ActionUiHandler?, support: ActionUiSupport): RegistrationHandle
 ```
 
-`None` uninstalls. Installing one releases an `auto` open sequence.
+Install the app's UI for this document. With several, the newest that implements a member runs it, and `unregister` takes out this one alone. Installing one releases an `auto` open sequence.
+
+A new handler doesn't replace the one before. That one stays until it is unregistered or the document closes, and gets what the newer one doesn't implement: after a handler with `alert: false`, alerts still go to the old one. To replace a handler, unregister it first.
+
+`None` takes out all of them, and turns the viewer's own way off for this document until the registration it returns is unregistered.
 
 <a id="api-4957a47e9820bc4d88621db9" />
 
@@ -11636,7 +11698,7 @@ constructor(message: String)
 AUTO
 ```
 
-At the earliest of a UI adapter installing or the first user-origin dispatch (the default).
+Once, at the first sign of someone: the Stage shows a page of the document, the user starts an action, or a UI adapter installs (the default).
 
 <a id="api-842087801d08eff5bacce82f" />
 
@@ -11674,7 +11736,7 @@ Never, but the page-lifecycle barrier still releases.
 enum class OpenSequence : Enum<OpenSequence> 
 ```
 
-When the document-open sequence fires.
+When the document's opening actions run: the page it opens on, its start-up scripts, the catalog /OpenAction, then the first page's /O. The page they ask for is left alone when the app or the user already chose one.
 
 <a id="api-c0acd66aa5edca67ecd8adc2" />
 
@@ -13360,7 +13422,7 @@ What started the script. Absent for a script no action started, such as a field'
 BOOT
 ```
 
-A document-level script run while the document opens.
+One of the document's own start-up scripts. They run once, before the first script that runs, so a click can start them. What they ask for is never the user's, whatever the origin beside this phase says.
 
 <a id="api-545eb20b8c17352d54068005" />
 
@@ -13995,42 +14057,58 @@ object Companion
 ## AnnotationCommentThread
 
 ```kotlin
-data class AnnotationCommentThread(var root: AnnotationComment, var replies: List<AnnotationComment>, var status: String?, var markedBy: List<String>)
+data class AnnotationCommentThread(var root: AnnotationComment, var replies: List<AnnotationComment>, var status: String?, var markedBy: List<String>, var groupedParts: List<AnnotationComment> = listOf())
 ```
 
 A comment thread: the first comment and its replies.
 
-<a id="api-a79c525e77bc3c3bc44cf374" />
+<a id="api-6acad546c25fb7ae6f16c867" />
 
 ## root
 
 The first comment.
 
-<a id="api-6369446f2e667377ff9046fd" />
+<a id="api-3aa71ce0181e9ecae273c243" />
 
 ## replies
 
 The replies, oldest first; undated ones last.
 
-<a id="api-1f3dec36bc73dad6ae020eef" />
+<a id="api-82f26f0a1a8ad5a779fd5946" />
 
 ## status
 
 The latest review state anyone set (`Accepted`, `Rejected`, ...).
 
-<a id="api-d8a42d67ba854849dbf64f9e" />
+<a id="api-e107c66879529f1419a6afde" />
 
 ## markedBy
 
 The reviewers who checked the thread off.
 
-<a id="api-15da722ce35c2880d8233379" />
+<a id="api-1fc05e95dcbb4f9a1f2a29f8" />
+
+## groupedParts
+
+The comments of the annotations grouped with one in the thread, such as the strikeout of a suggested replacement. They aren't replies.
+
+<a id="api-b6b0dbee6472d2ca8f7d6f6c" />
 
 ## AnnotationCommentThread
 
 ```kotlin
-constructor(root: AnnotationComment, replies: List<AnnotationComment>, status: String?, markedBy: List<String>)
+constructor(root: AnnotationComment, replies: List<AnnotationComment>, status: String?, markedBy: List<String>, groupedParts: List<AnnotationComment> = listOf())
 ```
+
+<a id="api-42d1e8c4bdf6954ac2b4a31f" />
+
+## groupedParts
+
+```kotlin
+var groupedParts: List<AnnotationComment>
+```
+
+The comments of the annotations grouped with one in the thread, such as the strikeout of a suggested replacement. They aren't replies.
 
 <a id="api-62d2256bf797a2f86584f564" />
 
@@ -16798,7 +16876,7 @@ The handle for the selection.
 open suspend override fun setFilePicker(picker: AnnotationFilePicker?)
 ```
 
-Install the host's file picker, or `None` to remove it. Without one, a tool that prompts for a file declines the click.
+Install this document's file picker, or `None` to remove it. Without one, a tool that prompts for a file asks the app's `ViewerPlatform` for it, and declines the click when that picks no files either.
 
 <a id="api-ed42bbcff65e9bd4ecf60902" />
 
@@ -17314,7 +17392,7 @@ The handle for the selection.
 abstract suspend fun setFilePicker(picker: AnnotationFilePicker?)
 ```
 
-Install the host's file picker, or `None` to remove it. Without one, a tool that prompts for a file declines the click.
+Install this document's file picker, or `None` to remove it. Without one, a tool that prompts for a file asks the app's `ViewerPlatform` for it, and declines the click when that picks no files either.
 
 <a id="api-370cf9dc7f53876a1cebb116" />
 
@@ -32696,7 +32774,7 @@ Put fields in a group, or with `None` take them out of theirs, as one step to un
 open suspend override fun notifyWidgetEvent(field: FormFieldRef, widget: AnnotationRef, event: FormWidgetEvent)
 ```
 
-Send a widget's pointer or focus event to the actions plugin, which runs the widget's actions for it.
+Send a widget's pointer or focus event to the actions plugin, which runs the widget's actions for it. When the cursor goes from one widget to another, send the `Blur` of the first before the `Focus` of the second: a `Focus` ends what the plugin remembers about who moved the cursor, so a `Blur` after it counts as the user's. Starting the calls in that order is enough. You don't have to wait for the first before you start the second.
 
 <a id="api-2785e7d1dfb5c89ec1887840" />
 
@@ -33050,7 +33128,21 @@ Whether the form has been read.
 open override fun subscribe(listener: FormEventListener): Subscription
 ```
 
-Listens to this document's form events until you cancel the returned subscription or the document closes.
+Listens to this document's form events until you cancel the returned subscription or the document closes. Submits come through `subscribe_submits`.
+
+<a id="api-a9e22a035d20fb1ea7953f9e" />
+
+## listener
+
+<a id="api-bc0ae3942e0872d386f522de" />
+
+## subscribeSubmits
+
+```kotlin
+open override fun subscribeSubmits(listener: FormSubmitListener): Subscription
+```
+
+Listens to the submits of this document's form until you cancel the returned subscription or the document closes. While someone listens, a submit counts as taken; with nobody listening and no submit handler of the actions plugin, it is reported as one that nobody took.
 
 <a id="api-be7867a63eed50a452934847" />
 
@@ -33898,7 +33990,7 @@ Put fields in a group, or with `None` take them out of theirs, as one step to un
 abstract suspend fun notifyWidgetEvent(field: FormFieldRef, widget: AnnotationRef, event: FormWidgetEvent)
 ```
 
-Send a widget's pointer or focus event to the actions plugin, which runs the widget's actions for it.
+Send a widget's pointer or focus event to the actions plugin, which runs the widget's actions for it. When the cursor goes from one widget to another, send the `Blur` of the first before the `Focus` of the second: a `Focus` ends what the plugin remembers about who moved the cursor, so a `Blur` after it counts as the user's. Starting the calls in that order is enough. You don't have to wait for the first before you start the second.
 
 <a id="api-a3cb44faca14e5e180b8b48b" />
 
@@ -34252,7 +34344,21 @@ Whether the form has been read.
 abstract fun subscribe(listener: FormEventListener): Subscription
 ```
 
-Listens to this document's form events until you cancel the returned subscription or the document closes.
+Listens to this document's form events until you cancel the returned subscription or the document closes. Submits come through `subscribe_submits`.
+
+<a id="api-1b6be2ab136ac4784ba804b6" />
+
+## listener
+
+<a id="api-67184cecf2c072270d699d60" />
+
+## subscribeSubmits
+
+```kotlin
+abstract fun subscribeSubmits(listener: FormSubmitListener): Subscription
+```
+
+Listens to the submits of this document's form until you cancel the returned subscription or the document closes. While someone listens, a submit counts as taken; with nobody listening and no submit handler of the actions plugin, it is reported as one that nobody took.
 
 <a id="api-05b52fffc7693e880101474e" />
 
@@ -36251,6 +36357,198 @@ var widgetsJson: String
 ```
 
 Every widget's row, as JSON (`WidgetAnnotation[]`).
+
+<a id="api-370f5fc5d48b2296ad8ca2c2" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-8b12985b46b6d5a46a7760d3" />
+
+## FormSubmission
+
+```kotlin
+data class FormSubmission(var entries: List<FormSubmissionEntry>, var url: String?, var method: String, var format: String)
+```
+
+The form as a submit button, an action or a script of the document submitted it. Nothing was sent yet.
+
+<a id="api-fcd3ed9dc9839501f24df625" />
+
+## entries
+
+The fields and their values.
+
+<a id="api-9d96aed62659cb843c59e30f" />
+
+## url
+
+Where the document asks to send them. Absent when it names no address. The PDF's author wrote it: check it before you send anything there.
+
+<a id="api-5a1a44d858f5a4e045488409" />
+
+## method
+
+The HTTP method: `post` or `get`.
+
+<a id="api-b1971d11adb259ddf4d6bf73" />
+
+## format
+
+The format: `html`, `fdf`, `xfdf` or `pdf`.
+
+<a id="api-4a3926fccf17ce800ac415ee" />
+
+## FormSubmission
+
+```kotlin
+constructor(entries: List<FormSubmissionEntry>, url: String?, method: String, format: String)
+```
+
+<a id="api-7a5c2e447888485a69575cc6" />
+
+## entries
+
+```kotlin
+var entries: List<FormSubmissionEntry>
+```
+
+The fields and their values.
+
+<a id="api-f7cfb58fe6a2fd52fcd3c3ee" />
+
+## format
+
+```kotlin
+var format: String
+```
+
+The format: `html`, `fdf`, `xfdf` or `pdf`.
+
+<a id="api-8fab9b617e2708885d4b6ad2" />
+
+## method
+
+```kotlin
+var method: String
+```
+
+The HTTP method: `post` or `get`.
+
+<a id="api-cb1737a859afc74afff56024" />
+
+## url
+
+```kotlin
+var url: String?
+```
+
+Where the document asks to send them. Absent when it names no address. The PDF's author wrote it: check it before you send anything there.
+
+<a id="api-0f9a320dadcd4c63fd72bc92" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-f98bcff53e6cd4771bdcc8dd" />
+
+## FormSubmitListener
+
+```kotlin
+interface FormSubmitListener
+```
+
+Receives the submits of one document's form. Called on the viewer's thread: return quickly.
+
+<a id="api-463ff548e1ec747ee338d3f1" />
+
+## onEnd
+
+```kotlin
+abstract fun onEnd()
+```
+
+The document closed: no submit follows.
+
+<a id="api-cc4b75206171dea11138014d" />
+
+## submission
+
+<a id="api-b8593b32fa136a7040073c2a" />
+
+## onSubmitted
+
+```kotlin
+abstract fun onSubmitted(submission: FormSubmission)
+```
+
+The form was submitted, and its values are in. This listener is only told: a submit handler or the document's home may take the same submit after it, and may fail. The `submit-form` rule of the actions policy decides which submits arrive.
+
+<a id="api-6541d4251a7e9e3110815a36" />
+
+## FormSubmitListenerImpl
+
+```kotlin
+open class FormSubmitListenerImpl : Disposable, AutoCloseable, FormSubmitListener
+```
+
+Receives the submits of one document's form. Called on the viewer's thread: return quickly.
+
+<a id="api-0f42a469d4cf7b3a49a3196e" />
+
+## close
+
+```kotlin
+@Synchronizedopen override fun close()
+```
+
+<a id="api-64895e78024cc1989c322365" />
+
+## destroy
+
+```kotlin
+open override fun destroy()
+```
+
+<a id="api-ff0f47f55afef289b5783317" />
+
+## onEnd
+
+```kotlin
+open override fun onEnd()
+```
+
+The document closed: no submit follows.
+
+<a id="api-27d2058d47226b2d69b51e67" />
+
+## submission
+
+<a id="api-48e9175248b6b8973c7f6d92" />
+
+## onSubmitted
+
+```kotlin
+open override fun onSubmitted(submission: FormSubmission)
+```
+
+The form was submitted, and its values are in. This listener is only told: a submit handler or the document's home may take the same submit after it, and may fail. The `submit-form` rule of the actions policy decides which submits arrive.
+
+<a id="api-ee3e9431f48f347fff1c550a" />
+
+## uniffiIsDestroyed
+
+```kotlin
+val uniffiIsDestroyed: Boolean
+```
+
+Whether the current object has been destroyed and its reference is gone in the Rust side.
 
 <a id="api-24ff2e86b88583533ec14ad9" />
 
@@ -42894,6 +43192,44 @@ object None : LinkActivation
 
 Nothing happened. Never produced today.
 
+<a id="api-cad2e992e9e0a462c108adf4" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-86d409b7a2e7710253e411a3" />
+
+## OpenedUri
+
+```kotlin
+data class OpenedUri(val address: String) : LinkActivation
+```
+
+A web address the viewer handed to the platform or the opener the app gave it. Don't open it again. Handed over is all it says: what went wrong after that goes to the viewer's error report. `address` is the text as the file writes it, such as `www.acme.com`. The platform gets the complete address.
+
+<a id="api-203726ab7184646693f7fbb6" />
+
+## address
+
+<a id="api-6e3993ab529809c0c4443072" />
+
+## OpenedUri
+
+```kotlin
+constructor(address: String)
+```
+
+<a id="api-d6d5b94ba248c20af50bded6" />
+
+## address
+
+```kotlin
+val address: String
+```
+
 <a id="api-65f017fdb5f7231da47903e6" />
 
 ## Companion
@@ -42958,7 +43294,7 @@ object Companion
 data class Uri(val uri: String) : LinkActivation
 ```
 
-A web address for your app to open, if it wants to. The plugin never opens one.
+A web address for your app to open, if it wants to: nobody opened it. Check its scheme first, because it is as the file writes it.
 
 <a id="api-b639c498922f23189cc6e556" />
 
@@ -42988,7 +43324,7 @@ val uri: String
 sealed class LinkActivation
 ```
 
-What an activation did, or hands to the app to do. `Uri`, `Named` and `Destination` are the app's: the plugin never opens a URL. `Dispatched` means the link's action tree went to the actions plugin.
+What an activation did, or hands to the app to do. `Uri`, `Named` and `Destination` are the app's to carry out. `OpenedUri` is done already. `Dispatched` means the link's action tree went to the actions plugin.
 
 <a id="api-bad1ccad21523d170303343b" />
 
@@ -65758,6 +66094,94 @@ open override fun lift(error_buf: RustBuffer.ByValue): ViewerException
 
 ## uniffi.epdf\_plugin\_signature
 
+<a id="api-76276ce1f70978a000f1d3a8" />
+
+## oid
+
+<a id="api-0d414f45c7692e24185a7039" />
+
+## bytes
+
+<a id="api-11cc537171d9bc46d16f9963" />
+
+## claimedBytes
+
+```kotlin
+fun claimedBytes(oid: String, bytes: ByteArray): SignatureClaimedAttribute
+```
+
+States bytes of the kind `oid` names, such as the fingerprint of a record. Fails with `invalid-input` for no bytes, or an `oid` that isn't one.
+
+<a id="api-8652a59ebc33e4e87f73e659" />
+
+## attribute
+
+<a id="api-8c8ed977ebdfee3403ca7a1f" />
+
+## claimedBytesOf
+
+```kotlin
+fun claimedBytesOf(attribute: SignatureClaimedAttribute): ByteArray?
+```
+
+The bytes a fact states. Absent when it doesn't state exactly one value of bytes.
+
+<a id="api-d17b6528fae0a9497b26e70e" />
+
+## email
+
+<a id="api-426ca79737a549760a72139a" />
+
+## claimedEmailAddress
+
+```kotlin
+fun claimedEmailAddress(email: String): SignatureClaimedAttribute
+```
+
+States an email address, in the type other software knows it by. That type holds ASCII only: state another address with `claimed_text`. Fails with `invalid-input` for one it can't hold.
+
+<a id="api-0f9ae74f06375fea6cb2a6f1" />
+
+## claimedEmailAddressOid
+
+```kotlin
+fun claimedEmailAddressOid(): String
+```
+
+The kind of fact `claimed_email_address` states, as a dotted object identifier.
+
+<a id="api-8d67d1daee10f87c685a300c" />
+
+## oid
+
+<a id="api-f1929d24b02fec780b96e374" />
+
+## text
+
+<a id="api-032a2298bf6aec5f98e5372a" />
+
+## claimedText
+
+```kotlin
+fun claimedText(oid: String, text: String): SignatureClaimedAttribute
+```
+
+States a text of the kind `oid` names, a dotted object identifier. Fails with `invalid-input` for an empty text, or an `oid` that isn't one.
+
+<a id="api-d2a85643e7f923504ba07da8" />
+
+## attribute
+
+<a id="api-f822f0b049e8021dc60346a9" />
+
+## claimedTextOf
+
+```kotlin
+fun claimedTextOf(attribute: SignatureClaimedAttribute): String?
+```
+
+The text a fact states. Absent when it doesn't state exactly one text.
+
 <a id="api-2f16c4b16087be2268fd2b2a" />
 
 ## ports
@@ -66673,6 +67097,218 @@ var verdict: SignatureFindingVerdict
 ```
 
 What the rule decided.
+
+<a id="api-0bd5d565edfb8dcf42fa8a10" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-c09efe629cff584e95a0cdd4" />
+
+## SignatureClaimedAttribute
+
+```kotlin
+data class SignatureClaimedAttribute(var oid: String, var values: List<ByteArray>)
+```
+
+One fact the holder of a key states inside a signature. Stated, not verified.
+
+<a id="api-9986535343bf2fd6275504d7" />
+
+## oid
+
+The kind of fact, as a dotted object identifier.
+
+<a id="api-357294ce7f9890b215e22676" />
+
+## values
+
+Its value or values, each one DER element. `claimed_text_of` and `claimed_bytes_of` read the common ones.
+
+<a id="api-747ee002deb0d904b9f253c7" />
+
+## SignatureClaimedAttribute
+
+```kotlin
+constructor(oid: String, values: List<ByteArray>)
+```
+
+<a id="api-4858129965f3127e71b79b96" />
+
+## oid
+
+```kotlin
+var oid: String
+```
+
+The kind of fact, as a dotted object identifier.
+
+<a id="api-0e5f45356344a39e6ab10ee7" />
+
+## values
+
+```kotlin
+var values: List<ByteArray>
+```
+
+Its value or values, each one DER element. `claimed_text_of` and `claimed_bytes_of` read the common ones.
+
+<a id="api-35a99ff44d4f494fa81b344d" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-d2ab434912735556e81930ce" />
+
+## REPEATED
+
+```kotlin
+REPEATED
+```
+
+One kind, or the whole list, is there twice, so nobody can tell which one counts.
+
+<a id="api-a88f75f208ef2ee0482860d9" />
+
+## UNREADABLE
+
+```kotlin
+UNREADABLE
+```
+
+They aren't written the way the standard says.
+
+<a id="api-64845ba72a5eb89a30e48bd9" />
+
+## SignatureClaimedAttributesProblem
+
+```kotlin
+enum class SignatureClaimedAttributesProblem : Enum<SignatureClaimedAttributesProblem> 
+```
+
+Why the facts stated in a signature can't be read.
+
+<a id="api-473247b49fcff3e67d672ffb" />
+
+## entries
+
+```kotlin
+val entries: EnumEntries<SignatureClaimedAttributesProblem>
+```
+
+Returns an immutable [kotlin.enums.EnumEntries](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.enums/-enum-entries/index.html) list containing the constants of this enum type, in the order they're declared.
+
+<a id="api-d780a55d4fd3ecc39ec94e68" />
+
+## value
+
+<a id="api-70bbbbda4a63906fb173a9a6" />
+
+## valueOf
+
+```kotlin
+fun valueOf(value: String): SignatureClaimedAttributesProblem
+```
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### Throws kotlin.IllegalArgumentException
+
+if this enum type has no constant with the specified name
+
+<a id="api-947b6c201b7e050ea38925c5" />
+
+## values
+
+```kotlin
+fun values(): Array<SignatureClaimedAttributesProblem>
+```
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+This method may be used to iterate over the constants.
+
+The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-37e13660cdad1a4829844bb0" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-6fbd7384c1e85ed1ff244fd5" />
+
+## SignatureClaimsProvider
+
+```kotlin
+interface SignatureClaimsProvider
+```
+
+What the holder of a key states inside a signature, passed beside its [`SignatureSigner`](/docs/native/android/reference/embedpdf-bindings#api-74cd6ccc2c7b36e4bd711c99): an email address, a department, the fingerprint of a record. The signature proves that the key signed them. Nothing checks that they are true.
+
+<a id="api-bf942507b9c660eff5456588" />
+
+## claimedAttributes
+
+```kotlin
+abstract fun claimedAttributes(): List<SignatureClaimedAttribute>
+```
+
+The facts to state, each kind once. Read once per signing, on the viewer's thread, as the signing starts: return at once, and don't wait there for a call to the viewer, which never ends. What you answer later is not in that signature.
+
+<a id="api-3ddb0a11bd92391f0540db39" />
+
+## SignatureClaimsProviderImpl
+
+```kotlin
+open class SignatureClaimsProviderImpl : Disposable, AutoCloseable, SignatureClaimsProvider
+```
+
+What the holder of a key states inside a signature, passed beside its [`SignatureSigner`](/docs/native/android/reference/embedpdf-bindings#api-74cd6ccc2c7b36e4bd711c99): an email address, a department, the fingerprint of a record. The signature proves that the key signed them. Nothing checks that they are true.
+
+<a id="api-67582c2b546ed21b54403411" />
+
+## claimedAttributes
+
+```kotlin
+open override fun claimedAttributes(): List<SignatureClaimedAttribute>
+```
+
+The facts to state, each kind once. Read once per signing, on the viewer's thread, as the signing starts: return at once, and don't wait there for a call to the viewer, which never ends. What you answer later is not in that signature.
+
+<a id="api-1cf682fc6d8d1e6749f22df1" />
+
+## close
+
+```kotlin
+@Synchronizedopen override fun close()
+```
+
+<a id="api-372cda751842facd54aa8095" />
+
+## destroy
+
+```kotlin
+open override fun destroy()
+```
+
+<a id="api-1afe7d18cc633145630736fc" />
+
+## uniffiIsDestroyed
+
+```kotlin
+val uniffiIsDestroyed: Boolean
+```
+
+Whether the current object has been destroyed and its reference is gone in the Rust side.
 
 <a id="api-3d0e1be886bc7eec38bf5e9e" />
 
@@ -68904,27 +69540,31 @@ open suspend override fun fillField(field: FormFieldRef, mark: SignatureMark, ca
 
 Draw `mark` into an unsigned field without sealing it. A cancel in the turn of the call draws nothing; one that comes later may find the mark drawn.
 
-<a id="api-191fa2fd4be588ba3228650e" />
+<a id="api-ac5e8112bde0885a35e886fa" />
 
 ## options
 
-<a id="api-1c1bde65daecc7c6e79e81c8" />
+<a id="api-6f9d903ea5025c8e050e1e92" />
 
 ## signer
 
-<a id="api-e24fe9a0d7aeb2ac2991226d" />
+<a id="api-6e255e8243bca6ac01cba5eb" />
 
 ## cancel
 
-<a id="api-a9cda337ab036876cbe3de2e" />
+<a id="api-f933709c93a71f5d6c163e07" />
+
+## claims
+
+<a id="api-7fc619e5ddfacf03bb122428" />
 
 ## finish
 
 ```kotlin
-open suspend override fun finish(options: SignatureFinishOptions, signer: SignatureSigner?, cancel: CancelToken): SignatureFinishResult
+open suspend override fun finish(options: SignatureFinishOptions, signer: SignatureSigner?, cancel: CancelToken, claims: SignatureClaimsProvider? = null): SignatureFinishResult
 ```
 
-Seal your part as the last step, with one signature (`finish`): pick the field, write the day of signing and what is still typed, check the form, ask `signer` (or the `key` setting) for the key, prepare, check the form the engine holds, and seal. Resolves `Incomplete`, with nothing signed, when something is missing or invalid at either check. Fails before anything is written for no field to sign, a field you may not sign, another `finish` running, a pending two-step signing, or no key.
+Seal your part as the last step, with one signature (`finish`): pick the field, write the day of signing and what is still typed, check the form, ask `signer` (or the `key` setting) for the key, prepare, check the form the engine holds, and seal. Resolves `Incomplete`, with nothing signed, when something is missing or invalid at either check. Fails before anything is written for no field to sign, a field you may not sign, another `finish` running, a pending two-step signing, or no key. `claims` go with `signer`, as `sign`'s do.
 
 <a id="api-2e76db473f073c58f2760cf5" />
 
@@ -69082,6 +69722,20 @@ open suspend override fun resetSettings()
 
 Restore the values supplied when the plugin was registered.
 
+<a id="api-3415f3b3704e1ab042dfc400" />
+
+## field
+
+<a id="api-d54f0828783ae1bab04dcd28" />
+
+## reveal
+
+```kotlin
+open suspend override fun reveal(field: FormFieldRef)
+```
+
+Take the stage to the field's box, a third down the view, smoothly. Does nothing without the stage plugin, for a field with no box or one of no size, and for a field the document doesn't have.
+
 <a id="api-b014ce8525a792d78b200910" />
 
 ## field
@@ -69106,27 +69760,33 @@ open suspend override fun settings(): SignatureSettings
 
 Current settings shared by this plugin registration.
 
-<a id="api-c6ccdefa221b0600fc9be732" />
+<a id="api-fb408a605e9a01606e5e2e3a" />
 
 ## input
 
-<a id="api-cffa3676fbc8645c76da76d9" />
+<a id="api-d32b097fd49cd098678400a1" />
 
 ## signer
 
-<a id="api-169d5a558feb782552ceee66" />
+<a id="api-c37c3bd2faa44470f4ae25d7" />
 
 ## cancel
 
-<a id="api-da4a60de135b4f9e63856ef3" />
+<a id="api-27c47f54b72b882c053a5d59" />
+
+## claims
+
+<a id="api-d11e14eedef640ea621a9851" />
 
 ## sign
 
 ```kotlin
-open suspend override fun sign(input: SignatureSignInput, signer: SignatureSigner?, cancel: CancelToken): SignatureCompletion
+open suspend override fun sign(input: SignatureSignInput, signer: SignatureSigner?, cancel: CancelToken, claims: SignatureClaimsProvider? = null): SignatureCompletion
 ```
 
 Seal `input.field` with `signer`, or the `key` setting (the signer the viewer has). Fails with the signer's own error as the cause of an `operation-failed` if it throws, and leaves nothing pending. A cancel before the seal leaves nothing signed; after it the call answers.
+
+`claims` are the facts `signer` states inside the signature. Without a `signer` they fail with `invalid-input`: the viewer's has its own.
 
 <a id="api-74c0eef5048cd855b22d2e39" />
 
@@ -69506,27 +70166,31 @@ abstract suspend fun fillField(field: FormFieldRef, mark: SignatureMark, cancel:
 
 Draw `mark` into an unsigned field without sealing it. A cancel in the turn of the call draws nothing; one that comes later may find the mark drawn.
 
-<a id="api-80b93a8a7f9248e2aa3db9d6" />
+<a id="api-56c3e956f2e54271ef586a00" />
 
 ## options
 
-<a id="api-dd0c7cbd77cae23616c3b92b" />
+<a id="api-e38abb3eb15da840f2b68cb3" />
 
 ## signer
 
-<a id="api-35307a92e4e4d08d122cc443" />
+<a id="api-1b93e329060f7f0630dca923" />
 
 ## cancel
 
-<a id="api-04c7d118b5eb5a4873444c5a" />
+<a id="api-d8596539b4021b062603254f" />
+
+## claims
+
+<a id="api-fcd0aede39ee5938607a523c" />
 
 ## finish
 
 ```kotlin
-abstract suspend fun finish(options: SignatureFinishOptions, signer: SignatureSigner?, cancel: CancelToken): SignatureFinishResult
+abstract suspend fun finish(options: SignatureFinishOptions, signer: SignatureSigner?, cancel: CancelToken, claims: SignatureClaimsProvider? = null): SignatureFinishResult
 ```
 
-Seal your part as the last step, with one signature (`finish`): pick the field, write the day of signing and what is still typed, check the form, ask `signer` (or the `key` setting) for the key, prepare, check the form the engine holds, and seal. Resolves `Incomplete`, with nothing signed, when something is missing or invalid at either check. Fails before anything is written for no field to sign, a field you may not sign, another `finish` running, a pending two-step signing, or no key.
+Seal your part as the last step, with one signature (`finish`): pick the field, write the day of signing and what is still typed, check the form, ask `signer` (or the `key` setting) for the key, prepare, check the form the engine holds, and seal. Resolves `Incomplete`, with nothing signed, when something is missing or invalid at either check. Fails before anything is written for no field to sign, a field you may not sign, another `finish` running, a pending two-step signing, or no key. `claims` go with `signer`, as `sign`'s do.
 
 <a id="api-5ebcb943d7487f3d405e64c2" />
 
@@ -69684,6 +70348,20 @@ abstract suspend fun resetSettings()
 
 Restore the values supplied when the plugin was registered.
 
+<a id="api-ce1f045a6962c936a1188326" />
+
+## field
+
+<a id="api-d02cbc22fe25e7117dade335" />
+
+## reveal
+
+```kotlin
+abstract suspend fun reveal(field: FormFieldRef)
+```
+
+Take the stage to the field's box, a third down the view, smoothly. Does nothing without the stage plugin, for a field with no box or one of no size, and for a field the document doesn't have.
+
 <a id="api-9b729b9279a9605c07f0540d" />
 
 ## field
@@ -69708,27 +70386,33 @@ abstract suspend fun settings(): SignatureSettings
 
 Current settings shared by this plugin registration.
 
-<a id="api-23e4c6ed433006d1d9817fba" />
+<a id="api-9a619f191aa8f72d894a932b" />
 
 ## input
 
-<a id="api-053a674b67a654c3c46f6eb2" />
+<a id="api-8fce249619223342d94e076b" />
 
 ## signer
 
-<a id="api-afb7a51ae417d1252f88a331" />
+<a id="api-5532dc4b8875c170b3245ac0" />
 
 ## cancel
 
-<a id="api-087559fc791dacabe1db6db3" />
+<a id="api-d7b84c947da34422e2103235" />
+
+## claims
+
+<a id="api-0d05fbe6d6f91cdffb851270" />
 
 ## sign
 
 ```kotlin
-abstract suspend fun sign(input: SignatureSignInput, signer: SignatureSigner?, cancel: CancelToken): SignatureCompletion
+abstract suspend fun sign(input: SignatureSignInput, signer: SignatureSigner?, cancel: CancelToken, claims: SignatureClaimsProvider? = null): SignatureCompletion
 ```
 
 Seal `input.field` with `signer`, or the `key` setting (the signer the viewer has). Fails with the signer's own error as the cause of an `operation-failed` if it throws, and leaves nothing pending. A cancel before the seal leaves nothing signed; after it the call answers.
+
+`claims` are the facts `signer` states inside the signature. Without a `signer` they fail with `invalid-input`: the viewer's has its own.
 
 <a id="api-4d0e45ad2aa80b3c3d0fcfd5" />
 
@@ -71787,71 +72471,71 @@ object Companion
 ## SignaturePrepareInput
 
 ```kotlin
-data class SignaturePrepareInput(var field: FormFieldRef, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var subFilter: String? = null, var digest: SignatureDigest? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
+data class SignaturePrepareInput(var field: FormFieldRef? = null, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var subFilter: String? = null, var digest: SignatureDigest? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
 ```
 
 `prepare_signature`'s input: `sign`'s, plus the CMS profile and digest the external signer will use.
 
-<a id="api-c489dee9be1e4e13f95e868d" />
+<a id="api-d7f831be96cd33f13e6dece7" />
 
 ## field
 
-The signature field to sign.
+The signature field to sign. `None` makes a field that shows nowhere, as `SignatureSignInput.field` does. `SignaturePrepared.field` names it.
 
-<a id="api-e3d0f21296ab212aa2501c40" />
+<a id="api-15088b546d041c42a8d65496" />
 
 ## mark
 
 The artwork drawn into the field. When absent, it signs with no appearance.
 
-<a id="api-eef65db598e17bd337f6e50b" />
+<a id="api-01a67d3bef984ac791417229" />
 
 ## signer
 
 What the signature says about the signer. When absent, it takes the defaults.
 
-<a id="api-68a20466421cccdd1fc46447" />
+<a id="api-ae1a3ee2f2ac9e71ce6a2aee" />
 
 ## certify
 
 The DocMDP permission (1, 2 or 3) to certify with. When absent, it doesn't certify.
 
-<a id="api-8fb4ab65341b61aac82315c0" />
+<a id="api-f045fdad5dfbd50692a60579" />
 
 ## lock
 
 A FieldMDP lock for this signature, mirrored as the field's `/Lock`. Absent when there's none.
 
-<a id="api-9ff6d034b3ce7692a6f8b720" />
+<a id="api-427f47e1fd8326ccbbad4bfb" />
 
 ## subFilter
 
 `adbe.pkcs7.detached` or `ETSI.CAdES.detached` (the default).
 
-<a id="api-68713fb733566561b0744e48" />
+<a id="api-849cb834e552af3af7a91a36" />
 
 ## digest
 
 The digest the external signer uses. When absent, it lets the engine choose.
 
-<a id="api-912091f3659522adadafcad3" />
+<a id="api-e4d865d195481fa4bdc7536c" />
 
 ## timestampAuthority
 
 The authority `complete_signature` will timestamp with; `prepare` reserves room for its token. `None` is the setting.
 
-<a id="api-3332b641a2de8ee160d773f9" />
+<a id="api-15b78ab8e306b395d0a9eabf" />
 
 ## contentsSizeBytes
 
 The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` is the engine's 8192, or 16384 with a timestamp authority, as upstream's `contentsSizeBytes` left out is.
 
-<a id="api-1ef8e14c91e3dce04dabff2d" />
+<a id="api-eea42d95d4004a3c712ead78" />
 
 ## SignaturePrepareInput
 
 ```kotlin
-constructor(field: FormFieldRef, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, subFilter: String? = null, digest: SignatureDigest? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
+constructor(field: FormFieldRef? = null, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, subFilter: String? = null, digest: SignatureDigest? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
 ```
 
 <a id="api-db4beff7c02f3b6a21ec8cf8" />
@@ -71889,10 +72573,10 @@ The digest the external signer uses. When absent, it lets the engine choose.
 ## field
 
 ```kotlin
-var field: FormFieldRef
+var field: FormFieldRef?
 ```
 
-The signature field to sign.
+The signature field to sign. `None` makes a field that shows nowhere, as `SignatureSignInput.field` does. `SignaturePrepared.field` names it.
 
 <a id="api-5e520e6976b61fc8739885d8" />
 
@@ -71957,65 +72641,71 @@ object Companion
 ## SignaturePrepared
 
 ```kotlin
-data class SignaturePrepared(var signingId: String, var digest: ByteArray, var algorithm: String, var byteRange: List<ULong>, var contentsSizeBytes: ULong, var subFilter: String, var expectedVersion: SignatureVersionRef, var expiresAt: String?)
+data class SignaturePrepared(var signingId: String, var digest: ByteArray, var algorithm: String, var byteRange: List<ULong>, var contentsSizeBytes: ULong, var subFilter: String, var expectedVersion: SignatureVersionRef, var expiresAt: String?, var field: FormFieldRef?)
 ```
 
 Phase one of an external signing: the digest to sign elsewhere.
 
-<a id="api-6069e50f8cac5069532c319b" />
+<a id="api-7ab66cbe8d77c00612da0030" />
 
 ## signingId
 
 The signing's identifier, as `completeSignature` takes it.
 
-<a id="api-ec119afec20b12658c7a5570" />
+<a id="api-e857c1fad1384c2789d92af7" />
 
 ## digest
 
 The digest to sign.
 
-<a id="api-d07a77cfca2fa12afe6c89c6" />
+<a id="api-ab28e446d8bcc9a93da9df2a" />
 
 ## algorithm
 
 `sha256`, `sha384` or `sha512`.
 
-<a id="api-2b094f821fea2115d77fcd9d" />
+<a id="api-c8c1d666c1d081220279a322" />
 
 ## byteRange
 
 The four offsets of the signed byte ranges, `[a, b, c, d]`.
 
-<a id="api-94910f6003071a8949d2ebdb" />
+<a id="api-8bafb9c48a25ef56b2c88791" />
 
 ## contentsSizeBytes
 
 The room reserved for the CMS, in bytes.
 
-<a id="api-768999007575ab8c57ca13c9" />
+<a id="api-9d5b8201c1646e25250fdd93" />
 
 ## subFilter
 
 The `/SubFilter` the CMS must use.
 
-<a id="api-be14296392e9b99148357357" />
+<a id="api-b992d3caf94365121a09481a" />
 
 ## expectedVersion
 
 What `complete_signature` must present.
 
-<a id="api-b70db2fb66f589174a732e07" />
+<a id="api-fd10e24504bce0054f50737a" />
 
 ## expiresAt
 
 When the prepared signing is discarded, ISO 8601. Absent when it doesn't expire.
 
-<a id="api-4ab00b547a6badd6422bb80b" />
+<a id="api-eaab1b1563e28fdfd963eb70" />
+
+## field
+
+The field made for a signing prepared with no `field`. Absent when you named one.
+
+<a id="api-9b2833f9f7a28deaf8231018" />
 
 ## SignaturePrepared
 
 ```kotlin
-constructor(signingId: String, digest: ByteArray, algorithm: String, byteRange: List<ULong>, contentsSizeBytes: ULong, subFilter: String, expectedVersion: SignatureVersionRef, expiresAt: String?)
+constructor(signingId: String, digest: ByteArray, algorithm: String, byteRange: List<ULong>, contentsSizeBytes: ULong, subFilter: String, expectedVersion: SignatureVersionRef, expiresAt: String?, field: FormFieldRef?)
 ```
 
 <a id="api-a3446ff4c68e27a1c55f8320" />
@@ -72077,6 +72767,16 @@ var expiresAt: String?
 ```
 
 When the prepared signing is discarded, ISO 8601. Absent when it doesn't expire.
+
+<a id="api-2cb3709db94e7e3971de5b59" />
+
+## field
+
+```kotlin
+var field: FormFieldRef?
+```
+
+The field made for a signing prepared with no `field`. Absent when you named one.
 
 <a id="api-5d1eea7be5b8e7b00f5ae8fc" />
 
@@ -73885,59 +74585,59 @@ object Companion
 ## SignatureSignInput
 
 ```kotlin
-data class SignatureSignInput(var field: FormFieldRef, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
+data class SignatureSignInput(var field: FormFieldRef? = null, var mark: SignatureMark? = null, var signer: SignatureSignerInput? = null, var certify: UByte? = null, var lock: SignatureFieldLock? = null, var timestampAuthority: SignatureCallAuthority? = null, var contentsSizeBytes: UInt? = null)
 ```
 
 `sign`'s input.
 
-<a id="api-e5085fd83f41b59e42e94f67" />
+<a id="api-c302982e4366b896266707de" />
 
 ## field
 
-The signature field to sign.
+The signature field to sign. `None` makes a field that shows nowhere, for a signature of the document itself: it needs `doc.sign`, and takes no `mark`. The result's `signature.field` names it.
 
-<a id="api-9c149126a58481a09187f2b9" />
+<a id="api-c8dcac77fa3190d38e70cce7" />
 
 ## mark
 
 The artwork drawn into the field; `None` signs with no appearance.
 
-<a id="api-da827c7e882896279e705b80" />
+<a id="api-59ec18fb8fe127cd33eefbf8" />
 
 ## signer
 
 What the signature says about the signer. When absent, it takes the defaults.
 
-<a id="api-916db9b2ed06a0f6c284b4ed" />
+<a id="api-6862ce9d84c429f2dfcaa372" />
 
 ## certify
 
 The DocMDP permission (1, 2 or 3) to certify with. Needs `allow_certify` and `doc.sign.certify`, and no earlier signature.
 
-<a id="api-4cf2bbfb775a55863030eed6" />
+<a id="api-f27deabb979a94d73dc2cd48" />
 
 ## lock
 
 A FieldMDP for this signature, mirrored as the field's `/Lock`.
 
-<a id="api-e5c7e18e445b2eabebb88316" />
+<a id="api-e9f54df56b29654982f766fa" />
 
 ## timestampAuthority
 
 This call's timestamp authority. `None` is the setting.
 
-<a id="api-2bf852007e484fbf391c9d9a" />
+<a id="api-04644eb923e02131b1f37208" />
 
 ## contentsSizeBytes
 
 The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None` works it out from the key and the authority, as upstream's `contentsSizeBytes` left out does. A room the key's signature can't fit is refused before the key signs.
 
-<a id="api-809b97962b6659bff840f4c3" />
+<a id="api-d4ad73ecc0c862f5ccae192e" />
 
 ## SignatureSignInput
 
 ```kotlin
-constructor(field: FormFieldRef, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
+constructor(field: FormFieldRef? = null, mark: SignatureMark? = null, signer: SignatureSignerInput? = null, certify: UByte? = null, lock: SignatureFieldLock? = null, timestampAuthority: SignatureCallAuthority? = null, contentsSizeBytes: UInt? = null)
 ```
 
 <a id="api-66e3dae31e050cd2adc4d544" />
@@ -73965,10 +74665,10 @@ The room the file reserves for the signature, in bytes, from 256 to 4 MiB. `None
 ## field
 
 ```kotlin
-var field: FormFieldRef
+var field: FormFieldRef?
 ```
 
-The signature field to sign.
+The signature field to sign. `None` makes a field that shows nowhere, for a signature of the document itself: it needs `doc.sign`, and takes no `mark`. The result's `signature.field` names it.
 
 <a id="api-9bf25dbaa08e9fc6b19efade" />
 
@@ -77805,138 +78505,150 @@ object Companion
 ## SignatureVerdict
 
 ```kotlin
-data class SignatureVerdict(var signature: SignatureInfo, var integrity: SignatureIntegrity, var cryptography: SignatureCryptography, var trust: SignatureTrustStatus, var trustReason: String?, var trustProblem: SignatureTrustProblem?, var trustedThrough: SignatureTrustSource?, var trustGaps: List<SignatureTrustSourceGap>, var path: List<ByteArray>?, var signerName: String?, var validationTime: SignatureValidationTime, var modifications: SignatureModifications, var summary: SignatureSummary, var persistedSummary: SignatureSummary, var invalidationPredicted: Boolean, var shownSummary: SignatureSummary, var revocation: SignatureRevocationStatus, var revocationAnswered: Boolean, var revocationReason: String?, var timestamp: SignatureTimestampVerdict?, var longTerm: SignatureLongTermVerdict, var qualification: SignatureQualification?)
+data class SignatureVerdict(var signature: SignatureInfo, var integrity: SignatureIntegrity, var cryptography: SignatureCryptography, var trust: SignatureTrustStatus, var trustReason: String?, var trustProblem: SignatureTrustProblem?, var trustedThrough: SignatureTrustSource?, var trustGaps: List<SignatureTrustSourceGap>, var path: List<ByteArray>?, var signerName: String?, var validationTime: SignatureValidationTime, var modifications: SignatureModifications, var summary: SignatureSummary, var persistedSummary: SignatureSummary, var invalidationPredicted: Boolean, var shownSummary: SignatureSummary, var revocation: SignatureRevocationStatus, var revocationAnswered: Boolean, var revocationReason: String?, var timestamp: SignatureTimestampVerdict?, var longTerm: SignatureLongTermVerdict, var qualification: SignatureQualification?, var claimedAttributes: List<SignatureClaimedAttribute>, var claimedAttributesProblem: SignatureClaimedAttributesProblem?)
 ```
 
-One signature, judged. The parsed CMS is not exported: `signature` and `trust_reason` carry what a UI shows.
+One signature, judged. Of the parsed CMS only what its signer claims is exported: `signature` and `trust_reason` carry the rest a UI shows.
 
-<a id="api-b5507171263c049cc2e9e4ab" />
+<a id="api-8ab499fce06ff1319aae4d47" />
 
 ## signature
 
 The signature field and what it says.
 
-<a id="api-43dda1757ded404e4c7311f2" />
+<a id="api-656c18deb67f16e885d2a9ec" />
 
 ## integrity
 
 Whether the signed bytes are intact.
 
-<a id="api-bb6d3e3a243f78ba2d81814c" />
+<a id="api-a91ddeb50de92ed9a771d607" />
 
 ## validationTime
 
 When the signer's certificate was judged.
 
-<a id="api-12841bba407ecaf31bfd94d3" />
+<a id="api-f9252a60eb649801d2618c97" />
 
 ## modifications
 
 What changed after the signature.
 
-<a id="api-9b22ac4f3733dd62b3cf04c7" />
+<a id="api-1c43009d3f03d98e4d25118d" />
 
 ## summary
 
 The one answer to show. `Invalid` only on evidence; `Indeterminate` whenever a fact couldn't be established.
 
-<a id="api-7817b7ba049378ad9bd6c070" />
+<a id="api-bc5cac2539cb6eb7b42c0d8c" />
 
 ## persistedSummary
 
 `summary` for the loaded file alone, whatever `until` asked for. The two differ only when unsaved edits were judged (`modifications.basis` is `WorkingCopy`) and they change the answer: a signature that holds in the file and that a save would break is `Invalid` in `summary` and not here.
 
-<a id="api-6ca68bbf2ca25d13001831d3" />
+<a id="api-ac8307903c98d7b79f0be1fd" />
 
 ## invalidationPredicted
 
 A save would invalidate this signature: unsaved edits are the only reason it reads invalid. `true` when `summary` is `Invalid` and `persisted_summary` isn't.
 
-<a id="api-76cca689690b9672880ce63d" />
+<a id="api-235bc6e8f87f731c3c71716d" />
 
 ## shownSummary
 
 The answer to show: the worse of `summary` and `persisted_summary`, so it never reads better than the loaded file. A signature that holds in the loaded file and that a save would invalidate keeps the loaded file's answer, and `invalidation_predicted` says the rest.
 
-<a id="api-5ba25bc443e22905242b06bd" />
+<a id="api-ca6049622e453cc4579541fe" />
 
 ## revocation
 
 The signer's certificates at `validation_time`, from the answers the file holds and those the `revocation` setting fetched.
 
-<a id="api-046ebecc83f8bee606ed97d5" />
+<a id="api-309164084b5eeb7f671926e5" />
 
 ## revocationAnswered
 
 Whether a revocation answer contributed to this result. `false` when no answer was needed.
 
-<a id="api-891ede2b30012711ed656788" />
+<a id="api-42382f305538dc45f2f75d39" />
 
 ## revocationReason
 
 Which certificate, and why, when `revocation` isn't `Good`. Absent otherwise.
 
-<a id="api-82e8ed23fd505f92a393a2e8" />
+<a id="api-5cf4102c597a82180ba90d0f" />
 
 ## timestamp
 
 The signature's own RFC 3161 timestamp, when it carries one.
 
-<a id="api-257d6505fc69477075c0aaa2" />
+<a id="api-e9f8248c1139500aa789695d" />
 
 ## cryptography
 
 Whether the CMS verifies.
 
-<a id="api-2b17b34c02910b5be870d447" />
+<a id="api-bff89e5a0b7a96f603bf304c" />
 
 ## longTerm
 
 Whether the file alone lets a reader check it with no network.
 
-<a id="api-a9cb23f5e526ee1b3adf894e" />
+<a id="api-910228f9b16bdc84ccc91eda" />
 
 ## qualification
 
 Whether it is a qualified electronic signature or seal in EU law, from the EU's trusted lists. Never read by `trust` or `summary`. Absent when no source of `trust` can answer it, and for a document timestamp, whose token's is in `timestamp`.
 
-<a id="api-275955ad85acb2006ba25814" />
+<a id="api-5708beaaab840b45088a629a" />
+
+## claimedAttributes
+
+What the holder of the key stated inside the signature. Not verified: `Valid` proves that the key signed these facts, and says nothing about whether they are true. Show them as the signer's own words. Empty when there are none, or `claimed_attributes_problem` says why they can't be read.
+
+<a id="api-b1ad1111b43b8984f42012bc" />
+
+## claimedAttributesProblem
+
+Why `claimed_attributes` can't be read. It doesn't make the signature invalid. Absent otherwise.
+
+<a id="api-936077763420de8b6779dc8d" />
 
 ## trust
 
 Whether the signer chains to a trust anchor.
 
-<a id="api-b234ff02ea71c3004d6571e2" />
+<a id="api-b110d0183cb0fe7eb4b2b112" />
 
 ## trustReason
 
 Why the signer isn't trusted, when it isn't. Absent otherwise.
 
-<a id="api-02099770b63df8e59b0ab4ba" />
+<a id="api-e2a5cd99a91fd9c25873203c" />
 
 ## trustProblem
 
 Why the signer isn't trusted, as a value to branch on; `trust_reason` says it in words. Absent when it is trusted.
 
-<a id="api-fbb2bfdc0bb4ee529c941311" />
+<a id="api-0631c647987bc724f800bbcd" />
 
 ## trustedThrough
 
 The source of the anchor `path` ends at: the first source, in the order you gave them, whose path holds. Absent unless trusted.
 
-<a id="api-0acc241aaa7650840b271399" />
+<a id="api-752fb183e270a884840a0e85" />
 
 ## trustGaps
 
 The sources that couldn't answer, also when another one vouched. Empty when every source answered.
 
-<a id="api-704c6254aab2911a3cdecb21" />
+<a id="api-9aa038ace809e646217888c8" />
 
 ## path
 
 The validated certificates (DER), the signer's first, the anchor last. Absent unless trusted.
 
-<a id="api-d75a6d605f03eafa2963e06c" />
+<a id="api-9dcbcf1d32a49126864c3f18" />
 
 ## signerName
 
@@ -77944,13 +78656,33 @@ Who the certificate that signed belongs to: its common name, or its organization
 
 It is not `signature.signer.name`, which is what the file states and nobody checks. `trust` vouches for this name only, and it names who signed only when `summary` is `Valid`. Until then it is a claim too: a certificate anybody made can carry any name, and a file changed after signing still holds the certificate it was signed with.
 
-<a id="api-232c5a8ffafcf8f9fa27e078" />
+<a id="api-2881994189bd84425b96e8cc" />
 
 ## SignatureVerdict
 
 ```kotlin
-constructor(signature: SignatureInfo, integrity: SignatureIntegrity, cryptography: SignatureCryptography, trust: SignatureTrustStatus, trustReason: String?, trustProblem: SignatureTrustProblem?, trustedThrough: SignatureTrustSource?, trustGaps: List<SignatureTrustSourceGap>, path: List<ByteArray>?, signerName: String?, validationTime: SignatureValidationTime, modifications: SignatureModifications, summary: SignatureSummary, persistedSummary: SignatureSummary, invalidationPredicted: Boolean, shownSummary: SignatureSummary, revocation: SignatureRevocationStatus, revocationAnswered: Boolean, revocationReason: String?, timestamp: SignatureTimestampVerdict?, longTerm: SignatureLongTermVerdict, qualification: SignatureQualification?)
+constructor(signature: SignatureInfo, integrity: SignatureIntegrity, cryptography: SignatureCryptography, trust: SignatureTrustStatus, trustReason: String?, trustProblem: SignatureTrustProblem?, trustedThrough: SignatureTrustSource?, trustGaps: List<SignatureTrustSourceGap>, path: List<ByteArray>?, signerName: String?, validationTime: SignatureValidationTime, modifications: SignatureModifications, summary: SignatureSummary, persistedSummary: SignatureSummary, invalidationPredicted: Boolean, shownSummary: SignatureSummary, revocation: SignatureRevocationStatus, revocationAnswered: Boolean, revocationReason: String?, timestamp: SignatureTimestampVerdict?, longTerm: SignatureLongTermVerdict, qualification: SignatureQualification?, claimedAttributes: List<SignatureClaimedAttribute>, claimedAttributesProblem: SignatureClaimedAttributesProblem?)
 ```
+
+<a id="api-3e6986112226fe53d56a572e" />
+
+## claimedAttributes
+
+```kotlin
+var claimedAttributes: List<SignatureClaimedAttribute>
+```
+
+What the holder of the key stated inside the signature. Not verified: `Valid` proves that the key signed these facts, and says nothing about whether they are true. Show them as the signer's own words. Empty when there are none, or `claimed_attributes_problem` says why they can't be read.
+
+<a id="api-d6856bdbfd524ee8b767a360" />
+
+## claimedAttributesProblem
+
+```kotlin
+var claimedAttributesProblem: SignatureClaimedAttributesProblem?
+```
+
+Why `claimed_attributes` can't be read. It doesn't make the signature invalid. Absent otherwise.
 
 <a id="api-3f541dca2b0b197e622f8e70" />
 
@@ -87474,7 +88206,7 @@ Place `asset_id` on `page` of `document_id`, its middle on `center` (page space)
 open suspend override fun placeAssetOnPages(documentId: String, assetId: String, pages: List<PageRef>?, center: Point, targetWidth: Double?, rotation: Double?, cancel: CancelToken): StampBatchResult
 ```
 
-The same placement on every page (`pages` is `None`) or those listed.
+The same placement on every page (`pages` is `None`) or those listed. Cancelling stops at the page being stamped and fails with `operation-cancelled`; stamps already placed stay.
 
 <a id="api-3ebca48643e2f892c971cd96" />
 
@@ -88094,7 +88826,7 @@ Place `asset_id` on `page` of `document_id`, its middle on `center` (page space)
 abstract suspend fun placeAssetOnPages(documentId: String, assetId: String, pages: List<PageRef>?, center: Point, targetWidth: Double?, rotation: Double?, cancel: CancelToken): StampBatchResult
 ```
 
-The same placement on every page (`pages` is `None`) or those listed.
+The same placement on every page (`pages` is `None`) or those listed. Cancelling stops at the page being stamped and fails with `operation-cancelled`; stamps already placed stay.
 
 <a id="api-b8f1cef1d93ed025e17e813f" />
 
@@ -91412,6 +92144,56 @@ val documentId: String
 object Companion
 ```
 
+<a id="api-0278cdaecc1833cececc14c1" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-d4d680db13f87a3b56398618" />
+
+## IdChanged
+
+```kotlin
+data class IdChanged(val documentId: String, val previousDocumentId: String) : DocumentEvent
+```
+
+A document got its own id while it opens, in place of the temporary one its tab started with. Every method answers to the new id already. Opening bytes does this each time, before `Opened`, which has the new id.
+
+<a id="api-c448bde04a23b52e90a6a9fe" />
+
+## documentId
+
+<a id="api-95ccd4f6c70d616c773bd214" />
+
+## previousDocumentId
+
+<a id="api-714cea8f7e214b48f55c62d7" />
+
+## IdChanged
+
+```kotlin
+constructor(documentId: String, previousDocumentId: String)
+```
+
+<a id="api-5f0f73001ba72f61c8303b93" />
+
+## documentId
+
+```kotlin
+val documentId: String
+```
+
+<a id="api-9b4cd0326b9aabf0e1d57514" />
+
+## previousDocumentId
+
+```kotlin
+val previousDocumentId: String
+```
+
 <a id="api-0d38a5e160c134832e004d85" />
 
 ## Companion
@@ -92428,6 +93210,722 @@ This method may be used to iterate over the constants.
 
 The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
 
+<a id="api-f2e2191164d9d7b2a53fdf65" />
+
+## PickFileCompletion
+
+```kotlin
+open class PickFileCompletion : Disposable, AutoCloseable, PickFileCompletionInterface
+```
+
+The answer to one `pick_file`. The first call wins, from any thread, and later ones do nothing. Dropping it unanswered fails the pick with `operation-failed`.
+
+<a id="api-5d7444c2439f961c841b5535" />
+
+## cancelled
+
+```kotlin
+open override fun cancelled()
+```
+
+The user picked none.
+
+<a id="api-b5342bc6422d5bf130ed0ec0" />
+
+## close
+
+```kotlin
+@Synchronizedopen override fun close()
+```
+
+<a id="api-27021e7102fe456a1526a2e4" />
+
+## destroy
+
+```kotlin
+open override fun destroy()
+```
+
+<a id="api-c0a4c23704818cfa22fe2ffe" />
+
+## failure
+
+<a id="api-c40c7a469d3e4d2d0b9024de" />
+
+## failWith
+
+```kotlin
+open override fun failWith(failure: HostFailure)
+```
+
+Picking failed. The code `operation-cancelled` counts as `cancelled()`.
+
+<a id="api-f4f52a8d418e8f10cbb42992" />
+
+## file
+
+<a id="api-870c447aa3470089d4fec065" />
+
+## picked
+
+```kotlin
+open override fun picked(file: ViewerFile)
+```
+
+The file the user picked. It can come late: the viewer drops one nobody wants any more.
+
+<a id="api-0feb35c24cbe3cf884a2d50a" />
+
+## uniffiIsDestroyed
+
+```kotlin
+val uniffiIsDestroyed: Boolean
+```
+
+Whether the current object has been destroyed and its reference is gone in the Rust side.
+
+<a id="api-31b8f4f8f032c2971e7e904f" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-45ecee00dc1725f1121833f3" />
+
+## PickFileCompletionInterface
+
+```kotlin
+interface PickFileCompletionInterface
+```
+
+The answer to one `pick_file`. The first call wins, from any thread, and later ones do nothing. Dropping it unanswered fails the pick with `operation-failed`.
+
+<a id="api-332500894f2b046cd76c26ae" />
+
+## cancelled
+
+```kotlin
+abstract fun cancelled()
+```
+
+The user picked none.
+
+<a id="api-a8026a215ed4f2fcb202c97b" />
+
+## failure
+
+<a id="api-fb9f9d0deb5f96690a0acf2e" />
+
+## failWith
+
+```kotlin
+abstract fun failWith(failure: HostFailure)
+```
+
+Picking failed. The code `operation-cancelled` counts as `cancelled()`.
+
+<a id="api-1d692b16d4484eda926c0c8e" />
+
+## file
+
+<a id="api-eac41170bca5c061acd7f7c5" />
+
+## picked
+
+```kotlin
+abstract fun picked(file: ViewerFile)
+```
+
+The file the user picked. It can come late: the viewer drops one nobody wants any more.
+
+<a id="api-70fafa01d433294ff026fb0b" />
+
+## Attachment
+
+```kotlin
+object Attachment : PickFileKind
+```
+
+A file the document will carry.
+
+<a id="api-3a4539b86d1c4357062504b0" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-15100db01216abf859604827" />
+
+## Document
+
+```kotlin
+object Document : PickFileKind
+```
+
+A document to open.
+
+<a id="api-7b97caa053a3c3731260ca3c" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-830a49777be89936bd42831b" />
+
+## Other
+
+```kotlin
+data class Other(val name: String) : PickFileKind
+```
+
+A kind this version has no case for.
+
+<a id="api-b0a16761af9db2a077afd18c" />
+
+## name
+
+<a id="api-9c7171d7edae11998343ec01" />
+
+## Other
+
+```kotlin
+constructor(name: String)
+```
+
+<a id="api-39e390daac431dc59a50fe27" />
+
+## name
+
+```kotlin
+val name: String
+```
+
+<a id="api-10c06f736fa587d18a746632" />
+
+## Pages
+
+```kotlin
+object Pages : PickFileKind
+```
+
+A PDF whose pages go into the document.
+
+<a id="api-026bdd74d78cb28705d8181a" />
+
+## Signature
+
+```kotlin
+object Signature : PickFileKind
+```
+
+A picture of a signature or initials to save.
+
+<a id="api-8d29c5696a21800a0ff513fe" />
+
+## Stamp
+
+```kotlin
+object Stamp : PickFileKind
+```
+
+A picture to place on a page.
+
+<a id="api-db7972340bbc2237c89f8eec" />
+
+## StampLibrary
+
+```kotlin
+object StampLibrary : PickFileKind
+```
+
+A stamp library to add.
+
+<a id="api-a07333b88e345f99a0b98d46" />
+
+## PickFileKind
+
+```kotlin
+sealed class PickFileKind
+```
+
+What a file the user picks is for.
+
+<a id="api-d62d3435c89910e236b97978" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-71429b936a6e345eec412f4a" />
+
+## PickFileRequest
+
+```kotlin
+data class PickFileRequest(var documentId: String?, var kind: PickFileKind, var accept: String?, var tool: PickFileTool?)
+```
+
+What a file is for, and which files make sense.
+
+<a id="api-21b57bb7b896d0f20f2fa6cd" />
+
+## documentId
+
+The document the file goes into. Absent when it goes into none.
+
+<a id="api-7e973b76f44d9f2f15999896" />
+
+## kind
+
+What the file is for.
+
+<a id="api-3dd43c18f8b221775dda3341" />
+
+## accept
+
+Which files make sense, as MIME types and extensions (`.pdf,application/pdf`). Absent for any. A hint for the dialog: the viewer looks at the file itself.
+
+<a id="api-f51c777479861791b1226dfe" />
+
+## tool
+
+The tool that asks. Absent when no tool does.
+
+<a id="api-b4e893d446601487e87cfbd5" />
+
+## PickFileRequest
+
+```kotlin
+constructor(documentId: String?, kind: PickFileKind, accept: String?, tool: PickFileTool?)
+```
+
+<a id="api-f0541d33ce41072c74c40fe2" />
+
+## accept
+
+```kotlin
+var accept: String?
+```
+
+Which files make sense, as MIME types and extensions (`.pdf,application/pdf`). Absent for any. A hint for the dialog: the viewer looks at the file itself.
+
+<a id="api-d55557f97f74892beb0f85c5" />
+
+## documentId
+
+```kotlin
+var documentId: String?
+```
+
+The document the file goes into. Absent when it goes into none.
+
+<a id="api-fdea75b469f20628cc3c9624" />
+
+## kind
+
+```kotlin
+var kind: PickFileKind
+```
+
+What the file is for.
+
+<a id="api-28e13476b61a1805a2946d38" />
+
+## tool
+
+```kotlin
+var tool: PickFileTool?
+```
+
+The tool that asks. Absent when no tool does.
+
+<a id="api-cf483b49c58f118fd6fc1444" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-32a3dd598d39733c4a4ca46f" />
+
+## PickFileTool
+
+```kotlin
+data class PickFileTool(var id: String, var page: PageRef, var point: Point)
+```
+
+The tool that asks for a file, and where the user clicked with it.
+
+<a id="api-b983cba64baa415e8e4285ed" />
+
+## id
+
+The tool's id, such as `stamp`.
+
+<a id="api-a93221cebe62bed0a4aa47d6" />
+
+## page
+
+The page that was clicked. The file is placed there.
+
+<a id="api-659c1021d41a84c1638e52c1" />
+
+## point
+
+Where on the page, in points from its top left, y down.
+
+<a id="api-0d21f49899fa7765d025e542" />
+
+## PickFileTool
+
+```kotlin
+constructor(id: String, page: PageRef, point: Point)
+```
+
+<a id="api-a63f1571ca6484ee710f8886" />
+
+## id
+
+```kotlin
+var id: String
+```
+
+The tool's id, such as `stamp`.
+
+<a id="api-af6ec5478e45de720da9a4cd" />
+
+## page
+
+```kotlin
+var page: PageRef
+```
+
+The page that was clicked. The file is placed there.
+
+<a id="api-c223714e8e94852b2432dfd1" />
+
+## point
+
+```kotlin
+var point: Point
+```
+
+Where on the page, in points from its top left, y down.
+
+<a id="api-38f457ef320e1805edf820c7" />
+
+## SaveFileCompletion
+
+```kotlin
+open class SaveFileCompletion : Disposable, AutoCloseable, SaveFileCompletionInterface
+```
+
+The answer to one `save_file`. The first call wins, from any thread, and later ones do nothing. Dropping it unanswered fails the save with `operation-failed`.
+
+<a id="api-4facc68289e02968e564e256" />
+
+## cancelled
+
+```kotlin
+open override fun cancelled()
+```
+
+The user cancelled. Nothing is reported, and the document stays unsaved.
+
+<a id="api-4f619080d84913dd26a483b9" />
+
+## close
+
+```kotlin
+@Synchronizedopen override fun close()
+```
+
+<a id="api-235e57c9ce5aa38f8718a1d5" />
+
+## destroy
+
+```kotlin
+open override fun destroy()
+```
+
+<a id="api-4b9531a7afb15dfa65790e1b" />
+
+## failure
+
+<a id="api-d8b4a3a2e797d09dea2e0365" />
+
+## failWith
+
+```kotlin
+open override fun failWith(failure: HostFailure)
+```
+
+Saving failed. The code `operation-cancelled` counts as `cancelled()`.
+
+<a id="api-f27dd18cefb792cd7e67ce6e" />
+
+## saved
+
+```kotlin
+open override fun saved()
+```
+
+The file is stored.
+
+<a id="api-81072ddb3a917545f25dc661" />
+
+## uniffiIsDestroyed
+
+```kotlin
+val uniffiIsDestroyed: Boolean
+```
+
+Whether the current object has been destroyed and its reference is gone in the Rust side.
+
+<a id="api-3bfa26e8e11423cf95c6e1e8" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-2ad6bf7f054a5c21271139f0" />
+
+## SaveFileCompletionInterface
+
+```kotlin
+interface SaveFileCompletionInterface
+```
+
+The answer to one `save_file`. The first call wins, from any thread, and later ones do nothing. Dropping it unanswered fails the save with `operation-failed`.
+
+<a id="api-cd983d11745fb1bd71602904" />
+
+## cancelled
+
+```kotlin
+abstract fun cancelled()
+```
+
+The user cancelled. Nothing is reported, and the document stays unsaved.
+
+<a id="api-3c804a2a9621d3212260cb8e" />
+
+## failure
+
+<a id="api-5004a8d4f715f48a95f7cbae" />
+
+## failWith
+
+```kotlin
+abstract fun failWith(failure: HostFailure)
+```
+
+Saving failed. The code `operation-cancelled` counts as `cancelled()`.
+
+<a id="api-c3ca5bb4bb795d24811e517c" />
+
+## saved
+
+```kotlin
+abstract fun saved()
+```
+
+The file is stored.
+
+<a id="api-09660b07fdf9f3106e1ba989" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-b1d26a25a3bac0d4d829da85" />
+
+## SaveFileContext
+
+```kotlin
+data class SaveFileContext(var documentId: String?, var kind: SaveFileKind)
+```
+
+What a file is, and the document it comes from.
+
+<a id="api-dfe410409e59d61e1e956820" />
+
+## documentId
+
+The document the file comes from. Absent for one that belongs to none, such as a stamp library.
+
+<a id="api-42eab806e59a9e538fa0b496" />
+
+## kind
+
+What the file is. Only `Document` is the document itself.
+
+<a id="api-8be30fabccddc78faa4835ce" />
+
+## SaveFileContext
+
+```kotlin
+constructor(documentId: String?, kind: SaveFileKind)
+```
+
+<a id="api-8cb91f63b153154b3adb8629" />
+
+## documentId
+
+```kotlin
+var documentId: String?
+```
+
+The document the file comes from. Absent for one that belongs to none, such as a stamp library.
+
+<a id="api-b9df3763c59568feca74e795" />
+
+## kind
+
+```kotlin
+var kind: SaveFileKind
+```
+
+What the file is. Only `Document` is the document itself.
+
+<a id="api-ac5d0efc89ae275276b89973" />
+
+## Attachment
+
+```kotlin
+object Attachment : SaveFileKind
+```
+
+A file the document carries.
+
+<a id="api-602b2a2ed5a3340539ee5595" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-a4c331e37d6f2e0ed732d2e0" />
+
+## Document
+
+```kotlin
+object Document : SaveFileKind
+```
+
+The document, with every change.
+
+<a id="api-a54ff3cc07d5d554a9c9b64f" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-062e6a018d78b5fd9b63dc54" />
+
+## Other
+
+```kotlin
+data class Other(val name: String) : SaveFileKind
+```
+
+A kind this version has no case for.
+
+<a id="api-630aa9f00e88f9fffbc5fa5a" />
+
+## name
+
+<a id="api-1f9039e92c2f2c6217d753fa" />
+
+## Other
+
+```kotlin
+constructor(name: String)
+```
+
+<a id="api-483d38629a2b9632f6c04678" />
+
+## name
+
+```kotlin
+val name: String
+```
+
+<a id="api-e3ca4a39b8992a1247f37899" />
+
+## Pages
+
+```kotlin
+object Pages : SaveFileKind
+```
+
+Some of the document's pages, as a PDF.
+
+<a id="api-0f874ab69a9d82b3653cf473" />
+
+## Signature
+
+```kotlin
+object Signature : SaveFileKind
+```
+
+A saved signature, as a PDF.
+
+<a id="api-cfe846a3251f87e70ef7d910" />
+
+## SignedRevision
+
+```kotlin
+object SignedRevision : SaveFileKind
+```
+
+The document as it was when it was signed.
+
+<a id="api-7c17bd90fb9b35163a0ada54" />
+
+## Snapshot
+
+```kotlin
+object Snapshot : SaveFileKind
+```
+
+A picture of a part of a page.
+
+<a id="api-63687e39e45f921df93255b5" />
+
+## StampLibrary
+
+```kotlin
+object StampLibrary : SaveFileKind
+```
+
+A stamp library, as a PDF.
+
+<a id="api-ebe2e4f39acb55abcac44539" />
+
+## SaveFileKind
+
+```kotlin
+sealed class SaveFileKind
+```
+
+What a file is that the viewer saves.
+
 <a id="api-857ab0c85d66852c1d0667c3" />
 
 ## Companion
@@ -92500,6 +93998,86 @@ if this enum type has no constant with the specified name
 
 ```kotlin
 fun values(): Array<SaveMode>
+```
+
+Returns an array containing the constants of this enum type, in the order they're declared.
+
+This method may be used to iterate over the constants.
+
+The function returns a new instance of the array on every call. The array could be mutated, so working with it may also require defensive copying. Consider using `entries` property as a more efficient alternative returning an immutable list of enum entries.
+
+<a id="api-d255ad1b4848791dcf5d771c" />
+
+## CANCELLED
+
+```kotlin
+CANCELLED
+```
+
+The user cancelled. The document still has its unsaved changes.
+
+<a id="api-da1e86d6ab1afe4b4ccfac90" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-24d79e18c87b3ba1eac37b0e" />
+
+## SAVED
+
+```kotlin
+SAVED
+```
+
+The app stored the file.
+
+<a id="api-8a86e9eebecdaa46f85c4d32" />
+
+## SaveOutcome
+
+```kotlin
+enum class SaveOutcome : Enum<SaveOutcome> 
+```
+
+How saving a document ended.
+
+<a id="api-2ad6cdbb33a1ba1604b76a19" />
+
+## entries
+
+```kotlin
+val entries: EnumEntries<SaveOutcome>
+```
+
+Returns an immutable [kotlin.enums.EnumEntries](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin.enums/-enum-entries/index.html) list containing the constants of this enum type, in the order they're declared.
+
+<a id="api-941939bff7e6551d4a0ea158" />
+
+## value
+
+<a id="api-114c712cc139e9f9e9d9d2b6" />
+
+## valueOf
+
+```kotlin
+fun valueOf(value: String): SaveOutcome
+```
+
+Returns the enum constant of this type with the specified name. The string must match exactly an identifier used to declare an enum constant in this type. (Extraneous whitespace characters are not permitted.)
+
+### Throws kotlin.IllegalArgumentException
+
+if this enum type has no constant with the specified name
+
+<a id="api-66d77db04ef2c8cb5f73eeab" />
+
+## values
+
+```kotlin
+fun values(): Array<SaveOutcome>
 ```
 
 Returns an array containing the constants of this enum type, in the order they're declared.
@@ -92784,7 +94362,7 @@ object Companion
 interface StandardCommandsPlatform
 ```
 
-What the standard commands need from the app: the clipboard and a file for the user. Called on the kernel thread. `copy_text` and `copy_image` return at once and answer through `completion`, from any thread.
+What the standard commands need from the app: the clipboard and a file for the user. Called on the kernel thread: return at once, and don't wait there for a call to the viewer, which never ends. `copy_text` and `copy_image` answer through `completion`, from any thread. An error a member throws is what its command fails with.
 
 <a id="api-e2edbab29471a8df9ec7c83f" />
 
@@ -92842,7 +94420,7 @@ abstract fun copyText(text: String, completion: StandardCommandCompletion)
 abstract fun saveFile(bytes: ByteArray, fileName: String, contentType: String)
 ```
 
-`document:download` and `snapshot:save`: give the user `bytes` as a file.
+`document:download` and `snapshot:save`: give the user `bytes` as a file. Returning counts as saved. An error you throw fails the save, and the document keeps its unsaved changes. A save that takes long, or that the user may cancel, needs a `ViewerPlatform`.
 
 <a id="api-2644c7e691b364172f70164a" />
 
@@ -92852,7 +94430,7 @@ abstract fun saveFile(bytes: ByteArray, fileName: String, contentType: String)
 open class StandardCommandsPlatformImpl : Disposable, AutoCloseable, StandardCommandsPlatform
 ```
 
-What the standard commands need from the app: the clipboard and a file for the user. Called on the kernel thread. `copy_text` and `copy_image` return at once and answer through `completion`, from any thread.
+What the standard commands need from the app: the clipboard and a file for the user. Called on the kernel thread: return at once, and don't wait there for a call to the viewer, which never ends. `copy_text` and `copy_image` answer through `completion`, from any thread. An error a member throws is what its command fails with.
 
 <a id="api-53214dbed1527a8e3652884f" />
 
@@ -92926,7 +94504,7 @@ open override fun destroy()
 open override fun saveFile(bytes: ByteArray, fileName: String, contentType: String)
 ```
 
-`document:download` and `snapshot:save`: give the user `bytes` as a file.
+`document:download` and `snapshot:save`: give the user `bytes` as a file. Returning counts as saved. An error you throw fails the save, and the document keeps its unsaved changes. A save that takes long, or that the user may cancel, needs a `ViewerPlatform`.
 
 <a id="api-f56342ddbed04087f18478a0" />
 
@@ -94687,30 +96265,46 @@ object Companion
 ## SyncDrop
 
 ```kotlin
-data class SyncDrop(var record: SyncRecord, var reason: SyncDropReason)
+data class SyncDrop(var record: SyncRecord, var reason: SyncDropReason, var authorId: String? = null)
 ```
 
 A record `sync_apply` left out, and why (`SyncDrop`).
 
-<a id="api-99f25093a72ae92fe31d9f18" />
+<a id="api-7b55e484940c919e6da4ae46" />
 
 ## record
 
 The record as it was given.
 
-<a id="api-6c6dec4259bfb5ff69549b64" />
+<a id="api-0a1e34eced250a5c3e300de6" />
 
 ## reason
 
 Why it was left out.
 
-<a id="api-f2efe02c350af8267a752534" />
+<a id="api-1ae484bd1458f1906dcf4d53" />
+
+## authorId
+
+The user id of the author the record was applied as, in the `sync_apply` that brought it: a later call can report the refusal, once the annotation arrives. Absent for a record applied without an author.
+
+<a id="api-018397b530104e92d21e9841" />
 
 ## SyncDrop
 
 ```kotlin
-constructor(record: SyncRecord, reason: SyncDropReason)
+constructor(record: SyncRecord, reason: SyncDropReason, authorId: String? = null)
 ```
+
+<a id="api-833160f61a62873d9b2c79d4" />
+
+## authorId
+
+```kotlin
+var authorId: String?
+```
+
+The user id of the author the record was applied as, in the `sync_apply` that brought it: a later call can report the refusal, once the annotation arrives. Absent for a record applied without an author.
 
 <a id="api-4e3225e9825728328be5dd4c" />
 
@@ -97684,6 +99278,80 @@ object ViewerExceptionExternalErrorHandler : UniffiRustCallStatusErrorHandler<Vi
 open override fun lift(error_buf: RustBuffer.ByValue): ViewerException
 ```
 
+<a id="api-d6878108fe98c1e52d301d1c" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-6f37df895086a7b5065cc517" />
+
+## ViewerFile
+
+```kotlin
+data class ViewerFile(var name: String, var contentType: String, var bytes: ByteArray)
+```
+
+A file with its name and type.
+
+<a id="api-1ce69820066b1dfa29965b7e" />
+
+## name
+
+The file's name, such as `Contract.pdf`.
+
+<a id="api-4039a7e226f7cd1bb1bd2180" />
+
+## contentType
+
+Its type, such as `application/pdf`. Empty when nobody knows it.
+
+<a id="api-5037631a7fe9815b3358a382" />
+
+## bytes
+
+Its bytes.
+
+<a id="api-e898f35fb4c8a90c1edf31f0" />
+
+## ViewerFile
+
+```kotlin
+constructor(name: String, contentType: String, bytes: ByteArray)
+```
+
+<a id="api-a36352ee4fc4e1f4d8385a15" />
+
+## bytes
+
+```kotlin
+var bytes: ByteArray
+```
+
+Its bytes.
+
+<a id="api-63fb30a1ff33b39f3697c37a" />
+
+## contentType
+
+```kotlin
+var contentType: String
+```
+
+Its type, such as `application/pdf`. Empty when nobody knows it.
+
+<a id="api-03ebde0a14680ca1ae038bf5" />
+
+## name
+
+```kotlin
+var name: String
+```
+
+The file's name, such as `Contract.pdf`.
+
 <a id="api-b0aa2a14193d012dfecb9417" />
 
 ## Companion
@@ -98342,7 +100010,31 @@ Re-fetches a failed source in its existing tab without activating it. Close the 
 open suspend override fun save(documentId: String, mode: SaveMode, cancel: CancelToken): ByteArray
 ```
 
-The complete document as PDF bytes: `documents.save(id, {mode})`. Needs `doc.download` in `ViewerConfig.scope`. A signed document refuses `Rewrite` (`permission-denied`), since a rewrite voids every signature. Errors carry the kernel's `toPluginError` codes; cancelling `cancel` aborts the engine's save (`operation-cancelled`).
+The complete document as PDF bytes: `documents.download(id, {mode})`. Needs `doc.download` in `ViewerConfig.scope`. A signed document refuses `Rewrite` (`permission-denied`), since a rewrite voids every signature. Errors carry the kernel's `toPluginError` codes; cancelling `cancel` aborts the engine's save (`operation-cancelled`).
+
+<a id="api-60ee1184d788bf949a84432b" />
+
+## documentId
+
+<a id="api-81efa47ffb6e30eb2d179d07" />
+
+## mode
+
+<a id="api-0b899c47d121e03554a430c0" />
+
+## cancel
+
+<a id="api-a2b2b491652142a15ba2208b" />
+
+## saveDocument
+
+```kotlin
+open suspend override fun saveDocument(documentId: String, mode: SaveMode, cancel: CancelToken): SaveOutcome
+```
+
+Saves the document, and waits until the app stored it: the app's `ViewerPlatform` gets the file, or without one its `StandardCommandsPlatform`, where returning without an error counts as saved. `Saved` clears the document's unsaved changes, except for those made since. `Cancelled` and a failure leave them.
+
+Fails with `unsupported`, before any file is made, when nobody saves files, and with `permission-denied` as `save` does. One save of a document runs at a time; the next one waits, for as long as the app doesn't answer: see `ViewerPlatform.save_file`. `cancel` stops the save until the app has the file, and does nothing after that. For the bytes alone, use `save`.
 
 <a id="api-95483844ad0c86acccff481a" />
 
@@ -98404,19 +100096,25 @@ open suspend override fun setActiveDocument(documentId: String)
 
 Makes a document the active one. An id the viewer doesn't hold is ignored.
 
-<a id="api-7acaced3acf8c942fc46d3eb" />
+<a id="api-689ce0ccdbe31684696920e8" />
 
 ## platform
 
-<a id="api-8a5a9dca5130e5e59e7f9f66" />
+<a id="api-4b8d69e93e705723ae5aa214" />
+
+## savesFiles
+
+<a id="api-bb56fa64670a58e6003e036b" />
 
 ## setCommandsPlatform
 
 ```kotlin
-open override fun setCommandsPlatform(platform: StandardCommandsPlatform?)
+open override fun setCommandsPlatform(platform: StandardCommandsPlatform?, savesFiles: Boolean = true)
 ```
 
-The clipboard and file parts of the standard commands (`ViewerConfig.standard_commands`). Read when a command runs; with `None`, a copy fails with `invalid-input` and a save saves nothing.
+The clipboard and file parts of the standard commands (`ViewerConfig.standard_commands`). Read when a command runs; with `None`, a copy fails with `invalid-input`.
+
+`document:download` and `snapshot:save` give their file to its `save_file`, also when there is a `ViewerPlatform`. With `saves_files` false it is asked for the clipboard alone, and files go to the `ViewerPlatform`. With nobody to save, both fail with `unsupported`.
 
 <a id="api-f047fdd624aa01ad7f67e8cd" />
 
@@ -98432,19 +100130,43 @@ open suspend override fun setDocumentOrder(documentIds: List<String>)
 
 Puts the tabs in a new order. `documentIds` must hold every current id once; anything else fails with `invalid-input`.
 
-<a id="api-9e958f291f64733deeffde0e" />
+<a id="api-80e7d22b658d181f0025b308" />
+
+## platform
+
+<a id="api-6ea03d6e8546d78c3cc17b57" />
+
+## setPlatform
+
+```kotlin
+open override fun setPlatform(platform: ViewerPlatform?)
+```
+
+What the app does for the viewer outside it: open addresses, save files, ask the user for one, and show a document's messages. `None` takes it away, and the viewer is as it was without one. Fails, and changes nothing, when `platform.support()` throws.
+
+Takes effect behind every call already sent. A file the app already has stays with the platform that got it, and its answer still counts. Addresses and messages that wait behind one the app is still busy with are dropped, and reported to `ViewerDelegate.report`.
+
+The viewer keeps `platform` until another one is set or the viewer shuts down.
+
+<a id="api-731cc27e8ed80763603594c7" />
 
 ## signer
 
-<a id="api-cf972301eaf2db7695ccdb71" />
+<a id="api-2dea23a15196fdffba78565d" />
+
+## claims
+
+<a id="api-7c137167229f9cc057f8161f" />
 
 ## setSignatureSigner
 
 ```kotlin
-open override fun setSignatureSigner(signer: SignatureSigner?)
+open override fun setSignatureSigner(signer: SignatureSigner?, claims: SignatureClaimsProvider? = null)
 ```
 
 The signer every document's `sign` uses when the call names none. Takes effect at the next signing. `None` clears it.
+
+`claims` are facts to state inside each signature the signer makes, such as an email address. They belong to this signer: setting another one without claims clears them.
 
 <a id="api-4b44f9e0b457619c124d8562" />
 
@@ -99568,7 +101290,31 @@ Re-fetches a failed source in its existing tab without activating it. Close the 
 abstract suspend fun save(documentId: String, mode: SaveMode, cancel: CancelToken): ByteArray
 ```
 
-The complete document as PDF bytes: `documents.save(id, {mode})`. Needs `doc.download` in `ViewerConfig.scope`. A signed document refuses `Rewrite` (`permission-denied`), since a rewrite voids every signature. Errors carry the kernel's `toPluginError` codes; cancelling `cancel` aborts the engine's save (`operation-cancelled`).
+The complete document as PDF bytes: `documents.download(id, {mode})`. Needs `doc.download` in `ViewerConfig.scope`. A signed document refuses `Rewrite` (`permission-denied`), since a rewrite voids every signature. Errors carry the kernel's `toPluginError` codes; cancelling `cancel` aborts the engine's save (`operation-cancelled`).
+
+<a id="api-c3cd0896623ad7cdbf017785" />
+
+## documentId
+
+<a id="api-af4448ea749f264449b930de" />
+
+## mode
+
+<a id="api-189ea09b24c6eab072d70be6" />
+
+## cancel
+
+<a id="api-e87d51a77c756ad39fc264d5" />
+
+## saveDocument
+
+```kotlin
+abstract suspend fun saveDocument(documentId: String, mode: SaveMode, cancel: CancelToken): SaveOutcome
+```
+
+Saves the document, and waits until the app stored it: the app's `ViewerPlatform` gets the file, or without one its `StandardCommandsPlatform`, where returning without an error counts as saved. `Saved` clears the document's unsaved changes, except for those made since. `Cancelled` and a failure leave them.
+
+Fails with `unsupported`, before any file is made, when nobody saves files, and with `permission-denied` as `save` does. One save of a document runs at a time; the next one waits, for as long as the app doesn't answer: see `ViewerPlatform.save_file`. `cancel` stops the save until the app has the file, and does nothing after that. For the bytes alone, use `save`.
 
 <a id="api-6dfea879b2d64819b481128f" />
 
@@ -99630,19 +101376,25 @@ abstract suspend fun setActiveDocument(documentId: String)
 
 Makes a document the active one. An id the viewer doesn't hold is ignored.
 
-<a id="api-bc9e631bf722e7a1dd265914" />
+<a id="api-ec90ce505e9343e1fe856217" />
 
 ## platform
 
-<a id="api-4ad3e9f7d6f4905b45cf7d6f" />
+<a id="api-fc1b144ae85b69bb8e0373d5" />
+
+## savesFiles
+
+<a id="api-b996c1d8e1413a642d797096" />
 
 ## setCommandsPlatform
 
 ```kotlin
-abstract fun setCommandsPlatform(platform: StandardCommandsPlatform?)
+abstract fun setCommandsPlatform(platform: StandardCommandsPlatform?, savesFiles: Boolean = true)
 ```
 
-The clipboard and file parts of the standard commands (`ViewerConfig.standard_commands`). Read when a command runs; with `None`, a copy fails with `invalid-input` and a save saves nothing.
+The clipboard and file parts of the standard commands (`ViewerConfig.standard_commands`). Read when a command runs; with `None`, a copy fails with `invalid-input`.
+
+`document:download` and `snapshot:save` give their file to its `save_file`, also when there is a `ViewerPlatform`. With `saves_files` false it is asked for the clipboard alone, and files go to the `ViewerPlatform`. With nobody to save, both fail with `unsupported`.
 
 <a id="api-14b520fa361c99277e972097" />
 
@@ -99658,19 +101410,43 @@ abstract suspend fun setDocumentOrder(documentIds: List<String>)
 
 Puts the tabs in a new order. `documentIds` must hold every current id once; anything else fails with `invalid-input`.
 
-<a id="api-5504f11aee093c4da7d24507" />
+<a id="api-91e3452de2d6b9ad668cc255" />
+
+## platform
+
+<a id="api-530363374e28f57f22b57e16" />
+
+## setPlatform
+
+```kotlin
+abstract fun setPlatform(platform: ViewerPlatform?)
+```
+
+What the app does for the viewer outside it: open addresses, save files, ask the user for one, and show a document's messages. `None` takes it away, and the viewer is as it was without one. Fails, and changes nothing, when `platform.support()` throws.
+
+Takes effect behind every call already sent. A file the app already has stays with the platform that got it, and its answer still counts. Addresses and messages that wait behind one the app is still busy with are dropped, and reported to `ViewerDelegate.report`.
+
+The viewer keeps `platform` until another one is set or the viewer shuts down.
+
+<a id="api-e47d0da238aa1fe70fc694d8" />
 
 ## signer
 
-<a id="api-37e6a359edc4d14b20974177" />
+<a id="api-a70f1d612496a3324becb8a9" />
+
+## claims
+
+<a id="api-1fec9ea61101420355273fb3" />
 
 ## setSignatureSigner
 
 ```kotlin
-abstract fun setSignatureSigner(signer: SignatureSigner?)
+abstract fun setSignatureSigner(signer: SignatureSigner?, claims: SignatureClaimsProvider? = null)
 ```
 
 The signer every document's `sign` uses when the call names none. Takes effect at the next signing. `None` clears it.
+
+`claims` are facts to state inside each signature the signer makes, such as an email address. They belong to this signer: setting another one without claims clears them.
 
 <a id="api-efc02fa337f0b00cbe292450" />
 
@@ -100181,6 +101957,350 @@ abstract suspend fun viewerSettings(): ViewerSettings
 ```
 
 Presentation values only. Engine scope is fixed when this host is created.
+
+<a id="api-32db997a367dd83045594294" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-97e451ee6e3a205e5b6e791f" />
+
+## ViewerPlatform
+
+```kotlin
+interface ViewerPlatform
+```
+
+What your app does for the viewer outside it: open an address, save a file, ask the user for one, and show a message. Set it with `ViewerHost::set_platform`.
+
+Every member runs on a background thread of its own, never on the viewer's thread or your main one, so it may take its time and may call the viewer back. Go to your main thread for anything on screen. An error a member throws is the viewer's to report; it never ends the viewer.
+
+The viewer keeps your object until you set another one or `None`, or shut the viewer down. An object that holds the viewer keeps both alive until then. A member that runs by then goes on, so it can still work after the viewer closed.
+
+A handler set for one part goes first: `StandardCommandsPlatform.save_file` for the commands that save, `ActionUiHandler` for a document's actions, and `AnnotationFilePicker` for its document's tools.
+
+<a id="api-4acbcf979b7e28c233106cbf" />
+
+## message
+
+<a id="api-f8e8d4a3c405754d7ec0253a" />
+
+## title
+
+<a id="api-44ae8ade0c44afc5002e91c7" />
+
+## documentId
+
+<a id="api-ec599bf3132ad39ecfa3d433" />
+
+## alert
+
+```kotlin
+abstract fun alert(message: String, title: String?, documentId: String?)
+```
+
+Shows a message of a document's: what its script says, or why its form refuses a value. `title` is the document's own, when it gives one. The document doesn't wait. Calls come one at a time, in order, so a member that returns only once the user closed the message shows them one after another. One that still waits its turn when the platform or the viewer goes away never comes.
+
+<a id="api-26b4a42bd92ae6f671a6bbcb" />
+
+## address
+
+<a id="api-3d4e9be9af7e99928e7e05e7" />
+
+## documentId
+
+<a id="api-96d0c35a4bf824493c822d3b" />
+
+## openUri
+
+```kotlin
+abstract fun openUri(address: String, documentId: String?)
+```
+
+Opens `address`, a link or an action of a document the user followed. It is absolute, and its scheme is `http`, `https`, `mailto` or `tel`. Calls come one at a time, in order. An address that still waits its turn when the platform or the viewer goes away never comes.
+
+<a id="api-2f325c7c31163f3d47c9acab" />
+
+## request
+
+<a id="api-881cb28cd834be066abeb09d" />
+
+## completion
+
+<a id="api-4d175618bed5004d009443ef" />
+
+## pickFile
+
+```kotlin
+abstract fun pickFile(request: PickFileRequest, completion: PickFileCompletion)
+```
+
+Asks the user for a file, and answers through `completion`, now or later, from any thread. An error you throw fails the pick, and nothing is placed.
+
+<a id="api-f699f1f53380023dd16182c8" />
+
+## file
+
+<a id="api-f3fda5f6fe7dd8b787d597ef" />
+
+## context
+
+<a id="api-e7d3f45f92058525fa68d9c9" />
+
+## completion
+
+<a id="api-35e5ae48cf7a6862c415db2b" />
+
+## saveFile
+
+```kotlin
+abstract fun saveFile(file: ViewerFile, context: SaveFileContext, completion: SaveFileCompletion)
+```
+
+Saves `file`, and answers through `completion` once it is stored, now or later, from any thread. `file` is yours, and the viewer keeps no copy. An error you throw fails the save.
+
+Store it as the document only when `context.kind` is `Document`. The document counts as saved only after `completion.saved()`. Reading the document while you save is fine.
+
+Answer on every path. Saves of one document take turns, and until you answer, the next one waits, `document:download` too. Cancelling the save the app has doesn't end the wait, nor does closing the document, or setting another platform or `None`. Only an answer does, or letting go of `completion`, or shutting the viewer down. A save that waits can be cancelled itself, and closing the document cancels it. So never wait here for another save of the same document. `ViewerHost::save` still gives the bytes meanwhile, but the document stays unsaved.
+
+<a id="api-7d52b09d7f3924e1d51fa731" />
+
+## support
+
+```kotlin
+abstract fun support(): ViewerPlatformSupport
+```
+
+Which of the members below you implement. Read once, on the caller's thread, by `set_platform`; set the platform again to change it.
+
+<a id="api-b0cd91da9a1a0133255c6464" />
+
+## ViewerPlatformImpl
+
+```kotlin
+open class ViewerPlatformImpl : Disposable, AutoCloseable, ViewerPlatform
+```
+
+What your app does for the viewer outside it: open an address, save a file, ask the user for one, and show a message. Set it with `ViewerHost::set_platform`.
+
+Every member runs on a background thread of its own, never on the viewer's thread or your main one, so it may take its time and may call the viewer back. Go to your main thread for anything on screen. An error a member throws is the viewer's to report; it never ends the viewer.
+
+The viewer keeps your object until you set another one or `None`, or shut the viewer down. An object that holds the viewer keeps both alive until then. A member that runs by then goes on, so it can still work after the viewer closed.
+
+A handler set for one part goes first: `StandardCommandsPlatform.save_file` for the commands that save, `ActionUiHandler` for a document's actions, and `AnnotationFilePicker` for its document's tools.
+
+<a id="api-cd0d1a57ff309a64a96623f0" />
+
+## message
+
+<a id="api-c8f7520a209ecba216686026" />
+
+## title
+
+<a id="api-aed21a089b421abd0e139114" />
+
+## documentId
+
+<a id="api-170dad1e4997ca44586e09a5" />
+
+## alert
+
+```kotlin
+open override fun alert(message: String, title: String?, documentId: String?)
+```
+
+Shows a message of a document's: what its script says, or why its form refuses a value. `title` is the document's own, when it gives one. The document doesn't wait. Calls come one at a time, in order, so a member that returns only once the user closed the message shows them one after another. One that still waits its turn when the platform or the viewer goes away never comes.
+
+<a id="api-22a69869031387a2d1391a7c" />
+
+## close
+
+```kotlin
+@Synchronizedopen override fun close()
+```
+
+<a id="api-21afbe67f4467efd1ea0d6b9" />
+
+## destroy
+
+```kotlin
+open override fun destroy()
+```
+
+<a id="api-16fa9da9ba8a216e48add606" />
+
+## address
+
+<a id="api-53b049e3fc2e547344f3461b" />
+
+## documentId
+
+<a id="api-da3af56dfce256ef55501fe1" />
+
+## openUri
+
+```kotlin
+open override fun openUri(address: String, documentId: String?)
+```
+
+Opens `address`, a link or an action of a document the user followed. It is absolute, and its scheme is `http`, `https`, `mailto` or `tel`. Calls come one at a time, in order. An address that still waits its turn when the platform or the viewer goes away never comes.
+
+<a id="api-6dde947ef1b23598cd99fa92" />
+
+## request
+
+<a id="api-607bd4e0ad9bb5de33ee21db" />
+
+## completion
+
+<a id="api-eefaa9bf53fde3f9fe40ca10" />
+
+## pickFile
+
+```kotlin
+open override fun pickFile(request: PickFileRequest, completion: PickFileCompletion)
+```
+
+Asks the user for a file, and answers through `completion`, now or later, from any thread. An error you throw fails the pick, and nothing is placed.
+
+<a id="api-d74711d2ad1d1280af29c5b1" />
+
+## file
+
+<a id="api-bd88bef4e7d6705019cbc398" />
+
+## context
+
+<a id="api-5a19187a321cb65e888b7def" />
+
+## completion
+
+<a id="api-6c1c792e35d9e12467abeb2e" />
+
+## saveFile
+
+```kotlin
+open override fun saveFile(file: ViewerFile, context: SaveFileContext, completion: SaveFileCompletion)
+```
+
+Saves `file`, and answers through `completion` once it is stored, now or later, from any thread. `file` is yours, and the viewer keeps no copy. An error you throw fails the save.
+
+Store it as the document only when `context.kind` is `Document`. The document counts as saved only after `completion.saved()`. Reading the document while you save is fine.
+
+Answer on every path. Saves of one document take turns, and until you answer, the next one waits, `document:download` too. Cancelling the save the app has doesn't end the wait, nor does closing the document, or setting another platform or `None`. Only an answer does, or letting go of `completion`, or shutting the viewer down. A save that waits can be cancelled itself, and closing the document cancels it. So never wait here for another save of the same document. `ViewerHost::save` still gives the bytes meanwhile, but the document stays unsaved.
+
+<a id="api-d29a92e8cdf1deb63db70ce8" />
+
+## support
+
+```kotlin
+open override fun support(): ViewerPlatformSupport
+```
+
+Which of the members below you implement. Read once, on the caller's thread, by `set_platform`; set the platform again to change it.
+
+<a id="api-2d4087e2ceaf7cfcf499251a" />
+
+## uniffiIsDestroyed
+
+```kotlin
+val uniffiIsDestroyed: Boolean
+```
+
+Whether the current object has been destroyed and its reference is gone in the Rust side.
+
+<a id="api-eff6b546ed9e0790e0f85e92" />
+
+## Companion
+
+```kotlin
+object Companion
+```
+
+<a id="api-eb44cf62e931003a062d53a0" />
+
+## ViewerPlatformSupport
+
+```kotlin
+data class ViewerPlatformSupport(var openUri: Boolean = false, var saveFile: Boolean = false, var pickFile: Boolean = false, var alert: Boolean = false)
+```
+
+Which members of a [`ViewerPlatform`](/docs/native/android/reference/embedpdf-bindings#api-97e451ee6e3a205e5b6e791f) the app implements. The viewer does the others its own way, and never calls them.
+
+<a id="api-38254f834c17fdc5929619ba" />
+
+## openUri
+
+`openUri` opens addresses.
+
+<a id="api-ceeb954d9de51e352a291248" />
+
+## saveFile
+
+`saveFile` saves files.
+
+<a id="api-4a61270a38a6261dca5a199b" />
+
+## pickFile
+
+`pickFile` asks the user for files.
+
+<a id="api-7d639326e3fb8a01d81f6a35" />
+
+## alert
+
+`alert` shows messages.
+
+<a id="api-3e015325426b045333450d70" />
+
+## ViewerPlatformSupport
+
+```kotlin
+constructor(openUri: Boolean = false, saveFile: Boolean = false, pickFile: Boolean = false, alert: Boolean = false)
+```
+
+<a id="api-9815e5d71d323645ad279dab" />
+
+## alert
+
+```kotlin
+var alert: Boolean
+```
+
+`alert` shows messages.
+
+<a id="api-d68f42323b296e7a55188fbb" />
+
+## openUri
+
+```kotlin
+var openUri: Boolean
+```
+
+`openUri` opens addresses.
+
+<a id="api-370d282d1931667b13caa8f6" />
+
+## pickFile
+
+```kotlin
+var pickFile: Boolean
+```
+
+`pickFile` asks the user for files.
+
+<a id="api-b737e90a1ae6414c6a9011cf" />
+
+## saveFile
+
+```kotlin
+var saveFile: Boolean
+```
+
+`saveFile` saves files.
 
 <a id="api-e526a2fd84112da4adfae6c1" />
 

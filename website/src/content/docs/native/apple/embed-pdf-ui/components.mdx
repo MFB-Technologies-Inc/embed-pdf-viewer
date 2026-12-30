@@ -14,13 +14,195 @@ models from a `PDFViewer` and its capabilities, one set per open document, and g
 views. A view that observes a model runs the model's `task()` for you, so don't run it again: a
 second run of most models' `task()` supersedes the first.
 
+## One piece at a time
+
+Start with the pages alone. This is a whole reader that scrolls, zooms and does nothing else:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import Observation
+import SwiftUI
+
+@MainActor
+@Observable
+final class SmallReader {
+  private(set) var pages: StageReaderModel?
+  private(set) var failure: String?
+
+  func open(_ url: URL) async {
+    do {
+      let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig()))
+      try await viewer.start()
+      let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
+      pages = StageReaderModel(
+        stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    } catch {
+      failure = (error as? PDFError)?.detail ?? error.localizedDescription
+    }
+  }
+}
+
+struct SmallReaderScreen: View {
+  let url: URL
+  @State private var reader = SmallReader()
+
+  var body: some View {
+    Group {
+      if let pages = reader.pages {
+        StageReaderView(model: pages)
+      } else if let failure = reader.failure {
+        Text(failure)
+      } else {
+        ProgressView()
+      }
+    }
+    .task { await reader.open(url) }
+  }
+}
+```
+
+Text selection comes next. Its plugin needs `interaction()` beside it, and its model and the size of each page go to an
+overlay. `annotation()` is in the configuration for the highlighter further down:
+
+```swift
+@MainActor
+@Observable
+final class OwnReader {
+  private(set) var viewer: PDFViewer?
+  private(set) var document: DocumentInfo?
+  private(set) var pages: StageReaderModel?
+  private(set) var selection: TextSelectionModel?
+  /// The size and rotation of each page, which an overlay needs.
+  private(set) var pageInfo: [PageRef: PageInfo] = [:]
+  var failure: String?
+
+  func open(_ url: URL) async {
+    do {
+      let viewer = try PDFViewer(
+        ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig())
+          .interaction().selection().annotation())
+      try await viewer.start()
+      let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
+      let infos = try await viewer.pages(of: document)
+      pageInfo = Dictionary(uniqueKeysWithValues: infos.map { ($0.page, $0) })
+      selection = TextSelectionModel(selection: try await viewer.selection(for: document))
+      let pages = StageReaderModel(
+        stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+      // The long press that starts a selection needs the pan to wait for a movement.
+      pages.panBeginsOnMovement = true
+      (self.viewer, self.document, self.pages) = (viewer, document, pages)
+    } catch {
+      failure = (error as? PDFError)?.detail ?? error.localizedDescription
+    }
+  }
+}
+```
+
+```swift
+struct SelectablePages: View {
+  let reader: OwnReader
+  let pages: StageReaderModel
+
+  var body: some View {
+    StageReaderView(model: pages) { page in
+      if let selection = reader.selection, let info = reader.pageInfo[page.page] {
+        TextSelectionOverlay(model: selection, visiblePage: page, info: info, activation: .longPress)
+      }
+    }
+  }
+}
+```
+
+You can now show `SelectablePages` in place of the `StageReaderView`, and select text with a long press and a drag. Zoom
+buttons need no plugin, since the stage does the work:
+
+```swift
+struct ZoomButtons: View {
+  let pages: StageReaderModel
+
+  var body: some View {
+    Button("Zoom out", systemImage: "minus.magnifyingglass") { Task { try? await pages.stage.zoomOut() } }
+    Button("Zoom in", systemImage: "plus.magnifyingglass") { Task { try? await pages.stage.zoomIn() } }
+  }
+}
+```
+
+A highlighter button marks the selected text, and the page draws itself again with the highlight:
+
+```swift
+extension OwnReader {
+  /// Highlights the selected text and clears the selection.
+  func highlight() async {
+    guard let viewer, let document else { return }
+    do {
+      _ = try await viewer.annotations(for: document).drafts.createFromSelection(tool: .highlight)
+    } catch {
+      failure = error.detail
+    }
+  }
+}
+```
+
+Saving returns the PDF as bytes, for you to write where you like:
+
+```swift
+extension OwnReader {
+  /// The PDF with the highlights in it.
+  func save(to url: URL) async {
+    guard let viewer, let document else { return }
+    do {
+      try await viewer.save(document).write(to: url, options: .atomic)
+    } catch {
+      failure = (error as? PDFError)?.detail ?? error.localizedDescription
+    }
+  }
+}
+```
+
+The screen puts them together. `copyURL` is a file your app may write to:
+
+```swift
+struct OwnReaderScreen: View {
+  let url: URL
+  let copyURL: URL
+  @State private var reader = OwnReader()
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        if let pages = reader.pages {
+          SelectablePages(reader: reader, pages: pages)
+            .toolbar {
+              ZoomButtons(pages: pages)
+              Button("Highlight", systemImage: "highlighter") { Task { await reader.highlight() } }
+                .disabled(reader.selection?.rects.isEmpty ?? true)
+              Button("Save", systemImage: "square.and.arrow.down") {
+                Task { await reader.save(to: copyURL) }
+              }
+            }
+        } else {
+          ProgressView()
+        }
+      }
+      .safeAreaInset(edge: .bottom) { if let failure = reader.failure { Text(failure) } }
+    }
+    .task { await reader.open(url) }
+  }
+}
+```
+
+What you give up against [`PDFReaderView`](/docs/native/apple/reference/embedpdfui#api-a0798e4feafd0a575adef867) is everything not listed here: the password prompt, search, links, form
+fields and the drawing tools.
+
 ## The stage
 
 [`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804) scrolls and zooms one document over a `StageReaderModel`. A drag pans, a
 pinch zooms and a double tap zooms. Made with an `InteractionCapability`, the model sends
 touches to the active tool; made with a `LinkCapability` too, a tap activates the link under it,
 and the outcome reaches `onLinkActivation`. A link to a place in the document moves the stage
-there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you.
+there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you. With a
+`ViewerURIOpener` set on the viewer it reports `.openedUri` instead, and the opener has the address.
 
 [`StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-cd9074177c31d6dc6274f69d) lays your view over
 each visible page, above the page image. The overlay gets the page's frame, origin at the page's
@@ -39,7 +221,7 @@ An overlay that needs every touch, such as a drawing tool or a UIKit recognizer,
 `isPanEnabled` to `false` while it works. That stops only the pan: pinch stays active, and so do
 taps and double taps you don't report. Set the model's `doubleTapZoom` to `.off` to stop the
 double tap's zoom as well, or to `.toggle(1, 2)` to switch between two zoom levels instead of the
-stage's ladder. [`StageReaderView/init(model:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-d21cb345817c2ace5b4bbc5c) builds a reader with no overlay.
+stage's ladder: the automatic fit, the page's width, 2.5 times the automatic fit, and back. It skips a step that's nearly the same as another. [`StageReaderView/init(model:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-d21cb345817c2ace5b4bbc5c) builds a reader with no overlay.
 
 [`StageReaderView/pageBackground(_:)`](/docs/native/apple/reference/embedpdfui#api-4fc1b8720b32e6fa69a64272) draws your view under each page image, in the same frame
 as the overlay. While a page renders the background shows in place of the spinner, so a white
@@ -60,12 +242,63 @@ Past that zoom it lays detail tiles over the visible part of the page once the z
 small print stays sharp. Set the model's `drawsDetailTiles` to `false` to keep only the capped
 image, which goes soft at deep zoom but holds no tiles.
 
+| View                                                                                     | Tiles | Annotations and form fields                                                               |
+| ---------------------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------- |
+| [`PageImageView`](/docs/native/apple/reference/embedpdfui#api-a7cfb5ba9b9e5527b886c35b)  | no    | always drawn                                                                              |
+| [`TiledPageImage`](/docs/native/apple/reference/embedpdfui#api-98ed3d49871354fe897dd960) | yes   | drawn, unless its `TiledPageModel` has `includeAnnotations: false`, which leaves out both |
+| [`ThumbnailCell`](/docs/native/apple/reference/embedpdfui#api-801ef29a1d3057598eebdbba)  | no    | always drawn                                                                              |
+
+`PageImageView` and `ThumbnailCell` draw only what the user may see. `TiledPageImage` stays blank for a user who may not
+read annotations, so pass `includeAnnotations: false` there. To leave out more, render the page yourself with `RenderCapability.renderPage(_:options:)`.
+
 ## Thumbnails
 
 [`ThumbnailStrip`](/docs/native/apple/reference/embedpdfui#api-3b639c8e45ab7864819eb750) shows a scrolling strip of page thumbnails over a `ThumbnailModel`. Make one
 model per page list and give the strip the same `pages`. A cell loads its thumbnail when it
-appears and again when the engine invalidates its page. [`ThumbnailCell`](/docs/native/apple/reference/embedpdfui#api-801ef29a1d3057598eebdbba) is the strip's cell, public
-for layouts of your own, such as an adaptive grid.
+appears and again when the engine invalidates its page. Its cells are 96 points across the strip, always.
+[`ThumbnailCell`](/docs/native/apple/reference/embedpdfui#api-801ef29a1d3057598eebdbba) is the strip's cell, public
+for layouts of your own, such as an adaptive grid, and takes a `size`. Neither draws a page number, though VoiceOver reads one, so put a
+`Text` under your own cells:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct PagePicker: View {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  @Binding var picked: PageRef?
+  @State private var pages: [PageInfo] = []
+  @State private var thumbnails: ThumbnailModel?
+
+  var body: some View {
+    ScrollView {
+      if let thumbnails {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 120))], spacing: 16) {
+          ForEach(pages, id: \.page) { page in
+            VStack {
+              ThumbnailCell(
+                model: thumbnails, page: page, isCurrent: page.page == picked, axis: .vertical, size: 120
+              ) { picked = page.page }
+              // VoiceOver reads the number from the cell already.
+              Text("\(page.index + 1)").font(.caption).accessibilityHidden(true)
+            }
+          }
+        }
+        .padding()
+      }
+    }
+    .task(id: document.id) {
+      guard let render = try? await viewer.render(for: document),
+        let pages = try? await viewer.pages(of: document)
+      else { return }
+      self.pages = pages
+      thumbnails = ThumbnailModel(render: render, pages: pages)
+    }
+  }
+}
+```
 
 Beside a reader, give the strip the session's pages and go to the page that's tapped:
 
@@ -207,12 +440,18 @@ confirmations and file operations belong to the model they were given, so giving
 model drops what was pending.
 
 * [`OutlinePanel`](/docs/native/apple/reference/embedpdfui#api-f16a4d74e3113d2b5af2693f) follows a bookmark through the stage when it's tapped. Pass `onActivation` for
-  outcomes you handle, such as a web address.
+  outcomes you handle, such as a web address. It has Reload and Add bookmark, and a long press or a right-click on a row
+  opens Select, Edit, Add child, Add sibling, Move and Delete. Without the right to edit, Add is disabled and only Select is left in
+  the menu.
 * [`AttachmentPanel`](/docs/native/apple/reference/embedpdfui#api-b81af4aa9a28b78cb20ceccc) reads picked files off the main actor and balances security-scoped access
   to them. Saving starts only after an explicit Save copy, and removing asks first. A file saves
-  through [`AttachmentExportDocument`](/docs/native/apple/reference/embedpdfui#api-1a863e5986dab1a7872664ec) as `.data`, with its original name and extension.
+  through [`AttachmentExportDocument`](/docs/native/apple/reference/embedpdfui#api-1a863e5986dab1a7872664ec) as `.data`, with its original name and extension. It has Reload, Import files, Show on
+  page, Save copy and Remove, the last two for one selected file, and disables what the user may not do. It takes no dropped
+  files: put a `dropDestination(for:)` around it and pass the bytes to `AttachmentCapability.add(_:)`.
 * [`HistoryControls`](/docs/native/apple/reference/embedpdfui#api-ad3822e6d059fa7db6c904a9) clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
+
+None of them takes a button of yours inside, so put yours above or below the panel.
 
 These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
 and measurement have capabilities in `EmbedPDF` and no view here.

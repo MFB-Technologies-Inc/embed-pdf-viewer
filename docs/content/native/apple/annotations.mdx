@@ -64,10 +64,6 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 
 ## Read
 
-> Important: Listing gets slow with thousands of annotations: about a second for 1,000 and 19 for 4,000, spread over
-> 100 pages on a Mac. List only the pages you show, with [`AnnotationFilter`](/docs/native/apple/reference/embedpdf#api-d24bb68ba4a14bef2c1f404d). When you need them all, read the
-> JSON of [`AnnotationCapability/export(refs:pages:)`](/docs/native/apple/reference/embedpdf#api-4039341741d19145487446a0), which took 0.2 seconds for 4,000.
-
 [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2),
 [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157),
 [`AnnotationCapability/selected()`](/docs/native/apple/reference/embedpdf#api-dd2c00fcc119b3adce0912f7) and
@@ -768,7 +764,7 @@ in the JSON field bag, or in what you pass to `updateDefaults`, does nothing and
 Registering a tool with an `author` in its `defaults` is refused. Editing somebody else's
 annotation leaves their name on it. An import keeps names too:
 [`AnnotationCapability/import(_:optionsJSON:)`](/docs/native/apple/reference/embedpdf#api-ac508a2b024306e7326f03d2) writes each annotation's `author` as the bundle has
-it.
+it by default. With `"attribution": "stamp"` it puts the viewer's user there instead.
 
 [`AnnotationInfo/author`](/docs/native/apple/reference/embedpdf#api-bcf2bf6e10435cc620e0d3a5) is a name to show. The ids that permissions go by are in
 [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356): `userId` for the owner, `createdBy` and `modifiedBy`.
@@ -812,13 +808,14 @@ makes every open throw [`PDFError/Code/invalidInput`](/docs/native/apple/referen
 identity with one. `:group=legal` covers a group's, and `:all` everybody's. [Permissions](/docs/native/apple/permissions) has the full
 list.
 
-| To do this                                   | A user needs                                                      |
-| -------------------------------------------- | ----------------------------------------------------------------- |
-| Mark text                                    | `annotations:create` and `doc.text.select`. Copying isn't needed. |
-| Put the marked words in `contents`           | `doc.text.copy` as well, to read them                             |
-| Copy annotations                             | `annotations:create`                                              |
-| Attach a file                                | `annotations:create`, not `doc.attachments.modify`                |
-| Read an attached file, or export annotations | `doc.download`                                                    |
+| To do this                         | A user needs                                                      |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| Mark text                          | `annotations:create` and `doc.text.select`. Copying isn't needed. |
+| Put the marked words in `contents` | `doc.text.copy` as well, to read them                             |
+| Copy annotations                   | `annotations:create`                                              |
+| Attach a file                      | `annotations:create`, not `doc.attachments.modify`                |
+| Read an attached file              | `doc.download`                                                    |
+| Export annotations                 | `doc.annotate.read` and `doc.download`                            |
 
 [`AnnotationInfo/canUpdate`](/docs/native/apple/reference/embedpdf#api-5dced00367d0f3679f74ab53) and [`AnnotationInfo/canDelete`](/docs/native/apple/reference/embedpdf#api-e09365c4fb85deaf0e2068a8) answer for one annotation, for enabling
 your buttons. They count the flags too: a locked annotation says `false`. Your code can still change it,

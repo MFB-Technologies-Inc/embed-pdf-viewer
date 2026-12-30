@@ -399,7 +399,6 @@ struct FormKiosk: View {
     // "Start" opens the blank form again, which leaves nothing of this person's behind.
     isDone = true
     try? await form.updateSettings(FormSettingsPatch(fillable: FormFillable.none))
-    try? await form.refresh()
   }
 
   private func show(

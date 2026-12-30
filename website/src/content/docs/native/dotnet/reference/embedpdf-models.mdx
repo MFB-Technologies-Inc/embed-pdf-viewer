@@ -1084,6 +1084,9 @@ Public Function ActivateAsync(item As OutlineItemRef) As Task(Of LinkActivation)
 
 Selects an item and follows it. The outcome is also
 [LastActivation](/docs/native/dotnet/reference/embedpdf-models#api-c89d1d238dfaf03c5e983c98); <code>null</code> when it failed or was ignored.
+Open a [LinkActivation.Uri](/docs/native/dotnet/reference/embedpdf-viewer#api-350ea5fa8931d618537c75ba), never a
+[LinkActivation.OpenedUri](/docs/native/dotnet/reference/embedpdf-viewer#api-ee0600749bf646f70d0a00ab), which the app's
+[IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b) has already.
 
 <a id="api-2bbce7daa69100469e492604" />
 
@@ -3670,8 +3673,9 @@ Public Function ObserveLinkActivations(cancellationToken As CancellationToken = 
 Link activations the document reports while [RunAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-models#api-503a9c44502f38ce324d41c5)
 runs: the outcome of a tap that lands on a link, and also of an
 activation the app makes itself through [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19).
-A [LinkActivation](/docs/native/dotnet/reference/embedpdf-viewer#api-5f57ad6a04824e39e2af4f6c) naming a URI is the app's to open. Never
-yields without a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19).
+A [LinkActivation.Uri](/docs/native/dotnet/reference/embedpdf-viewer#api-350ea5fa8931d618537c75ba) is the app's to open. A
+[LinkActivation.OpenedUri](/docs/native/dotnet/reference/embedpdf-viewer#api-ee0600749bf646f70d0a00ab) is not: the app's
+[IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b) has it already. Never yields without a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19).
 
 #### Remarks
 

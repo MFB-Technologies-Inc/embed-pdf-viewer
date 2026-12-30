@@ -56,6 +56,49 @@ Its parameter list grows with every plugin we add, which is why the builder exis
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
 
+This one sets several things together. Some colors aren't in the configuration, so they follow once there's a viewer:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct ConfiguredReader: View {
+  let url: URL
+  @State private var model = PDFReaderModel(
+    features: [.search, .selection, .tools],
+    configure: {
+      // Two pages side by side, as wide as the view.
+      $0.stage(StageConfig(settings: StageSettingsPatch(spread: .odd, zoom: .mode(mode: .fitWidth)))).history()
+    })
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .toolbar {
+          if case let .ready(session) = model.phase, let tools = session.tools {
+            Button("Highlight", systemImage: "highlighter") { Task { await tools.buttonTapped(.highlight) } }
+              .task { await tools.task() }
+          }
+        }
+    }
+    .task {
+      await model.open(url)
+      guard case let .ready(session) = model.phase else { return }
+      try? await setColors(session)
+    }
+  }
+
+  // The configuration has no place for these two, so they're set once there's a viewer.
+  private func setColors(_ session: PDFReaderModel.Session) async throws {
+    try await session.viewer.search(for: session.document).updateSettings(
+      SearchSettingsPatch(highlight: SearchHighlightPatch(color: "#c4b5fd", activeColor: "#7c3aed")))
+    try await session.viewer.annotations(for: session.document).tools
+      .updateDefaults(HighlightAnnotationPatch(color: "#a7f3d0"), for: .highlight)
+  }
+}
+```
+
 | Plugin       | What it gives you                                                                     | Guide                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | render       | a page, or part of one, as an image                                                   | [Rendering](/docs/native/apple/rendering)                                                            |
@@ -120,7 +163,7 @@ missing. Some call back into your app through a protocol you implement or one th
 | view-manager | `viewManager()`             | [`PDFViewer/viewManager()`](/docs/native/apple/reference/embedpdf#api-11b1a59d7e274276ffa73a19)     |                              |                                                                                                                                                                                                                                                                                                     |
 | shell        | `shell()`                   | [`PDFViewer/shell(for:)`](/docs/native/apple/reference/embedpdf#api-35439682c2558fa3cb1be4a4)       |                              |                                                                                                                                                                                                                                                                                                     |
 | i18n         | `i18n(_:)`                  | [`PDFViewer/i18n()`](/docs/native/apple/reference/embedpdf#api-dceeef2b3e5e8c2e681b48a8)            |                              | [`LocaleLoader`](/docs/native/apple/reference/embedpdf#api-61ae8ee4fdd9e09f8de1e8e8), or [`BundleLocaleLoader`](/docs/native/apple/reference/embedpdf#api-efefd606b330923fbd3ef4d0)                                                                                                                 |
-| commands     | `commands()`                | [`PDFViewer/commands()`](/docs/native/apple/reference/embedpdf#api-c06ef78973084945f4c81e63)        |                              | [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca), [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867)                                                                                                            |
+| commands     | `commands()`                | [`PDFViewer/commands()`](/docs/native/apple/reference/embedpdf#api-c06ef78973084945f4c81e63)        |                              | [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca), [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867). Files go to a [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da)     |
 | actions      | `actions(_:)`               | [`PDFViewer/actions(for:)`](/docs/native/apple/reference/embedpdf#api-ffd73134b458f835289bf6cd)     |                              | [`ActionExecutor`](/docs/native/apple/reference/embedpdf#api-1ae5aff877e033cdfa1a46cb), and a script engine such as [`JavaScriptCoreEngineFactory`](/docs/native/apple/reference/embedpdf#api-45280e942ac6c75b9bc2fffb)                                                                             |
 | signature    | `signature(_:)`             | [`PDFViewer/signatures(for:)`](/docs/native/apple/reference/embedpdf#api-5d36f133a1d5ac43e5be4fa6)  | form                         | a signer such as [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e), [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb), [`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7) |
 
@@ -210,7 +253,8 @@ reaches, and what needs a new viewer instead.
 ## One viewer or several
 
 One viewer holds any number of documents ([Several documents](/docs/native/apple/several-documents)), and that's the usual choice for an
-app. Make a second one when something fixed at creation has to differ: another person's identity,
+app. Keep it, or the one `PDFReaderModel`, in the state of your app or scene, and pass it down or put it in the environment. A view that makes
+its own starts another engine. Make a second one when something fixed at creation has to differ: another person's identity,
 another scope, another set of plugins. Two viewers can run side by side and share nothing. Each has an
 engine thread of its own, and a document open in both is loaded twice, with edits that don't meet.
 

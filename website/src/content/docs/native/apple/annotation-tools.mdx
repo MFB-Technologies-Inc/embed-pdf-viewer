@@ -19,28 +19,126 @@ Sizes are in points. A drag of 3 points or more draws a shape at the size you dr
 a tap makes. A tap that lands on an existing annotation selects it, unless a shape is waiting for its
 next corner.
 
-| [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798) | What it makes                                                                                           | A tap makes                                                   |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `.square`, `.circle`                                                           | a rectangle or an ellipse                                                                               | 80 × 60, centred on the tap                                   |
-| `.line`                                                                        | a straight line                                                                                         | 80 long                                                       |
-| `.polygon`, `.polyline`                                                        | a closed or an open shape, one tap per corner                                                           | one corner                                                    |
-| `.ink`                                                                         | a pen drawing; strokes less than 800 ms apart join                                                      | nothing                                                       |
-| `.inkHighlight`                                                                | a wide, straightened highlighter stroke                                                                 | nothing                                                       |
-| `.inkEraser`                                                                   | removes ink under the drag                                                                              | nothing                                                       |
-| `.freeText`, `.freeTextCallout`                                                | a text box, alone or with a line to a spot; see [Text boxes and callouts](/docs/native/apple/free-text) | a box 180 × 40 from the tap, or one point of the callout      |
-| `.highlight`, `.underline`, `.strikeout`, `.squiggly`                          | markup over the text you drag across                                                                    | nothing                                                       |
-| `.insertText`, `.replaceText`                                                  | a proposed insertion, or a replacement for the text you drag across                                     | nothing                                                       |
-| `.note`                                                                        | a comment icon; see [Comments and reviews](/docs/native/apple/comments)                                 | the icon                                                      |
-| `.link`                                                                        | a link area; see [Links and actions](/docs/native/apple/links-and-actions)                              | nothing                                                       |
-| `.stamp`, `.attachment`                                                        | an armed stamp, or a file you pick; see [Stamps](/docs/native/apple/stamps)                             | the picture or a paperclip                                    |
-| `.distance`, `.perimeter`, `.area`, `.calibrate`                               | a measurement; see [Measurements](/docs/native/apple/measurements)                                      | one corner of a `.perimeter` or an `.area`, otherwise nothing |
-| `.redact`                                                                      | a redaction mark, over text or an area; see [Redaction](/docs/native/apple/redaction)                   | nothing                                                       |
+| [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798) | What it makes                                                                                           | A tap makes                                                                                                                                              |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.square`, `.circle`                                                           | a rectangle or an ellipse                                                                               | 80 × 60, centred on the tap                                                                                                                              |
+| `.line`                                                                        | a straight line                                                                                         | 80 long                                                                                                                                                  |
+| `.polygon`, `.polyline`                                                        | a closed or an open shape, one tap per corner                                                           | one corner                                                                                                                                               |
+| `.ink`                                                                         | a pen drawing; strokes less than 800 ms apart join                                                      | nothing                                                                                                                                                  |
+| `.inkHighlight`                                                                | a wide, straightened highlighter stroke                                                                 | nothing                                                                                                                                                  |
+| `.inkEraser`                                                                   | removes ink under the drag                                                                              | nothing                                                                                                                                                  |
+| `.freeText`, `.freeTextCallout`                                                | a text box, alone or with a line to a spot; see [Text boxes and callouts](/docs/native/apple/free-text) | a box 180 × 40 from the tap, or one point of the callout                                                                                                 |
+| `.highlight`, `.underline`, `.strikeout`, `.squiggly`                          | markup over the text you drag across                                                                    | nothing                                                                                                                                                  |
+| `.insertText`, `.replaceText`                                                  | a proposed insertion, or a replacement for the text you drag across                                     | nothing                                                                                                                                                  |
+| `.note`                                                                        | a comment icon; see [Comments and reviews](/docs/native/apple/comments)                                 | the icon, 20 × 20, centred on the tap                                                                                                                    |
+| `.link`                                                                        | a link area; see [Links and actions](/docs/native/apple/links-and-actions)                              | nothing                                                                                                                                                  |
+| `.stamp`, `.attachment`                                                        | an armed stamp, or a file you pick; see [Stamps](/docs/native/apple/stamps)                             | the picture, one point for each pixel, or 150 × 150 for a PDF page, smaller where the page has no room; or a paperclip, 20 × 20. Both centred on the tap |
+| `.distance`, `.perimeter`, `.area`, `.calibrate`                               | a measurement; see [Measurements](/docs/native/apple/measurements)                                      | one corner of a `.perimeter` or an `.area`, otherwise nothing                                                                                            |
+| `.redact`                                                                      | a redaction mark, over text or an area; see [Redaction](/docs/native/apple/redaction)                   | nothing                                                                                                                                                  |
 
 In JSON, and wherever a tool is a string, write its id with hyphens: `ink-highlight`, `free-text`,
 `free-text-callout`, `insert-text`. [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798)'s `rawValue` has it.
 
 [`AnnotationToolsCapability/tools()`](/docs/native/apple/reference/embedpdf#api-c545ef561464955b03b4b1ae) lists the registered ones at run time with their subtype, cursor
-and defaults. `.pointer`, `.pan` and `.zoom` come from the interaction plugin and make nothing.
+and defaults, and [`AnnotationToolsCapability/tool(_:)`](/docs/native/apple/reference/embedpdf#api-c431d182d7626d83a8a7d8ca) gives one, or `nil`. `.pointer`, `.pan` and `.zoom` come from
+the interaction plugin and make nothing.
+
+A toolbar can come from that list. This one also has a color and a width for the active tool:
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct ToolBar: View {
+  let interaction: InteractionCapability
+  let annotations: AnnotationCapability
+  @State private var tools: [AnnotationTool] = []
+  @State private var active: ToolID = .pointer
+  @State private var style = ToolStyle()
+
+  var body: some View {
+    HStack {
+      ForEach(tools, id: \.id) { tool in
+        Toggle(label(of: tool), isOn: Binding(
+          get: { active.rawValue == tool.id },
+          set: { isOn in Task { await activate(isOn ? ToolID(tool.id) : nil) } }))
+          .toggleStyle(.button)
+      }
+      if let color = style.color {
+        ColorPicker("Color", selection: Binding(
+          get: { Color(cgColor: AnnotationColor(hex: color)?.cgColor ?? .black) },
+          set: { if let hex = $0.hex { write(["color": .string(hex)]) } }), supportsOpacity: false)
+      }
+      if let width = style.strokeWidth {
+        Stepper("\(width.formatted()) pt", value: Binding(
+          get: { width }, set: { write(["strokeWidth": .number($0)]) }), in: 1...20)
+      }
+    }
+    .task {
+      let events = interaction.events
+      tools = (try? await annotations.tools.tools()) ?? []
+      await read()
+      for await event in events {
+        if case .toolChanged = event { await read() }
+      }
+    }
+  }
+
+  /// `meta` is yours, so a built-in tool has none and shows its id.
+  private func label(of tool: AnnotationTool) -> String {
+    struct Definition: Decodable {
+      struct Meta: Decodable { var label: String? }
+      var meta: Meta?
+    }
+    let definition = try? JSONDecoder().decode(Definition.self, from: Data(tool.toolJson.utf8))
+    return definition?.meta?.label ?? tool.id
+  }
+
+  private func activate(_ id: ToolID?) async {
+    do {
+      if let id { try await interaction.activateTool(id) } else { try await interaction.activateDefaultTool() }
+    } catch {
+      print("Couldn't switch tools:", error)
+    }
+  }
+
+  private func read() async {
+    active = (try? await interaction.activeToolID()) ?? .pointer
+    let defaults = try? await annotations.tools.defaults(for: active)
+    // The pointer and a tool without a color or a width leave these `nil`.
+    style = defaults.flatMap { try? JSONDecoder().decode(ToolStyle.self, from: Data($0.utf8)) } ?? ToolStyle()
+  }
+
+  private func write(_ changes: [String: JSONValue]) {
+    Task {
+      do {
+        let json = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
+        try await annotations.tools.updateDefaults(json, for: active)
+      } catch {
+        print("The tool didn't take it:", error)
+      }
+      // No event reports a change of defaults.
+      await read()
+    }
+  }
+}
+
+private struct ToolStyle: Decodable {
+  var color: String?
+  var strokeWidth: Double?
+}
+
+extension Color {
+  fileprivate var hex: String? {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let parts = resolve(in: EnvironmentValues()).cgColor
+        .converted(to: space, intent: .defaultIntent, options: nil)?.components, parts.count >= 3
+    else { return nil }
+    let bytes = parts.prefix(3).map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
+    return AnnotationColor(red: bytes[0], green: bytes[1], blue: bytes[2]).hex
+  }
+}
+```
 
 ## Make your own tool
 
@@ -56,6 +154,18 @@ let settings = #"""
         "extends": "line",
         "defaults": { "lineEndings": { "start": "none", "end": "closed-arrow" }, "strokeWidth": 2 },
         "meta": { "label": "Arrow" }
+      },
+      {
+        "id": "question",
+        "extends": "note",
+        "defaults": { "contents": "Is this right?", "icon": "help" },
+        "meta": { "label": "Question" }
+      },
+      {
+        "id": "terms-link",
+        "extends": "link",
+        "defaults": { "target": { "kind": "uri", "uri": "https://example.com/terms" } },
+        "meta": { "label": "Link to the terms" }
       }
     ]
   }
@@ -78,20 +188,42 @@ print("Has the pen:", try await interaction.hasTool("red-pen"))
 try await viewer.destroy()
 ```
 
-`extends` copies a tool defined earlier, all but its `meta`. An id that's taken changes that tool.
-Unregistering takes the change back.
+`extends` copies a tool defined earlier, all but its `meta` and `preset`. The copy is of the tool as the entries above left
+it, and a later change to the original doesn't reach it. Without `extends`, an id that's taken
+changes that tool, and it keeps every member you leave out, those two included. With `extends`, the new tool replaces
+it. Unregistering takes either back.
 
-| Member          | What it sets                                                                                                                                       |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`, `extends` | the tool's id, and the tool it starts from                                                                                                         |
-| `defaults`      | what it draws with: the fields of its kind, such as `color` and `strokeWidth`                                                                      |
-| `cursor`        | a CSS cursor name                                                                                                                                  |
-| `clickCreate`   | what a tap makes: `{"width":120,"height":40,"anchor":"center"}` (or `"top-left"`), `{"length":80,"rotation":0}` for a line, or `false` for nothing |
-| `upright`       | `true` to make it read level on a page shown turned                                                                                                |
-| `ghost`         | a preview before the tap: `true`, `false` or `{"opacity":0.3}`                                                                                     |
-| `source`        | for a tool that extends `stamp`: the picture it places; see below                                                                                  |
-| `afterCreate`   | what happens once it has drawn; see below                                                                                                          |
-| `meta`          | anything of yours. Read it back from `toolJson`                                                                                                    |
+| Member        | What it sets                                                                                                                                                                                                        | When a new tool leaves it out                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `id`          | the tool's id                                                                                                                                                                                                       | required                                            |
+| `extends`     | the tool it starts from                                                                                                                                                                                             | it starts from nothing                              |
+| `subtype`     | the kind it makes, such as `line`                                                                                                                                                                                   | the base's, or the `id`                             |
+| `defaults`    | what it draws with: the fields of its kind, such as `color` and `strokeWidth`, over the base's                                                                                                                      | the base's                                          |
+| `flags`       | the flags it starts with, such as `{"print":false}`, over the base's; see [Annotations](/docs/native/apple/annotations)                                                                                             | the base's                                          |
+| `preset`      | the name its defaults are kept under. Tools with the same one share them                                                                                                                                            | the `id`                                            |
+| `fieldsKind`  | the kind whose properties a style panel shows for it                                                                                                                                                                | the base's, or the `subtype`                        |
+| `cursor`      | a CSS cursor name                                                                                                                                                                                                   | the base's, or `crosshair`                          |
+| `clickCreate` | what a tap makes, or `false` for nothing; see below                                                                                                                                                                 | the base's, or `false`                              |
+| `upright`     | `true` to make what it places read level on a page shown turned, `false` to lay it along the page; see Rotated pages, below                                                                                         | the base's, or `false`                              |
+| `ghost`       | a preview before the tap: `true`, `false` or `{"opacity":0.3}`                                                                                                                                                      | the base's, or `false`                              |
+| `source`      | what a tool that extends `stamp` or `attachment` places: `{"kind":"bytes","source":…}` for a file it carries, see below, or `{"kind":"prompt","accept":"image/png"}` to ask your file picker for one of these types | the base's                                          |
+| `afterCreate` | what happens once it has drawn; see below                                                                                                                                                                           | the base's, then the settings                       |
+| `ink`         | `groupStrokesMs` and `straighten`: how long strokes wait for each other, and whether they straighten                                                                                                                | the base's                                          |
+| `selection`   | what it does with selected text: `{"kind":"markup"}`, or `{"kind":"text-edit"}` with an `operation` of `insert` or `replace`                                                                                        | the base's, or none, and then it marks nothing      |
+| `enables`     | a list of behavior tags, which replaces the base's                                                                                                                                                                  | the base's, or none, and then the tool does nothing |
+| `meta`        | anything of yours. Read it back from `toolJson`                                                                                                                                                                     | nothing                                             |
+
+Extend a built-in tool rather than start from nothing, and you never need `enables`.
+
+`clickCreate` has one of two shapes, with lengths in points:
+
+| For    | Members                                                                         | `anchor`: what lands on the tap         |
+| ------ | ------------------------------------------------------------------------------- | --------------------------------------- |
+| A box  | `width`, `height`                                                               | `center`, the default, or `top-left`    |
+| A line | `length`, and `rotation` in degrees clockwise from pointing right, 0 by default | `center`, the default, `start` or `end` |
+
+A box ignores `rotation`, and an anchor the plugin doesn't know counts as `center`. What a tap makes slides to
+stay on the page. In an `upright` tool, the sides, the direction and the anchor are as your user sees the page.
 
 A definition the plugin can't use throws `operation-failed` with the reason, such as `tool 'x' extends
 'nope', which isn't defined before it`, or a default its kind doesn't take. A default can't be a place
@@ -116,6 +248,30 @@ The definition carries the whole picture, so keep it small. For a set the user p
 
 ## Change and remember the defaults
 
+Set what a built-in tool starts with in the settings, by its id. The keys of `defaults` are the fields of the tool's
+kind:
+
+```swift
+let settings = ##"""
+  {
+    "tools": [
+      { "id": "square", "defaults": { "color": "#1f6feb", "interiorColor": "#dbeafe", "strokeWidth": 2 } },
+      { "id": "highlight", "defaults": { "color": "#90ee90", "opacity": 0.6 } },
+      { "id": "free-text", "defaults": { "fontFamily": "times-roman", "fontSize": 16, "fontColor": "#1e1e1e" } },
+      { "id": "note", "defaults": { "icon": "help", "color": "#ffd700" } }
+    ]
+  }
+  """##
+let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation(settingsJSON: settings))
+try await viewer.start()
+let document = try await viewer.open(data)
+let tools = try await viewer.annotations(for: document).tools
+print(try await tools.defaults(for: .square))
+```
+
+A field the kind doesn't have, such as `fontSize` on a square, makes every open throw `operation-failed`, with the
+tool and the field in its detail.
+
 [`AnnotationToolsCapability/updateDefaults(_:for:)-(AnnotationPatch,_)`](/docs/native/apple/reference/embedpdf#api-1589a05d8afabde1546f0d53) sets what a tool draws with
 next, from the patch of the tool's subtype. [`AnnotationToolsCapability/defaults(for:as:)`](/docs/native/apple/reference/embedpdf#api-cd6b2f6c33bad16ffc0bbaca) reads it
 back typed:
@@ -130,9 +286,10 @@ let defaults = try await tools.defaults(for: .ink, as: InkAnnotationPatch.self)
 print(defaults.color as Any, defaults.strokeWidth as Any)
 ```
 
-Tools that share a `preset` share their defaults. The plugin forgets them when the viewer is destroyed,
-and there's no event for a change, so save them where your own controls change them, or when the app
-goes to the background. [`AnnotationToolsCapability/defaults(for:)`](/docs/native/apple/reference/embedpdf#api-fb79fed92efa661fc109ab6c) gives JSON to store, and the string
+A change reaches only that tool and the tools that share its `preset`. It belongs to the open document: the next
+document starts from the settings again, the change is gone when this one closes, and sync never sends it to other
+people. There's no event for a change, so save the defaults where your own controls change them, or when the app
+goes to the background, and put them back after each open. [`AnnotationToolsCapability/defaults(for:)`](/docs/native/apple/reference/embedpdf#api-fb79fed92efa661fc109ab6c) gives JSON to store, and the string
 form of `updateDefaults` takes it back:
 
 ```swift
@@ -187,7 +344,8 @@ a new text box closed. An annotation your code creates isn't selected.
 A polygon or a polyline takes a tap per corner. Those taps belong to the shape, even where one lands
 on another annotation. A double-click ends it when your own view sends `clickCount: 2`; `EmbedPDFUI`'s
 reader always sends 1, so there you need a Done button. It calls
-[`AnnotationDraftsCapability/finishCreationDraft()`](/docs/native/apple/reference/embedpdf#api-09d4f95614bc6911c520e8a7):
+[`AnnotationDraftsCapability/finishCreationDraft()`](/docs/native/apple/reference/embedpdf#api-09d4f95614bc6911c520e8a7). `.draftChanged` says when to show it: it comes with each corner, and
+with `nil` once the shape is finished or dropped.
 
 ```swift
 import EmbedPDF
@@ -228,18 +386,22 @@ struct ShapeButtons: View {
 }
 ```
 
+A callout and a distance line are made in several taps too, but Done can't finish those early. Their last tap does, so
+only Cancel helps there.
+
 [`AnnotationDraftsCapability/creationDraft()`](/docs/native/apple/reference/embedpdf#api-975da54b44e32c1ea79db952) describes the unfinished shape. Its `draftJson` has
 `bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
-and the second of a polyline. Finishing earlier drops the shape.
-
-> Note: `finishCreationDraft()` returns `nil` even when it made the shape. The new annotation is
-> selected, so read it from [`AnnotationCapability/selected()`](/docs/native/apple/reference/embedpdf#api-dd2c00fcc119b3adce0912f7).
+and the second of a polyline. Finishing earlier drops the shape. `finishCreationDraft()` returns the ref of
+the annotation it made, or `nil` when the shape was dropped. To put the buttons beside the shape, decode `bounds`, a
+rectangle in page points, mark that place in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, and put the
+buttons over the reader, as the menu below does.
 
 ## Pick a file for a tap
 
 The `.stamp` and `.attachment` tools ask for a file when nothing is armed. The viewer has no file
-picker of its own: without yours, the tap does nothing. Install one with
-[`AnnotationCapability/setFilePicker(_:)`](/docs/native/apple/reference/embedpdf#api-1c5e38494eaedc6e01e990ce):
+picker of its own: without yours, the tap does nothing. Install one for a document with
+[`AnnotationCapability/setFilePicker(_:)`](/docs/native/apple/reference/embedpdf#api-1c5e38494eaedc6e01e990ce), or one for every document with a [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7)
+([Links and actions](/docs/native/apple/links-and-actions)). A document's own goes first:
 
 ```swift
 import EmbedPDF
@@ -303,7 +465,10 @@ struct PlacingReaderScreen: View {
 }
 ```
 
-A `nil` answer places nothing, and so does a file that arrives after the user switched tools.
+A `nil` answer places nothing, and so does a file that arrives after the user switched tools. The
+[`AnnotationFilePromptRequest`](/docs/native/apple/reference/embedpdf#api-c2cf387f0d174d00e8877a5a) holds the `toolId`, the `subtype`, the types to `accept`, and the `page` and `point` of the
+tap, so you can answer each tool in its own way, such as with a picture library of yours for `stamp`.
+`setFilePicker(nil)` takes the document's picker away again, and the [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7) is asked from then on, if you set one.
 
 ## Preview before placing
 
@@ -311,8 +476,12 @@ With a pointer that hovers, the `.note` and `.attachment` tools can show what a 
 opacity. [`AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`](/docs/native/apple/reference/embedpdf#api-d4167abc62ce647c9dd117a3) puts it at a point, and it comes back from [`AnnotationDraftsCapability/overlayItems(on:view:)`](/docs/native/apple/reference/embedpdf#api-197d93b8e50b0b8174c8e112) with the
 source `.ghost`. [`AnnotationDraftsCapability/clearGhost()`](/docs/native/apple/reference/embedpdf#api-901f4a72219f37430001452c) takes it away. The reader sends no hover, so
 this is for a view of your own. With `"ghost":true`, `.square`, `.circle`, `.line` and `.freeText` show one
-too. The other tools place nothing with one tap, so they have none. The preview of a `.stamp` isn't
+too, and the form's field tools have one from the start. The other tools place nothing with one tap, so they have none. The preview of a `.stamp` isn't
 exposed: draw your own from [`StampCapability/assetPreview(_:)`](/docs/native/apple/reference/embedpdf#api-9238a3bfdc412ee81777cee8) or the picture you armed.
+
+The preview uses the tool's defaults of the moment, so it follows a new color or width. When you send hover samples through
+[`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6), the plugin moves the preview for you, and hides it over anything that sets a
+cursor of its own, such as an annotation, and when the user may not create annotations.
 
 ## The cursor
 
@@ -323,21 +492,73 @@ one to show now, and [`InteractionCapability/setToolCursor(_:cursors:)`](/docs/n
 try await interaction.setToolCursor(.ink, cursors: ["crosshair": "pen"])
 ```
 
+`cursors` replaces the `text` cursor over a page's text too, and `nil` brings the tool's own back.
+
 Turning a name into an `NSCursor` or a pointer style is yours to do. `EmbedPDFUI`'s reader doesn't
 change the pointer.
+
+| Name                                                   | When                                                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------ |
+| the tool's own, such as `default` or `crosshair`       | over the page, and everywhere while a shape waits for its next tap |
+| `text`                                                 | over text, with a tool that selects or marks it                    |
+| `pointer`                                              | over an annotation                                                 |
+| `move`                                                 | over one that's selected and can be moved                          |
+| `ns-resize`, `ew-resize`, `nwse-resize`, `nesw-resize` | over a resize handle                                               |
+| `crosshair`                                            | over a point of a line or a shape                                  |
+| `grab`                                                 | over the rotation handle                                           |
+
+```swift
+#if os(macOS)
+  import AppKit
+  import EmbedPDF
+
+  @MainActor
+  struct ReaderCursors {
+    /// The hot spot is the pixel that points: the tip of the pen, at the bottom left.
+    let pen = NSCursor(
+      image: NSImage(systemSymbolName: "pencil", accessibilityDescription: nil) ?? NSImage(),
+      hotSpot: NSPoint(x: 1, y: 14))
+
+    /// Call it from a task of the view that sends the pointer samples.
+    func follow(_ interaction: InteractionCapability) async throws {
+      let events = interaction.events
+      try await interaction.setToolCursor(.ink, cursors: ["crosshair": "pen"])
+      cursor(named: try await interaction.cursor()).set()
+      for await event in events {
+        if case let .cursorChanged(event) = event { cursor(named: event.cursor).set() }
+      }
+    }
+
+    func cursor(named name: String) -> NSCursor {
+      switch name {
+      case "pen": pen
+      case "crosshair": .crosshair
+      case "text": .iBeam
+      case "pointer": .pointingHand
+      case "move", "grab": .openHand
+      case "copy": .dragCopy
+      case "ns-resize": .resizeUpDown
+      case "ew-resize": .resizeLeftRight
+      case "nwse-resize", "nesw-resize": .crosshair  // AppKit has diagonal arrows from macOS 15.
+      default: .arrow
+      }
+    }
+  }
+#endif
+```
 
 ## Select by hand
 
 What a hand can do depends on which view sends the pointer samples:
 
-| Gesture                    | `EmbedPDFUI`'s reader                           | A view of yours that sends modifiers and click counts |
-| -------------------------- | ----------------------------------------------- | ----------------------------------------------------- |
-| Tap an annotation          | selects it                                      | selects it                                            |
-| Tap an empty spot          | clears the selection                            | clears the selection                                  |
-| Shift-tap                  | selects only that one                           | adds it, or takes it out                              |
-| Drag on an empty spot      | scrolls                                         | selects what the box touches, under `.pointer`        |
-| Drag a selected annotation | moves it under `.pan`, but not under `.pointer` | moves it                                              |
-| Double-tap a text box      | no typing                                       | starts typing                                         |
+| Gesture                    | `EmbedPDFUI`'s reader                           | A view of yours that sends modifiers and click counts                                                                                         |
+| -------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tap an annotation          | selects it                                      | selects it                                                                                                                                    |
+| Tap an empty spot          | clears the selection                            | clears the selection                                                                                                                          |
+| Shift-tap                  | selects only that one                           | adds it, or takes it out                                                                                                                      |
+| Drag on an empty spot      | scrolls                                         | selects what the box touches, under `.pointer`. The box has to touch the drawing itself: inside a rectangle without a fill it touches nothing |
+| Drag a selected annotation | moves it under `.pan`, but not under `.pointer` | moves it                                                                                                                                      |
+| Double-tap a text box      | no typing                                       | starts typing                                                                                                                                 |
 
 An annotation in a group brings the whole group. Markup on text, such as a highlight, can be selected
 but not moved; [`AnnotationCapability/isMovable(_:)`](/docs/native/apple/reference/embedpdf#api-19650683074d3d93f3bc7a7c) tells you.
@@ -383,7 +604,16 @@ try await viewer.destroy()
 [`AnnotationSelectionCapability/select(in:on:)`](/docs/native/apple/reference/embedpdf#api-6affb4ca552f133bf2a9d963) a box on a page. Load the annotations first: only
 loaded ones can be selected.
 
-`update` and `delete` change what they may and answer an [`AnnotationBatchResult`](/docs/native/apple/reference/embedpdf#api-b41efc9ec4096cbd100cf072).
+`update` and `delete` change what they may and answer an [`AnnotationBatchResult`](/docs/native/apple/reference/embedpdf#api-b41efc9ec4096cbd100cf072). `update` gives each annotation only the
+fields its kind has, and a new `subtype` changes only those that can become it. It gives them all the same value. For a
+value that depends on each one, update them one by one. The cost is an undo step for each:
+
+```swift
+for info in try await annotations.selected() where info.canUpdate {
+  guard let ink = info.ink else { continue }
+  try await annotations.update(info.annotationRef, InkAnnotationPatch(strokeWidth: ink.strokeWidth * 2))
+}
+```
 
 > Important: An annotation that's locked, that `editable` leaves out or that the user may not change is passed
 > over without an entry in `failed`, and still appears in `applied`. A lock doesn't stop everything: `update` still
@@ -396,16 +626,25 @@ loaded ones can be selected.
 ### Group, turn and duplicate
 
 [`AnnotationSelectionCapability/group()`](/docs/native/apple/reference/embedpdf#api-3a226b370b05532e31692ca1) needs two or more on one page, and
-[`AnnotationSelectionCapability/canGroup()`](/docs/native/apple/reference/embedpdf#api-b2a1c73d8a2f93baba499f81) says whether it would work. The group is saved in the PDF.
+[`AnnotationSelectionCapability/canGroup()`](/docs/native/apple/reference/embedpdf#api-b2a1c73d8a2f93baba499f81) says whether it would work.
+[`AnnotationSelectionCapability/ungroup()`](/docs/native/apple/reference/embedpdf#api-b93b979e377dd8afb24c7ceb) breaks up every group the selection touches, and
+[`AnnotationSelectionCapability/canUngroup()`](/docs/native/apple/reference/embedpdf#api-5274a380f5bc1de318e8358f) says whether there's one to break up. The PDF stores a group the way Acrobat
+does, so it's a group there too.
 [`AnnotationSelectionCapability/rotate(by:)`](/docs/native/apple/reference/embedpdf#api-d0a09ce03413c205ce0974df) turns the selection clockwise by the degrees you pass, and
-[`AnnotationSelectionCapability/resetRotation()`](/docs/native/apple/reference/embedpdf#api-cc5f88a775af06255c4e1414) puts it upright.
+[`AnnotationSelectionCapability/resetRotation()`](/docs/native/apple/reference/embedpdf#api-cc5f88a775af06255c4e1414) puts it upright. What would stick out of the page after either is moved
+back in by the least that does it. Several move together and keep their spacing.
 [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies it 10 points right and down, or the other
-way where the page ends, selects the copies, and undoes in one step.
+way where the page ends, selects the copies, and undoes in one step, which selects the originals again. In design mode it
+copies the selected form boxes too, as [`FormCapability/duplicateWidgets(_:options:)`](/docs/native/apple/reference/embedpdf#api-7866ff6c9465164f6401842d) does. Enable a Duplicate button with
+[`AnnotationSelectionCapability/canDuplicate()`](/docs/native/apple/reference/embedpdf#api-e66e623a9e8d2f715457ce60): it's `false` with nothing selected, without the right to create, and
+when something selected is locked, because the copy would be locked too. `duplicate` itself still copies that one. Hide
+the button for marks on text, where [`AnnotationCapability/isMovable(_:)`](/docs/native/apple/reference/embedpdf#api-19650683074d3d93f3bc7a7c) is `false`: nobody could drag the copy off
+the original.
 
 ## Show the selection, and a menu
 
 The reader draws no outline and no handles, so without yours a user can't see what's selected. This
-draws both an outline and a menu in the page overlay:
+draws outlines in the page overlay, and a menu over the whole reader:
 
 ```swift
 import EmbedPDF
@@ -416,6 +655,10 @@ struct EditingReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
   @State private var selected: [AnnotationInfo] = []
+  @State private var offersDuplicate = false
+  @State private var canDuplicate = false
+  @State private var isDragging = false
+  @State private var isTyping = false
 
   var body: some View {
     PDFReaderView(
@@ -432,21 +675,46 @@ struct EditingReaderScreen: View {
             }
             // The outlines are a picture: a drag has to reach the tool under them.
             .allowsHitTesting(false)
-            if let first = boxes.first {
-              menu(for: session).offset(x: first.minX, y: max(0, first.minY - 48))
+            if let first = boxes.first, !isDragging {
+              // Marks the box around everything selected on the page. The menu goes over the reader, below.
+              let all = boxes.dropFirst().reduce(first) { $0.union($1) }
+              Color.clear
+                .frame(width: all.width, height: all.height)
+                .anchorPreference(key: SelectedBoxKey.self, value: .bounds) { [$0] }
+                .offset(x: all.minX, y: all.minY)
+                .allowsHitTesting(false)
             }
           }
         }
       }
     )
+    // Not in the page overlay: a tap there also reaches the page, which clears the selection.
+    .overlayPreferenceValue(SelectedBoxKey.self) { anchors in
+      GeometryReader { geometry in
+        // Only while the box is in view, so that nobody deletes what they can't see.
+        let visible = anchors.map { geometry[$0] }.first { geometry.frame(in: .local).intersects($0) }
+        if let box = visible, let session {
+          menu(for: session).offset(x: box.minX, y: max(0, box.minY - 48))
+        }
+      }
+    }
     .task { await model.open(url) }
     .task(id: session?.document.id) { await follow() }
+    .task(id: session?.document.id) { await followDrags() }
   }
 
   private func menu(for session: PDFReaderModel.Session) -> some View {
     HStack {
-      Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
-        .disabled(!selected.contains(where: \.canUpdate))
+      // Only text boxes take a text style.
+      if selected.allSatisfy({ $0.subtype == .freeText }) {
+        Button("Bold") { edit(session) { try await $0.toggle(.bold) } }
+      }
+      if offersDuplicate {
+        Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
+          .keyboardShortcut("d")
+          // While someone types, the keys belong to the text.
+          .disabled(!canDuplicate || isTyping)
+      }
       Button("Turn") { edit(session) { try await $0.rotate(by: 90) } }
         .disabled(!selected.contains(where: \.canUpdate))
       Button("Delete", role: .destructive) { edit(session) { _ = try await $0.delete() } }
@@ -474,19 +742,52 @@ struct EditingReaderScreen: View {
     else { return }
     for await event in annotations.events {
       switch event {
-      case .selectionChanged, .updated, .deleted: selected = (try? await annotations.selected()) ?? []
+      case .selectionChanged, .updated, .deleted: await read(annotations)
+      case let .editingChanged(ref): isTyping = ref != nil
       default: break
       }
     }
+  }
+
+  private func followDrags() async {
+    isDragging = false
+    guard let session, let interaction = try? await session.viewer.interaction(for: session.document)
+    else { return }
+    for await event in interaction.events {
+      switch event {
+      case .gestureStarted: isDragging = true
+      case .gestureEnded, .gestureCancelled: isDragging = false
+      default: break
+      }
+    }
+  }
+
+  private func read(_ annotations: AnnotationCapability) async {
+    selected = (try? await annotations.selected()) ?? []
+    canDuplicate = (try? await annotations.selection.canDuplicate()) ?? false
+    // A copy of a mark on text would lie on the original, and nobody can drag it away.
+    var isMovable = !selected.isEmpty
+    for info in selected where isMovable { isMovable = (try? await annotations.isMovable(info.annotationRef)) ?? false }
+    offersDuplicate = isMovable
   }
 
   private var session: PDFReaderModel.Session? {
     if case let .ready(session) = model.phase { session } else { nil }
   }
 }
+
+private struct SelectedBoxKey: PreferenceKey {
+  // One box per page. The first one in view gets the menu.
+  static var defaultValue: [Anchor<CGRect>] { [] }
+  static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
+}
 ```
 
-Listen for `.updated` too: a move changes the box without changing the selection.
+Listen for `.updated` too: a move changes the box without changing the selection. No call gives the box around several
+annotations, so the sample unites theirs to place one menu.
+
+The menu covers the place of the rotation handle, 32 points above the box. If people turn annotations by hand in your app,
+put the menu further out, or below the box.
 
 ## A style panel
 
@@ -515,6 +816,10 @@ keys whose values differ. Each [`AnnotationProperty`](/docs/native/apple/referen
 include the cloudy border. `valuesJson` can hold a companion field no property lists, such as `dashArray`
 beside `borderStyle`.
 
+When everything selected can change into the same kinds, the list starts with a choice called `subtype`: the four text
+marks, or square and circle. It isn't there for a strikeout that belongs to a replacement, and a tool's list never has
+it. Writing it changes the kind, as [Annotations](/docs/native/apple/annotations) describes. For `highlight`, send `"blendMode":"multiply"` along.
+
 To write a value back, pass `{key: value}` as the patch of
 [`AnnotationSelectionCapability/update(_:)-(String)`](/docs/native/apple/reference/embedpdf#api-b01f73f41ed56f6881437eaf), except for these:
 
@@ -523,7 +828,196 @@ To write a value back, pass `{key: value}` as the patch of
 * The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
   reads that way too, so look at `cloudyIntensity` before you show it as solid. Add
   `"cloudyIntensity":null` to every other style you write, or the cloud stays.
-* `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing.
+* `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing. Turn the box
+  with `rotate(by:)`, or only what's inside it with `rotation` and `box` together, as [Building forms](/docs/native/apple/building-forms) shows.
+
+A panel with a control for each, all but `link` and `orientation`:
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct StylePanel: View {
+  let annotations: AnnotationCapability
+  @State private var properties: [StyleProperty] = []
+  @State private var values: [String: JSONValue] = [:]
+  @State private var mixed: Set<String> = []
+
+  var body: some View {
+    Form {
+      ForEach(properties) { property in
+        LabeledContent(mixed.contains(property.key) ? "\(property.label) (mixed)" : property.label) {
+          control(for: property)
+        }
+      }
+    }
+    .task { await follow() }
+  }
+
+  @ViewBuilder
+  private func control(for property: StyleProperty) -> some View {
+    let value = values[property.key]
+    switch property.control {
+    case "color":
+      ColorField(hex: value?.text) { write([property.key: .string($0)]) }
+      if property.allowsNone == true {
+        Button("None") { write([property.key: .null]) }
+      }
+    case "number":
+      NumberField(value: value?.number ?? property.min ?? 0, range: (property.min ?? 0)...(property.max ?? 100), step: property.step ?? 1) {
+        write([property.key: .number($0)])
+      }
+    case "choice" where property.key == "orientation":
+      EmptyView()  // Form boxes only, and `update` ignores it.
+    case "choice":
+      Picker(property.label, selection: choice(of: property)) {
+        ForEach(property.options ?? []) { Text($0.label).tag($0.value) }
+      }
+      .labelsHidden()
+    case "flag":
+      Toggle(property.label, isOn: Binding(get: { value == .bool(true) }, set: { write([property.key: .bool($0)]) }))
+        .labelsHidden()
+    case "text":
+      TextField(property.label, text: Binding(get: { value?.text ?? "" }, set: { values[property.key] = .string($0) }))
+        .onSubmit { write([property.key: values[property.key] ?? .null]) }
+    case "textFormat":
+      Button(value == .bool(true) ? "On" : "Off") { toggle(property.format) }
+    default:
+      EmptyView()  // `link` needs a form of your own; a newer engine may add others.
+    }
+  }
+
+  /// Two choices don't hold one option's value: the border is three fields, and a line has two ends.
+  private func choice(of property: StyleProperty) -> Binding<String> {
+    Binding {
+      switch property.key {
+      case "borderStyle" where (values["cloudyIntensity"]?.number ?? 0) > 0: "cloudy"
+      case "lineEndings": values["lineEndings"]?.fields["end"]?.text ?? "none"
+      default: values[property.key]?.text ?? ""
+      }
+    } set: { option in
+      switch property.key {
+      case "borderStyle":
+        write([
+          "borderStyle": .string(option == "dashed" ? "dashed" : "solid"),
+          "dashArray": option == "dashed" ? .array([.number(3), .number(3)]) : .null,
+          "cloudyIntensity": option == "cloudy" ? .number(2) : .null,
+        ])
+      case "lineEndings":
+        // With several lines selected, this gives them all the first one's start.
+        let start = values["lineEndings"]?.fields["start"] ?? .string("none")
+        write(["lineEndings": .object(["start": start, "end": .string(option)])])
+      case "subtype" where option == "highlight":
+        write(["subtype": .string(option), "blendMode": .string("multiply")])
+      default:
+        write([property.key: .string(option)])
+      }
+    }
+  }
+
+  private func write(_ patch: [String: JSONValue]) {
+    Task {
+      do {
+        let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
+        let result = try await annotations.selection.update(json)
+        for failure in result.failed { print("Not changed:", failure.error) }
+      } catch {
+        print("The change failed:", error)
+      }
+      await read()
+    }
+  }
+
+  private func toggle(_ format: String?) {
+    let formats: [String: AnnotationTextFormat] = ["bold": .bold, "italic": .italic, "underline": .underline]
+    guard let format = formats[format ?? ""] else { return }
+    Task {
+      do { try await annotations.selection.toggle(format) } catch { print("The change failed:", error) }
+      await read()
+    }
+  }
+
+  private func follow() async {
+    let events = annotations.events
+    await read()
+    for await event in events {
+      switch event {
+      case .selectionChanged, .updated, .deleted, .resynced: await read()
+      default: break
+      }
+    }
+  }
+
+  private func read() async {
+    guard let props = try? await annotations.selection.props() else { return }
+    let decoder = JSONDecoder()
+    properties = props.properties.compactMap { try? decoder.decode(StyleProperty.self, from: Data($0.propertyJson.utf8)) }
+    values = (try? decoder.decode([String: JSONValue].self, from: Data(props.valuesJson.utf8))) ?? [:]
+    mixed = Set(props.mixed)
+  }
+}
+
+struct StyleProperty: Decodable, Identifiable {
+  struct Option: Decodable, Identifiable {
+    let value: String
+    let label: String
+    var id: String { value }
+  }
+
+  let key: String
+  let control: String
+  let label: String
+  let min, max, step: Double?
+  let options: [Option]?
+  let allowsNone: Bool?
+  let format: String?
+  var id: String { key }
+}
+
+/// A color well that writes once the user stops, not at every step of a drag.
+private struct ColorField: View {
+  let hex: String?
+  let write: (String) -> Void
+  @Environment(\.self) private var environment
+  @State private var picked: Color?
+
+  var body: some View {
+    let shown = hex.flatMap(AnnotationColor.init(hex:)).map { Color(cgColor: $0.cgColor) } ?? .white
+    ColorPicker("Color", selection: Binding(get: { picked ?? shown }, set: { picked = $0 }), supportsOpacity: false)
+      .labelsHidden()
+      .task(id: picked) {
+        guard let picked, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+        let color = picked.resolve(in: environment)
+        let bytes = [color.red, color.green, color.blue].map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
+        write(AnnotationColor(red: bytes[0], green: bytes[1], blue: bytes[2]).hex)
+      }
+      .onChange(of: hex) { picked = nil }
+  }
+}
+
+/// A slider that writes when it's let go, so one drag is one undo step.
+private struct NumberField: View {
+  let value: Double
+  let range: ClosedRange<Double>
+  let step: Double
+  let write: (Double) -> Void
+  @State private var dragged: Double?
+
+  var body: some View {
+    Slider(value: Binding(get: { dragged ?? value }, set: { dragged = $0 }), in: range, step: step) { isDragging in
+      guard !isDragging, let dragged else { return }
+      write(dragged)
+    }
+    .onChange(of: value) { dragged = nil }
+  }
+}
+
+extension JSONValue {
+  fileprivate var text: String? { if case let .string(text) = self { text } else { nil } }
+  fileprivate var number: Double? { if case let .number(number) = self { number } else { nil } }
+  fileprivate var fields: [String: JSONValue] { if case let .object(fields) = self { fields } else { [:] } }
+}
+```
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.
@@ -534,6 +1028,10 @@ To write a value back, pass `{key: value}` as the patch of
 ```swift
 let title = try await i18n.t(property.labelKey ?? "", fallback: property.label)
 ```
+
+A `labelKey` stands for the wording, not the field. `color` is `annotation.style.stroke` on a shape,
+`annotation.style.border` on a text box, `annotation.style.outline` on a redaction mark and `annotation.style.color` on a
+text mark, a note or ink. Translate each one.
 
 ## Handles and snapping
 
@@ -549,12 +1047,117 @@ draw, so only the sizes and switches below change how the plugin behaves. The co
 | `snap.alignment`, `snap.alignmentThresholdPx`                       | `true`, `6`                   | line up with other annotations and the page's edges and middle while moving, and from how close |
 | `snap.rotation`, `snap.rotationAngles`, `snap.rotationThresholdDeg` | `true`, `[0,90,180,270]`, `4` | stop at these angles while turning, and from how close                                          |
 
+Sizes and distances are in points on screen, so handles and snapping feel the same at every zoom. Keep `hitSize` at 24 or
+more, or the handles get hard to hit.
+
+These keys change nothing by themselves. The package draws none of it, and keeps them so that your drawing and your
+settings have one place:
+
+| Key under `chrome`                                    | Members and defaults                                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `accent`                                              | `null`: the color for what's `null` below. The rotation handle takes that of `handles`          |
+| `outline`                                             | `color` `null`, `style` `"solid"`, `width` `1`                                                  |
+| `handles`                                             | `shape` `"square"`, `fill` `"#ffffff"`, `stroke` `null`                                         |
+| `rotationHandle`                                      | `size` `10`, `stalk` `true`, `fill` `null`, `stroke` `null`                                     |
+| `guides`, the lines while something snaps             | `enabled` `true`, `color` `"#e91e63"`, `rotationColor` `null`, `style` `"solid"`, `width` `1.5` |
+| `marquee`, the box of a drag that selects             | `fill` `null`, `stroke` `null`                                                                  |
+| `textOutline`, around a text box being typed in       | `null`                                                                                          |
+| `readout`, the angle beside the pointer during a turn | `enabled` `true`, `background` `"rgb(0 0 0 / 0.8)"`, `color` `"#ffffff"`                        |
+
+Where the plugin takes a drag depends on the kind:
+
+| Selected                                         | Handles                                                                                                                                                      | Rotation handle               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
+| a rectangle, ellipse, stamp or text box          | the four corners and the middle of each side                                                                                                                 | yes                           |
+| a link area, or a redaction mark over an area    | the same                                                                                                                                                     | no                            |
+| a line, polyline or polygon                      | every point. A distance line has one more at each end of its arrow line                                                                                      | yes                           |
+| a callout                                        | those of its box, the tip and the bend                                                                                                                       | no                            |
+| ink                                              | none                                                                                                                                                         | yes                           |
+| a mark on text, a caret, a note or an attachment | none                                                                                                                                                         | no                            |
+| several on one page                              | the corners and sides of one box around them all, if they're all rectangles, ellipses, stamps, text boxes, lines, polylines, polygons or ink; otherwise none | on that box, in the same case |
+
+The rotation handle is above the middle of the box's top edge and turns with it. Where that would be off the page, it's
+below the box.
+
 A touch grabs a handle from twice as far: the areas above double when the sample's `pointerType` is `.touch`, which
 is what `EmbedPDFUI`'s reader always sends.
 
 A box with a side shorter than six handles on screen, 48 points at the default size, is a small one. It has only its
 four corner handles. They stand outside the corners, half a handle out on each side, so that the inside still moves
-the box. Near the page's edge they come back in. Draw yours there, or they won't sit where the plugin takes the drag.
+the box. Near the page's edge they come back in. Draw yours there, or they won't sit where the plugin takes the drag. The box
+around several follows the same rule.
+
+This draws them for one box. It leaves out the shift near the page's edge, which is at most half a handle:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+/// Put this in the reader's `pageOverlay` for the one selected annotation.
+struct SelectionHandles: View {
+  let annotation: AnnotationInfo
+  let page: StageVisiblePage
+  let info: PageInfo
+
+  var body: some View {
+    if annotation.canUpdate, let turned = turnedBox {
+      Canvas { context, _ in draw(turned.box, turned.degrees, turned.turns, in: context) }
+        // A drag has to reach the plugin, which does the hit testing.
+        .allowsHitTesting(false)
+    }
+  }
+
+  /// The box before its turn. Lines and polygons have a handle on each point instead, and ink has none.
+  /// A redaction mark over an area has the handles too: add it if your app redacts.
+  private var turnedBox: (box: Rect, degrees: Double, turns: Bool)? {
+    switch annotation.details {
+    case let .square(shape), let .circle(shape): (shape.box, shape.rotation ?? 0, true)
+    case let .stamp(stamp): (stamp.box, stamp.rotation ?? 0, true)
+    case let .freeText(text): (text.box, text.rotation ?? 0, text.calloutLine == nil)
+    case .link: (annotation.rect, 0, false)
+    default: nil
+    }
+  }
+
+  private func draw(_ box: Rect, _ degrees: Double, _ turns: Bool, in context: GraphicsContext) {
+    // The defaults of `chrome.handles.size` and `chrome.rotationHandle.offset`, in points on screen.
+    let size = 8.0
+    let knobOffset = 32.0
+    let toLocal = page.pageToLocal(info: info)
+    let scale = hypot(toLocal.a, toLocal.b)
+    guard scale > 0 else { return }
+
+    let center = CGPoint(x: box.x + box.width / 2, y: box.y + box.height / 2)
+    let turn = CGAffineTransform(translationX: center.x, y: center.y)
+      .rotated(by: degrees * .pi / 180).translatedBy(x: -center.x, y: -center.y)
+    // Under six handles wide or high, the corners stand half a handle outside and the sides go.
+    let isSmall = min(box.width, box.height) * scale < 6 * size
+    let out = isSmall ? size / 2 / scale : 0
+    let frame = CGRect(box).insetBy(dx: -out, dy: -out)
+
+    for x in [frame.minX, frame.midX, frame.maxX] {
+      for y in [frame.minY, frame.midY, frame.maxY] {
+        let isMiddle = x == frame.midX || y == frame.midY
+        if isMiddle && (isSmall || (x == frame.midX && y == frame.midY)) { continue }
+        let at = CGPoint(x: x, y: y).applying(turn).applying(toLocal)
+        let square = Path(CGRect(x: at.x - size / 2, y: at.y - size / 2, width: size, height: size))
+        context.fill(square, with: .color(.white))
+        context.stroke(square, with: .color(.accentColor))
+      }
+    }
+
+    guard turns else { return }
+    // Above the box, or below it where that would leave the page.
+    let above = CGPoint(x: center.x, y: box.y - knobOffset / scale).applying(turn)
+    let below = CGPoint(x: center.x, y: box.y + box.height + knobOffset / scale).applying(turn)
+    let onPage = CGRect(x: 0, y: 0, width: info.width, height: info.height)
+    let knob = (onPage.contains(above) || !onPage.contains(below) ? above : below).applying(toLocal)
+    let circle = Path(ellipseIn: CGRect(x: knob.x - 5, y: knob.y - 5, width: 10, height: 10))
+    context.fill(circle, with: .color(.accentColor))
+  }
+}
+```
 
 ```swift
 try await annotations.updateSettings(
@@ -570,11 +1173,14 @@ guide lines or the angle while something snaps, so the user feels the snap but s
 With the commands plugin, `annotation:delete` answers Delete and Backspace; [Commands](/docs/native/apple/commands) shows how to run
 it from a key press. Nothing else here has a command. Call these from key handlers of your own:
 
-| Key people expect                 | Call                                                                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Command-D                         | [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) |
-| Escape, while drawing or dragging | [`AnnotationDraftsCapability/cancel()`](/docs/native/apple/reference/embedpdf#api-70a64d27fe08742aa7800bad)              |
-| Escape, with a stamp armed        | [`AnnotationDraftsCapability/disarmStamp()`](/docs/native/apple/reference/embedpdf#api-d2ab1e94655cf468e20cec4b)         |
+| Key people expect                 | Call                                                                                                                                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command-D                         | [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4), as the menu above binds it with `keyboardShortcut`                                                                            |
+| Escape, while drawing or dragging | [`AnnotationDraftsCapability/cancel()`](/docs/native/apple/reference/embedpdf#api-70a64d27fe08742aa7800bad), then [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332) to leave the tool |
+| Escape, with a stamp armed        | [`AnnotationDraftsCapability/disarmStamp()`](/docs/native/apple/reference/embedpdf#api-d2ab1e94655cf468e20cec4b)                                                                                                                                        |
+
+Leave these keys alone while someone types, in a text field of yours or in a text box on the page, when
+[`AnnotationDraftsCapability/editingRef()`](/docs/native/apple/reference/embedpdf#api-a20fd233d6f0b0efcab2096c) isn't `nil`.
 
 ## What people may change
 
@@ -587,7 +1193,9 @@ try await annotations.updateSettings(#"{"editable":["highlight","ink"]}"#)
 ```
 
 What's left out can still be selected and commented on, but it doesn't move or take typing, and a style
-panel gets no properties for it. A measurement goes by its intent, such as `line-dimension`, not `line`.
+panel gets no properties for it. A measurement goes by its intent, such as `line-dimension`, not `line`. To turn one kind
+into another by hand, both have to be in the list. `editable` is a setting of your app and changes nothing in the file, so
+another app still lets people edit everything.
 Swift has no call that answers whether one annotation is editable: keep the list you set.
 
 This covers hands and `selection` calls. It doesn't change [`AnnotationInfo/canUpdate`](/docs/native/apple/reference/embedpdf#api-5dced00367d0f3679f74ab53), and your own
@@ -612,3 +1220,17 @@ A lock isn't protection. [`AnnotationInfo/canUpdate`](/docs/native/apple/referen
 On a page shown turned, a text box, a note, an attachment or a stamp is placed so it reads level for the
 person placing it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
 calls that take a point. Everything else, a drag with those three included, draws along the page.
+
+A pointer sample from a view of your own carries the turn in the `rotation` of its `PointerPageHit`, which
+[`StageCapability/page(at:)`](/docs/native/apple/reference/embedpdf#api-10511695a31683c82b5180c0) gives you. Without it, the page counts as unturned.
+
+The `upright` member of a tool decides which it is. It's on for the tools above, `.freeTextCallout`, `.distance`,
+`.calibrate` and the form's field tools, and off for the others. A tool with `extends` takes the base's. To lay a built-in tool's
+results along the page, register the change:
+
+```swift
+try await annotations.tools.register(toolJSON: #"{"id":"line","upright":false}"#)
+```
+
+> Note: Don't read `upright` from [`AnnotationToolsCapability/tools()`](/docs/native/apple/reference/embedpdf#api-c545ef561464955b03b4b1ae). In this version it's `false` for every tool,
+> whatever is set, and `toolJson` leaves it out.

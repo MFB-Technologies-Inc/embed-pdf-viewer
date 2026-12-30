@@ -44,7 +44,8 @@ Each open makes a tab in the viewer and returns its [`DocumentInfo`](/docs/nativ
 ready or failed, and `status` says which. The viewer keeps failed and locked tabs, so
 [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) lists them beside the ready ones. The viewer makes up the `id`, and no open takes one of
 yours, so keep a table from your own key to the `id` if you need one. Take the `id` from the [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6) the open returns:
-while a tab loads, [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) can list it under a temporary one. Its `pageCount` is 0 until it's ready.
+while a tab loads, [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) can list it under a temporary one. [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) then has
+`.idChanged(documentId:previousDocumentId:)` before `.opened`, for what you kept under the old one. Its `pageCount` is 0 until it's ready.
 
 There are three ways in:
 
@@ -247,16 +248,70 @@ A save doesn't end the editing. The document stays open with its undo history, a
 the document as it stands then. A second `.incremental` save holds the first one's edits too: it
 appends everything changed since the open to the bytes you opened, not to the file you saved last.
 
-Both saves return the whole result as one `Data`; there's no streaming to a file. For a large PDF, count
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) and [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) return the whole result as one `Data`, and a [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da) gets it as one; there's no streaming to a file. For a large PDF, count
 on memory for the open document and the saved copy at the same time.
 
 A password-protected document stays protected in both modes, with the same password. The package has
 no call that adds, changes or removes a password.
 
+### Save through your app
+
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) gives you bytes and never learns what became of them. [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) hands
+them to a [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da) of yours, and returns what that answers, `.saved` or `.cancelled`:
+
+```swift
+import EmbedPDF
+import Foundation
+
+actor DocumentFiles: ViewerFileSaver {
+  /// Where each document lives, by its id in the viewer.
+  private var homes: [String: URL] = [:]
+  private let exports: URL
+
+  init(exports: URL) { self.exports = exports }
+
+  func remember(_ file: URL, for document: DocumentInfo) { homes[document.id] = file }
+
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // Only `.document` is the document itself. A snapshot or an attachment comes here too.
+    if context.kind == .document, let id = context.documentId, let home = homes[id] {
+      try file.bytes.write(to: home, options: .atomic)
+    } else {
+      // The name comes from the document, so keep its last part only, and never write over a file.
+      let name = URL(fileURLWithPath: file.name).lastPathComponent
+      try file.bytes.write(to: exports.appending(path: name), options: .withoutOverwriting)
+    }
+    // `.cancelled` is for a user who closes your dialog.
+    return .saved
+  }
+}
+
+func save(_ document: DocumentInfo, in viewer: PDFViewer) async -> String {
+  do {
+    switch try await viewer.saveDocument(document) {
+    case .saved: return "Saved"
+    case .cancelled: return "Not saved"
+    }
+  } catch {
+    return "Not saved: \(error.detail)"
+  }
+}
+```
+
+Set the saver with [`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637) before you open a document. The `document:download` command uses the same one
+([Commands](/docs/native/apple/commands)), unless you also set a commands platform that saves files. That command and `snapshot:save` then give their file to the commands
+platform, and `saveDocument` still goes to your saver. Pass `savesFiles: false` to
+[`PDFViewer/setCommandsPlatform(_:savesFiles:)`](/docs/native/apple/reference/embedpdf#api-0a9817df85cc0c9985a960b3) to send all of them to your saver. Return `.cancelled` when the user cancels. Whatever you throw fails the save, a time limit of your own included: `saveDocument` throws
+it with its message, and the document keeps its unsaved changes. Without a saver, or a commands platform that saves, it throws [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed).
+
+Saves of one document take turns, so two never finish in the wrong order. The cost is that each waits for the one before, without a time limit: a
+`saveFile(_:context:)` that never ends holds up every later `saveDocument` of that document. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) doesn't wait for it.
+Cancelling the task stops the save only until your saver has the file.
+
 ### Finish what's in progress
 
-Both saves first wait for the changes already on their way to the engine, such as an undo you just
-called. They also finish two kinds of work themselves, so you don't have to: an ink drawing that waits
+Every save, [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) included, first waits for the changes already on their way to the engine, such as an undo you just
+called. It also finishes two kinds of work itself, so you don't have to: an ink drawing that waits
 for its next stroke, and text sent with [`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915).
 
 Three things aren't in the file unless you commit them first:
@@ -421,6 +476,26 @@ final class UnsavedChanges {
     return (annotations, form)
   }
 }
+
+/// Clears the flag for `saveDocument(_:mode:)` and the `document:download` command too. Set it with
+/// `setPlatform(_:)`, and set `open` back to `nil` before you close: a session holds the viewer.
+@MainActor
+final class TrackedSaver: ViewerFileSaver {
+  var open: (session: PDFReaderModel.Session, url: URL, changes: UnsavedChanges)?
+
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    guard context.kind == .document, let open, context.documentId == open.session.document.id else {
+      throw PDFError(.unsupported, detail: "Only the open document is saved here")
+    }
+    // Not `file.bytes`: a change can land after they were made and before this call, and the flag
+    // couldn't tell. `save(_:to:)` looks at the document first and then makes the bytes again.
+    guard try await open.changes.save(open.session, to: open.url) else {
+      // The file is written, but without something the user typed or drew, so it doesn't count as saved.
+      throw PDFError(.operationFailed, detail: "Saved without a drawing or some text that isn't finished")
+    }
+    return .saved
+  }
+}
 ```
 
 Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
@@ -435,6 +510,9 @@ What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)`
 the flag alone. It finishes that input, waits for edits that are still running and compares, at the cost of a save, so it needs the
 [`DocumentPermission/download`](/docs/native/apple/reference/embedpdf#api-7c3cf3b5594e9ced4a1d28ee) permission: where [`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) is `false`, go by the flag.
 Text in an editor of your own is yours to send first.
+
+A save has to clear the flag whoever asks for it. The sample's `save(_:to:)` does, and its `TrackedSaver` passes [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) and
+the `document:download` command through it. The cost is that those two make the PDF twice. When something couldn't be finished, the file is written without it and the saver throws, so the save counts as failed. Without such a saver the flag stays set after them.
 
 Hand its answer to a dialog when the user closes a document:
 
@@ -704,6 +782,8 @@ when those matter.
 ## Close
 
 [`PDFViewer/close(_:)`](/docs/native/apple/reference/embedpdf#api-4b535aa86fe5b746aff2d68b) closes one tab in any state; closing a loading tab cancels its load.
+A [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) or [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) that still runs finishes and returns its bytes. So does a
+[`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) whose file your saver already has; one that still waits its turn is cancelled.
 Unsaved edits are gone, and the tab's capabilities throw [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) from
 then on. Closing a tab that's already closed does nothing. [`PDFViewer/closeAll()`](/docs/native/apple/reference/embedpdf#api-c3b7b28dcdccfb7b90fdc35f) closes every tab in order.
 

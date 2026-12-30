@@ -12,14 +12,14 @@ iOS 17 and macOS 14 or later, with a SwiftUI reader on top.
 ## Install
 
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
-your `Package.swift`. Choose an exact version from the
-[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
+your `Package.swift`. Choose an exact version, such as `0.0.0-swift.23`. The
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
 
-For a `Package.swift` dependency, replace `<tag>` with your chosen version.
+In a `Package.swift`:
 
 ```swift
 // In the package's dependencies
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.23")
 // In the target's dependencies
 .product(name: "EmbedPDF", package: "embed-pdf-swift")
 ```
@@ -27,7 +27,7 @@ For a `Package.swift` dependency, replace `<tag>` with your chosen version.
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
 and `EmbedPDFUI` for the SwiftUI views.
 
-SwiftPM downloads the prebuilt engine, about 124 MiB, so nothing builds Rust. It needs Xcode 27.1
+SwiftPM downloads the prebuilt engine, about 125 MiB, so nothing builds Rust. It needs Xcode 27.1
 or later.
 
 ## Quick start
@@ -75,6 +75,23 @@ Build the archives with `platforms/apple/docs.sh` on a Mac with Xcode. It builds
 macOS archive with warnings as errors, which are the archives to publish, and an iOS build that
 `--coverage` reads. The iOS build is never strict, because Xcode doesn't resolve snippets.
 
+## Sample app
+
+`platforms/apple/EmbedPDFDemo` is a small SwiftUI app around the reader.
+[The demo app](/docs/native/apple/package-readme#the-demo-app) says what it shows and how to run it.
+
+## License and help
+
+The package is licensed under the
+[Apache License 2.0](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/blob/main/LICENSE). Its engine contains PDFium,
+which has [its own license](https://github.com/MFB-Technologies-Inc/embed-pdf-runtime/blob/embedpdf/main/LICENSE). That
+notice isn't in the download, so copy it into your app's credits.
+
+Report a bug or ask a question in the
+[project's issues](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues). Name the version you use, and
+attach a small PDF that shows the problem if you may share it, since issues are public. For a security
+problem, follow [`SECURITY.md`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/main/SECURITY.md) instead.
+
 ## Working on this package
 
 The rest of this file is for people changing the package in this repository.
@@ -114,7 +131,7 @@ concurrency clean. The handwritten targets use Swift 6 mode.
 `Package.swift` and the handwritten sources and tests are tracked. The
 XCFramework, `Sources/EmbedPDFBindings/` and every `Tests/*/Fixtures/` are
 generated, and `platforms/apple/.gitignore` keeps them out of the repository.
-The packaged engine ZIP is approximately 124 MiB with all three slices.
+The packaged engine ZIP is approximately 125 MiB with all three slices.
 Generated bindings and binaries are verified build outputs, not reviewable
 handwritten sources.
 

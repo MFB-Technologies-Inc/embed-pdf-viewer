@@ -59,8 +59,7 @@ A model has one home `SynchronizationContext`: the one you pass its constructor,
 current when you construct it. It keeps its state there and raises every `PropertyChanged` there,
 including the ones a plugin event or an engine callback causes. So construct your models on the UI
 thread and every notification arrives where your view can apply it. You may call a model from any
-thread; it moves to its home context before it touches state. The exception is
-`OutlineModel.ActivateAsync`: call it on the model's home context.
+thread; it moves to its home context before it touches state.
 
 Without a context, as in a console app, the model makes a private one that runs its work one item
 at a time on the thread pool. Notifications then arrive on pool threads, never two at once.

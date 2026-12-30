@@ -206,9 +206,8 @@ drops a drag or an unfinished shape, and then `ActivateDefaultToolAsync`.
 
 > \[!IMPORTANT]
 > A polygon can finish from three corners and a polyline from two. Finishing earlier drops the
-> corners. In this version `FinishCreationDraftAsync` returns `null` even when it made the shape, so
-> don't go by the result: a new shape arrives as [AnnotationEvent.Created](/docs/native/dotnet/reference/embedpdf-viewer#api-2b0d6292d441baf23e4ad580). Switching
-> to another tool drops an unfinished shape too, and a save leaves it out.
+> corners. `FinishCreationDraftAsync` returns the new annotation's ref, or `null` when it made none.
+> Switching to another tool drops an unfinished shape too, and a save leaves it out.
 
 ## Change what a tool draws
 

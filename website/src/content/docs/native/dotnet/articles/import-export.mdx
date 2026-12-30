@@ -39,10 +39,15 @@ With no filter, `ExportAsync` takes every annotation. Form fields aren't annotat
 them out without a word, and a field's ref throws `not-found`. With `refs` or `pages` it takes what
 either one names, and an empty list names nothing. A selection brings what it needs: a comment
 brings its replies, a reply brings the comments above it, and an annotation and its popup come
-together. A page or annotation the document doesn't have throws.
+together. A page or annotation the document doesn't have throws. Replies can't be left out: delete the
+ones you don't want after the import. The call first waits for changes on their way to the document,
+text being typed included, so the last edit is in the bundle.
 
 The bundle is JSON text, and you can store it as it is. Treat it as opaque: it's the engine's
-format, with a version in it, and an import checks all of it.
+format, with a version in it, and an import checks all of it. A version it doesn't know throws
+`invalid-input`, and so does a drawing or a file that was changed, is missing or that no annotation in the
+bundle uses. Nothing promises that a later release reads today's bundles, so keep the PDF too. A drawing
+or file is in the bundle once, however many annotations use it.
 
 ## Import
 
@@ -91,7 +96,8 @@ var options = new JsonObject
 await target.ImportAsync(bundle, options.ToJsonString());
 ```
 
-Every page an annotation is on, or a link in it points to, needs a match, or the import throws. The
+Every page an annotation is on, or a link in it points to, needs a match, or the import throws
+`invalid-input` and names the page. A `to` page this document doesn't have throws `not-found`. The
 annotation keeps its distance from the page's top left corner. An import doesn't move or scale it to
 fit a page of another size.
 
@@ -104,30 +110,33 @@ fit a page of another size.
 
 With `"restore"`, each annotation keeps its author, its dates and its owner. That writes annotations
 in other people's names, so it needs `doc.annotate.modify` and `doc.annotate.import`, and it belongs
-in jobs you trust, such as loading from your own database.
+in jobs you trust, such as loading from your own database. Who ran the import is recorded too:
+`importedBy` in `FieldsJson` is the `UserId` of the viewer's [Identity](/docs/native/dotnet/reference/embedpdf-viewer#api-3131d97e49901dd48c4081c6),
+or `null` without one.
 
 With `"stamp"`, each annotation is a new one: it gets a new name and today's date, and the names in
-the bundle are left behind. It needs only the permission to create annotations. Use it when a user
-pastes. Here `source` and `target` are the capabilities of two documents and `selected` the refs to
-copy:
+the bundle are left behind. It needs the permission to create annotations, and for one that's in a
+group other than the user's own, [the right to set that
+group](/docs/native/dotnet/articles/permissions#let-people-change-only-their-own-annotations). Use it when a user
+pastes. An attached file keeps its own dates either way. Here `source` and `target` are the capabilities
+of two documents and `selected` the refs to copy:
 
 ```csharp
 var bundle = await source.ExportAsync(selected);
 await target.ImportAsync(bundle, """{"pages": "by-position", "attribution": "stamp"}""");
 ```
 
-> \[!IMPORTANT]
-> A stamped annotation has no author and no owner, even when the viewer has an
-> [Identity](/docs/native/dotnet/reference/embedpdf-viewer#api-3131d97e49901dd48c4081c6). A user whose scope covers only their own annotations,
-> such as `annotations:delete:self`, can paste but can't change or delete what they pasted. A
-> restoring import doesn't record who ran it either.
+With an `Identity`, a stamped annotation belongs to the viewer's user as if they had drawn it: its
+owner is the `UserId`, its author the `DisplayName` if there is one, and its group the user's unless
+it already has one. So a user whose scope covers only their own annotations, with
+`annotations:update:self` and `annotations:delete:self`, can change and delete what they pasted. The
+cost is that the user's name and id are then in the file. Without an `Identity` it has no author and no owner.
 
 A bundle that came from a user can claim any author. Import it with `"stamp"`, or check it on your
 server first.
 
 Exporting takes the annotations and the files in them out of the document, so it needs
-`doc.download`. That's the only permission it checks: leaving `doc.annotate.read` out of a scope
-doesn't keep annotations from someone who may download. A call without its permission throws
+`doc.annotate.read` and `doc.download`. A call without its permission throws
 `permission-denied`. [Permissions](/docs/native/dotnet/articles/permissions) explains scopes.
 
 ### Undo an import
@@ -135,6 +144,12 @@ doesn't keep annotations from someone who may download. A call without its permi
 An import is one undo step: one undo removes everything it added, and a redo brings it back. That's
 right for a paste. When your app loads stored annotations by itself, pass `"history": false`, or the
 user's first undo takes them all away.
+
+A thread that was changed or answered since stays whole, and counts as one in `Skipped` of
+[HistoryEvent.Undone](/docs/native/dotnet/reference/embedpdf-viewer#api-8669ff539d239f1d0f197a36). A redo gives the same refs, so those you stored stay good. Undoing a
+restoring import needs `doc.annotate.modify` and `doc.annotate.import`.
+
+An import raises one `Created` for each annotation, so redraw a list once, when `ImportAsync` returns.
 
 ## What an import leaves out
 
@@ -171,20 +186,28 @@ an annotation that's already there, and a new reply to one is left out with it, 
 A stamping import gives out new names, so doing that twice makes two copies.
 
 An import redraws each annotation from its data, and only stamps keep their original drawing. A
-highlight or a text box another app drew can look a little different afterwards.
+highlight or a text box another app drew can look a little different afterwards. `Rect` is worked out
+again too and can differ a little, and so is a measurement's label, which another app may have rounded
+differently.
+
+When `DroppedJson` is empty, exporting the copy gives the same data and files again. Only the refs
+and `importedBy` differ, and with `"stamp"` the names, the author, the user ids, the group and the
+dates.
 
 ## Limits
 
 A bundle holds at most 10,000 annotations, 2,000 pages and 2,000 files or images, 16 MiB of
 annotation JSON and 50 MiB in all, and an image in it at most 40 million pixels. The same limits
-apply to an export and an import, and past one the call throws and names the limit. Export fewer
-pages at a time to stay under them. They can't be changed.
+apply to an export, an import and `DuplicateAsync`, and past one the call throws and names the limit.
+Export fewer pages at a time to stay under them. They can't be changed.
 
 > \[!IMPORTANT]
 > An import gets slow long before the limit, and the viewer's other calls wait for it, those on other
-> documents too. In one test, 200 annotations took 0.3 seconds and 1,600 took 17 to 23 seconds, with
-> other calls held up for as long as 13. Importing the same 1,600 in bundles of 50 took as long in
-> total, but no call waited more than 0.7 seconds. Each bundle is then an undo step of its own.
+> documents too. In one test on a 20-page document, on 29 December 2026 with a build newer than
+> `0.0.0-dotnet.12`, 200 annotations took 0.2 seconds and 1,600 took 7.3 seconds, with other
+> calls held up for as long as 4.8. Importing the same 1,600 in bundles of 50 took as long in total,
+> but no call waited more than 0.4 seconds. Each bundle is then an undo step of its own. Many on one
+> page take longer: 400 took 0.6 seconds over 20 pages and 4 on one.
 
 ## Keep annotations in your own database
 
@@ -222,7 +245,7 @@ Store each annotation as it changes when your database needs rows to query. List
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Created`, `Updated` | The annotation it carries, as it is now.                                                                                                                                                                          |
 | `Deleted`            | Remove each of its `Refs`, replies and popups included.                                                                                                                                                           |
-| `Reordered`          | The page's new order, if you keep one.                                                                                                                                                                            |
+| `Reordered`          | The page's new order, if you keep one. `Order` is all of it, from the back to the front, as `ListAsync` gives it.                                                                                                 |
 | `Resynced`           | Compare your rows with `ListAsync` for its `Pages`, or for all of them when it's `null`. It comes after a load, a redaction, or an undo or redo that brings annotations back, instead of an event per annotation. |
 
 Deleting a page takes its annotations with it and raises no annotation event. Listen for
@@ -236,9 +259,60 @@ holds while the document is open, so don't store it. The annotation gets an obje
 change, delete or reorder one of the page's `Index` annotations and save the file. Adding another
 annotation isn't enough.
 
+The type has no text form for a database key or a URL. Two numbers make one, such as `12-87`, unique in
+one document:
+
+```csharp
+static string? KeyOf(AnnotationRef annotation) => annotation is AnnotationRef.ObjectNumber number
+    ? FormattableString.Invariant($"{number.Page.PageObjectNumber}-{number.AnnotObjectNumber}")
+    : null; // an Index ref doesn't last, so it gets no key
+
+static AnnotationRef RefOf(string key)
+{
+    var parts = key.Split('-');
+    return new AnnotationRef.ObjectNumber(
+        new PageRef(int.Parse(parts[0], CultureInfo.InvariantCulture)),
+        int.Parse(parts[1], CultureInfo.InvariantCulture));
+}
+```
+
 > \[!NOTE]
 > The events don't say whether a change was made here or arrived through
 > [sync](/docs/native/dotnet/articles/sync). An app that writes every event to a server would write other people's edits back.
+
+With sync in client order, take this user's own edits from
+[ObserveChangesAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8274556122f52d02110a6588) instead, which leaves out what came in
+through `ApplyAsync`. `save` and `remove` stand for your database:
+
+```csharp
+var sync = viewer.GetClientSync(document); // opened with Sync = OpenSync.Client
+using var annotations = await viewer.GetAnnotationAsync(document);
+
+await foreach (var change in await sync.ObserveChangesAsync(stop))
+{
+    foreach (var record in change.Records)
+    {
+        if (record.Key is not { } key) continue;
+        if (record.Deleted)
+        {
+            await remove(key);
+        }
+        else if (await sync.RefOfAsync(key, stop) is { } changed && await annotations.GetAsync(changed, stop) is { } info)
+        {
+            // For a reply or a member of a group, the annotation it belongs to.
+            var parent = info.InReplyTo is { } above ? await sync.KeyOfAsync(above, stop) : null;
+            await save(key, parent, info); // the annotation as it is now
+        }
+    }
+}
+```
+
+A deletion has a record for the annotation alone. Its replies, and the members of its group, go
+with it but get no record, and an undo sends only the annotation again. So keep their rows with the
+parent's key. Let `remove` mark a row as deleted instead of dropping it, and add a marked row when
+there's none, because the comment may have come with the PDF. `save` takes the mark away. Leave out
+the rows under a marked one, at every level. A parent without any row wasn't deleted by this user:
+it came with the PDF, or somebody else made it.
 
 Use [sync](/docs/native/dotnet/articles/sync) when several people edit at once, or when the rows have to be applied to a PDF
 again. It gives each annotation a key that's the same on every copy, carries deletions, and lets

@@ -33,17 +33,23 @@ import UIKit
 import AppKit
 #endif
 
-// Called on the viewer's kernel thread, so each method returns at once.
-final class AppCommandsPlatform: StandardCommandsPlatform {
+/// Stores what the commands save. What it throws, the command throws.
+struct FolderSaver: ViewerFileSaver {
   let folder: URL
-  init(folder: URL) { self.folder = folder }
 
-  func saveFile(bytes: Data, fileName: String, contentType: String) {
-    let file = folder.appending(path: fileName)
-    Task.detached {
-      // The name is the document's own, so never write over a file that's already there.
-      do { try bytes.write(to: file, options: .withoutOverwriting) } catch { print("Not saved:", error) }
-    }
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // The name comes from the document, so keep its last part only, and never write over a file.
+    let name = URL(fileURLWithPath: file.name).lastPathComponent
+    try file.bytes.write(to: folder.appending(path: name), options: .withoutOverwriting)
+    return .saved
+  }
+}
+
+/// The clipboard. Called on the viewer's kernel thread, so each method returns at once.
+final class Clipboard: StandardCommandsPlatform {
+  // Never called, because of `savesFiles: false` below.
+  func saveFile(bytes: Data, fileName: String, contentType: String) throws {
+    throw HostError.Failed(detail: "This only copies")
   }
 
   func copyText(text: String, completion: StandardCommandCompletion) {
@@ -74,7 +80,8 @@ final class AppCommandsPlatform: StandardCommandsPlatform {
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().selection().history()
     .commands().standardCommands([.selection, .history, .document]))
-viewer.setCommandsPlatform(AppCommandsPlatform(folder: .documentsDirectory))
+try viewer.setPlatform(FolderSaver(folder: .documentsDirectory))
+viewer.setCommandsPlatform(Clipboard(), savesFiles: false)
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
 
@@ -117,55 +124,62 @@ no document, or one that's still loading, locked or failed, it can still show. L
 menus by its id.
 
 > Important: Without [`PDFViewer/setCommandsPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-cc3998fbe30fd0455d1f2896), a copy throws
-> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), but `document:download` and `snapshot:save` report `.executed` and
-> save nothing.
+> [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). `document:download` and `snapshot:save` throw
+> [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when nobody saves files: neither that platform nor a [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da).
 
-> Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
-> no argument names the command or the document's ID. The `fileName` is the document's name, ending in `.pdf`, or
-> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`. Check `contentType` before you store the bytes as the
-> document: it's `application/pdf` for the document and `image/png` for a snapshot. Otherwise a snapshot can
-> overwrite the PDF. The command also counts as `.executed` once `saveFile` returns, so a write that fails
-> later is yours to report.
+### Store what a command saves
 
-To save to your server, upload in `saveFile`, and tell the user when that fails, because nothing else will:
+`document:download` and `snapshot:save` hand their file to your [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da), which you set with
+[`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637). The command waits for it. When it returns `.saved`, the command is `.executed`, and the document has no unsaved changes. When it throws,
+the command throws and the changes stay unsaved. For a user who cancels, return `.cancelled`: the command is `.executed` then too, and
+the changes stay unsaved. To tell the two apart, call [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) instead of the command. It returns `.saved` or `.cancelled`.
+If you keep a flag for unsaved changes, clear it for this command too, as [Opening and saving documents](/docs/native/apple/opening-and-saving) shows.
+
+> Warning: Check `context.kind` before you store the bytes as the document. It's `.document` for the document and `.snapshot`
+> for a snapshot, and a snapshot can overwrite the PDF otherwise. The `name` is the document's name, ending in `.pdf`, or
+> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`.
+
+This one uploads:
 
 ```swift
 import EmbedPDF
 import Foundation
 
-final class UploadingPlatform: StandardCommandsPlatform {
+struct Uploader: ViewerFileSaver {
   let address: URL
-  /// Called with what to tell the user.
-  let report: @MainActor @Sendable (String) -> Void
 
-  init(address: URL, report: @escaping @MainActor @Sendable (String) -> Void) {
-    self.address = address
-    self.report = report
-  }
-
-  func saveFile(bytes: Data, fileName: String, contentType: String) {
-    // A snapshot arrives here too, as `image/png`.
-    guard contentType == "application/pdf" else { return }
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // A snapshot arrives here too, and must not replace the PDF.
+    guard context.kind == .document else {
+      throw PDFError(.unsupported, detail: "Only the document goes to the server")
+    }
     var request = URLRequest(url: address)
     request.httpMethod = "PUT"
-    request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-    Task { [request, report] in
-      do {
-        let (_, response) = try await URLSession.shared.upload(for: request, from: bytes)
-        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-          throw URLError(.badServerResponse)
-        }
-      } catch {
-        await report("\(fileName) wasn't saved: \(error.localizedDescription)")
-      }
+    request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
+    let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
+    guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+      throw URLError(.badServerResponse)
     }
+    return .saved  // The document has no unsaved changes now.
   }
+}
 
-  // Your clipboard code goes in these two, as in the standard commands sample.
-  func copyText(text: String, completion: StandardCommandCompletion) { completion.fail(detail: "No clipboard") }
-  func copyImage(png: Data, completion: StandardCommandCompletion) { completion.fail(detail: "No clipboard") }
+/// Runs the command. Returns what to tell the user, or `nil` when there's nothing to say.
+func download(_ document: DocumentInfo, in viewer: PDFViewer) async -> String? {
+  do {
+    _ = try await viewer.commands().execute("document:download", document: document)
+    return nil
+  } catch {
+    return "The document wasn't saved: \(error.localizedDescription)"
+  }
 }
 ```
+
+A [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) has a `saveFile(bytes:fileName:contentType:)` of its own, and it goes first for these commands. Pass
+`savesFiles: false` to [`PDFViewer/setCommandsPlatform(_:savesFiles:)`](/docs/native/apple/reference/embedpdf#api-0a9817df85cc0c9985a960b3), as the first sample does, to leave files to the [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da). An app
+that saves there already can stay as it is, but it runs on the viewer's thread and has two limits. Returning counts
+as saved, so a write that you start there and that fails later leaves the document marked as saved. And it can't say that the user cancelled.
+Throw to fail the command.
 
 ## Show a command
 

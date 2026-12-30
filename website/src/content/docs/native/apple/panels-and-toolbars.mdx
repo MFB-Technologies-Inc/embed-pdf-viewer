@@ -169,6 +169,52 @@ struct ModesReaderScreen: View {
 Change the active tool when the mode changes, as the snippet does. Otherwise the last mode's tool stays
 active with no button to show it.
 
+`ToolPicker` is a row, and a column only at the accessibility text sizes. For a column beside the pages, draw your own buttons over the
+`ToolModel`:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct ToolRailScreen: View {
+  let url: URL
+  @State private var model = PDFReaderModel()
+
+  var body: some View {
+    HStack(spacing: 0) {
+      if case let .ready(session) = model.phase, let tools = session.tools { ToolRail(tools: tools) }
+      PDFReaderView(model: model)
+    }
+    .task { await model.open(url) }
+  }
+}
+
+struct ToolRail: View {
+  let tools: ToolModel
+  private let items: [(tool: ToolID, name: String, symbol: String)] = [
+    (.pan, "Move", "hand.raised"), (.highlight, "Highlight", "highlighter"),
+    (.ink, "Draw", "scribble"), (.note, "Note", "note.text"),
+  ]
+
+  var body: some View {
+    VStack {
+      ForEach(items, id: \.tool) { item in
+        Button(item.name, systemImage: item.symbol) { Task { await tools.buttonTapped(item.tool) } }
+          .labelStyle(.iconOnly)
+          .foregroundStyle(tools.isSelected(item.tool) ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+          .accessibilityAddTraits(tools.isSelected(item.tool) ? .isSelected : [])
+          .disabled(tools.isDisabled(item.tool))
+      }
+      Spacer()
+    }
+    .padding()
+    // `ToolPicker` runs this itself. Your own buttons need it, or they stay disabled.
+    .task(id: ObjectIdentifier(tools)) { await tools.task() }
+  }
+}
+```
+
 ## Panels
 
 A panel can be plain SwiftUI state: a `Bool` and an `.inspector` or a `.sheet`. The shell plugin
@@ -256,7 +302,7 @@ struct PanelReaderScreen: View {
 
 A panel is an id you choose; there's nothing to declare. Panels opened with the same `exclusive` tag
 replace each other, so one side holds one panel. Without a tag they open independently.
-[`ShellCapability/closeAll()`](/docs/native/apple/reference/embedpdf#api-1e40303f9ea7af1e565a2f74) closes every one. The state belongs to one document, and a new document
+[`ShellCapability/closeAll()`](/docs/native/apple/reference/embedpdf#api-1e40303f9ea7af1e565a2f74) closes every one, and leaves menus open. The state belongs to one document, and a new document
 starts with nothing open, so open your default panel in the same place you start following events.
 
 [`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) hands the panel something to show, as a `Codable` struct,
@@ -266,7 +312,7 @@ and [`ShellCapability/updateProps(of:props:)`](/docs/native/apple/reference/embe
 ### Open one from a command
 
 A [`CommandDefinition`](/docs/native/apple/reference/embedpdf#api-2c5172964840adcb9bbc7a5b) with a `panel`, `modal` or `menu` toggles it, and its button is `active` while
-it's open:
+it's open. So pressing its key a second time closes the panel. It doesn't put the cursor back in it:
 
 ```swift
 CommandDefinition(
@@ -283,7 +329,8 @@ command runs and nothing opens.
 
 [`ShellCapability/openMenu(_:)`](/docs/native/apple/reference/embedpdf#api-44f865e8ac4bad6bdab80d81), [`ShellCapability/closeMenu(_:)`](/docs/native/apple/reference/embedpdf#api-6c9956ae2067f95fa3a77a98) and
 [`ShellCapability/toggleMenu(_:)`](/docs/native/apple/reference/embedpdf#api-f61dc316086e3fc347bcea91) keep the open state of menus you draw yourself. SwiftUI's `Menu`
-keeps its own, so you rarely need them.
+keeps its own, so you rarely need them. [`ShellCapability/closeAllMenus()`](/docs/native/apple/reference/embedpdf#api-2bd4f4e82ddaf762fae2ff49) is for a click outside or Escape,
+[`ShellCapability/openMenus()`](/docs/native/apple/reference/embedpdf#api-e13e419e6ed7ad9d8dc3bd0e) lists the open ones with the topmost last, and [`ShellCapability/isMenuOpen(_:)`](/docs/native/apple/reference/embedpdf#api-c1f35a4d28372a15afff42c1) asks about one.
 
 ### Remember the layout
 
@@ -333,21 +380,23 @@ the app: the snapshot isn't `Codable`.
 
 ### Shell events
 
-| [`ShellEvent`](/docs/native/apple/reference/embedpdf#api-82f5268b950826bff777ad8a) | When                                                                 |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `.surfaceOpened`                                                                   | a panel that was closed opened; new props on an open one say nothing |
-| `.surfaceClosed`                                                                   | a panel closed, one replaced by its `exclusive` neighbor included    |
-| `.menuOpened`, `.menuClosed`                                                       | a menu opened or closed                                              |
+| [`ShellEvent`](/docs/native/apple/reference/embedpdf#api-82f5268b950826bff777ad8a) | When                                                                                                                              |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `.surfaceOpened`                                                                   | a panel that was closed opened; new props on an open one say nothing. It has the panel's `id`, and its props through `props(as:)` |
+| `.surfaceClosed`                                                                   | a panel closed, one replaced by its `exclusive` neighbor included                                                                 |
+| `.menuOpened`, `.menuClosed`                                                       | a menu opened or closed                                                                                                           |
 
 ## A menu over a selection
 
 The reader has a page overlay: your view over each visible page, in the page's frame. Convert the
-selection's rectangle with `localRect(_:info:)` and place your menu there, so it follows every scroll
-and zoom. [Text](/docs/native/apple/text) has one over selected text, and [Annotation tools and editing](/docs/native/apple/annotation-tools) one over a selected
+selection's rectangle with `localRect(_:info:)` and put a clear view there, so it follows every scroll
+and zoom. Put the menu itself in an overlay over the whole reader, at that view's place. In the page overlay, a tap on a
+button also reaches the page and clears the selection before the button's action reads it. [Text](/docs/native/apple/text) has one over selected text, and [Annotation tools and editing](/docs/native/apple/annotation-tools) one over a selected
 annotation.
 
 There's no helper that flips a menu below the selection or keeps it on screen, so clamp its position
-yourself. The same rectangle works for a `.popover`, which the system does place.
+yourself, and hide it once the selection has scrolled out of the reader. The same rectangle works for a `.popover`, which the system does place. A page's overlay isn't cut off at the page's edge, but
+the next page is drawn over what sticks out.
 
 For a form field, [`FormCapability/widgetAnchor(_:)`](/docs/native/apple/reference/embedpdf#api-7b709d88b4322ae22fb94e4d) gives the box's page and rectangle.
 
@@ -366,9 +415,8 @@ four, and [Annotation tools and editing](/docs/native/apple/annotation-tools) co
 | [`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)     | nothing, until you add a handler              | see the note below                                                       |
 | [`ToolID/snapshot`](/docs/native/apple/reference/embedpdf#api-bc4826a41a039b78939c3aaa) | takes that part of the page as an image       | a click takes the whole page ([Rendering](/docs/native/apple/rendering)) |
 
-In the package's reader, form fields take taps only while the default tool is active, and only if that tool enables
-`form-fill`, as `pointer`, `pan` and `form-fill` do. Under [`ToolID/pan`](/docs/native/apple/reference/embedpdf#api-034130816ebe14fb12f1e791), or even [`ToolID/formFill`](/docs/native/apple/reference/embedpdf#api-b002ce441a7545ed41e619ac), a tap on a
-field does nothing unless you made that tool the default. In
+In the package's reader, form fields take taps while the active tool enables
+`form-fill`, as `pointer`, `pan` and `form-fill` do. In
 a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 [`StageCapability/registerScrollHandler(panFallback:)`](/docs/native/apple/reference/embedpdf#api-9851988def8d455502e1cce7). A `PDFReaderModel` with `.tools` calls it for you.
 
@@ -377,7 +425,9 @@ a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 > connect it yourself: [Viewing pages](/docs/native/apple/viewing-pages).
 
 [`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1) switches, and
-[`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332) goes back. [`InteractionCapability/canUseTool(_:)`](/docs/native/apple/reference/embedpdf#api-a654847f05c5e6d532765dad)
+[`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332) goes back to [`InteractionCapability/defaultToolID()`](/docs/native/apple/reference/embedpdf#api-4e663a027aa3e6614c27fee7). [`InteractionCapability/tools()`](/docs/native/apple/reference/embedpdf#api-13508901d6750145bf4fe0c0)
+lists every registered tool, yours included, and [`InteractionCapability/tool(_:)`](/docs/native/apple/reference/embedpdf#api-0985baa8aea18f53efde472a) and [`InteractionCapability/hasTool(_:)`](/docs/native/apple/reference/embedpdf#api-7485d184e0225d6f93704e49) look one up.
+[`InteractionCapability/canUseTool(_:)`](/docs/native/apple/reference/embedpdf#api-a654847f05c5e6d532765dad)
 says whether the document allows a tool, and `ToolModel` already grays out a button for you.
 
 To start in the pan tool, call `activateTool(.pan)` once the document is open. Or change the default:
@@ -390,11 +440,11 @@ It holds for the whole viewer, and documents you open later start in it. One tha
 its tool until you call [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332).
 
 In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
-scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
-pointer tool then gets the drags and moves annotations, and form fields take no taps under it.
+scrolls. With `pan` as the default, a drag no longer moves an annotation. The
+pointer tool then gets the drags and moves annotations.
 Long-press selection works only under the default tool too, and the reader draws selected text only then. With `pan` as
 the default, people select text under `pan`, and a tap no longer clears the selection. With `activateTool(.pan)`, they
-have to go back to `pointer` to select text or fill in a field.
+have to go back to `pointer` to select text.
 
 ### Hold a tool for a moment
 
@@ -513,8 +563,16 @@ working under your tool. A tool on the reader gets its drags and taps like any o
 [`ToolPermission`](/docs/native/apple/reference/embedpdf#api-248a0b26c5cd6011f0e125ff) to `registerTool` to turn its button and command off for some users. [`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1)
 doesn't ask it, so check in your handler too.
 
+Tools and handlers belong to one document and have no place in the configuration, so register them again for each document you open. An id that's taken throws
+[`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7) unless you pass `replace: true`. A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
+under a tool other than the default goes to the tool.
+
 Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
 tap twice, so the handler above waits for the up and skips a repeat.
+
+For a ruler or a crop box, follow the drag: take the press in `onDown`, send on the `page` point of each `onMove`, and finish in `onUp`. Off the
+pages `page` is `nil`. `onHover` is for moves with no button pressed, and the package's readers never send those. It takes a view of
+yours that calls [`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6).
 
 > Important: [`InteractionHandler`](/docs/native/apple/reference/embedpdf#api-bbedb8e51742514d32dc3bdb) methods run on the viewer's kernel thread for every sample. Return
 > quickly, and never wait for the viewer or the main actor.
@@ -527,11 +585,11 @@ No view in the package applies it, so on the Mac the pointer stays as it is unti
 
 ### Tool events
 
-| [`InteractionEvent`](/docs/native/apple/reference/embedpdf#api-78b2ba5b375e85d770b99da5) | When                                             |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `.toolChanged`                                                                           | a tool was made active, also when it already was |
-| `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                                  | a handler took a press, and how it ended         |
-| `.cursorChanged`                                                                         | the cursor's name changed                        |
+| [`InteractionEvent`](/docs/native/apple/reference/embedpdf#api-78b2ba5b375e85d770b99da5) | When                                                                                                                                 |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `.toolChanged`                                                                           | a tool was made active, also when it already was. It has the `toolId` and the `previousToolId`                                       |
+| `.gestureStarted`, `.gestureEnded`, `.gestureCancelled`                                  | a handler took a press, and how it ended. They have the `toolId`, the `pointerType`, and the `page` it began on, `nil` between pages |
+| `.cursorChanged`                                                                         | the cursor's name changed                                                                                                            |
 
 ## iPhone, iPad and Mac
 
@@ -548,6 +606,50 @@ menu: people look for those first.
 `ToolPicker`, `SearchBar` and `HistoryControls` stack vertically at the accessibility text sizes, so
 leave them room to grow.
 
+From a keyboard, the buttons and the search field are ordinary SwiftUI controls and follow the system's keyboard navigation setting. The pages
+take no focus, so give each reader a focus of its own to send it keys, as [Commands](/docs/native/apple/commands) does.
+
 The reader stays inside the safe area unless you tell it otherwise. `ignoresSafeArea()` on
 `PDFReaderView` takes its search bar under the notch with it. To run only the pages to the edge,
 build the reader from `StageReaderView` and give the stage padding ([Viewing pages](/docs/native/apple/viewing-pages)).
+
+A full screen reader hides your bars, and needs a button that brings them back:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct FullScreenReader: View {
+  let url: URL
+  // Without `.search` there's no bar at the top to end up under the notch.
+  @State private var model = PDFReaderModel(features: [.selection, .links])
+  @State private var isFullScreen = false
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .ignoresSafeArea(edges: isFullScreen ? .all : [])
+        .toolbar {
+          Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { isFullScreen = true }
+        }
+        #if os(iOS)
+          .toolbar(isFullScreen ? .hidden : .visible, for: .navigationBar)
+          .statusBarHidden(isFullScreen)
+        #else
+          .toolbar(isFullScreen ? .hidden : .visible, for: .windowToolbar)
+        #endif
+        .overlay(alignment: .topTrailing) {
+          if isFullScreen {
+            Button("Leave full screen", systemImage: "xmark.circle.fill") { isFullScreen = false }
+              .labelStyle(.iconOnly)
+              .font(.title)
+              .keyboardShortcut(.cancelAction)
+              .padding()
+          }
+        }
+    }
+    .task { await model.open(url) }
+  }
+}
+```

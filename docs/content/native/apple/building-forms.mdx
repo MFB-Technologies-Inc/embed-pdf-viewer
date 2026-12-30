@@ -803,7 +803,7 @@ field's `format` and `keystroke` scripts, and undo brings them back. A patch tha
 one of those two scripts in `actions` throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 A format needs no script permission. [Forms](/docs/native/apple/forms-and-signatures) shows how to turn a `Date` into a
-field's text, and what goes wrong with date and time fields while JavaScript is on.
+field's text.
 
 ## The look of a box
 
@@ -992,11 +992,6 @@ end, so a total that was made before the tax it adds comes out one step behind. 
 [`FormCapability/reorderCalculations(_:to:)`](/docs/native/apple/reference/embedpdf#api-41532e86d65504e7d51a3aef) with `[tax.fieldRef]` and
 `.before(field: total.fieldRef)`. A field without a calculation isn't in the order, and naming one throws
 [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). One leaves the order when you remove its `calculate` script or delete it.
-
-> Important: Keep to one script per write for now. A second calculated field, or a `format` script
-> on the total, makes every write that triggers both fail with `operation-failed`. A `keystroke`
-> script fails even by itself, since it runs twice. So does a price with a `format` script as soon as a total adds it up.
-> [Forms](/docs/native/apple/forms-and-signatures) has the details.
 
 A calculated value proves nothing to a server. Another app can skip the script and save any total, so work it
 out again from the fields it adds up.

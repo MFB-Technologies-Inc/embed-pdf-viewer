@@ -217,6 +217,7 @@ val events = launch(start = CoroutineStart.UNDISPATCHED) {
     viewer.observeDocumentEvents().collect { event ->
         when (event) {
             is DocumentEventOpened -> println("opened ${event.document.name}")
+            is DocumentEventIdChanged -> println("${event.previousDocumentId} is now ${event.documentId}")
             is DocumentEventLocked -> println("${event.documentId} needs a password")
             is DocumentEventOpenFailed -> println("${event.documentId} failed: ${event.error.message}")
             is DocumentEventClosed -> println("closed ${event.documentId}")
@@ -228,6 +229,9 @@ val events = launch(start = CoroutineStart.UNDISPATCHED) {
 viewer.open(bytes, name = "report.pdf")
 // The flow completes when the viewer is destroyed; cancel `events` to stop listening sooner.
 ```
+
+`DocumentEventIdChanged` comes when a document that was loading turns out to have another id than it was given, before `DocumentEventOpened`. If you
+keep something by document id, move it to the new one.
 
 Document and plugin events are buffered until you read them, so cancel a collection you no longer
 need instead of suspending it.
@@ -353,9 +357,10 @@ message.
 
 > Important: Some callbacks have no way to report an error, and in those an exception stops the viewer's
 > thread, with every document in the viewer. Catch everything in an `ActionExecutor`, an `InteractionHandler`,
-> a `ToolPermission`, a `FormFocusTarget`, a `PlatformFeedback`, a `LocaleLoader`, a `SignatureTransport`, a
-> `StandardCommandsPlatform`, a `ScriptEngine`, a `CommandRunner`'s `run` and a `SignatureSigner` of your
-> own. A signer's `certificateChain()` may throw, and `CommandHandler` catches for you.
+> a `ToolPermission`, a `FormFocusTarget`, a `PlatformFeedback`, a `LocaleLoader`, a `SignatureTransport`,
+> a `ScriptEngine`, a `CommandRunner`'s `run` and a `SignatureSigner` of your
+> own. A signer's `certificateChain()` may throw, and `CommandHandler` catches for you. What a `StandardCommandsPlatform` throws fails its command, and what a
+> `ViewerPlatform` throws fails that save or pick, or is reported.
 
 ```kotlin
 // Reports listener failures and exceptions thrown by a fetcher. A throwing fetcher also fails the open.
@@ -387,18 +392,18 @@ return try {
 
 The codes you're most likely to handle:
 
-| `PdfException.Code`   | What happened                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `PERMISSION_DENIED`   | The scope or the PDF's permissions refuse it, the password is wrong, or a URL answered 401 or 403.     |
-| `UNSUPPORTED`         | The plugin isn't installed, or the platform can't do it.                                               |
-| `NOT_FOUND`           | What you named isn't there: a page, an annotation, a URL, or a closed document you ask the viewer for. |
-| `NOT_READY`           | The document is still loading, is locked, or failed to open, or you saved one that's closed.           |
-| `INVALID_INPUT`       | The engine refused a value you passed, or a URL or a picked file gave something that isn't a PDF.      |
-| `CONFLICT`            | The document changed under the call.                                                                   |
-| `INSTANCE_CLOSED`     | The document of a capability you hold closed, or the viewer was destroyed.                             |
-| `OPERATION_CANCELLED` | The work was cancelled.                                                                                |
-| `OPERATION_FAILED`    | The work failed. `detail` says why.                                                                    |
-| `INVALID_STATE`       | A value didn't survive the trip from the engine. In a model, `run()` isn't running.                    |
+| `PdfException.Code`   | What happened                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `PERMISSION_DENIED`   | The scope or the PDF's permissions refuse it, the password is wrong, or a URL answered 401 or 403.        |
+| `UNSUPPORTED`         | The plugin isn't installed, the platform can't do it, or your app has nothing that saves or picks a file. |
+| `NOT_FOUND`           | What you named isn't there: a page, an annotation, a URL, or a closed document you ask the viewer for.    |
+| `NOT_READY`           | The document is still loading, is locked, or failed to open, or you saved one that's closed.              |
+| `INVALID_INPUT`       | The engine refused a value you passed, or a URL or a picked file gave something that isn't a PDF.         |
+| `CONFLICT`            | The document changed under the call.                                                                      |
+| `INSTANCE_CLOSED`     | The document of a capability you hold closed, or the viewer was destroyed.                                |
+| `OPERATION_CANCELLED` | The work was cancelled.                                                                                   |
+| `OPERATION_FAILED`    | The work failed. `detail` says why.                                                                       |
+| `INVALID_STATE`       | A value didn't survive the trip from the engine. In a model, `run()` isn't running.                       |
 
 Damage the engine meets after the PDF has opened is `INVALID_INPUT` as well. Bytes you pass to `open` that aren't a PDF are `OPERATION_FAILED`. A change
 that a signature forbids is `PERMISSION_DENIED`, the same as one the scope forbids.

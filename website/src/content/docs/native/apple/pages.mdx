@@ -42,11 +42,17 @@ try await viewer.destroy()
 
 [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a) returns a [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52) for every page, in display order. It needs no
 plugin. Each has the `page`, a [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b) that stays the same when pages move, and the `index`,
-which doesn't. `width` and `height` are the size of the visible area (the crop box) in points,
+which doesn't. Listing reads no page content, so it's quick for thousands of pages. `width` and `height` are the size of the visible area (the crop box) in points,
 before `rotation` turns it. [Concepts](/docs/native/apple/concepts) has the coordinates.
+
+[`PDFViewer/index(of:in:)`](/docs/native/apple/reference/embedpdf#api-42e3dac465ee5e685a5bb4f9) is where one page is now, or -1 when it's gone. [`PDFViewer/pageRevision(in:)`](/docs/native/apple/reference/embedpdf#api-ba0b88272b672b7a0684e7bc) is a number that goes up with
+every page edit, to compare with the one you saw last.
 
 That's all there is. The package doesn't give you page labels (`iv`, `A-3`), the media, crop, bleed,
 trim and art boxes, `UserUnit`, a page's tab order, or named pages. Number pages by `index + 1`.
+
+Page edits do carry the labels in the file along, for other apps to show. A section of labels stays with the page it starts at, or starts at the
+next one when that page is deleted. A page you move or insert takes the numbering of the section it lands in.
 
 ## Edit pages
 
@@ -71,7 +77,43 @@ button. A refused call throws [`PDFError/Code/permissionDenied`](/docs/native/ap
 page edits whatever scope you gave, and both checks know about it.
 
 These rotations are written into the file. To turn only what's on screen, turn the stage's view
-instead ([Viewing pages](/docs/native/apple/viewing-pages)), and keep the two on different buttons.
+instead ([Viewing pages](/docs/native/apple/viewing-pages)), and keep the two on different buttons. A turn is `.clockwise`, `.counterClockwise` or `.half`.
+
+These turn the page on screen, move a page one place, and insert a PDF after the current page and go there:
+
+```swift
+import EmbedPDF
+import Foundation
+
+struct PageActions {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+
+  func turnCurrentPage(by turn: PageEditTurn = .counterClockwise) async throws {
+    guard let page = try await viewer.stage(for: document).currentPage() else { return }
+    _ = try await viewer.pageEdit(for: document).rotate([page], by: turn)
+  }
+
+  /// `places` is -1 for one page earlier and 1 for one later.
+  func move(_ page: PageRef, by places: Int) async throws {
+    let pages = try await viewer.pages(of: document).map(\.page)
+    guard let index = pages.firstIndex(of: page), pages.indices.contains(index + places), places != 0 else { return }
+    let neighbor = pages[index + places]
+    _ = try await viewer.pageEdit(for: document)
+      .movePages([page], to: places < 0 ? .before(page: neighbor) : .after(page: neighbor))
+  }
+
+  /// Adds a PDF's pages after the one on screen, and goes to the first of them.
+  func insertAfterCurrentPage(_ data: Data) async throws {
+    let current = try await viewer.stage(for: document).currentPage()
+    let result = try await viewer.pageEdit(for: document).insert(
+      contentsOf: data, options: PageEditBytesOptions(placement: current.map { .after(page: $0) }))
+    if let first = result.inserted.first {
+      try await viewer.stage(for: document).goToPage(first)
+    }
+  }
+}
+```
 
 ### Where pages go
 
@@ -89,7 +131,8 @@ rotate, move, delete, extract or an insert from another document, a blank page c
 [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A page the document doesn't have throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
 
 Rotations, moves, deletions, blank pages and duplicates show before the engine confirms them. If it
-then refuses, the call throws and the page list goes back. Cancelling the task skips an edit that
+then refuses, the call throws and the page list goes back. Pages from another PDF or document show only once the call returns. Quick edits
+add up: a second quarter turn made before the first has returned makes a half turn. Cancelling the task skips an edit that
 hasn't started; one that has started lands.
 
 ## Merge PDFs
@@ -146,7 +189,8 @@ try await viewer.destroy()
 ```
 
 An extract has the pages in the order you list them, with their annotations, and the document you
-took them from doesn't change. It's a new file: pages from a password-protected document come out
+took them from doesn't change. Edits you haven't saved are in it, as they are in a duplicate. To save the selected pages as one PDF, pass
+[`PageEditCapability/selectedPages()`](/docs/native/apple/reference/embedpdf#api-6c48e3070e2233df0aec4417). It's a new file: pages from a password-protected document come out
 with no password on them.
 
 > Important: Copied pages, by an extract, an insert or a duplicate, show every layer, also the ones the
@@ -160,12 +204,36 @@ with no password on them.
 ## What goes with a page
 
 Annotations go where their page goes. Copying a page copies them, deleting it deletes them, and
-undoing the deletion brings both back under the same [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b).
+undoing the deletion brings both back under the same [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b). Annotations, links and form fields also turn and move with the page, so
+you never place them again.
+
+An undo puts a moved or turned page back, and takes inserted and duplicated pages away with the form fields that came with them. A redo brings
+those back.
 
 Form fields come along with a copied page, with their values. A name the document already uses is
 kept apart: duplicate a page with a field called `notes`, or insert the same form twice, and the
-copy is `notes_2`. Filling in one leaves the other alone. The cost is that a script looking a field
+copy is `notes_2`. In a name with dots the first part gets the number: `address.city` becomes `address_2.city`. A field with boxes on several
+pages comes along with only the boxes on the pages you copy. Listing a page twice in a duplicate makes two copies. Filling in one leaves the other alone. The cost is that a script looking a field
 up by name finds the original, not the copy.
+
+A web link still works on a copied page. A link to a page works only when it leads to its own page or to one copied
+earlier in the same call, and then it points to the copy. So when a contents page comes first, the "back to
+contents" links work and the contents page's own links lead nowhere. A duplicate breaks them too, although the pages
+they went to are in the document.
+A link to a named place depends on the call:
+
+| Copied with | A link to a named place                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `duplicate` | goes to the place in the original pages, not in the copy                                                      |
+| `insert`    | goes to this document's place of that name, if it has one, which can be the wrong page. Otherwise it's broken |
+| `extract`   | is broken                                                                                                     |
+
+A broken link stays on the page and does nothing, and no call throws for it. Look for `{"kind":"unsupported"}` in the
+`targetJson` of [`LinkCapability/links(on:)`](/docs/native/apple/reference/embedpdf#api-d70fc5c783a765cd252c01fd). That finds most of them, but some broken links aren't in the list at all.
+
+An insert or a duplicate also changes the document's `producer` to `PDFium`, if the document has any metadata. No
+event tells you, a snapshot you loaded before still shows the old value, and an undo doesn't put it back. To keep it,
+read it with [`MetadataCapability`](/docs/native/apple/reference/embedpdf#api-95842e268428b499373d614a) before the edit and write it back with `MetadataPatch(producer:)`.
 
 Deleting a page doesn't delete the form fields shown on it. They stay in the form with their values
 and show nowhere, so delete a field you no longer want too. Outline items that go to the page
@@ -176,7 +244,8 @@ stay as well, and stop working ([Outline](/docs/native/apple/outline)).
 > to the page, such as an outline item, a link, a named destination, a form field on it, or the
 > accessibility tags. When a page has to be gone, hand out pictures of the pages you keep, which [Redaction](/docs/native/apple/redaction)
 > shows how to make. An [`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) of those pages leaves the deleted page out, but can
-> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata. If the title
+> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata: its
+> `creator` and `producer` are `PDFium`, and its creation date is new. If the title
 > has to go too, open the extract, clear it with [`MetadataCapability/update(_:)`](/docs/native/apple/reference/embedpdf#api-a24844a440a8d7ead3f16344) and
 > `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
 > outline, and none of the files attached to the document. Files attached to the pages you keep come along,
@@ -186,13 +255,141 @@ stay as well, and stop working ([Outline](/docs/native/apple/outline)).
 
 [`PageEditCapability/select(_:)`](/docs/native/apple/reference/embedpdf#api-9498193bd31e500aa1469956) and [`PageEditCapability/selectedPages()`](/docs/native/apple/reference/embedpdf#api-6c48e3070e2233df0aec4417) hold a selection for a
 page organizer. It's yours to show and to act on. Because it holds refs, it names the same pages
-after a move, and a deleted page drops out:
+after a move, and a deleted page drops out. They come back in the order you passed them, each once, and `select([])` clears it. There's no
+event for it, so read it again on [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308):
 
 ```swift
 try await pageEdit.select([page])
 let selected = try await pageEdit.selectedPages()
 if !selected.isEmpty { _ = try await pageEdit.rotate(selected, by: .clockwise) }
 ```
+
+This organizer selects with a tap. A page dragged onto another goes before it, and takes the whole selection along when
+it's selected. A PDF dropped on a page goes before it too, and a drop below the grid puts pages last:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct PageOrganizer: View {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  @State private var pages: [PageInfo] = []
+  @State private var selected: [PageRef] = []
+  @State private var thumbnails: ThumbnailModel?
+  @State private var failure: String?
+
+  var body: some View {
+    ScrollView {
+      if let failure { Text(failure) }
+      if let thumbnails {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], spacing: 16) {
+          ForEach(pages, id: \.page) { page in
+            ThumbnailCell(
+              model: thumbnails, page: page, isCurrent: selected.contains(page.page), axis: .vertical
+            ) { toggle(page.page) }
+            .draggable(mark(of: page.page))
+            // A drop on a page puts the pages before it.
+            .dropDestination(for: Dropped.self) { items, _ in
+              guard let item = items.first else { return false }
+              return drop(item, to: .before(page: page.page))
+            }
+          }
+        }
+        // A drop below the grid puts them last.
+        Text("Drop here to put pages last").frame(maxWidth: .infinity, minHeight: 80)
+          .contentShape(Rectangle())
+          .dropDestination(for: Dropped.self) { items, _ in
+            guard let item = items.first else { return false }
+            return drop(item, to: .end)
+          }
+      }
+    }
+    .toolbar {
+      Button("Delete", systemImage: "trash") { edit { _ = try await $0.deletePages(selected) } }
+        .disabled(selected.isEmpty || selected.count == pages.count)
+    }
+    .task(id: document.id) { await follow() }
+  }
+
+  /// The pages as they are now, and again after every page edit.
+  private func follow() async {
+    let events = viewer.documentEvents
+    await read()
+    for await event in events {
+      if case .pagesChanged(document.id) = event { await read() }
+    }
+  }
+
+  private func read() async {
+    guard let render = try? await viewer.render(for: document),
+      let current = try? await viewer.pages(of: document)
+    else { return }
+    pages = current
+    // A thumbnail model has the pages it was made with.
+    thumbnails = ThumbnailModel(render: render, pages: current)
+    selected = (try? await viewer.pageEdit(for: document).selectedPages()) ?? []
+  }
+
+  private func toggle(_ page: PageRef) {
+    if selected.contains(page) { selected.removeAll { $0 == page } } else { selected.append(page) }
+    let selected = selected
+    Task { try? await viewer.pageEdit(for: document).select(selected) }
+  }
+
+  private func drop(_ item: Dropped, to placement: PageEditPlacement) -> Bool {
+    switch item {
+    case let .file(url):
+      edit { pageEdit in
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+        _ = try await pageEdit.insert(
+          contentsOf: Data(contentsOf: url), options: PageEditBytesOptions(placement: placement))
+      }
+    case let .text(text):
+      guard let dragged = pages.map(\.page).first(where: { text == mark(of: $0) })
+      else { return false }
+      // A selected page takes the whole selection along. Another one moves alone.
+      let moving = selected.contains(dragged) ? inOrder(selected) : [dragged]
+      // The page a move goes next to can't be one that moves.
+      if case let .before(page) = placement, moving.contains(page) { return false }
+      edit { _ = try await $0.movePages(moving, to: placement) }
+    }
+    return true
+  }
+
+  /// Names the document too, since the pages of another one can have the same numbers.
+  private func mark(of page: PageRef) -> String { "organizer-page:\(document.id)/\(page.pageObjectNumber)" }
+
+  private func inOrder(_ refs: [PageRef]) -> [PageRef] { pages.map(\.page).filter(refs.contains) }
+
+  private func edit(_ work: @escaping (PageEditCapability) async throws -> Void) {
+    Task {
+      do {
+        try await work(viewer.pageEdit(for: document))
+        failure = nil
+      } catch {
+        failure = "The pages weren't changed."
+      }
+    }
+  }
+}
+
+/// What can land on a page: a PDF from outside, or the mark of a page dragged from a grid.
+enum Dropped: Transferable {
+  case file(URL)
+  case text(String)
+
+  static var transferRepresentation: some TransferRepresentation {
+    ProxyRepresentation { (url: URL) in Dropped.file(url) }
+    ProxyRepresentation { (text: String) in Dropped.text(text) }
+  }
+}
+```
+
+For a keyboard, map the arrows and Select All to [`PageEditCapability/select(_:)`](/docs/native/apple/reference/embedpdf#api-9498193bd31e500aa1469956), Option with an arrow to a move of one place, and Delete to
+[`PageEditCapability/deletePages(_:)`](/docs/native/apple/reference/embedpdf#api-3a4591b9509867589ebf8975).
 
 ## Follow the change
 
@@ -201,7 +398,8 @@ when [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98
 its own.
 
 A `PDFReaderModel` reader follows a page edit by itself: its pages move, turn, appear and disappear.
-Its session's `pages` doesn't. It's the list from when the document opened, so `pageInfo(for:)` is
+Thumbnails and a page count of yours don't: read the pages again, and make a new `ThumbnailModel` from them.
+Its session's `pages` doesn't either. It's the list from when the document opened, so `pageInfo(for:)` is
 `nil` for an added page, and `PDFReaderView` draws no search highlight, text selection, form field or
 live drawing over that page. Its image still shows. In an overlay of your own, read a page's info with
 [`PDFViewer/page(_:in:)`](/docs/native/apple/reference/embedpdf#api-486b570e5a9cbc3da462a69a) instead.

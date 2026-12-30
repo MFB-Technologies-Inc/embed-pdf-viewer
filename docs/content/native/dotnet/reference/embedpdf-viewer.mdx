@@ -1282,6 +1282,25 @@ Public Sub New([Goto] As ActionPolicyRow, Named As ActionPolicyRow, Hide As Acti
 
 The action policy, one row per action type.
 
+<a id="api-cf2e77313b4897a73207a404" />
+
+<a id="api-8c7f75175c72ab679d714d81" />
+
+## Alert
+
+```csharp
+public ActionPolicyRow Alert { get; init; }
+```
+
+```vb
+Public Property Alert As ActionPolicyRow
+```
+
+A script's messages (<code>app.alert</code>), and why a form refuses a value,
+when the viewer's [IViewerAlertPresenter](/docs/native/dotnet/reference/embedpdf-viewer#api-2b7a8243a5a7a88f38677664) shows them. An
+[IActionUiHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-d857802f088f06b3a15b352f) gets every message, whatever this says,
+with who asked for it.
+
 <a id="api-90bd5eb40ba3de62424e4c83" />
 
 <a id="api-201dd0758099b61a3f2067e6" />
@@ -1416,8 +1435,7 @@ What the policy does with an action type for one origin.
 Adapter = 1
 ```
 
-Hand a web address, a print or a submission to the app's handler. Any other
-action runs, as with [Allow](/docs/native/dotnet/reference/embedpdf-viewer#api-3e644c914439f815b097cd16).
+The same as [Allow](/docs/native/dotnet/reference/embedpdf-viewer#api-3e644c914439f815b097cd16). Write [Allow](/docs/native/dotnet/reference/embedpdf-viewer#api-3e644c914439f815b097cd16).
 
 <a id="api-3e644c914439f815b097cd16" />
 
@@ -1427,7 +1445,7 @@ action runs, as with [Allow](/docs/native/dotnet/reference/embedpdf-viewer#api-3
 Allow = 0
 ```
 
-Run it.
+Let it happen: the viewer goes to the page, prints, shows the message, opens the web address, or submits the form.
 
 <a id="api-05fbab1bc5bdf99b5a9e2bd3" />
 
@@ -1437,7 +1455,7 @@ Run it.
 Block = 3
 ```
 
-Refuse it.
+Stop it quietly.
 
 <a id="api-d04ff9ac42b017fca037b771" />
 
@@ -1447,7 +1465,7 @@ Refuse it.
 Report = 2
 ```
 
-Report it without running it.
+Stop it, and say so with a diagnostic.
 
 <a id="api-b4cb1093e7ff37714249fc86" />
 
@@ -1484,6 +1502,22 @@ A change to [ActionPolicy](/docs/native/dotnet/reference/embedpdf-viewer#api-02a
 * [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
 
 * [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-c7312263d25ca0d30a7baf01" />
+
+<a id="api-274dba636b314670a92e3497" />
+
+## Alert
+
+```csharp
+public PartialActionPolicyRow? Alert { get; init; }
+```
+
+```vb
+Public Property Alert As PartialActionPolicyRow
+```
+
+A script's messages; see [Alert](/docs/native/dotnet/reference/embedpdf-viewer#api-8c7f75175c72ab679d714d81).
 
 <a id="api-1a79be57c58cafa190214f37" />
 
@@ -4393,6 +4427,24 @@ Public Property GotoPage As Boolean
 
 Script page changes.
 
+<a id="api-745e194d5876b422ee11db08" />
+
+<a id="api-cd1931d99f719665a7e9aa3d" />
+
+## OpenUri
+
+```csharp
+public bool OpenUri { get; init; }
+```
+
+```vb
+Public Property OpenUri As Boolean
+```
+
+Web addresses. With <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>, [OpenUri(string, ActionUriOptions)](/docs/native/dotnet/reference/embedpdf-viewer#api-5a488f42613a4e55ff724785)
+isn't called, and the address goes to the viewer's
+[IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b), if there is one. Defaults to <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>.
+
 <a id="api-bcead6650f53c9330f6ebe3f" />
 
 ## ActionUriOptions
@@ -4822,7 +4874,7 @@ public Task<Registration> SetUiHandlerAsync(IActionUiHandler? handler, ActionUiS
 Public Function SetUiHandlerAsync(handler As IActionUiHandler, support As ActionUiSupport = Nothing, cancellationToken As CancellationToken = Nothing) As Task(Of Registration)
 ```
 
-Installs the UI handler; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> uninstalls it. Installing one releases an [Auto](/docs/native/dotnet/reference/embedpdf-viewer#api-a25601db4e0c2648f637929f) open sequence. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.
+Installs a UI handler over the ones before it: it goes first, and what its <code class="paramref">support</code> leaves out goes to the next one, then to the viewer's own way (the [SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014) object, and the Stage for a page). Unregistering it leaves the others. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> takes them all out, and the Stage follows no script to a page until what it returns is unregistered; the [SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014) object still gets addresses and messages. Installing one starts an [Auto](/docs/native/dotnet/reference/embedpdf-viewer#api-a25601db4e0c2648f637929f) open sequence that hasn't started. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.
 
 <a id="api-59b478d9ace9f32163b475c8" />
 
@@ -8222,7 +8274,9 @@ Public Function SetFilePickerAsync(picker As IAnnotationFilePicker, cancellation
 
 Installs the picker a placing tool (a stamp, an attachment) asks for
 its file; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> removes it. Without one, such a tool
-declines the click. A file picked after the user switched tools is
+asks the [IViewerFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-b8968b48473b1d5b84de2602) of
+[SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014), and with neither it declines the
+click. A file picked after the user switched tools is
 dropped. The kernel holds the picker until it is replaced, so a picker
 that captures this capability keeps the viewer alive until then.
 
@@ -9300,16 +9354,16 @@ A comment thread: an annotation and its replies.
 
 <a id="api-a2a40e634e2c2ab53a5c585e" />
 
-<a id="api-e00fe8785029798da5642b2d" />
+<a id="api-e893d8df5292ae889604acc8" />
 
-## AnnotationCommentThread(AnnotationComment, IReadOnlyList\<AnnotationComment>, string?, IReadOnlyList\<string>)
+## AnnotationCommentThread(AnnotationComment, IReadOnlyList\<AnnotationComment>, string?, IReadOnlyList\<string>, IReadOnlyList\<AnnotationComment>)
 
 ```csharp
-public AnnotationCommentThread(AnnotationComment Root, IReadOnlyList<AnnotationComment> Replies, string? Status, IReadOnlyList<string> MarkedBy)
+public AnnotationCommentThread(AnnotationComment Root, IReadOnlyList<AnnotationComment> Replies, string? Status, IReadOnlyList<string> MarkedBy, IReadOnlyList<AnnotationComment> GroupedParts)
 ```
 
 ```vb
-Public Sub New(Root As AnnotationComment, Replies As IReadOnlyList(Of AnnotationComment), Status As String, MarkedBy As IReadOnlyList(Of String))
+Public Sub New(Root As AnnotationComment, Replies As IReadOnlyList(Of AnnotationComment), Status As String, MarkedBy As IReadOnlyList(Of String), GroupedParts As IReadOnlyList(Of AnnotationComment))
 ```
 
 A comment thread: an annotation and its replies.
@@ -9329,6 +9383,26 @@ Its review status, if any.
 #### MarkedBy
 
 Who marked it.
+
+#### GroupedParts
+
+The comments of the annotations grouped with one in the thread, such as the strikeout of a suggested replacement. They aren't replies.
+
+<a id="api-c2e23b74f3e8cbc880e48774" />
+
+<a id="api-3a73db859d5b8ebd47626dc8" />
+
+## GroupedParts
+
+```csharp
+public IReadOnlyList<AnnotationComment> GroupedParts { get; init; }
+```
+
+```vb
+Public Property GroupedParts As IReadOnlyList(Of AnnotationComment)
+```
+
+The comments of the annotations grouped with one in the thread, such as the strikeout of a suggested replacement. They aren't replies.
 
 <a id="api-13e9d5fb9a8c416787a80f74" />
 
@@ -10335,7 +10409,7 @@ public Task<AnnotationRef?> FinishCreationDraftAsync(CancellationToken cancellat
 Public Function FinishCreationDraftAsync(cancellationToken As CancellationToken = Nothing) As Task(Of AnnotationRef)
 ```
 
-Commits the polygon or polyline being drawn, or drops it when it has too few corners. In this version the answer is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> even when a shape was made: watch for [AnnotationEvent.Created](/docs/native/dotnet/reference/embedpdf-viewer#api-2b0d6292d441baf23e4ad580).
+Commits the polygon or polyline being drawn, or drops it when it has too few corners. Returns the new annotation, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it made none.
 
 <a id="api-e1ef74bf3c4df2a109dfb305" />
 
@@ -26140,6 +26214,8 @@ A change to the viewer's documents, from [ObserveDocumentEvents(CancellationToke
 
 * [EmbedPDF.DocumentEvent.Closed](/docs/native/dotnet/reference/embedpdf-viewer#api-1117a3bdfcfcd914a3c6c553)
 
+* [EmbedPDF.DocumentEvent.IdChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-72144aa902cb6d40fee288ac)
+
 * [EmbedPDF.DocumentEvent.Locked](/docs/native/dotnet/reference/embedpdf-viewer#api-4428c2ea422a6f9ae9a1bb51)
 
 * [EmbedPDF.DocumentEvent.OpenFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-dc8312fcdb6fc3318a919ec7)
@@ -26319,6 +26395,110 @@ Public Property DocumentId As String
 ```
 
 The closed tab.
+
+<a id="api-72144aa902cb6d40fee288ac" />
+
+## DocumentEvent.IdChanged
+
+```csharp
+public sealed record DocumentEvent.IdChanged : DocumentEvent, IEquatable<DocumentEvent>, IEquatable<DocumentEvent.IdChanged>
+```
+
+```vb
+Public NotInheritable Class DocumentEvent.IdChanged Inherits DocumentEvent Implements IEquatable(Of DocumentEvent), IEquatable(Of DocumentEvent.IdChanged)
+```
+
+A document got its own id while it opens, in place of the temporary
+one its tab started with. Opening bytes does this each time, before the
+[DocumentEvent.Opened](/docs/native/dotnet/reference/embedpdf-viewer#api-f256c027084e73c75ca08b05) with the new id; a retry of a failed tab can do it
+too. Every method answers to the new id already. An app that keeps
+something by a document's id moves it to the new one here.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [DocumentEvent](/docs/native/dotnet/reference/embedpdf-viewer#api-86722694a925db61c1a529fa)
+
+### Implements
+
+* [IEquatable\<DocumentEvent>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<DocumentEvent.IdChanged>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-2af21aee449eccdd2d7c8631" />
+
+<a id="api-769d0c3696b98f5af3e09054" />
+
+## IdChanged(string, string)
+
+```csharp
+public IdChanged(string DocumentId, string PreviousDocumentId)
+```
+
+```vb
+Public Sub New(DocumentId As String, PreviousDocumentId As String)
+```
+
+A document got its own id while it opens, in place of the temporary
+one its tab started with. Opening bytes does this each time, before the
+[DocumentEvent.Opened](/docs/native/dotnet/reference/embedpdf-viewer#api-f256c027084e73c75ca08b05) with the new id; a retry of a failed tab can do it
+too. Every method answers to the new id already. An app that keeps
+something by a document's id moves it to the new one here.
+
+#### DocumentId
+
+The document's id from now on.
+
+#### PreviousDocumentId
+
+The temporary id, which names nothing any more.
+
+<a id="api-c3b585ac739a177e6fd0d412" />
+
+<a id="api-e7f31cd80e396f886c10b4b0" />
+
+## DocumentId
+
+```csharp
+public string DocumentId { get; init; }
+```
+
+```vb
+Public Property DocumentId As String
+```
+
+The document's id from now on.
+
+<a id="api-8df95797b05a8a2a657c47c9" />
+
+<a id="api-47c97f977f96ccbed9e53b08" />
+
+## PreviousDocumentId
+
+```csharp
+public string PreviousDocumentId { get; init; }
+```
+
+```vb
+Public Property PreviousDocumentId As String
+```
+
+The temporary id, which names nothing any more.
 
 <a id="api-4428c2ea422a6f9ae9a1bb51" />
 
@@ -30972,7 +31152,7 @@ public void Dispose()
 Public Sub Dispose()
 ```
 
-Releases the native handle. It does not end the streams from [ObserveEvents(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-c8b784894140566d5c9e6cb6).
+Releases the native handle. It does not end the streams from [ObserveEvents(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-c8b784894140566d5c9e6cb6) and [ObserveSubmits(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-262b5ced7b4c815a80c5731a).
 
 ### Implements
 
@@ -31567,7 +31747,12 @@ public Task NotifyWidgetEventAsync(FormFieldRef field, AnnotationRef widget, For
 Public Function NotifyWidgetEventAsync(field As FormFieldRef, widget As AnnotationRef, widgetEvent As FormWidgetEvent, cancellationToken As CancellationToken = Nothing) As Task
 ```
 
-Tells the plugin about a pointer or focus event on a widget, for its scripts.
+Tells the plugin about a pointer or focus event on a widget, for its
+scripts. When the cursor goes from one widget to another, start the
+[Blur](/docs/native/dotnet/reference/embedpdf-viewer#api-208f2211bc7ead73712b0c2f) of the first before the
+[Focus](/docs/native/dotnet/reference/embedpdf-viewer#api-6bc336c7469d98b1447f46f3) of the second: after that focus the
+plugin no longer knows what moved the cursor, and the blur counts as the
+user's.
 
 <a id="api-73e22347fb3a23ac70d4f092" />
 
@@ -31586,6 +31771,27 @@ Public Function ObserveEvents(cancellationToken As CancellationToken = Nothing) 
 Form events, subscribed when this returns. Ends when the document
 closes, the viewer is disposed or <code class="paramref">cancellationToken</code>
 fires. Each call is a new subscription; enumerate it once.
+
+<a id="api-8c070dcc302427ee86e7523f" />
+
+<a id="api-262b5ced7b4c815a80c5731a" />
+
+## ObserveSubmits(CancellationToken)
+
+```csharp
+public IAsyncEnumerable<FormSubmission> ObserveSubmits(CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function ObserveSubmits(cancellationToken As CancellationToken = Nothing) As IAsyncEnumerable(Of FormSubmission)
+```
+
+The form's submits, subscribed when this returns. While somebody listens,
+a submit counts as taken, so its action succeeds. This only tells: an
+[IActionSubmitHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-e8c5f8c615cba8c0b9bdec46) gets the same submit after it. The
+[SubmitForm](/docs/native/dotnet/reference/embedpdf-viewer#api-81f3f40e36fa5678693cb317) rule decides which submits arrive.
+Ends as [ObserveEvents(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-c8b784894140566d5c9e6cb6) does. Each call is a new
+subscription; enumerate it once, and cancel <code class="paramref">cancellationToken</code> when you stop taking submits.
 
 <a id="api-7ad16e23698a29aec5f8d692" />
 
@@ -40856,6 +41062,138 @@ Public Property WidgetsJson As String
 
 Its widgets, as JSON.
 
+<a id="api-ab3c987508242fce1fc95d8e" />
+
+## FormSubmission
+
+```csharp
+public sealed record FormSubmission : IEquatable<FormSubmission>
+```
+
+```vb
+Public NotInheritable Class FormSubmission Implements IEquatable(Of FormSubmission)
+```
+
+A submit of a document's form, from [ObserveSubmits(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-262b5ced7b4c815a80c5731a).
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<FormSubmission>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-c312846a3b19209ce04c44cd" />
+
+<a id="api-de80b5757d97b8b56c9136c5" />
+
+## FormSubmission(IReadOnlyList\<FormSubmissionEntry>, string?, string, string)
+
+```csharp
+public FormSubmission(IReadOnlyList<FormSubmissionEntry> Entries, string? Url, string Method, string Format)
+```
+
+```vb
+Public Sub New(Entries As IReadOnlyList(Of FormSubmissionEntry), Url As String, Method As String, Format As String)
+```
+
+A submit of a document's form, from [ObserveSubmits(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-262b5ced7b4c815a80c5731a).
+
+#### Entries
+
+The fields and their values.
+
+#### Url
+
+Where the document asks to send them, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it names no address. The PDF's author wrote it: check it before you send anything there.
+
+#### Method
+
+The HTTP method, <code>post</code> or <code>get</code>.
+
+#### Format
+
+The format, <code>html</code>, <code>fdf</code>, <code>xfdf</code> or <code>pdf</code>.
+
+<a id="api-b2e0112d3f78d1bfe048c0bd" />
+
+<a id="api-4e414775df2e26fca8f8d33c" />
+
+## Entries
+
+```csharp
+public IReadOnlyList<FormSubmissionEntry> Entries { get; init; }
+```
+
+```vb
+Public Property Entries As IReadOnlyList(Of FormSubmissionEntry)
+```
+
+The fields and their values.
+
+<a id="api-9eb41f536d832d54efd58133" />
+
+<a id="api-7fa84c3c9c210ba276ec7bbf" />
+
+## Format
+
+```csharp
+public string Format { get; init; }
+```
+
+```vb
+Public Property Format As String
+```
+
+The format, <code>html</code>, <code>fdf</code>, <code>xfdf</code> or <code>pdf</code>.
+
+<a id="api-a48fb9163899c6f3ebee1fba" />
+
+<a id="api-ded6484affdb7e54f2ece57d" />
+
+## Method
+
+```csharp
+public string Method { get; init; }
+```
+
+```vb
+Public Property Method As String
+```
+
+The HTTP method, <code>post</code> or <code>get</code>.
+
+<a id="api-8f9d1bed620c3a05038858b3" />
+
+<a id="api-7b639c6c21afabae064c2c95" />
+
+## Url
+
+```csharp
+public string? Url { get; init; }
+```
+
+```vb
+Public Property Url As String
+```
+
+Where the document asks to send them, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it names no address. The PDF's author wrote it: check it before you send anything there.
+
 <a id="api-67a2a96f942436c25b54a344" />
 
 ## FormSubmissionEntry
@@ -46328,7 +46666,7 @@ void Alert(string message, ActionAlertOptions options)
 Sub Alert(message As String, options As ActionAlertOptions)
 ```
 
-A script alert.
+A script alert, whatever the policy says. <code class="paramref">options</code> say who started the script.
 
 <a id="api-d3673dc657ef3d6d3a1b4887" />
 
@@ -46360,7 +46698,7 @@ void OpenUri(string uri, ActionUriOptions options)
 Sub OpenUri(uri As String, options As ActionUriOptions)
 ```
 
-Opens a URI. It passed the scheme allowlist (http, https, mailto, tel) but is still document-supplied: treat it as untrusted.
+Opens a URI. It passed the scheme allowlist (http, https, mailto, tel) but is still document-supplied: treat it as untrusted. One that starts with <code>[www](http://www).</code> or <code>//</code> arrives as https; any other without a scheme never arrives.
 
 <a id="api-94d5dbe4324fed13df2685cc" />
 
@@ -46376,7 +46714,12 @@ void Print(ActionUiContext? context)
 Sub Print(context As ActionUiContext)
 ```
 
-The Named Print verb and script <code>print()</code>.
+The Named Print verb and script <code>print()</code>. <code class="paramref">context</code>
+is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for the verb, which the policy has let through:
+print it. A script's comes whatever the policy says, with who started the
+script: [User](/docs/native/dotnet/reference/embedpdf-viewer#api-892397b173f45a701477bf1d) and [User](/docs/native/dotnet/reference/embedpdf-viewer#api-e191586f5e17694938589d99)
+for a person, [Lifecycle](/docs/native/dotnet/reference/embedpdf-viewer#api-4edffce31d22e0053054e5f0) for a document that
+prints as it opens.
 
 <a id="api-80c0478fb37124ccd3a22ee7" />
 
@@ -46922,6 +47265,47 @@ Function Create() As IScriptEngine
 
 A fresh realm.
 
+<a id="api-18a0f0ce5f55468806de40a8" />
+
+## ISignatureClaimsProvider
+
+```csharp
+public interface ISignatureClaimsProvider
+```
+
+```vb
+Public Interface ISignatureClaimsProvider
+```
+
+What the holder of a key states inside a signature, beside its
+[ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7): an email address, a department, the
+fingerprint of a record. The signature proves that the key signed them.
+Nothing checks that they are true.
+
+#### Remarks
+
+[GetClaimedAttributes()](/docs/native/dotnet/reference/embedpdf-viewer#api-fa79b62154d020b6010ab912) runs on the viewer's kernel thread, once
+per signing, as the signing starts. Return at once, and don't wait there for
+a call to the viewer, which never ends. What you answer later is not in that
+signature. A throw ends the signing before the key signs, as
+[ISignatureSigner](/docs/native/dotnet/reference/embedpdf-viewer#api-4272d0d1d8efb94351238cb7)'s synchronous members' does.
+
+<a id="api-f42f4cb1f368f1ba75395623" />
+
+<a id="api-fa79b62154d020b6010ab912" />
+
+## GetClaimedAttributes()
+
+```csharp
+IReadOnlyList<SignatureClaimedAttribute> GetClaimedAttributes()
+```
+
+```vb
+Function GetClaimedAttributes() As IReadOnlyList(Of SignatureClaimedAttribute)
+```
+
+The facts to state, each kind once.
+
 <a id="api-4272d0d1d8efb94351238cb7" />
 
 ## ISignatureSigner
@@ -47302,8 +47686,13 @@ with [SetCommandsPlatform(IStandardCommandsPlatform?)](/docs/native/dotnet/refer
 
 #### Remarks
 
-[SaveFile(byte\[\], string, string)](/docs/native/dotnet/reference/embedpdf-viewer#api-e4b0f9ca61352b9903627910) runs on the viewer's kernel thread, synchronously,
-and what it throws is logged and dropped. Never block waiting for the
+[SaveFile(byte\[\], string, string)](/docs/native/dotnet/reference/embedpdf-viewer#api-e4b0f9ca61352b9903627910) runs on the viewer's kernel thread, synchronously.
+Returning says the file is stored, so store it before you return. What it
+throws fails the command or the [SaveDocumentAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-b78630f5bbec4825dd5fcd67)
+that asked, and the document keeps its unsaved changes. It can't say that
+the user cancelled: a return counts as stored, and a throw as a failure. A
+save that the user may cancel, or that takes long, belongs in an
+[IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646). Never block waiting for the
 viewer there: a viewer call queues behind it, so waiting for it deadlocks,
 and [Dispose()](/docs/native/dotnet/reference/embedpdf-viewer#api-b8f17b20e07035c6ef6b29de) throws there. [CopyTextAsync(string)](/docs/native/dotnet/reference/embedpdf-viewer#api-68142074af79c0bc231d349b) and
 [CopyImageAsync(byte\[\])](/docs/native/dotnet/reference/embedpdf-viewer#api-112f0e19404673a4ae6e83db) run on the thread pool; a fault fails the
@@ -47604,6 +47993,230 @@ Gives the reservation back, at once, including after a failed or
 cancelled open. It runs on the viewer's own thread: don't block. A throw
 is reported when the document closes
 ([StorageReleaseFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-6aa61c8e25af8c3cf2f60d5c)).
+
+<a id="api-2b7a8243a5a7a88f38677664" />
+
+## IViewerAlertPresenter
+
+```csharp
+public interface IViewerAlertPresenter : IViewerPlatform
+```
+
+```vb
+Public Interface IViewerAlertPresenter Inherits IViewerPlatform
+```
+
+Shows a document's messages.
+
+<a id="api-4a89466233c983781b5dbb0f" />
+
+<a id="api-9fc491de3293f702500cdf70" />
+
+## AlertAsync(string, string?, string?)
+
+```csharp
+Task AlertAsync(string message, string? title, string? documentId)
+```
+
+```vb
+Function AlertAsync(message As String, title As String, documentId As String) As Task
+```
+
+Shows what a document's script says, or why its form refuses a value.
+The text is the document's own: show it as such. The document doesn't
+wait. Calls come one at a time, in order, so a task that ends when the
+user closes the message shows them one after another. An exception goes
+where [OpenUriAsync(string, string?)](/docs/native/dotnet/reference/embedpdf-viewer#api-73cfb49d883b4db7b3a2f088)'s does.
+
+#### message
+
+The message.
+
+#### title
+
+The document's own title for it, when it gives one.
+
+#### documentId
+
+The document it is from.
+
+<a id="api-b8968b48473b1d5b84de2602" />
+
+## IViewerFilePicker
+
+```csharp
+public interface IViewerFilePicker : IViewerPlatform
+```
+
+```vb
+Public Interface IViewerFilePicker Inherits IViewerPlatform
+```
+
+Asks the user for a file.
+
+<a id="api-3403344437cf41275c49a9fd" />
+
+<a id="api-2b9aa45678ffaff2d809f5b7" />
+
+## PickFileAsync(PickFileRequest)
+
+```csharp
+Task<ViewerFile?> PickFileAsync(PickFileRequest request)
+```
+
+```vb
+Function PickFileAsync(request As PickFileRequest) As Task(Of ViewerFile)
+```
+
+The file the user picks, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when they pick none.
+[OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception), and a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148)
+with [OperationCancelled](/docs/native/dotnet/reference/embedpdf-viewer#api-2eb5e1bf82d0a29278f8c03a), are the same as <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>. Any other exception fails the pick, and so does a
+cancellation around a [TimeoutException](https://learn.microsoft.com/dotnet/api/system.timeoutexception), which is how
+[HttpClient](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient) reports its own timeout. Either way nothing is
+placed.
+
+#### request
+
+What the file is for.
+
+<a id="api-2f6d574cc27285ac4d9a4646" />
+
+## IViewerFileSaver
+
+```csharp
+public interface IViewerFileSaver : IViewerPlatform
+```
+
+```vb
+Public Interface IViewerFileSaver Inherits IViewerPlatform
+```
+
+Stores the files the viewer saves.
+
+<a id="api-f11526e1a4c18c00e57158e8" />
+
+<a id="api-7d70465388c8d7900891117d" />
+
+## SaveFileAsync(ViewerFile, SaveFileContext)
+
+```csharp
+Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
+```
+
+```vb
+Function SaveFileAsync(file As ViewerFile, context As SaveFileContext) As Task(Of SaveOutcome)
+```
+
+Stores <code class="paramref">file</code>, and says how that ended:
+[Saved](/docs/native/dotnet/reference/embedpdf-viewer#api-d3d261cebe3229939aecd7cc) once it is stored, and
+[Cancelled](/docs/native/dotnet/reference/embedpdf-viewer#api-19619244551dc11c3caa17a6) when the user cancelled. Every
+exception fails the save, an [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception)
+too. The code of a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) arrives when it names one
+of the viewer's own failures, such as
+[PermissionDenied](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee5c80283ef9a9e0c2b4993), and anything else as
+[OperationFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-0cb212c01788a09393ff846c). After a cancel or a failure, the document keeps its unsaved changes.
+
+#### Remarks
+
+<p>
+Store it as the document only when [Kind](/docs/native/dotnet/reference/embedpdf-viewer#api-0c7b10d841bc31f9109366f9) is
+[SaveFileKind&#46;Document](/docs/native/dotnet/reference/embedpdf-viewer#api-788a84e0e188e228dd62484a). The other kinds are files of their
+own.
+</p>
+<p>
+Saves of one document take turns: the next one, also from the
+<code>document:download</code> command, waits until this task ends. Cancelling
+the save, closing the document or setting another platform doesn't end
+that wait, so always end the task, and never wait here for another save
+of the same document. Reading the document here is fine.
+</p>
+
+#### file
+
+The file. It is yours to keep.
+
+#### context
+
+What it is.
+
+#### Returns
+
+Whether the file is stored, or the user cancelled.
+
+<a id="api-c42f3713d8a8e16f534728d2" />
+
+## IViewerPlatform
+
+```csharp
+public interface IViewerPlatform
+```
+
+```vb
+Public Interface IViewerPlatform
+```
+
+What your app does for the viewer outside it. Implement the parts your app
+does, [IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b), [IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646),
+[IViewerFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-b8968b48473b1d5b84de2602) and [IViewerAlertPresenter](/docs/native/dotnet/reference/embedpdf-viewer#api-2b7a8243a5a7a88f38677664), on one
+class, and set it with [SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014). The viewer looks
+at which ones the object implements; what your app doesn't do stays as it is
+without a platform.
+
+#### Remarks
+
+<p>
+Every member runs on a background thread, never on the viewer's thread or
+your UI thread, so it may take its time and may call the viewer back. Go to
+your UI thread for anything on screen. The task a member returns is its
+answer: the viewer goes on when it ends.
+</p>
+<p>
+A handler set for one part goes first: [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719)
+for the commands that save, [IActionUiHandler](/docs/native/dotnet/reference/embedpdf-viewer#api-d857802f088f06b3a15b352f) for a document's
+actions, and [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7) for its document's tools.
+</p>
+
+<a id="api-9b1de11e6aa3fa700abb369b" />
+
+## IViewerUriOpener
+
+```csharp
+public interface IViewerUriOpener : IViewerPlatform
+```
+
+```vb
+Public Interface IViewerUriOpener Inherits IViewerPlatform
+```
+
+Opens the web addresses a document's links and actions go to.
+
+<a id="api-9d8dfef281ec4e1a20eb8a78" />
+
+<a id="api-73cfb49d883b4db7b3a2f088" />
+
+## OpenUriAsync(string, string?)
+
+```csharp
+Task OpenUriAsync(string address, string? documentId)
+```
+
+```vb
+Function OpenUriAsync(address As String, documentId As String) As Task
+```
+
+Opens <code class="paramref">address</code>, which the user followed. It is
+complete, and its scheme is <code>http</code>, <code>https</code>, <code>mailto</code> or <code>tel</code>; the document's author wrote the rest. Calls come one at a
+time, in order, each once the task before it ended. When it throws,
+[ObserveReportedErrors(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-fc770eee0bf521083bd46cf3) says that an address
+failed, and [Logger](/docs/native/dotnet/reference/embedpdf-viewer#api-622408e7b3a223e5be1d07f8) gets your exception.
+
+#### address
+
+The complete address.
+
+#### documentId
+
+The document it is in.
 
 <a id="api-5fc9c63ec9c0352c00f4cd3e" />
 
@@ -50610,6 +51223,8 @@ What activating a link or an outline item did.
 
 * [EmbedPDF.LinkActivation.None](/docs/native/dotnet/reference/embedpdf-viewer#api-f7c81fea3122aa37e08e9ad2)
 
+* [EmbedPDF.LinkActivation.OpenedUri](/docs/native/dotnet/reference/embedpdf-viewer#api-ee0600749bf646f70d0a00ab)
+
 * [EmbedPDF.LinkActivation.Reported](/docs/native/dotnet/reference/embedpdf-viewer#api-a27202b3c921a0802084aac8)
 
 * [EmbedPDF.LinkActivation.Revealed](/docs/native/dotnet/reference/embedpdf-viewer#api-1ab9ae8e16ba0860dae2ca76)
@@ -50868,6 +51483,86 @@ Nothing to do.
 
 * [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
 
+<a id="api-ee0600749bf646f70d0a00ab" />
+
+## LinkActivation.OpenedUri
+
+```csharp
+public sealed record LinkActivation.OpenedUri : LinkActivation, IEquatable<LinkActivation>, IEquatable<LinkActivation.OpenedUri>
+```
+
+```vb
+Public NotInheritable Class LinkActivation.OpenedUri Inherits LinkActivation Implements IEquatable(Of LinkActivation), IEquatable(Of LinkActivation.OpenedUri)
+```
+
+A web address the viewer handed to the app's viewer platform. Don't
+open it again. Handed over is all it says: what went wrong after that
+is on [ObserveReportedErrors(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-fc770eee0bf521083bd46cf3).
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [LinkActivation](/docs/native/dotnet/reference/embedpdf-viewer#api-5f57ad6a04824e39e2af4f6c)
+
+### Implements
+
+* [IEquatable\<LinkActivation>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<LinkActivation.OpenedUri>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-fee08d8da100076d93564d3d" />
+
+<a id="api-b44f817fd79a75f7c1a68003" />
+
+## OpenedUri(string)
+
+```csharp
+public OpenedUri(string Address)
+```
+
+```vb
+Public Sub New(Address As String)
+```
+
+A web address the viewer handed to the app's viewer platform. Don't
+open it again. Handed over is all it says: what went wrong after that
+is on [ObserveReportedErrors(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-fc770eee0bf521083bd46cf3).
+
+#### Address
+
+The address as the file writes it, such as <code>[www.acme.com](http://www.acme.com)</code>. The platform gets the complete one.
+
+<a id="api-8bae46ef007234baf63982e2" />
+
+<a id="api-79d4335c9470ab35819e5306" />
+
+## Address
+
+```csharp
+public string Address { get; init; }
+```
+
+```vb
+Public Property Address As String
+```
+
+The address as the file writes it, such as <code>[www.acme.com](http://www.acme.com)</code>. The platform gets the complete one.
+
 <a id="api-a27202b3c921a0802084aac8" />
 
 ## LinkActivation.Reported
@@ -50996,7 +51691,7 @@ public sealed record LinkActivation.Uri : LinkActivation, IEquatable<LinkActivat
 Public NotInheritable Class LinkActivation.Uri Inherits LinkActivation Implements IEquatable(Of LinkActivation), IEquatable(Of LinkActivation.Uri)
 ```
 
-A URI for the host to open.
+A web address for the app to open, if it wants to: nobody opened it. Check its scheme first, because it is as the file writes it.
 
 ### Inheritance
 
@@ -51038,11 +51733,11 @@ public Uri(string Value)
 Public Sub New(Value As String)
 ```
 
-A URI for the host to open.
+A web address for the app to open, if it wants to: nobody opened it. Check its scheme first, because it is as the file writes it.
 
 #### Value
 
-The URI text.
+The address as the file writes it.
 
 <a id="api-282ddd62c07466265f8c8104" />
 
@@ -51058,7 +51753,7 @@ public string Value { get; init; }
 Public Property Value As String
 ```
 
-The URI text.
+The address as the file writes it.
 
 <a id="api-2743ee9da6ad472b4b01be18" />
 
@@ -51284,8 +51979,11 @@ its document closes, every call throws [InstanceClosed](/docs/native/dotnet/refe
 
 #### Remarks
 
-The plugin never opens a URL. A [LinkActivation.Uri](/docs/native/dotnet/reference/embedpdf-viewer#api-350ea5fa8931d618537c75ba), returned
-or on [ObserveEvents(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-f463e828175e05985e4f6154), is the app's to open. Targets cross as
+A web address goes to the app's [IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b), set with
+[SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014), and comes back as
+[LinkActivation.OpenedUri](/docs/native/dotnet/reference/embedpdf-viewer#api-ee0600749bf646f70d0a00ab): don't open that one again. Without an
+opener nothing opens, and the [LinkActivation.Uri](/docs/native/dotnet/reference/embedpdf-viewer#api-350ea5fa8931d618537c75ba), returned or on
+[ObserveEvents(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-f463e828175e05985e4f6154), is the app's to open. Targets cross as
 the engine's JSON: [TargetJson](/docs/native/dotnet/reference/embedpdf-viewer#api-53b4f83e076f77f49f682610) is the page-space <code>PageLinkTarget</code> record, and a destination carries the <code>PageDestination</code> record. A target string with an unpaired
 surrogate is [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7), as the commands'
 JSON is, since it would reach the engine as U+FFFD.
@@ -52393,7 +53091,7 @@ public sealed record LinkResolution.Uri : LinkResolution, IEquatable<LinkResolut
 Public NotInheritable Class LinkResolution.Uri Inherits LinkResolution Implements IEquatable(Of LinkResolution), IEquatable(Of LinkResolution.Uri)
 ```
 
-Open a URI; the app's to open.
+Open a web address, which the app does or its [IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b).
 
 ### Inheritance
 
@@ -52435,7 +53133,7 @@ public Uri(string Value)
 Public Sub New(Value As String)
 ```
 
-Open a URI; the app's to open.
+Open a web address, which the app does or its [IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b).
 
 <a id="api-d67d077f5b5fcee846375b26" />
 
@@ -57434,7 +58132,9 @@ What happens to the document's open actions.
 Auto = 0
 ```
 
-They run once a UI handler is installed.
+They run once somebody may be looking: when the Stage first shows a page,
+a UI handler is installed or the user acts, whichever comes first. A
+handler that has to hear them goes in before the Stage gets a size.
 
 <a id="api-0016f998fdf13af27f4a9961" />
 
@@ -64997,7 +65697,7 @@ public static PdfErrorCode Unsupported { get; }
 Public Shared ReadOnly Property Unsupported As PdfErrorCode
 ```
 
-<code>unsupported</code>: the plugin isn't in the [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484), or the engine can't do it.
+<code>unsupported</code>: the plugin isn't in the [PdfViewerOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-e2e5d64a34d9e63876fe8484), the engine can't do it, or the app set nobody to do it ([SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014)), such as saving a file.
 
 <a id="api-1548d352a8111383a923858a" />
 
@@ -68015,10 +68715,69 @@ Public Function SaveAsync(document As DocumentInfo, mode As SaveMode = SaveMode.
 ```
 
 The complete document as PDF bytes, for the app to write wherever it
-keeps files. [Incremental](/docs/native/dotnet/reference/embedpdf-viewer#api-12e9ee3769fa1f24899e8664) keeps every signature
+keeps files. The viewer doesn't hear whether you stored them: the document
+counts as saved as soon as the bytes hold every change. Only while your
+app stores a file for [SaveDocumentAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-b78630f5bbec4825dd5fcd67) does this leave that
+as it is. That call counts the document as saved once your app stored it.
+[Incremental](/docs/native/dotnet/reference/embedpdf-viewer#api-12e9ee3769fa1f24899e8664) keeps every signature
 valid; [Rewrite](/docs/native/dotnet/reference/embedpdf-viewer#api-43367b71b665cb98c1d92774) writes a smaller file without the
 revision history, and a signed document refuses it with <code>permission-denied</code>. Needs <code>doc.download</code> in the scope.
 Cancelling the token aborts the save.
+
+<a id="api-3cecd3b7b24393e34db9b9d3" />
+
+<a id="api-b78630f5bbec4825dd5fcd67" />
+
+## SaveDocumentAsync(DocumentInfo, SaveMode, CancellationToken)
+
+```csharp
+public Task<SaveOutcome> SaveDocumentAsync(DocumentInfo document, SaveMode mode = SaveMode.Incremental, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function SaveDocumentAsync(document As DocumentInfo, mode As SaveMode = SaveMode.Incremental, cancellationToken As CancellationToken = Nothing) As Task(Of SaveOutcome)
+```
+
+Saves the document, and waits until your app stored it: the
+[IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646) set with [SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014) gets
+the file. Without one, the [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719) does,
+and returning without an exception counts as stored.
+[Saved](/docs/native/dotnet/reference/embedpdf-viewer#api-d3d261cebe3229939aecd7cc) clears the document's unsaved changes,
+except those made since. [Cancelled](/docs/native/dotnet/reference/embedpdf-viewer#api-19619244551dc11c3caa17a6) and an
+exception leave them. For the bytes alone, use [SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863).
+
+#### Remarks
+
+One save of a document runs at a time. The next one waits for as long as
+the app doesn't answer. Cancelling the token stops the save until the app
+has the file, and does nothing after that: the save then ends as the app
+ends it. Await this on a UI thread, and never block it with
+[Result](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1.result) or [Wait()](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task.wait#system-threading-tasks-task-wait): when
+[SaveFileAsync(ViewerFile, SaveFileContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-7d70465388c8d7900891117d) needs that thread for a
+dialog, neither ends.
+
+#### document
+
+The document.
+
+#### mode
+
+How the file is written, as for [SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863).
+
+#### cancellationToken
+
+Stops the save until the app has the file.
+
+#### EmbedPDF.PdfException
+
+[Unsupported](/docs/native/dotnet/reference/embedpdf-viewer#api-4ae10dc2b375ea28bd14188a), before any file is made, when
+nobody saves files; [PermissionDenied](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee5c80283ef9a9e0c2b4993) as
+[SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863); otherwise what the app threw. From an
+[IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646) that has the code of a
+[PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) it threw, when that names one of the viewer's own
+failures, else [OperationFailed](/docs/native/dotnet/reference/embedpdf-viewer#api-0cb212c01788a09393ff846c), which a
+cancellation it threw gets too;
+from [SaveFile(byte\[\], string, string)](/docs/native/dotnet/reference/embedpdf-viewer#api-e4b0f9ca61352b9903627910) always the latter.
 
 <a id="api-796d2f771a8744ab06ef0027" />
 
@@ -68071,12 +68830,34 @@ Public Sub SetCommandsPlatform(platform As IStandardCommandsPlatform)
 The clipboard and file parts of the standard commands
 ([StandardCommands](/docs/native/dotnet/reference/embedpdf-viewer#api-89a9140e64efdef244153a60)), read when a command
 runs. With <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>, a copy fails with
-[InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) and a save saves nothing.
+[InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7). <code>document:download</code> and <code>snapshot:save</code> then go to the [IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646) of
+[SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014), and fail with
+[Unsupported](/docs/native/dotnet/reference/embedpdf-viewer#api-4ae10dc2b375ea28bd14188a) without one. With both set, those
+two commands save through this one, and [SaveDocumentAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-b78630f5bbec4825dd5fcd67)
+through the [IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646); to send them all there, use
+[SetCommandsPlatform(IStandardCommandsPlatform?, bool)](/docs/native/dotnet/reference/embedpdf-viewer#api-5aced8ae8b6b23db18abffaf) with <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.
 Throws [InstanceClosed](/docs/native/dotnet/reference/embedpdf-viewer#api-f1a773cbf042ef15ba8f6239) after disposal. The
 viewer holds the platform until it is replaced or the viewer is
 disposed, so one that captures the viewer or a capability keeps an
 abandoned viewer from being collected; dispose the viewer, or keep the
 viewer out of it.
+
+<a id="api-5aced8ae8b6b23db18abffaf" />
+
+## SetCommandsPlatform(IStandardCommandsPlatform?, bool)
+
+```csharp
+public void SetCommandsPlatform(IStandardCommandsPlatform? platform, bool savesFiles)
+```
+
+```vb
+Public Sub SetCommandsPlatform(platform As IStandardCommandsPlatform, savesFiles As Boolean)
+```
+
+[SetCommandsPlatform(IStandardCommandsPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-de1a7f95b72bb1e7a66e8add), for the
+clipboard alone when <code class="paramref">savesFiles</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>: files then go to the
+[IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646) of [SetPlatform(IViewerPlatform?)](/docs/native/dotnet/reference/embedpdf-viewer#api-873e8be6fe51e72c9e07a014), and
+[SaveFile(byte\[\], string, string)](/docs/native/dotnet/reference/embedpdf-viewer#api-e4b0f9ca61352b9903627910) is never called.
 
 <a id="api-9fc8576c3c740e3df45a92b7" />
 
@@ -68093,6 +68874,58 @@ Public Function SetDocumentOrderAsync(ids As IEnumerable(Of String), cancellatio
 ```
 
 Sets the tab order. It must be a permutation of the current order, or throws <code>invalid-input</code>.
+
+<a id="api-ac1575852adb56a14dfff709" />
+
+<a id="api-873e8be6fe51e72c9e07a014" />
+
+## SetPlatform(IViewerPlatform?)
+
+```csharp
+public void SetPlatform(IViewerPlatform? platform)
+```
+
+```vb
+Public Sub SetPlatform(platform As IViewerPlatform)
+```
+
+What your app does for the viewer outside it: open web addresses, save
+files, ask the user for one, and show a document's messages. The viewer
+looks at which of [IViewerUriOpener](/docs/native/dotnet/reference/embedpdf-viewer#api-9b1de11e6aa3fa700abb369b),
+[IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646), [IViewerFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-b8968b48473b1d5b84de2602) and
+[IViewerAlertPresenter](/docs/native/dotnet/reference/embedpdf-viewer#api-2b7a8243a5a7a88f38677664) the object implements. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> takes the platform away.
+
+#### Remarks
+
+<p>
+It counts for every document, open or not. Set it once, and again only
+to change it: addresses and messages that still wait behind one your app
+is busy with are dropped, and reported on
+[ObserveReportedErrors&#40;CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-viewer#api-fc770eee0bf521083bd46cf3). A file your app already has stays
+with the platform that got it, and its answer still counts.
+</p>
+<p>
+The viewer holds the platform until it is replaced or the viewer is
+disposed, so one that captures the viewer keeps an abandoned viewer from
+being collected. A member that runs by then goes on.
+</p>
+<p>
+With an [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719) that saves files set too,
+[SaveDocumentAsync&#40;DocumentInfo&#44; SaveMode&#44; CancellationToken&#41;](/docs/native/dotnet/reference/embedpdf-viewer#api-b78630f5bbec4825dd5fcd67) saves through your
+[IViewerFileSaver](/docs/native/dotnet/reference/embedpdf-viewer#api-2f6d574cc27285ac4d9a4646), and <code>document:download</code> and
+<code>snapshot:save</code> through the commands platform. Pass
+<a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> for <code>savesFiles</code> to
+[SetCommandsPlatform&#40;IStandardCommandsPlatform&#63;&#44; bool&#41;](/docs/native/dotnet/reference/embedpdf-viewer#api-5aced8ae8b6b23db18abffaf) to
+have them all come here.
+</p>
+
+#### System.ArgumentException
+
+The object implements none of the four, so it does nothing. The platform set before stays.
+
+#### EmbedPDF.PdfException
+
+[InstanceClosed](/docs/native/dotnet/reference/embedpdf-viewer#api-f1a773cbf042ef15ba8f6239) after disposal.
 
 <a id="api-3a5b8771c65fd3734b0ac9af" />
 
@@ -68129,6 +68962,26 @@ Public Sub SetSigner(signer As ISignatureSigner)
 
 The signer [SignAsync(SignatureSignInput, ISignatureSigner?, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-982cf9d93262b92571b7760f) uses when a call
 names none, for every document. Takes effect at the next signing; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> clears it. The viewer holds <code class="paramref">signer</code> until it is replaced or the viewer is disposed.
+
+<a id="api-2d09360528854bb150343dcf" />
+
+## SetSigner(ISignatureSigner?, ISignatureClaimsProvider?)
+
+```csharp
+public void SetSigner(ISignatureSigner? signer, ISignatureClaimsProvider? claims)
+```
+
+```vb
+Public Sub SetSigner(signer As ISignatureSigner, claims As ISignatureClaimsProvider)
+```
+
+[SetSigner(ISignatureSigner?)](/docs/native/dotnet/reference/embedpdf-viewer#api-6ad4a8d24a49052950fadd06), with what the signer states
+inside each signature it makes. The claims belong to this signer: setting
+another one without claims clears them.
+
+#### System.ArgumentException
+
+Claims without a signer.
 
 <a id="api-ad2183099b74a7afdf893077" />
 
@@ -69354,6 +70207,620 @@ Public Function ViewManager(enabled As Boolean = True) As PdfViewerOptionsBuilde
 ```
 
 Installs the view manager.
+
+<a id="api-1349fd29f8ab84563dc1533a" />
+
+## PickFileKind
+
+```csharp
+public abstract record PickFileKind : IEquatable<PickFileKind>
+```
+
+```vb
+Public MustInherit Class PickFileKind Implements IEquatable(Of PickFileKind)
+```
+
+What a file the user picks is for.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Derived
+
+* [EmbedPDF.PickFileKind.Attachment](/docs/native/dotnet/reference/embedpdf-viewer#api-8ec2bd02a938b5fead2609f8)
+
+* [EmbedPDF.PickFileKind.Document](/docs/native/dotnet/reference/embedpdf-viewer#api-2508172eef0ae10e170c3951)
+
+* [EmbedPDF.PickFileKind.Other](/docs/native/dotnet/reference/embedpdf-viewer#api-65be7fcb4a9b52ea5cf4fe72)
+
+* [EmbedPDF.PickFileKind.Pages](/docs/native/dotnet/reference/embedpdf-viewer#api-7cf1e268b6908754c7c235f8)
+
+* [EmbedPDF.PickFileKind.Signature](/docs/native/dotnet/reference/embedpdf-viewer#api-54d1d99def0f792f0c344528)
+
+* [EmbedPDF.PickFileKind.Stamp](/docs/native/dotnet/reference/embedpdf-viewer#api-9b8fadf4379ab2a48fcb7bbc)
+
+* [EmbedPDF.PickFileKind.StampLibrary](/docs/native/dotnet/reference/embedpdf-viewer#api-9b65444aa04ec7c32889f175)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-8ec2bd02a938b5fead2609f8" />
+
+## PickFileKind.Attachment
+
+```csharp
+public sealed record PickFileKind.Attachment : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.Attachment>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.Attachment Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.Attachment)
+```
+
+A file the document will carry.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.Attachment>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-2508172eef0ae10e170c3951" />
+
+## PickFileKind.Document
+
+```csharp
+public sealed record PickFileKind.Document : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.Document>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.Document Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.Document)
+```
+
+A document to open.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.Document>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-65be7fcb4a9b52ea5cf4fe72" />
+
+## PickFileKind.Other
+
+```csharp
+public sealed record PickFileKind.Other : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.Other>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.Other Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.Other)
+```
+
+A kind this version has no case for.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.Other>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-95142fcffbc35f003a2522a5" />
+
+<a id="api-b3d7f06f4ed8b44fcc1149b0" />
+
+## Other(string)
+
+```csharp
+public Other(string Name)
+```
+
+```vb
+Public Sub New(Name As String)
+```
+
+A kind this version has no case for.
+
+#### Name
+
+The engine's name for it.
+
+<a id="api-eb190e3dec9cbee03dee1cc1" />
+
+<a id="api-b57f0a99c54e429d120a8120" />
+
+## Name
+
+```csharp
+public string Name { get; init; }
+```
+
+```vb
+Public Property Name As String
+```
+
+The engine's name for it.
+
+<a id="api-7cf1e268b6908754c7c235f8" />
+
+## PickFileKind.Pages
+
+```csharp
+public sealed record PickFileKind.Pages : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.Pages>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.Pages Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.Pages)
+```
+
+A PDF whose pages go into the document.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.Pages>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-54d1d99def0f792f0c344528" />
+
+## PickFileKind.Signature
+
+```csharp
+public sealed record PickFileKind.Signature : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.Signature>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.Signature Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.Signature)
+```
+
+A picture of a signature or initials to save.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.Signature>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-9b8fadf4379ab2a48fcb7bbc" />
+
+## PickFileKind.Stamp
+
+```csharp
+public sealed record PickFileKind.Stamp : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.Stamp>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.Stamp Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.Stamp)
+```
+
+A picture to place on a page.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.Stamp>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-9b65444aa04ec7c32889f175" />
+
+## PickFileKind.StampLibrary
+
+```csharp
+public sealed record PickFileKind.StampLibrary : PickFileKind, IEquatable<PickFileKind>, IEquatable<PickFileKind.StampLibrary>
+```
+
+```vb
+Public NotInheritable Class PickFileKind.StampLibrary Inherits PickFileKind Implements IEquatable(Of PickFileKind), IEquatable(Of PickFileKind.StampLibrary)
+```
+
+A stamp library to add.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [PickFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-1349fd29f8ab84563dc1533a)
+
+### Implements
+
+* [IEquatable\<PickFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<PickFileKind.StampLibrary>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-9ce02fecfa19b8f93c52f9f5" />
+
+## PickFileRequest
+
+```csharp
+public sealed record PickFileRequest : IEquatable<PickFileRequest>
+```
+
+```vb
+Public NotInheritable Class PickFileRequest Implements IEquatable(Of PickFileRequest)
+```
+
+What [PickFileAsync(PickFileRequest)](/docs/native/dotnet/reference/embedpdf-viewer#api-2b9aa45678ffaff2d809f5b7) asks for.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PickFileRequest>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-ecf94fd6fdfd808ec929b184" />
+
+<a id="api-b231ba6e411df260a5840b16" />
+
+## PickFileRequest(string?, PickFileKind, string?, PickFileTool?)
+
+```csharp
+public PickFileRequest(string? DocumentId, PickFileKind Kind, string? Accept, PickFileTool? Tool)
+```
+
+```vb
+Public Sub New(DocumentId As String, Kind As PickFileKind, Accept As String, Tool As PickFileTool)
+```
+
+What [PickFileAsync(PickFileRequest)](/docs/native/dotnet/reference/embedpdf-viewer#api-2b9aa45678ffaff2d809f5b7) asks for.
+
+#### DocumentId
+
+The document the file goes into, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it goes into none.
+
+#### Kind
+
+What the file is for.
+
+#### Accept
+
+Which files make sense, as media types and extensions (<code>.pdf,application/pdf</code>), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for any. A hint for the dialog: the viewer looks at the file itself.
+
+#### Tool
+
+The tool that asks, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when no tool does.
+
+<a id="api-1b42816974b66128b5915775" />
+
+<a id="api-f7105498af5b5cb7ee28e5b8" />
+
+## Accept
+
+```csharp
+public string? Accept { get; init; }
+```
+
+```vb
+Public Property Accept As String
+```
+
+Which files make sense, as media types and extensions (<code>.pdf,application/pdf</code>), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for any. A hint for the dialog: the viewer looks at the file itself.
+
+<a id="api-961bc6c1fbd44bf6b28e5fb1" />
+
+<a id="api-4dd23ece1f34a2c3a55f6d7d" />
+
+## DocumentId
+
+```csharp
+public string? DocumentId { get; init; }
+```
+
+```vb
+Public Property DocumentId As String
+```
+
+The document the file goes into, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it goes into none.
+
+<a id="api-fbdcb729ae346f8c108bbba8" />
+
+<a id="api-99d97857fb282f7b887f5e17" />
+
+## Kind
+
+```csharp
+public PickFileKind Kind { get; init; }
+```
+
+```vb
+Public Property Kind As PickFileKind
+```
+
+What the file is for.
+
+<a id="api-7a43baa880d7d7b4991ad7bd" />
+
+<a id="api-7532c8fb3978cf3099b43256" />
+
+## Tool
+
+```csharp
+public PickFileTool? Tool { get; init; }
+```
+
+```vb
+Public Property Tool As PickFileTool
+```
+
+The tool that asks, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when no tool does.
+
+<a id="api-800192d32542ce741ea2c3d1" />
+
+## PickFileTool
+
+```csharp
+public sealed record PickFileTool : IEquatable<PickFileTool>
+```
+
+```vb
+Public NotInheritable Class PickFileTool Implements IEquatable(Of PickFileTool)
+```
+
+The tool that asks for a file, and where the user clicked with it.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<PickFileTool>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-00c782a975985781d34524b9" />
+
+<a id="api-7f600800a4e0a1bc09ea5aa4" />
+
+## PickFileTool(ToolId, PageRef, PdfPoint)
+
+```csharp
+public PickFileTool(ToolId Id, PageRef Page, PdfPoint Point)
+```
+
+```vb
+Public Sub New(Id As ToolId, Page As PageRef, Point As PdfPoint)
+```
+
+The tool that asks for a file, and where the user clicked with it.
+
+#### Id
+
+The tool.
+
+#### Page
+
+The page.
+
+#### Point
+
+The point on the page.
+
+<a id="api-5b6baf7a3a4894123274ae0f" />
+
+<a id="api-2b6e9f58b5dcc8700b19db29" />
+
+## Id
+
+```csharp
+public ToolId Id { get; init; }
+```
+
+```vb
+Public Property Id As ToolId
+```
+
+The tool.
+
+<a id="api-6d6c880bf16b1564422fa2bd" />
+
+<a id="api-91b3cf97070f53e34a81b421" />
+
+## Page
+
+```csharp
+public PageRef Page { get; init; }
+```
+
+```vb
+Public Property Page As PageRef
+```
+
+The page.
+
+<a id="api-fe82a22b5ae7f97fa5abe3de" />
+
+<a id="api-8badb33de2467735b48c252d" />
+
+## Point
+
+```csharp
+public PdfPoint Point { get; init; }
+```
+
+```vb
+Public Property Point As PdfPoint
+```
+
+The point on the page.
 
 <a id="api-8444cf4344d76c07fee16ffd" />
 
@@ -72812,7 +74279,7 @@ public Task<RedactionApplyResult> ApplyAllAsync(CancellationToken cancellationTo
 Public Function ApplyAllAsync(cancellationToken As CancellationToken = Nothing) As Task(Of RedactionApplyResult)
 ```
 
-Applies every redaction in the document. Irreversible. Doesn't check permission itself: ask [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) first.
+Applies every redaction in the document. Irreversible. Throws [PermissionDenied](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee5c80283ef9a9e0c2b4993) without <code>doc.pages.modify</code>, <code>doc.annotate.modify</code> and <code>doc.redact</code>, or when a signature forbids it; [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) tells beforehand.
 
 <a id="api-4f84d9579411ed685dc2a2cc" />
 
@@ -72828,7 +74295,7 @@ public Task<RedactionApplyResult> ApplyAsync(IEnumerable<AnnotationRef> refs, Ca
 Public Function ApplyAsync(refs As IEnumerable(Of AnnotationRef), cancellationToken As CancellationToken = Nothing) As Task(Of RedactionApplyResult)
 ```
 
-Applies these pending marks. Irreversible. Doesn't check permission itself: ask [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) first.
+Applies these pending marks. Irreversible. Throws [PermissionDenied](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee5c80283ef9a9e0c2b4993) without <code>doc.pages.modify</code>, <code>doc.annotate.modify</code> and <code>doc.redact</code>, or when a signature forbids it; [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) tells beforehand.
 
 <a id="api-5ed8488a7fcb081b990fc407" />
 
@@ -72844,7 +74311,7 @@ public Task<RedactionApplyResult> ApplyPagesAsync(IEnumerable<PageRef> pages, Ca
 Public Function ApplyPagesAsync(pages As IEnumerable(Of PageRef), cancellationToken As CancellationToken = Nothing) As Task(Of RedactionApplyResult)
 ```
 
-Applies every mark on these pages. Irreversible. Doesn't check permission itself: ask [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) first.
+Applies every mark on these pages. Irreversible. Throws [PermissionDenied](/docs/native/dotnet/reference/embedpdf-viewer#api-4ee5c80283ef9a9e0c2b4993) without <code>doc.pages.modify</code>, <code>doc.annotate.modify</code> and <code>doc.redact</code>, or when a signature forbids it; [CanApplyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-be4392bd46e9558e39ba3e7d) tells beforehand.
 
 <a id="api-26e8218bfca7a53a745ddc1b" />
 
@@ -79521,6 +80988,510 @@ Ready = 2
 
 Read and current.
 
+<a id="api-eecfc825025abbede9211562" />
+
+## SaveFileContext
+
+```csharp
+public sealed record SaveFileContext : IEquatable<SaveFileContext>
+```
+
+```vb
+Public NotInheritable Class SaveFileContext Implements IEquatable(Of SaveFileContext)
+```
+
+What the file is that [SaveFileAsync(ViewerFile, SaveFileContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-7d70465388c8d7900891117d) stores.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<SaveFileContext>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-ed93d22e8b86b07822ad0d5f" />
+
+<a id="api-03056c7e1e607cc8124a3fb2" />
+
+## SaveFileContext(string?, SaveFileKind)
+
+```csharp
+public SaveFileContext(string? DocumentId, SaveFileKind Kind)
+```
+
+```vb
+Public Sub New(DocumentId As String, Kind As SaveFileKind)
+```
+
+What the file is that [SaveFileAsync(ViewerFile, SaveFileContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-7d70465388c8d7900891117d) stores.
+
+#### DocumentId
+
+The document it comes from, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it comes from none.
+
+#### Kind
+
+What it is.
+
+<a id="api-f8ec976927d70e9f28cedb01" />
+
+<a id="api-a7dda8b7b1541cb7d96e5b80" />
+
+## DocumentId
+
+```csharp
+public string? DocumentId { get; init; }
+```
+
+```vb
+Public Property DocumentId As String
+```
+
+The document it comes from, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it comes from none.
+
+<a id="api-540fd3737b6c0edfd0f408db" />
+
+<a id="api-0c7b10d841bc31f9109366f9" />
+
+## Kind
+
+```csharp
+public SaveFileKind Kind { get; init; }
+```
+
+```vb
+Public Property Kind As SaveFileKind
+```
+
+What it is.
+
+<a id="api-e7dfb83d00bdf27e545b2cbc" />
+
+## SaveFileKind
+
+```csharp
+public abstract record SaveFileKind : IEquatable<SaveFileKind>
+```
+
+```vb
+Public MustInherit Class SaveFileKind Implements IEquatable(Of SaveFileKind)
+```
+
+What a file is that the viewer saves.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Derived
+
+* [EmbedPDF.SaveFileKind.Attachment](/docs/native/dotnet/reference/embedpdf-viewer#api-cc249243e37f97a8ac1ce68e)
+
+* [EmbedPDF.SaveFileKind.Document](/docs/native/dotnet/reference/embedpdf-viewer#api-788a84e0e188e228dd62484a)
+
+* [EmbedPDF.SaveFileKind.Other](/docs/native/dotnet/reference/embedpdf-viewer#api-5e1e113cdd3ce5176c52c074)
+
+* [EmbedPDF.SaveFileKind.Pages](/docs/native/dotnet/reference/embedpdf-viewer#api-eab297b3ae804331bb68ef32)
+
+* [EmbedPDF.SaveFileKind.Signature](/docs/native/dotnet/reference/embedpdf-viewer#api-64b316cb9599fb96093d9465)
+
+* [EmbedPDF.SaveFileKind.SignedRevision](/docs/native/dotnet/reference/embedpdf-viewer#api-88e209d19272e67ba0e731f5)
+
+* [EmbedPDF.SaveFileKind.Snapshot](/docs/native/dotnet/reference/embedpdf-viewer#api-a0f1e16f341c5dcd73c66beb)
+
+* [EmbedPDF.SaveFileKind.StampLibrary](/docs/native/dotnet/reference/embedpdf-viewer#api-924749780498aaa9e4b0d08f)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.MemberwiseClone()](https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-cc249243e37f97a8ac1ce68e" />
+
+## SaveFileKind.Attachment
+
+```csharp
+public sealed record SaveFileKind.Attachment : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.Attachment>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.Attachment Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.Attachment)
+```
+
+A file the document carries.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.Attachment>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-788a84e0e188e228dd62484a" />
+
+## SaveFileKind.Document
+
+```csharp
+public sealed record SaveFileKind.Document : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.Document>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.Document Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.Document)
+```
+
+The document, with every change.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.Document>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-5e1e113cdd3ce5176c52c074" />
+
+## SaveFileKind.Other
+
+```csharp
+public sealed record SaveFileKind.Other : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.Other>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.Other Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.Other)
+```
+
+A kind this version has no case for.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.Other>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-6afe2349436811281f995310" />
+
+<a id="api-325a1a88b0f6aedc104c5cff" />
+
+## Other(string)
+
+```csharp
+public Other(string Name)
+```
+
+```vb
+Public Sub New(Name As String)
+```
+
+A kind this version has no case for.
+
+#### Name
+
+The engine's name for it.
+
+<a id="api-416f26a6dbc2297f87655184" />
+
+<a id="api-9f6283a06ea8c2b69e1398b5" />
+
+## Name
+
+```csharp
+public string Name { get; init; }
+```
+
+```vb
+Public Property Name As String
+```
+
+The engine's name for it.
+
+<a id="api-eab297b3ae804331bb68ef32" />
+
+## SaveFileKind.Pages
+
+```csharp
+public sealed record SaveFileKind.Pages : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.Pages>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.Pages Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.Pages)
+```
+
+Some of the document's pages, as a PDF.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.Pages>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-64b316cb9599fb96093d9465" />
+
+## SaveFileKind.Signature
+
+```csharp
+public sealed record SaveFileKind.Signature : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.Signature>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.Signature Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.Signature)
+```
+
+A saved signature, as a PDF.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.Signature>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-88e209d19272e67ba0e731f5" />
+
+## SaveFileKind.SignedRevision
+
+```csharp
+public sealed record SaveFileKind.SignedRevision : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.SignedRevision>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.SignedRevision Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.SignedRevision)
+```
+
+The document as it was when it was signed.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.SignedRevision>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-a0f1e16f341c5dcd73c66beb" />
+
+## SaveFileKind.Snapshot
+
+```csharp
+public sealed record SaveFileKind.Snapshot : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.Snapshot>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.Snapshot Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.Snapshot)
+```
+
+A picture of a part of a page.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.Snapshot>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-924749780498aaa9e4b0d08f" />
+
+## SaveFileKind.StampLibrary
+
+```csharp
+public sealed record SaveFileKind.StampLibrary : SaveFileKind, IEquatable<SaveFileKind>, IEquatable<SaveFileKind.StampLibrary>
+```
+
+```vb
+Public NotInheritable Class SaveFileKind.StampLibrary Inherits SaveFileKind Implements IEquatable(Of SaveFileKind), IEquatable(Of SaveFileKind.StampLibrary)
+```
+
+A stamp library, as a PDF.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+* [SaveFileKind](/docs/native/dotnet/reference/embedpdf-viewer#api-e7dfb83d00bdf27e545b2cbc)
+
+### Implements
+
+* [IEquatable\<SaveFileKind>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+* [IEquatable\<SaveFileKind.StampLibrary>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
 <a id="api-d3de8f27f0fdfed2d579ba50" />
 
 ## SaveMode
@@ -79533,7 +81504,7 @@ public enum SaveMode
 Public Enum SaveMode
 ```
 
-How [SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863) writes the document.
+How [SaveAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-d5b616f0618b5e540fb1a863) and [SaveDocumentAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-b78630f5bbec4825dd5fcd67) write the document.
 
 <a id="api-12e9ee3769fa1f24899e8664" />
 
@@ -79554,6 +81525,42 @@ Rewrite = 1
 ```
 
 A fresh, smaller file without the revision history. A signed document refuses it with <code>permission-denied</code>.
+
+<a id="api-72fd96685a13c67e0d9a26fc" />
+
+## SaveOutcome
+
+```csharp
+public enum SaveOutcome
+```
+
+```vb
+Public Enum SaveOutcome
+```
+
+How a save ended: what [SaveFileAsync(ViewerFile, SaveFileContext)](/docs/native/dotnet/reference/embedpdf-viewer#api-7d70465388c8d7900891117d) answers,
+and [SaveDocumentAsync(DocumentInfo, SaveMode, CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-b78630f5bbec4825dd5fcd67) returns. A save that failed
+throws instead.
+
+<a id="api-19619244551dc11c3caa17a6" />
+
+## Cancelled
+
+```csharp
+Cancelled = 1
+```
+
+The user cancelled. The document still has its unsaved changes.
+
+<a id="api-d3d261cebe3229939aecd7cc" />
+
+## Saved
+
+```csharp
+Saved = 0
+```
+
+The app stored the file.
 
 <a id="api-dff9cc597be1d473ef3b349f" />
 
@@ -88279,9 +90286,9 @@ Public Function PrepareSignatureAsync(input As SignaturePrepareInput, cancellati
 ```
 
 Phase one of an external signing: the digest to sign elsewhere. The
-document is read-only until phase two. Cancelled before the signing is
-prepared, it parks nothing; cancelled later, it may leave one parked,
-to give up with [CancelPendingAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-9969e829b83a6e478fd75cde).
+document is read-only until phase two. A cancelled call either throws and
+parks nothing, or came too late and returns the signing it parked. Give
+that one up with [CancelPendingAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-9969e829b83a6e478fd75cde).
 
 <a id="api-57d9543e145537268a0ed695" />
 
@@ -88347,6 +90354,24 @@ Public Function ResetSettingsAsync(cancellationToken As CancellationToken = Noth
 
 Restores the values supplied at registration.
 
+<a id="api-51bca67598f98b3210565192" />
+
+<a id="api-2273a0a2f0b87890c683d868" />
+
+## RevealAsync(FormFieldRef, CancellationToken)
+
+```csharp
+public Task RevealAsync(FormFieldRef field, CancellationToken cancellationToken = default)
+```
+
+```vb
+Public Function RevealAsync(field As FormFieldRef, cancellationToken As CancellationToken = Nothing) As Task
+```
+
+Takes the Stage to the field's box, a third down the view, smoothly. Does
+nothing without [Stage](/docs/native/dotnet/reference/embedpdf-viewer#api-9ca22881c7eb1c251d3e628d), for a field with no
+box or one of no size, and for a field the document doesn't have.
+
 <a id="api-a5ab3e178e30cc874aab474b" />
 
 <a id="api-47f72f878ad2f031a99e562c" />
@@ -88378,7 +90403,8 @@ Public Function SignAsync(input As SignatureSignInput, signer As ISignatureSigne
 ```
 
 Seals [Field](/docs/native/dotnet/reference/embedpdf-viewer#api-8659f3ceaf9fd23633134386) with <code class="paramref">signer</code>,
-or the viewer's. Fails with the signer's own error when it throws, and
+or the viewer's, or the document itself when the input names no field.
+Fails with the signer's own error when it throws, and
 leaves nothing pending.
 
 <a id="api-433f9b88779e6d54fec7b2cd" />
@@ -88884,6 +90910,245 @@ Public Property Verdict As SignatureFindingVerdict
 ```
 
 The verdict.
+
+<a id="api-a422ff6699f2a7b407fcf293" />
+
+## SignatureClaimedAttribute
+
+```csharp
+public sealed record SignatureClaimedAttribute : IEquatable<SignatureClaimedAttribute>
+```
+
+```vb
+Public NotInheritable Class SignatureClaimedAttribute Implements IEquatable(Of SignatureClaimedAttribute)
+```
+
+One fact the holder of a key states inside a signature, such as an email
+address. These are the signer's own words and not verified: say so wherever
+you show them.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<SignatureClaimedAttribute>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-f7d068d5dbe5e1e1260e3e61" />
+
+<a id="api-e05ee397f4e285b2aad6153d" />
+
+## SignatureClaimedAttribute(string, IReadOnlyList\<ReadOnlyMemory\<byte>>)
+
+```csharp
+public SignatureClaimedAttribute(string Oid, IReadOnlyList<ReadOnlyMemory<byte>> Values)
+```
+
+```vb
+Public Sub New(Oid As String, Values As IReadOnlyList(Of ReadOnlyMemory(Of Byte)))
+```
+
+One fact the holder of a key states inside a signature, such as an email
+address. These are the signer's own words and not verified: say so wherever
+you show them.
+
+#### Oid
+
+The kind of fact, as a dotted object identifier.
+
+#### Values
+
+Its value or values, each one DER element. [ReadText()](/docs/native/dotnet/reference/embedpdf-viewer#api-3c3145477d306c259620ccf1) and [ReadBytes()](/docs/native/dotnet/reference/embedpdf-viewer#api-9889b2066445aa248b4e0efd) read the common ones.
+
+<a id="api-77304d03c8c3caf71ab17555" />
+
+<a id="api-482a9a4fdf11119e81651367" />
+
+## Bytes(string, ReadOnlyMemory\<byte>)
+
+```csharp
+public static SignatureClaimedAttribute Bytes(string oid, ReadOnlyMemory<byte> bytes)
+```
+
+```vb
+Public Shared Function Bytes(oid As String, bytes As ReadOnlyMemory(Of Byte)) As SignatureClaimedAttribute
+```
+
+States bytes of the kind <code class="paramref">oid</code> names, such as the fingerprint of a record.
+
+#### EmbedPDF.PdfException
+
+[InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) for no bytes, or an <code class="paramref">oid</code> that isn't one.
+
+<a id="api-ec67c03368b7b22220442d03" />
+
+<a id="api-08a59ca40fcc1a6ad53c1ba4" />
+
+## EmailAddress(string)
+
+```csharp
+public static SignatureClaimedAttribute EmailAddress(string address)
+```
+
+```vb
+Public Shared Function EmailAddress(address As String) As SignatureClaimedAttribute
+```
+
+States an email address, in the type other software knows it by. That
+type holds ASCII only: state another address with [Text(string, string)](/docs/native/dotnet/reference/embedpdf-viewer#api-2b6abc443e5e9e5268cffd63).
+
+#### EmbedPDF.PdfException
+
+[InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) for an address the type can't hold, or an empty one.
+
+<a id="api-6b9bd16d8dd77e01c08e25a7" />
+
+<a id="api-d31c9f5c2a855bdce0a4906a" />
+
+## EmailAddressOid
+
+```csharp
+public static string EmailAddressOid { get; }
+```
+
+```vb
+Public Shared ReadOnly Property EmailAddressOid As String
+```
+
+The kind of fact [EmailAddress(string)](/docs/native/dotnet/reference/embedpdf-viewer#api-08a59ca40fcc1a6ad53c1ba4) states.
+
+<a id="api-2f3be922fd633e2667de81be" />
+
+<a id="api-142d411d25b9cf98c649d4dc" />
+
+## Oid
+
+```csharp
+public string Oid { get; init; }
+```
+
+```vb
+Public Property Oid As String
+```
+
+The kind of fact, as a dotted object identifier.
+
+<a id="api-cb5d0950d739629eaec33407" />
+
+<a id="api-9889b2066445aa248b4e0efd" />
+
+## ReadBytes()
+
+```csharp
+public ReadOnlyMemory<byte>? ReadBytes()
+```
+
+```vb
+Public Function ReadBytes() As ReadOnlyMemory(Of Byte)?
+```
+
+The bytes this states, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it doesn't state exactly one value of bytes.
+
+<a id="api-24c8ae8197d55a548ede117d" />
+
+<a id="api-3c3145477d306c259620ccf1" />
+
+## ReadText()
+
+```csharp
+public string? ReadText()
+```
+
+```vb
+Public Function ReadText() As String
+```
+
+The text this states, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it doesn't state exactly one text.
+
+<a id="api-8baed748f15aff2da5ad94da" />
+
+<a id="api-2b6abc443e5e9e5268cffd63" />
+
+## Text(string, string)
+
+```csharp
+public static SignatureClaimedAttribute Text(string oid, string text)
+```
+
+```vb
+Public Shared Function Text(oid As String, text As String) As SignatureClaimedAttribute
+```
+
+States a text of the kind <code class="paramref">oid</code> names.
+
+#### EmbedPDF.PdfException
+
+[InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7) for an empty text, one with an unpaired surrogate, or an <code class="paramref">oid</code> that isn't one.
+
+<a id="api-0930ddf9a4d6d7d673eca87f" />
+
+<a id="api-f1dff93eddd6edacbf67f823" />
+
+## Values
+
+```csharp
+public IReadOnlyList<ReadOnlyMemory<byte>> Values { get; init; }
+```
+
+```vb
+Public Property Values As IReadOnlyList(Of ReadOnlyMemory(Of Byte))
+```
+
+Its value or values, each one DER element. [ReadText()](/docs/native/dotnet/reference/embedpdf-viewer#api-3c3145477d306c259620ccf1) and [ReadBytes()](/docs/native/dotnet/reference/embedpdf-viewer#api-9889b2066445aa248b4e0efd) read the common ones.
+
+<a id="api-25c4a6673f653c86389b3b71" />
+
+## SignatureClaimedAttributesProblem
+
+```csharp
+public enum SignatureClaimedAttributesProblem
+```
+
+```vb
+Public Enum SignatureClaimedAttributesProblem
+```
+
+Why the facts stated in a signature can't be read.
+
+<a id="api-05f9a1d7a35db99575a572e9" />
+
+## Repeated
+
+```csharp
+Repeated = 0
+```
+
+One kind, or the whole list, is there twice, so nobody can tell which one counts.
+
+<a id="api-75f89fa46394e120e46727e3" />
+
+## Unreadable
+
+```csharp
+Unreadable = 1
+```
+
+They aren't written the way the standard says.
 
 <a id="api-e0a603675b1b0eacc6a25b13" />
 
@@ -91005,6 +93270,25 @@ Public Property Certify As Integer?
 ```
 
 The DocMDP permission (1, 2 or 3) to certify with.
+
+<a id="api-ff59022276c21309e433cb69" />
+
+<a id="api-1bed06ee3bdcc8230175b567" />
+
+## Claims
+
+```csharp
+public ISignatureClaimsProvider? Claims { get; init; }
+```
+
+```vb
+Public Property Claims As ISignatureClaimsProvider
+```
+
+What the signer states inside the signature beside the key, such as an
+email address. They belong to the signer of this call, so give the call
+one too, else it throws [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7); the
+viewer's own signer has its claims from [SetSigner(ISignatureSigner?, ISignatureClaimsProvider?)](/docs/native/dotnet/reference/embedpdf-viewer#api-2d09360528854bb150343dcf).
 
 <a id="api-3a81d033ed3b253a6a2b8915" />
 
@@ -93492,21 +95776,21 @@ prepare\_signature's input: sign's, plus the CMS profile and digest the external
 
 <a id="api-fedff5555ba55c99c4e0e75c" />
 
-## SignaturePrepareInput(FormFieldRef)
+## SignaturePrepareInput(FormFieldRef?)
 
 ```csharp
-public SignaturePrepareInput(FormFieldRef Field)
+public SignaturePrepareInput(FormFieldRef? Field = null)
 ```
 
 ```vb
-Public Sub New(Field As FormFieldRef)
+Public Sub New(Field As FormFieldRef = Nothing)
 ```
 
 prepare\_signature's input: sign's, plus the CMS profile and digest the external signer will use.
 
 #### Field
 
-The field.
+The field to sign, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to sign the document with no field of yours: the engine makes one that shows nowhere, and [Field](/docs/native/dotnet/reference/embedpdf-viewer#api-49549990f3e7acd461c72061) names it. That needs <code>doc.sign</code> and takes no [Mark](/docs/native/dotnet/reference/embedpdf-viewer#api-30df69c581e2a0aed77988b0).
 
 <a id="api-7119bcec23583678251e735a" />
 
@@ -93563,14 +95847,14 @@ The digest.
 ## Field
 
 ```csharp
-public FormFieldRef Field { get; init; }
+public FormFieldRef? Field { get; init; }
 ```
 
 ```vb
 Public Property Field As FormFieldRef
 ```
 
-The field.
+The field to sign, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to sign the document with no field of yours: the engine makes one that shows nowhere, and [Field](/docs/native/dotnet/reference/embedpdf-viewer#api-49549990f3e7acd461c72061) names it. That needs <code>doc.sign</code> and takes no [Mark](/docs/native/dotnet/reference/embedpdf-viewer#api-30df69c581e2a0aed77988b0).
 
 <a id="api-93f3d86acfb4f9fbfd9f9ba7" />
 
@@ -93831,6 +96115,22 @@ Public Property ExpiresAt As String
 ```
 
 The expires at.
+
+<a id="api-afc3d5d80d5d10b393bc7e89" />
+
+<a id="api-49549990f3e7acd461c72061" />
+
+## Field
+
+```csharp
+public FormFieldRef? Field { get; init; }
+```
+
+```vb
+Public Property Field As FormFieldRef
+```
+
+The field made for a signing prepared with no [Field](/docs/native/dotnet/reference/embedpdf-viewer#api-a0dbc2ee2e4117231c56bf8e); <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when you named one.
 
 <a id="api-5aeae1d89043a393703743a3" />
 
@@ -95738,21 +98038,21 @@ sign's input.
 
 <a id="api-1ef7feb32ce01bbf6ac7fb27" />
 
-## SignatureSignInput(FormFieldRef)
+## SignatureSignInput(FormFieldRef?)
 
 ```csharp
-public SignatureSignInput(FormFieldRef Field)
+public SignatureSignInput(FormFieldRef? Field = null)
 ```
 
 ```vb
-Public Sub New(Field As FormFieldRef)
+Public Sub New(Field As FormFieldRef = Nothing)
 ```
 
 sign's input.
 
 #### Field
 
-The field.
+The field to sign, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to sign the document with no field of yours: the engine makes one that shows nowhere, and [Signature](/docs/native/dotnet/reference/embedpdf-viewer#api-9ec2577bd4d86da998c5ac75) names it. That needs <code>doc.sign</code> and takes no [Mark](/docs/native/dotnet/reference/embedpdf-viewer#api-00f91f38e2bf5060403e01d6).
 
 <a id="api-13edcffab0a45776fbb7c0da" />
 
@@ -95769,6 +98069,25 @@ Public Property Certify As Integer?
 ```
 
 The DocMDP permission (1, 2 or 3) to certify with. Needs <code>doc.sign.certify</code> and no earlier signature. [AllowCertify](/docs/native/dotnet/reference/embedpdf-viewer#api-6edf4399ccf5b10f766c25dc) isn't checked here; it decides what [CanCertifyAsync(CancellationToken)](/docs/native/dotnet/reference/embedpdf-viewer#api-902987a97e937483666eba6b) answers.
+
+<a id="api-756a58cded4064c4cd87e50a" />
+
+<a id="api-5a0c8440d413b6702f50ce85" />
+
+## Claims
+
+```csharp
+public ISignatureClaimsProvider? Claims { get; init; }
+```
+
+```vb
+Public Property Claims As ISignatureClaimsProvider
+```
+
+What the signer states inside the signature beside the key, such as an
+email address. They belong to the signer of this call, so give the call
+one too, else it throws [InvalidInput](/docs/native/dotnet/reference/embedpdf-viewer#api-d83a6460c4b4b65ae92d6bf7); the
+viewer's own signer has its claims from [SetSigner(ISignatureSigner?, ISignatureClaimsProvider?)](/docs/native/dotnet/reference/embedpdf-viewer#api-2d09360528854bb150343dcf).
 
 <a id="api-6e8661219111d1eedf00e33a" />
 
@@ -95793,14 +98112,14 @@ The room the file reserves for the signature, in bytes, from 256 to 1 MiB. <a hr
 ## Field
 
 ```csharp
-public FormFieldRef Field { get; init; }
+public FormFieldRef? Field { get; init; }
 ```
 
 ```vb
 Public Property Field As FormFieldRef
 ```
 
-The field.
+The field to sign, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to sign the document with no field of yours: the engine makes one that shows nowhere, and [Signature](/docs/native/dotnet/reference/embedpdf-viewer#api-9ec2577bd4d86da998c5ac75) names it. That needs <code>doc.sign</code> and takes no [Mark](/docs/native/dotnet/reference/embedpdf-viewer#api-00f91f38e2bf5060403e01d6).
 
 <a id="api-befa203dee0d66a971923da9" />
 
@@ -100188,6 +102507,42 @@ Whether the file alone lets a reader check it with no network.
 #### Qualification
 
 Whether it is a qualified electronic signature or seal in EU law. <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when no source of trust can answer it, which is always so on this platform: no native source reads the EU's lists.
+
+<a id="api-d81c9c01f7b9c2aa38d02537" />
+
+<a id="api-b74eb74540900c5e4c190e36" />
+
+## ClaimedAttributes
+
+```csharp
+public IReadOnlyList<SignatureClaimedAttribute> ClaimedAttributes { get; init; }
+```
+
+```vb
+Public Property ClaimedAttributes As IReadOnlyList(Of SignatureClaimedAttribute)
+```
+
+What the signer states inside the signature, such as an email address.
+They are the signer's own words and not verified: the signature proves
+that the key signed them, and nothing checks that they are true. Label
+them so wherever you show them. Empty when there are none, or when
+[ClaimedAttributesProblem](/docs/native/dotnet/reference/embedpdf-viewer#api-848376f48a85979064e06334) says why they can't be read.
+
+<a id="api-fe60b640bf54f89dcd64b6de" />
+
+<a id="api-848376f48a85979064e06334" />
+
+## ClaimedAttributesProblem
+
+```csharp
+public SignatureClaimedAttributesProblem? ClaimedAttributesProblem { get; init; }
+```
+
+```vb
+Public Property ClaimedAttributesProblem As SignatureClaimedAttributesProblem?
+```
+
+Why [ClaimedAttributes](/docs/native/dotnet/reference/embedpdf-viewer#api-b74eb74540900c5e4c190e36) can't be read, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.
 
 <a id="api-f54f016881b2b0b3bf75b37f" />
 
@@ -114331,6 +116686,25 @@ The record as it was given.
 
 Why it was left out.
 
+<a id="api-bbbe95e69a44f711e831a31a" />
+
+<a id="api-be6a42359543317aab32a073" />
+
+## AuthorId
+
+```csharp
+public string? AuthorId { get; init; }
+```
+
+```vb
+Public Property AuthorId As String
+```
+
+The user id of the author the record was applied as
+([Author](/docs/native/dotnet/reference/embedpdf-viewer#api-90ad7ba0b5411ba437192920)), or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when it
+was applied without one. A record that waited is reported by a later
+call, so this can be another author than that call's.
+
 <a id="api-7d20b4ac8f4140fab3e85a7b" />
 
 <a id="api-22e44df6dd5c067a2c7539ed" />
@@ -118324,6 +120698,118 @@ Public Property PaneId As String
 ```
 
 The pane.
+
+<a id="api-45ff67a2ae40977c760cbc91" />
+
+## ViewerFile
+
+```csharp
+public sealed record ViewerFile : IEquatable<ViewerFile>
+```
+
+```vb
+Public NotInheritable Class ViewerFile Implements IEquatable(Of ViewerFile)
+```
+
+A file the viewer saves, or one the user picked.
+
+### Inheritance
+
+* [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+### Implements
+
+* [IEquatable\<ViewerFile>](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+### Inherited Members
+
+* [object.Equals(object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object\))
+
+* [object.Equals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals\(system-object-system-object\))
+
+* [object.GetHashCode()](https://learn.microsoft.com/dotnet/api/system.object.gethashcode)
+
+* [object.GetType()](https://learn.microsoft.com/dotnet/api/system.object.gettype)
+
+* [object.ReferenceEquals(object, object)](https://learn.microsoft.com/dotnet/api/system.object.referenceequals)
+
+* [object.ToString()](https://learn.microsoft.com/dotnet/api/system.object.tostring)
+
+<a id="api-64f07ae36c9c6175d28e53ef" />
+
+<a id="api-f948d906e56b10f628437cb1" />
+
+## ViewerFile(string, string, ReadOnlyMemory\<byte>)
+
+```csharp
+public ViewerFile(string Name, string ContentType, ReadOnlyMemory<byte> Bytes)
+```
+
+```vb
+Public Sub New(Name As String, ContentType As String, Bytes As ReadOnlyMemory(Of Byte))
+```
+
+A file the viewer saves, or one the user picked.
+
+#### Name
+
+Its name with an extension. A name from a document is its author's: don't use it as a path.
+
+#### ContentType
+
+Its media type.
+
+#### Bytes
+
+Its contents.
+
+<a id="api-90552c059d614bc6afc1180c" />
+
+<a id="api-e41ec7e08d670fcc6a5d63d7" />
+
+## Bytes
+
+```csharp
+public ReadOnlyMemory<byte> Bytes { get; init; }
+```
+
+```vb
+Public Property Bytes As ReadOnlyMemory(Of Byte)
+```
+
+Its contents.
+
+<a id="api-e71a4459c856805fe157fb67" />
+
+<a id="api-1e0e71eef39929b014dc0201" />
+
+## ContentType
+
+```csharp
+public string ContentType { get; init; }
+```
+
+```vb
+Public Property ContentType As String
+```
+
+Its media type.
+
+<a id="api-f033bf5b510f6e0e5c4b244e" />
+
+<a id="api-e53c7cd92ef7ec3f468013cb" />
+
+## Name
+
+```csharp
+public string Name { get; init; }
+```
+
+```vb
+Public Property Name As String
+```
+
+Its name with an extension. A name from a document is its author's: don't use it as a path.
 
 <a id="api-dd1178a643dc20acd9de36db" />
 

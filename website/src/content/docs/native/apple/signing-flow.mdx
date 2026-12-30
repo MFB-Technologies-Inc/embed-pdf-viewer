@@ -20,8 +20,14 @@ A field belongs to a group, and each signer gets one. This places the fields for
 seller:
 
 ```swift
+// What the sender may do, and nothing more: they can't sign.
+let sender = [
+  "doc.open", "doc.render", "doc.download", "doc.forms.modify",
+  "doc.annotate.modify",  // to move and restyle the boxes
+  "fields:set-group:group=buyer", "fields:set-group:group=seller",
+]
 let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig()))
+  ViewerConfigBuilder().scope(sender).interaction().form(FormConfig()))
 try await viewer.start()
 let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)
@@ -70,20 +76,121 @@ print("\(contract.count) bytes")
 try await viewer.destroy()
 ```
 
+Add `fields:set-group:all` to the sender's scope when some fields are for anyone. [`FormCapability/canSetGroup(_:)`](/docs/native/apple/reference/embedpdf#api-6e7763af16bfe6fd58184d83) says
+whether the sender may put fields in a group.
+
 [`FormCapability/setGroups(_:)`](/docs/native/apple/reference/embedpdf#api-c0274347490e9bf9a1b8400e) names the groups for your interface: a label, and a color the form
 layer tints their fields with. The PDF stores only each field's `groupId`. Labels and colors last as
-long as the open document, so keep the list on your server and set it again on every device.
+long as the open document, so keep the list on your server and set it again on every device. Do that right after the open,
+before the form is on screen, or the fields first show without their signer's color. Each call replaces the
+whole list, an empty one clears it, and none needs a permission, since nothing is written.
+
+[`FormCapability/groups()`](/docs/native/apple/reference/embedpdf#api-71b0289d8728fd79551dffaa) returns every `FormGroup` with its `id`, its `label` and the `color` its fields show in,
+which makes a legend. Read it again on `.groupsChanged`. A group you didn't name but the PDF's fields are in is there
+too, with a color and no label.
 
 The `purpose` of a text field says what goes in it. `prefill()` writes the signer's name and the
 date from it, and `finish` writes the day of signing into each `date-signed` field the signer
 may fill, over any date already in it. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
 `initials`. To let the sender place fields by hand, set the group new ones get with
-[`FormCapability/setDesignGroup(_:)`](/docs/native/apple/reference/embedpdf#api-15c0f77be355b1fb732b787a) and activate a tool such as [`ToolID/signerSignature`](/docs/native/apple/reference/embedpdf#api-cda41a2d00d08c95a476167c).
-[Building forms](/docs/native/apple/building-forms) covers the tools and the field options.
+[`FormCapability/setDesignGroup(_:)`](/docs/native/apple/reference/embedpdf#api-15c0f77be355b1fb732b787a) and activate a tool such as [`ToolID/signerSignature`](/docs/native/apple/reference/embedpdf#api-cda41a2d00d08c95a476167c). Turn off the signers this
+user may not place fields for. In the current version the reader draws nothing over the fields while you place them, and
+these tools' fields have no border of their own, so nobody can see them. [Building forms](/docs/native/apple/building-forms) has an overlay that shows
+each field and its signer's color.
+[Building forms](/docs/native/apple/building-forms) covers the tools and the field options. This screen has a button for each signer and for each kind
+of field:
 
-Turn, move, add and delete pages, and place every field, before the first signature. A page change or a
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct SenderScreen: View {
+  let contract: URL
+  let signers: [FormGroupInput]
+  @State private var model = PDFReaderModel(features: [.forms, .tools])
+  /// The document's signers, each with the color their fields show in.
+  @State private var groups: [FormGroup] = []
+  @State private var current: String?
+  /// The signers this person may place fields for.
+  @State private var allowed: Set<String> = []
+
+  var body: some View {
+    VStack {
+      if let session {
+        HStack {
+          ForEach(groups, id: \.id) { group in
+            Toggle(group.label ?? group.id, isOn: selection(of: group.id, in: session))
+              .toggleStyle(.button)
+              .disabled(!allowed.contains(group.id))
+          }
+        }
+        if let tools = session.tools, current != nil {
+          ToolPicker(model: tools, tools: [.signerSignature, .signerInitials, .signerDateSigned, .signerName]) { id in
+            Label(Self.names[id] ?? id.rawValue, systemImage: "plus.square")
+          }
+        }
+      }
+      PDFReaderView(model: model)
+    }
+    .task { await model.open(contract) }
+    .task(id: session?.document.id) { await follow() }
+  }
+
+  private static let names: [ToolID: String] = [
+    .signerSignature: "Signature", .signerInitials: "Initials", .signerDateSigned: "Date",
+    .signerName: "Name",
+  ]
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+
+  private func selection(of id: String, in session: PDFReaderModel.Session) -> Binding<Bool> {
+    Binding(get: { current == id }) { _ in
+      Task { try? await session.viewer.form(for: session.document).setDesignGroup(id) }
+    }
+  }
+
+  private func follow() async {
+    guard let session, let form = try? await session.viewer.form(for: session.document) else { return }
+    let events = form.events
+    try? await form.setGroups(signers)
+    await load(from: form)
+    current = try? await form.designGroup()
+    for await event in events {
+      switch event {
+      case .groupsChanged: await load(from: form)
+      case let .designGroupChanged(groupId, _): current = groupId
+      default: break
+      }
+    }
+  }
+
+  private func load(from form: FormCapability) async {
+    groups = (try? await form.groups()) ?? []
+    allowed = []
+    for group in groups where (try? await form.canSetGroup(group.id)) == true {
+      allowed.insert(group.id)
+    }
+  }
+}
+```
+
+Give each signer one signature field, since that's where their digital signature goes. For initials, or their mark in
+more places, use image fields, which that one signature covers. The signer draws in the signature and initials boxes.
+The name and the date are written for them, and your app writes an email address.
+
+Turn, move, add and delete pages, and place every field, before the first signature. Turn a scan that was saved sideways
+before you place fields on it, so they stand upright for the signer. A page change or a
 new field afterwards breaks the signatures already made, and nothing stops it unless the first one
 certified the document.
+
+### What the PDF keeps
+
+The file holds each field's group, purpose, format, `placeholder` and whether it's required, with the values, pictures and
+signatures. The labels and colors of the groups are only in your app. Other PDF apps ignore the groups: they show plain
+form fields that anyone can fill in, and check the signatures as they check any.
 
 ### Who fills a field in
 
@@ -96,7 +203,12 @@ certified the document.
 | `.unassigned`      | Only someone whose scope reaches every field, such as the sender.                                                                                              |
 
 [`FormCapability/assign(_:to:)`](/docs/native/apple/reference/embedpdf#api-9f0e99b1a41f26da34a17ee5) changes it, and [`FormCapability/moveToGroup(_:groupID:)`](/docs/native/apple/reference/embedpdf#api-f870f9123082d3e2a3012543) moves
-fields to a group. When you create a field, pass `groupId` or `assignment`, not both.
+fields to a group, or out of any with `nil`. `assign` returns the fields as they are now. With `.anyone` and a field in the
+list that can't have it, it throws `invalid-input` and changes none.
+
+When you create a field, pass `groupId` or `assignment`, as in `FormCreateFieldInput(…, assignment: .anyone)`. The same goes
+for a `FormFieldPatch`. Both together throw `invalid-input`. With neither, a new field is `.unassigned`, even when your own
+identity has a `groupId`. Read `assignment` to tell `.anyone` from `.unassigned`: `groupId` is `nil` for both.
 
 ## Open it for one signer
 
@@ -156,14 +268,18 @@ try await viewer.destroy()
 | `doc.download`                                        | Save the signed file.                                                                                                                              |
 | `doc.sign`                                            | Store validation data, which the group scope doesn't cover. Beside a `fields:sign` entry it adds no field to sign; without one, it signs them all. |
 
+Leave `doc.forms.modify` and `pdf.permissions` out of a signer's scope. The first lets them delete any field or take it out
+of its group, and the second grants the first for most files. [Permissions](/docs/native/apple/permissions) has the details.
+
 If you set `revocation` in [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e) so signatures stay checkable for years, a signer
 without `doc.sign` can't store the answers, and the result doesn't say so: its `validationInfo` and
 `validationInfoError` are both `nil`. Store them where you hold that permission, with
 [`SignatureCapability/addValidationInfo(_:)`](/docs/native/apple/reference/embedpdf#api-f63585600b390f0365f61ee0).
 
-> Important: Groups decide who writes a field, not who reads it. Every signer sees every value. The
-> scope also binds only this viewer: your server must check that the file it gets back is the one it
-> sent plus this person's signature.
+> Important: Groups decide who writes a field, not who reads it. Every signer sees every value. When
+> one mustn't see another's answers, give each signer a document of their own. The scope also binds
+> only this viewer: your server must check that the file it gets back is the one it sent plus this
+> person's signature.
 
 [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) carries a name but no email address, so `prefill()` skips an `email` field. Write it
 with `setValue(_:for:)`.
@@ -174,7 +290,8 @@ Filling in someone else's field throws `permission-denied`. [`FormCapability/set
 the fields it may and lists the others in `failed`, and `reset()` puts every field
 this signer may fill in back to its default, or empties it, except pictures and drawn signatures. That includes read-only fields in the signer's group,
 such as terms you filled in for them, and `.anyone` fields that no signature has locked, whoever filled them in.
-To spare those, pass only the fields the signer types in.
+To spare those, pass only the fields the signer types in. A list that names someone else's field or a locked one throws
+`permission-denied`, where `reset()` skips them.
 
 A total that a script calculates may belong to another group, or to none. With JavaScript on
 ([Links and actions](/docs/native/apple/links-and-actions)), writing the price updates the total too, though the signer may not write the total itself. Without it
@@ -209,12 +326,15 @@ struct SigningScreen: View {
     .identity(SyncIdentity(userId: "u_381", displayName: "Dana Smith"))
     .signature(SignatureConfig(mode: .finish))
   }
+  @State private var isFinishing = false
 
   var body: some View {
     VStack {
       PDFReaderView(model: model)
+        // Nobody should change an answer while it's being signed.
+        .disabled(isFinishing)
       if case .ready(let session) = model.phase {
-        SigningBar(session: session, signer: signer)
+        SigningBar(session: session, signer: signer, isFinishing: $isFinishing)
       }
     }
     .task { await model.open(contract) }
@@ -224,10 +344,10 @@ struct SigningScreen: View {
 struct SigningBar: View {
   let session: PDFReaderModel.Session
   let signer: any SignatureSigner
+  @Binding var isFinishing: Bool
   @State private var progress: FormValidationResult?
   @State private var canFinish = false
   @State private var isAsking = false
-  @State private var isFinishing = false
   @State private var message: String?
   /// The answers the form refused, by field name, each until its field takes another one.
   @State private var refused: [String: String] = [:]
@@ -368,13 +488,61 @@ struct SigningBar: View {
 }
 ```
 
+To point at the field on the page, pin a tag to it. This one stays beside the first field that's missing:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct TaggedReader: View {
+  let model: PDFReaderModel
+  @State private var next: (field: FormField, box: FormWidgetRecord)?
+
+  var body: some View {
+    PDFReaderView(model: model) { page, session in
+      if let next, next.box.page == page.page, let info = session.pageInfo(for: page) {
+        let box = page.localRect(next.box.bounds, info: info)
+        Text(next.field.family == .signature ? "Sign here" : "Fill in")
+          .font(.caption).padding(.horizontal, 6)
+          .background(.yellow, in: .capsule)
+          .position(x: box.minX, y: box.minY)
+          .allowsHitTesting(false)
+      }
+    }
+    .task(id: session?.document.id) { await follow() }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+
+  private func follow() async {
+    next = nil
+    guard let session, let form = try? await session.viewer.form(for: session.document) else { return }
+    let revisions = session.viewer.observeStateRevisions()
+    try? await form.refresh()
+    await find(in: form)
+    for await _ in revisions { await find(in: form) }
+  }
+
+  private func find(in form: FormCapability) async {
+    guard let field = try? await form.validate().missing.first,
+      let box = try? await form.widgets(of: field.fieldRef).first
+    else { return next = nil }
+    if next?.box != box { next = (field, box) }
+  }
+}
+```
+
 Don't send people a contract with a checkbox field that has several boxes, such as "Yes" and "No". A tap on
 "No" checks "Yes", and they'd sign that. Use a radio group: [Forms](/docs/native/apple/forms-and-signatures).
 
 Two things to know about Next. The cursor only goes into a text box, so for a signature, a checkbox
 or a choice the bar scrolls the field into view instead. And
 [`FormCapability/focusNext(_:)`](/docs/native/apple/reference/embedpdf#api-c850796a11094e365b858fe5) with `FormFocusNextOptions(empty: true, wrap: true)` moves to the
-next empty text field by itself, but returns `false` when no form layer shows the document.
+next empty text field by itself, but returns `false` when no form layer shows the document. It passes over the other
+signers' fields.
 
 A signature field that becomes the target sends `.targetChanged`. Show your signature pad then, and
 pass what it draws to [`SignatureCapability/place(_:at:)`](/docs/native/apple/reference/embedpdf#api-a6e7613081bfc7f1eacbb801). In `.finish` mode the mark is only drawn
@@ -383,23 +551,43 @@ initials for the next field.
 
 ## Finish
 
+Let each signer fill in everything first, and sign once, last. A signature seals the document as it is, and
+`finish` locks the signer's own fields with it: signed too early, those that hold a value can't be corrected, and in a form with groups
+the empty ones can't be filled in either. What's filled in afterwards, in a field that's still open, isn't part of what they signed.
+
 Ask for consent before you call [`SignatureCapability/finish(_:with:)`](/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c), since nothing undoes it. In
 a reader with a form layer, call `FormLayerModel.finish(_:with:)`, which also writes text still in an
-open editor. It then does this, in order:
+open editor. Disable the reader while it runs, as the sample above does.
+[`SignatureCapability/isBusy()`](/docs/native/apple/reference/embedpdf#api-aa952bb138f6077d9998dd71) also answers for a signing that another part of your app started. `finish` does
+this, in order:
 
 1. Picks the signature field: `field` in its options, or the first one this person may sign and
    hasn't.
 2. Writes the day of signing and any pending text.
 3. Checks the form: required fields, values, and that the signature has a mark.
-4. Asks the signer for its key, signs, and timestamps when you set an authority.
-5. Stores validation data when you set `revocation`.
+4. Prepares the document, and checks the form again. `.incomplete` can still come here.
+5. Asks the signer for its signature, and for a timestamp when you set an authority.
+6. Stores validation data when you set `revocation`.
+
+An edit made before step 4 is part of what's checked and signed. In a form without groups, a field filled in or emptied
+under it makes `finish` prepare again, up to three times in all, before it throws `conflict`. From then until the document is signed, every other change
+to it throws `conflict`.
+
+The day is the only value `finish` writes, in the field's own pattern, or as `yyyy-mm-dd` without one. Names come from
+`prefill()`, which it doesn't run: a name the signer emptied stays empty.
+
+`finish` works in every [`SignatureMode`](/docs/native/apple/reference/embedpdf#api-7f1278fe5d68c56a4d46d70d). `.finish` only keeps a mark from sealing the moment it's placed. The other
+members of `SignatureFinishOptions` are `signer`, for the name, reason and location, `certify`, `timestampAuthority` and
+`contentsSizeBytes`, as for `sign` in [Signatures](/docs/native/apple/signatures).
 
 `.incomplete(missing:invalid:)` means the check found something: nothing is signed, and you send the
 person to those fields. `.signed` carries the result. Save the document then.
 
 Finishing locks the signer's part, so later signers can't change it: every other field in the group
 except its signature fields, and every `.anyone` field that holds a value. In a form without groups it
-locks the fields that belong to no group and hold a value. Pass `lock: .fields(lock:)` in
+locks the fields that belong to no group and hold a value. Text that isn't empty, a checked box or radio button, a chosen
+option and a button with a picture count as a value. A signature field whose PDF gives it a lock of its own keeps that one.
+The lock is written in the PDF, so other apps that follow signature locks keep these fields read-only too. Pass `lock: .fields(lock:)` in
 `SignatureFinishOptions` to choose others. `.without` doesn't unlock anything in a form with groups: it
 leaves the choice to `sign`, which locks the rest of the group and every filled `.anyone` field too. An empty `.anyone` field stays
 open for the next signer.
@@ -410,14 +598,14 @@ open for the next signer.
 > person who signs too. See
 > [Signatures](/docs/native/apple/signatures).
 
-| `finish` throws       | What happened                                                                                                          |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `not-found`           | There's no field left that this person may sign.                                                                       |
-| `permission-denied`   | The field you named isn't theirs to sign.                                                                              |
-| `conflict`            | The field you named is already signed, another `finish` or a two-step signing is under way, or the form kept changing. |
-| `invalid-input`       | No signer is set, or the form refuses text that was still in an editor.                                                |
-| `operation-failed`    | The key or the timestamp authority failed.                                                                             |
-| `operation-cancelled` | The task was cancelled.                                                                                                |
+| `finish` throws       | What happened                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `not-found`           | There's no field left that this person may sign.                                                                                      |
+| `permission-denied`   | The field you named isn't theirs to sign.                                                                                             |
+| `conflict`            | The field you named is already signed, another `finish` or a two-step signing is under way, or the form kept changing.                |
+| `invalid-input`       | No signer is set, or the form refuses text that was still in an editor.                                                               |
+| `operation-failed`    | The key or the timestamp authority failed, or a field's script didn't run to its end, which stops `finish` before anything is signed. |
+| `operation-cancelled` | The task was cancelled.                                                                                                               |
 
 `FormLayerModel`'s `finish` first writes the text still in an editor. When that write fails, it throws the
 write's error instead, such as `not-found` for a field that can't be changed.
@@ -432,7 +620,52 @@ The marks and values stay in the document after any of these, so the person can 
 
 Send the saved bytes to your server, and give the next person that file with their own scope and
 identity. Nothing else carries over. Their device sets the same groups, their fields are still open,
-and the earlier ones are locked.
+and the earlier ones are locked. This signs the seller's part, and then checks the finished file with a viewer of your
+own:
+
+```swift
+// The seller's viewer: their own scope, identity and key.
+let seller = try PDFViewer(
+  ViewerConfigBuilder()
+    .scope([
+      "doc.open", "doc.render", "doc.forms.read", "doc.download",
+      "fields:fill:group=seller", "fields:sign:group=seller",
+    ])
+    .identity(SyncIdentity(userId: "u_412", displayName: "Ada Lovelace"))
+    .interaction().form(FormConfig()).signature(SignatureConfig(mode: .finish)))
+seller.setSigner(sellerSigner)
+try await seller.start()
+let contract = try await seller.open(signedByBuyer)
+let form = try await seller.form(for: contract)
+let signing = try await seller.signatures(for: contract)
+try await form.refresh()
+_ = try await signing.refresh()
+
+try await form.prefill()
+_ = try await form.setValue(.value(value: "Utrecht"), for: .fqn(name: "seller.city"))
+_ = try await signing.place(
+  .source(bytes: markBytes), at: .field(field: .fqn(name: "seller.signature")))
+guard case .signed = try await signing.finish() else { fatalError("Something is missing") }
+let signedByBoth = try await seller.save(contract)
+try await seller.destroy()
+
+// The last check, where you decide whom to trust, on your side and not a signer's.
+let checker = try PDFViewer(
+  ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
+checker.setTrust(try TrustAnchors(der: [rootCertificateDER], uses: [.signatures]))
+try await checker.start()
+let final = try await checker.open(signedByBoth)
+let verdicts = try await checker.signatures(for: final).validate()
+
+// `expected` has the DER certificate you know for each signer, by the name of their field.
+for name in ["buyer.signature", "seller.signature"] {
+  let verdict = verdicts.first { $0.signature.fieldName == name }
+  let isTheirs = expected[name].map { verdict?.path?.first == $0 } ?? false
+  print(name, verdict?.shownSummary as Any, isTheirs ? "signed with their certificate" : "not confirmed as theirs")
+}
+
+try await checker.destroy()
+```
 
 Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
 earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
@@ -452,3 +685,10 @@ anchor's `uses` when you check the file. Level `1` allows no other signature.
 One signer needs none of this. Leave the groups out, put `doc.forms.fill` and `doc.sign` in the
 scope in place of the two group entries, and `finish` still checks the form, signs and locks what was
 filled in.
+
+### Without a key
+
+When a drawn signature is enough, use `SignatureConfig(mode: .visual)` and no signer. `finish` needs a key, so do its
+other steps yourself: call `prefill()`, and accept the form only when [`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c) finds nothing
+missing or invalid. Mark the signature field as required, or an empty one passes. The day it writes is the day you call it, if the field is still empty, and nothing gets locked. A
+drawn mark proves neither who made it nor whether the document changed later, so keep the file you accepted.

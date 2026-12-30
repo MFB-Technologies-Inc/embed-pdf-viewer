@@ -33,8 +33,7 @@ A perimeter or an area goes on until it's finished, so give the user a Done butt
 viewer.annotations(document).drafts.finishCreationDraft()
 ```
 
-`finishCreationDraft` returns `null` even when it saved the shape: take the new measurement from
-`AnnotationEventCreated`. It doesn't finish a distance. A perimeter with fewer than two corners, or an area
+`finishCreationDraft` returns the new measurement's ref, or `null` when it made none. It doesn't finish a distance. A perimeter with fewer than two corners, or an area
 with fewer than three, is dropped. An area that crosses itself isn't saved and stays on the screen;
 `drafts.cancel()` drops it.
 

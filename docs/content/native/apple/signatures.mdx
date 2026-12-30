@@ -198,7 +198,7 @@ two steps, takes them all:
 
 | Member               | What it is                                                                                                                              | Left out                                                                                  |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `field`              | The signature field. It can't be signed yet, nor read-only: signing one throws `operation-failed`, though `canSign(_:)` answers `true`. |                                                                                           |
+| `field`              | The signature field. It can't be signed yet, nor read-only: signing one throws `operation-failed`, though `canSign(_:)` answers `true`. | The engine makes one that shows nowhere, see "Seal a document"                            |
 | `mark`               | The picture its box shows.                                                                                                              | The box as it is                                                                          |
 | `signer`             | `name`, `reason`, `location` and `contactInfo`, written into the file.                                                                  | The certificate's name. With `SignaturePrepareInput` no name, so pass one                 |
 | `certify`            | `1`, `2` or `3`: certify the document.                                                                                                  | Not certified, unless the field asks for it                                               |
@@ -272,9 +272,8 @@ try await viewer.destroy()
 | `2`       | Filling in the form, signing, and the title and other metadata.           |
 | `3`       | Filling in the form, signing, comments, and the title and other metadata. |
 
-Every level refuses page changes, new or changed fields and attachments. Applying a redaction is the
-exception: it goes through and leaves the certification `.invalid`, so ask
-[`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) first, which is `false` here. Choose `2` over
+Every level refuses page changes, new or changed fields and attachments. They refuse applying redactions
+too. Choose `2` over
 `1` for a document that has to stay checkable for years: `1` also refuses the validation data and
 document timestamps that need. The PDF standard would allow both, but Acrobat reports such a certification as invalid once
 anything is added. The cost is that fields stay open, so lock the ones that matter.
@@ -666,11 +665,52 @@ completion.finish(signature: try await signHash(Data(SHA256.hash(data: message))
 ### Facts the key holder states
 
 `name`, `reason` and `location` are written by whoever has the document open. A signature can also hold facts its key
-signs, called claimed attributes, such as an email address your server checked. [`SignatureSigner`](/docs/native/apple/reference/embedpdf#api-58d249e76a0f55f0712a0b39) can't add
-them, and no verdict lists the ones in a file. To write them, build the CMS on your server, where upstream's
-`buildDetachedCms()`, in `@embedpdf/core-signature` 3.10.0 or later, takes them from the signer's `claimedAttributes`. Read them back there too. Everyone who has the PDF can
-read them and nobody can take them out. Each kind needs an OID of its own, and they take the default format,
-`ETSI.CAdES.detached`.
+signs, called claimed attributes, such as an email address your server checked. Pass them beside the key:
+
+```swift
+/// Your own kind of fact. Make the number once, from a UUID, and use it from then on.
+let department = "2.25.329800735698586629295641978511506172918"
+
+func sign(_ field: FormFieldRef, in signatures: SignatureCapability, with key: any SignatureSigner)
+  async throws -> SignatureCompletion
+{
+  try await signatures.sign(
+    SignatureSignInput(field: field), with: key,
+    claims: SignatureClaims([
+      .emailAddress("ada@example.com"),
+      .text("Finance", oid: department),
+    ]))
+}
+
+/// What to show beside a signature. These are the signer's own words, and nobody verified them.
+func statedFacts(in verdict: SignatureVerdict) -> [String] {
+  if verdict.claimedAttributesProblem != nil { return ["The signer's facts can't be read"] }
+  return verdict.claimedAttributes.compactMap { fact in
+    guard let text = fact.text else { return nil }
+    switch fact.oid {
+    case SignatureClaimedAttribute.emailAddressOID: return "The signer states the email address \(text)"
+    case department: return "The signer states the department \(text)"
+    default: return nil
+    }
+  }
+}
+```
+
+`SignatureClaimedAttribute.emailAddress(_:)` takes ASCII only, and `SignatureClaimedAttribute.bytes(_:oid:)` states bytes, such as
+the fingerprint of a record. Each kind needs an OID of its own, once per signature. A fact that can't be written throws `invalid-input` before the
+key is asked. [`PDFViewer/setSigner(_:claims:)`](/docs/native/apple/reference/embedpdf#api-1f80294d9d59358287bffdab) sets facts for the viewer's signer, and setting a signer without any drops them. For facts that change,
+write a [`SignatureClaimsProvider`](/docs/native/apple/reference/embedpdf#api-d17345b80cb3585da54264e6). It's asked once per signing, on the viewer's thread, so have the answer ready.
+
+A verdict lists them in `claimedAttributes`. When they can't be read, the list is empty and `claimedAttributesProblem` says why.
+Everyone who has the PDF can read them and nobody can take them out, so state a record's fingerprint and not the record.
+
+> Warning: These are the signer's own words, and nobody verified them. Anyone with a certificate can state any email
+> address, and no `summary` says whether it's true. Say so where you show one. Rely on one only when the
+> certificate belongs to someone you know checks it.
+
+They need the default format, `ETSI.CAdES.detached`. When a service returns the finished CMS, it has to state them itself, and
+[`SignatureCapability/completeSignature(_:cms:)`](/docs/native/apple/reference/embedpdf#api-35b66cbc2e9bb1ca0338564d) takes none. On a JavaScript server, `buildDetachedCms()` in upstream's
+`@embedpdf/core-signature` 3.10.0 or later takes them from the signer's `claimedAttributes`.
 
 ## Draw a signature without a certificate
 
@@ -865,14 +905,25 @@ To add a signature field to a document that has none, create one of family `.sig
 
 ## Seal a document
 
-A company's seal over a finished document needs no place on a page, but `sign` always takes a field. Create a
-signature field with a `bounds` of zero width and height, on any page, and sign that. It shows nowhere, and the
-verdict is the same. `certify` works there too. The cost is the permission to change the form, `doc.forms.modify`, on top of `doc.sign`.
-In a document that's already signed, the new field makes the earlier signatures `.invalid` until you've signed it.
+A company's seal over a finished document needs no place on a page. Leave out `field`, and the engine makes one in the same
+step as the signature:
 
-> Warning: Don't add the field when an earlier signature locks with `.all` or `.exclude`. You can't sign it then, and the
-> earlier signatures stay `.invalid`. A certified document refuses the field. If you know a seal will follow, create
-> its field before anyone signs, and name it in any `.exclude`.
+```swift
+let signatures = try await viewer.signatures(for: document)
+let seal = try await signatures.sign(
+  SignatureSignInput(signer: SignatureSignerInput(reason: "Issued")), with: key)
+print("Sealed in", seal.signature.fieldName)
+let sealed = try await viewer.save(document)
+```
+
+The field has no size, so it shows nowhere, and the result has its name. A timestamp, facts, a `lock` and `certify` work as with a field of
+your own. It takes `doc.sign`: the right to sign one group's fields isn't enough. With a `mark` it throws `operation-failed`, since there's nothing to
+draw it in. A document certified at level `2` or `3` takes the seal, and one certified at level `1` refuses it. So does one with a signature that locks with `.all`, or with an
+`.exclude` that doesn't name the new field.
+[`SignatureCapability/prepareSignature(_:)`](/docs/native/apple/reference/embedpdf#api-c71ac58c0b5e8db4f5682617) works without a field too, and its result names the one it made.
+
+If you know a seal will follow such a lock, create a signature field of zero width and height before anyone signs, and name
+it in the `.exclude`. That takes `doc.forms.modify`.
 
 A seal field that waits is an open signature field like any other. Leave it out of every group, and give the people who
 sign before it a `fields:sign` entry for their own group. For anyone who may sign every field, [`SignatureCapability/finish(_:with:)`](/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c)
@@ -940,7 +991,8 @@ every further tap adds one. Call `disarm(in:)` after the first, or when they cha
 location and time the file states. `kind` tells a signature from a document timestamp, `docMdp` is the level of one that
 certifies, and `widget` has its `page` and `annotation`. There's no verdict in it: match the two by
 `verdict.signature.field`, or ask [`SignatureCapability/verdict(_:)`](/docs/native/apple/reference/embedpdf#api-ce1ce231a7d1c5a3c34614f6). [`SignatureCapability/signature(_:)`](/docs/native/apple/reference/embedpdf#api-8c661682091b3774216577ac) returns
-the facts of one signature field, signed or not.
+the facts of one signature field, signed or not. [`SignatureCapability/reveal(_:)`](/docs/native/apple/reference/embedpdf#api-41b79cf46ad327d46d23122a) moves the stage to a field's box, a third
+of the way down the view. It does nothing for a field without a box, such as a seal's.
 
 > Warning: Those details are claims. Nobody checks them, and anyone can write any name there. Show the
 > verdict's name instead, as "Who signed, and when" describes.
@@ -1781,8 +1833,7 @@ everyone to. Only a certification or the first signature's lock `permission` set
 | `.fill`     | Filling in, signing and metadata.           |
 | `.lta`      | Nothing.                                    |
 
-A call that goes past `enforced` throws `permission-denied`, whatever the user's scope, except applying
-redactions ([Redaction](/docs/native/apple/redaction)). For all of them
+A call that goes past `enforced` throws `permission-denied`, whatever the user's scope. For all of them
 [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) answers `false`. The gap between the two levels is yours to handle: hide
 the page tools once something is signed, or warn. To have the edits refused, certify at level `2` or `3` with the
 first signature: a plain one stops nobody. `certification` then holds the certifying signature's index and its level. It's

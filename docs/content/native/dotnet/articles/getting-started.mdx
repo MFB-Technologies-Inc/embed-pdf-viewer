@@ -29,12 +29,12 @@ cd ReadPdf
 ```
 
 The packages are files on the release [C# viewer
-0.0.0-dotnet.12](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12),
+0.0.0-dotnet.13](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.13),
 which need no account. Download them into a folder and add it to your `nuget.config` as
 [Installing](/docs/native/dotnet/articles/installing) shows, then reference the viewer:
 
 ```xml
-<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.13" />
 ```
 
 `EmbedPDF` brings the native engine with it, in `EmbedPDF.Runtime`, for `linux-x64`,
@@ -284,16 +284,16 @@ await foreach (var change in viewer.ObserveDocumentEvents(stop))
 
 ## Run the sample app
 
-[`EmbedPDF.Sample.Console`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/tree/0.0.0-dotnet.12/platforms/dotnet/samples/EmbedPDF.Sample.Console)
+[`EmbedPDF.Sample.Console`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/tree/0.0.0-dotnet.13/platforms/dotnet/samples/EmbedPDF.Sample.Console)
 is a complete console app: it opens a PDF, searches it, writes page 1 as a PNG, adds a square, saves,
-and runs a script. Check out the tag `0.0.0-dotnet.12` in a clone, so that the sample matches the
+and runs a script. Check out the tag `0.0.0-dotnet.13` in a clone, so that the sample matches the
 packages, and copy `platforms/dotnet/samples` out of it, since the repository asks for one exact SDK
 version. Put the `nuget.config` and the folder from [Installing](/docs/native/dotnet/articles/installing) in the copy,
 with all five packages of the release in the folder. Then, in the copy, name a PDF that has the word
 "the" in it and a folder for the results:
 
 ```shell
-dotnet run --project EmbedPDF.Sample.Console -p:EmbedPdfVersion=0.0.0-dotnet.12 -- report.pdf out
+dotnet run --project EmbedPDF.Sample.Console -p:EmbedPdfVersion=0.0.0-dotnet.13 -- report.pdf out
 ```
 
 Each step prints a line that starts with `PASS`.

@@ -47,7 +47,8 @@ plugins, which needs no document, so your user's first open doesn't wait for it.
 Only the viewer is registered. Take a document's capabilities from the viewer, and dispose them
 yourself. Construct [the models](/docs/native/dotnet/articles/binding-models#threads) on your UI thread, because a container
 that resolves one elsewhere gives it the wrong thread. Callbacks you set on the viewer, such as
-[SetCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-b8b7da306cc6fcd5cfda40cc), go beside `StartAsync`.
+[SetPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-ac1575852adb56a14dfff709) and [SetCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-b8b7da306cc6fcd5cfda40cc), go beside
+`StartAsync`.
 
 > \[!NOTE]
 > [PdfReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-d8e603c00f4f68174e21c549) starts a viewer of its own and never uses this one. Pick one

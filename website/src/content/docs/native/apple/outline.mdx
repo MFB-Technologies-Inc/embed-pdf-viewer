@@ -50,11 +50,12 @@ try await viewer.destroy()
 ## Read the outline
 
 Opening a document doesn't read its outline. [`OutlineCapability/ensureLoaded()`](/docs/native/apple/reference/embedpdf#api-cc7d934b234a4de2327420db) does, and until it
-returns every read is empty. An `OutlineModel` calls it for you.
+returns every read is empty. An `OutlineModel` calls it for you. [`OutlineCapability/status()`](/docs/native/apple/reference/embedpdf#api-e3c1273f1b414bb8973a0a1e) tells an outline that isn't
+read yet, `.idle` or `.loading`, from one that's empty, `.ready`, or that failed, `.error`. Reading and following it needs only `doc.open`.
 
 [`OutlineCapability/list()`](/docs/native/apple/reference/embedpdf#api-ec074f5e4bd536dadb15cad5) gives every [`OutlineItem`](/docs/native/apple/reference/embedpdf#api-05e4ec2c0c248d754c7ecec2), depth first. To build a tree of your own,
 start with [`OutlineCapability/children(of:)`](/docs/native/apple/reference/embedpdf#api-96f45ca8de24f8c2f3bae7d0) for `nil`, the top level, and call it again for each
-item. An item's fields:
+item. [`OutlineCapability/item(_:)`](/docs/native/apple/reference/embedpdf#api-bdf9c79c756913bf64ef2164) reads one by its ref, and is `nil` once it's gone. An item's fields:
 
 | Field            | What it is                                                                                                                                            |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -67,8 +68,61 @@ item. An item's fields:
 | `color`          | `#rrggbb`, `nil` when the file sets none                                                                                                              |
 | `bold`, `italic` | the title's style                                                                                                                                     |
 
-A read stops at 50,000 items and 128 levels, and skips a loop in the outline. It then lists what it
-got, and [`OutlineCapability/isIncomplete()`](/docs/native/apple/reference/embedpdf#api-0b2806ef96de53e78d001aaf) answers `true`. Say so in your interface.
+A `target` reads as one of these. Look at it before `action`, which is `nil` for an item that only names a place:
+
+| Target                                 | Where it goes                                                                |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| `.goto(destination:)`                  | a page of this document, also for an item that points at a named destination |
+| `.uri(uri:)`                           | a web address                                                                |
+| `.named(name:)`                        | a named action, such as `NextPage`                                           |
+| `.gotoRemote(file:)`, `.launch(path:)` | another file, or a program                                                   |
+| `.javascript`                          | a script                                                                     |
+| `.unsupported`                         | a deleted page, or something the engine can't interpret                      |
+
+A [`PageDestination`](/docs/native/apple/reference/embedpdf#api-76e9cb0567ed6c879be41aac) has the page in each of its cases, so you can put a page number beside a title. There's no filter by a word
+either, in the capability or in `OutlinePanel`, so match the titles yourself:
+
+```swift
+import EmbedPDF
+
+struct BookmarkRow: Identifiable {
+  let id: OutlineItemRef
+  let title: String
+  /// Counted from 1, `nil` when the bookmark doesn't go to a page of this document.
+  let pageNumber: Int?
+}
+
+func bookmarks(
+  matching word: String, in document: DocumentInfo, of viewer: PDFViewer
+) async throws -> [BookmarkRow] {
+  let outline = try await viewer.outline(for: document)
+  try await outline.ensureLoaded()
+  let pages = try await viewer.pages(of: document).map(\.page)
+  return try await outline.list()
+    .filter { word.isEmpty || $0.title.localizedStandardContains(word) }
+    .map { item in
+      var pageNumber: Int?
+      if case let .goto(destination) = item.target {
+        pageNumber = pages.firstIndex(of: destination.page).map { $0 + 1 }
+      }
+      return BookmarkRow(id: item.itemRef, title: item.title, pageNumber: pageNumber)
+    }
+}
+
+extension PageDestination {
+  var page: PageRef {
+    switch self {
+    case let .xyz(page, _, _, _), let .fit(page), let .fitH(page, _), let .fitV(page, _),
+      let .fitR(page, _, _, _, _), let .fitB(page), let .fitBh(page, _), let .fitBv(page, _):
+      page
+    }
+  }
+}
+```
+
+A read stops at 50,000 items and 128 levels, and skips a loop in the outline. An entry that the file doesn't store as an object of its
+own is left out, with everything under it. It then lists what it
+got, and [`OutlineCapability/isIncomplete()`](/docs/native/apple/reference/embedpdf#api-0b2806ef96de53e78d001aaf) answers `true`. Say so in your interface. You can still edit the items it did read.
 
 ## Show it as a list
 
@@ -83,13 +137,15 @@ Expanding changes what your reader sees, not the file. An item's `open` is the o
 stored in the PDF, for the next app that opens it, and you change it with an update.
 
 [`OutlineCapability/currentItem()`](/docs/native/apple/reference/embedpdf#api-202d2edaa829a14e1a688c63) is the item for where the main view is reading, to highlight as
-the reader scrolls. It needs the stage plugin, and is `nil` without it or before the first item.
+the reader scrolls: the last one, in page order, that goes to a place at or above the top of the view. It needs the stage plugin, and
+is `nil` without it or before the first item.
 [`OutlineCapability/select(_:)`](/docs/native/apple/reference/embedpdf#api-0b85f644b6df0727c2f00553) and [`OutlineCapability/selectedItems()`](/docs/native/apple/reference/embedpdf#api-bd01a4caae388dc8eb446dcf) keep a selection for you
 to show.
 
 `EmbedPDFUI`'s `OutlinePanel` lists the items, opens and closes them, marks the current one and edits
 them, over an `OutlineModel`. [Getting started](/docs/native/apple/getting-started) adds one
-to a reader.
+to a reader. Leave its button out when [`OutlineCapability/list()`](/docs/native/apple/reference/embedpdf#api-ec074f5e4bd536dadb15cad5) is empty after the load and
+[`OutlineCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-24511ce5cc6847d173c4aa82) is `false`: there's nothing to see or do in it.
 
 ## Follow an item
 
@@ -106,8 +162,8 @@ func follow(
   openURL: (URL) -> Void
 ) async throws {
   switch try await outline.activate(item) {
-  case .revealed, .dispatched, .none:
-    break  // The view moved, the actions plugin took it, or the item goes nowhere.
+  case .revealed, .dispatched, .openedUri, .none:
+    break  // The view moved, the plugin or your ViewerURIOpener took it, or it goes nowhere.
   case let .uri(uri):
     // The PDF wrote this address, so open only the kinds a reader expects.
     if let url = URL(string: uri), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
@@ -125,10 +181,12 @@ func follow(
 
 With the stage plugin installed, a page target moves the view and answers `.revealed`. Without it you
 get `.destination`, and moving is up to you. Names such as `NextPage` are yours to act on, unless the actions
-plugin is installed.
+plugin is installed. An item whose page was deleted answers `.reported`, and nothing moves.
 
 With the actions plugin installed, an item that has an action answers `.dispatched`, web addresses and
 page targets included, and the plugin takes it from there ([Links and actions](/docs/native/apple/links-and-actions)).
+
+With a [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) set, a web address goes there and the item answers `.openedUri`, so don't open it again.
 
 > Important: The address comes from the PDF, so check its scheme before you open it.
 
@@ -140,9 +198,14 @@ your scope says. Each call is one undo step ([Undo and redo](/docs/native/apple/
 
 [`OutlineCapability/create(_:options:)`](/docs/native/apple/reference/embedpdf#api-4c3a3785c8dd3729fc542a65) takes an [`OutlineItemInput`](/docs/native/apple/reference/embedpdf#api-6c1e438e23395fbab8c19ad3). `parent` and `position` say
 where the item goes: `.start`, `.end`, or `.before(item:)` or `.after(item:)` a sibling. Two defaults
-are worth knowing. Without a `title`, the item takes the selected text, or else "Untitled". Without a
+are worth knowing. Without a `title`, the item takes the selected text, or else "Untitled", in the viewer's language with the
+translation plugin installed. Without a
 `target`, it goes to where the main view is, and nowhere when there's no stage. Set `clearTarget` for
-a heading that should go nowhere.
+a heading that should go nowhere. Without a `position` the item goes last, and without a `parent` to the top level. A parent or
+sibling that the outline doesn't have throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
+
+Pass `options: OutlineCreateOptions(select: true)` to select the new item and expand the ones above it, so
+that you can open your rename field on it.
 
 A `target` you write is a page (`.goto`), a web address (`.uri`) or one of the names `NextPage`,
 `PrevPage`, `FirstPage` and `LastPage` (`.named`). The engine reads the other kinds and refuses to
@@ -154,11 +217,18 @@ title past 32,767 characters.
 `clear: [.target, .color]`. `open` holds only on an item with children, so set it after you've added
 them.
 
+[`OutlineCapability/currentViewTarget()`](/docs/native/apple/reference/embedpdf#api-0a8a2bba314cbcbee313fb3d) is the place the main view shows now, as a target. Write it to an item for
+a "Point here" button. It's `nil` without the stage plugin.
+
 [`OutlineCapability/move(_:to:position:)`](/docs/native/apple/reference/embedpdf#api-23bc9a7e6f9a78b6fa411866) moves items together, each with the items under it. An item
-can't go under itself, be listed twice, or be listed together with one under it.
+can't go under itself, be placed beside itself, be listed twice, or be listed together with one under it. Each of those throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+A create returns only the new item, and a move returns nothing. Read [`OutlineCapability/rows()`](/docs/native/apple/reference/embedpdf#api-3a4a792ca69fb4e54f1eafd2) or
+[`OutlineCapability/children(of:)`](/docs/native/apple/reference/embedpdf#api-96f45ca8de24f8c2f3bae7d0) again for the new order.
 
 > Warning: [`OutlineCapability/delete(_:)`](/docs/native/apple/reference/embedpdf#api-32190fffa310809ad34e9c64) takes everything under an item too. Undo brings it all
-> back.
+> back, in the same place and with the same refs.
 
 ## Bookmarks to deleted pages
 
@@ -175,5 +245,5 @@ let broken = try await outline.list().filter { $0.target == .unsupported }
 
 [`OutlineCapability/events`](/docs/native/apple/reference/embedpdf#api-7da3c0a6c32eac32dd3dd260) delivers `.changed(kind:items:origin:)` for each confirmed change, with a
 `kind` of `created`, `updated`, `moved`, `deleted` or `restored`, the last for a deletion that was
-undone. `.resynced(outline:)` means the whole outline was read, first or again. An edit of yours shows
+undone. For a deletion, `items` has the deleted item first and then all that was under it. `.resynced(outline:)` means the whole outline was read, first or again. An edit of yours shows
 in [`OutlineCapability/rows()`](/docs/native/apple/reference/embedpdf#api-3a4a792ca69fb4e54f1eafd2) before its event, and goes again if the engine refuses it.

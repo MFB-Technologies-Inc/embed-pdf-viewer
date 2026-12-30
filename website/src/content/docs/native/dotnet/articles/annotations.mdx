@@ -6,6 +6,11 @@ title: "Annotations"
 
 # Annotations
 
+An annotation is a standard PDF mark on top of a page, such as a highlight, a shape, a note or a
+stamp. It's kept apart from the page's own content, so you can change or remove it later. The engine
+draws each one and stores the drawing with it, so other PDF apps such as Acrobat show the same.
+`SaveAsync` writes annotations into the PDF. Without a save, they're gone when the document closes.
+
 The `Annotation` plugin reads, creates, changes and deletes a document's annotations. Install
 `Interaction` beside it.
 
@@ -44,12 +49,23 @@ is optional. `CreateAsync` returns the new annotation's [AnnotationRef](/docs/na
 engine has confirmed it. A value the engine refuses throws `invalid-input` and names the field.
 
 `WhenSyncedAsync` waits until the plugin has read the document's existing annotations. Call it
-before you list or change annotations right after an open.
+before you list or change annotations right after an open. Until then the list is empty, so show
+that it's loading, or your user takes it for a document without annotations. `GetStatusAsync`
+answers without waiting: `Idle`, `Loading`, `Ready`, `Forbidden` when the user may not read
+annotations, or `Error`. `RefreshAsync` reads every annotation from the engine again. Changes arrive
+without it, except after a page was [deleted](/docs/native/dotnet/articles/annotations#follow-changes). Undoing a deletion can also list the
+annotation as the one in front [until you call
+it](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/236).
 
 > \[!NOTE]
 > The typed drafts and patches cover the fields most apps set. For a subtype or field they leave
 > out, such as a popup, `CreateAsync` and `UpdateAsync` also take the engine's own field bag as
 > JSON. A form field's widget is refused here: [the form](/docs/native/dotnet/articles/designing-forms) creates those.
+
+`CreateAsync` selects nothing unless you pass `Select = true`. The drawing of an annotation is stored in
+the PDF, so other apps show the same one. An annotation another app made keeps that app's drawing until
+you change how it looks, and from then on the engine draws it. A new flag or comment leaves the drawing
+alone.
 
 | Kind                           | Draft                                                                                                                                                                                                                                                                                                                 | Without styling of your own                                                                                         |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -92,7 +108,12 @@ aren't part of it, so don't mark with it.
 A [PdfQuad](/docs/native/dotnet/reference/embedpdf-viewer#api-8cd5ceb043886bd12c6018a9) names its corners as the letters stand. `UpperLeft` to `UpperRight` is the
 top edge of the letters, and `LowerLeft` to `LowerRight` the bottom edge. On text that runs down the
 page, the upper left corner isn't the one nearest the top left of the page. Right-to-left text starts
-at the right corners.
+at the right corners. The quads you read come in that order too, whatever order the app that made the
+mark stored them in.
+
+A highlight colors over the text, an underline draws a line under it, a squiggly a wavy line, and a
+strikeout a line through it. A mark needs at least one quad, and an empty list throws `invalid-input`.
+Its `Rect` is worked out from the quads, and a JSON `rect` in an update moves the quads into it.
 
 What the user selected takes one call. It needs the `Selection` plugin, and the tool decides what
 the mark is and how it looks:
@@ -113,9 +134,34 @@ annotations, not the right to copy, so it works on a document that forbids copyi
 
 Activating a text-marking [tool](/docs/native/dotnet/articles/drawing-tools#activate-a-tool) marks the current selection too.
 
-The mark doesn't hold the words it covers. To keep them, read them first with
-[ReadTextAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-11a4dbd2da78b64dbbc9c8f3), which needs `doc.text.copy`, and write them to
-the mark's `Contents`. To change what a mark covers, set `QuadPoints` in a patch.
+`CreateFromSelectionAsync` also takes [a tool of your own](/docs/native/dotnet/articles/drawing-tools#make-a-tool) that marks
+text. Without a tool, build the mark from the selection's quads, which leaves the selection as it is:
+
+```csharp
+foreach (var page in await selection.GetSelectedPagesAsync())
+{
+    var segments = await selection.GetSegmentsAsync(page); // empty until the page's text is loaded
+    if (segments.Count == 0) continue;
+    await annotations.CreateAsync(new HighlightAnnotationDraft([.. segments.Select(segment => segment.Quad)]), page);
+}
+```
+
+The mark doesn't hold the words it covers. To keep them, read them first, which needs
+`doc.text.copy`, and write them to the mark's `Contents`:
+
+```csharp
+var words = await selection.CanCopyAsync() ? await selection.ReadTextAsync() : null;
+
+using var drafts = annotations.GetDrafts();
+var marks = await drafts.CreateFromSelectionAsync(ToolId.Highlight);
+if (words is not null && marks.Count > 0)
+{
+    // All the words go on the first mark when the selection runs over several pages.
+    await annotations.UpdateAsync(marks[0], new HighlightAnnotationPatch { Contents = words });
+}
+```
+
+To change what a mark covers, set `QuadPoints` in a patch, which replaces all of the old ones.
 
 `ToolId.InsertText` puts a caret after the selection, and `ToolId.ReplaceText` strikes the
 selection out as well. The caret and the strikeout are one group: one edit, not a comment and its
@@ -135,6 +181,37 @@ foreach (var part in parts)
         break; // Once is enough when the selection runs over two pages.
     }
 }
+```
+
+Without a selection, create the parts yourself. `after` is the point at the bottom of the line where
+the new words belong, and `oldText` the quad of the words to replace. The two intents and the
+strikeout's `Reply` are what make PDF apps treat them as one suggestion:
+
+```csharp
+// An insertion: a caret centered on the place, at the bottom of the line.
+await annotations.CreateAsync(
+    new CaretAnnotationDraft(new PdfRect(after.X - 4, after.Y - 8, 8, 8)) { Contents = "not " },
+    page);
+
+// A replacement: a caret with the new words after the old ones, and the old ones struck out.
+var end = oldText.LowerRight;
+var caret = await annotations.CreateAsync(
+    new CaretAnnotationDraft(new PdfRect(end.X - 4, end.Y - 8, 8, 8))
+    {
+        Intent = AnnotationCaretIntent.Replace,
+        Contents = newWords,
+    },
+    page);
+await annotations.CreateAsync(
+    new StrikeoutAnnotationDraft([oldText])
+    {
+        Intent = AnnotationStrikeoutIntent.StrikeoutTextEdit,
+        Common = new AnnotationCommonFields
+        {
+            Reply = new AnnotationReply(caret) { Type = AnnotationReplyType.Group },
+        },
+    },
+    page);
 ```
 
 ### Draw shapes
@@ -176,18 +253,89 @@ await annotations.CreateAsync(
 ```
 
 Every shape shares `Color` for the line, `InteriorColor` for the fill (ink has none), `Opacity`,
-`StrokeWidth`, `BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`.
+`StrokeWidth`, `BorderStyle` and `DashArray`. A color has no transparency of its own; use `Opacity`,
+which is 1 unless you set it.
 Set `Color` to `JsonNullable<AnnotationColor>.Null` for a shape with no line. `CloudyIntensity`
 takes a number above 0, usually 1 or 2, on rectangles, ellipses and polygons, and
-`JsonNullable<double>.Null` for no clouds.
+`JsonNullable<double>.Null` for no clouds. A cloudy border is always solid, whatever `BorderStyle`
+says, and its bumps stick out of the `Box`. Any other line of a rectangle or an ellipse is drawn inside
+the `Box`, so a thicker one doesn't make the shape larger.
+
+A shape without a line keeps its `StrokeWidth`: the fill stops where the middle of the line would be,
+and a new color brings the line back. Ink without a color draws nothing. A `StrokeWidth` of 0 takes the
+line off a rectangle, an ellipse or a polygon only. A line or a polyline still draws as a hairline, or not
+at all when it's exactly level or upright. Ink needs a width above 0.
+
+A polygon needs three points, and closes itself, and a polyline two. Fewer throw `invalid-input`, and so
+does ink without strokes or with an empty one. Ink is drawn as a smooth curve along its points with
+round ends, and a stroke of one point as a dot. The points you read are in the file's order.
+
+A border is `Solid` unless you set `BorderStyle` to `Dashed`. A `DashArray` alone changes nothing
+you see: a solid border keeps it for later. A dashed border without one gets 3 points on and 3 off.
+Don't set it to `Null` on a dashed border, because the engine then draws its default dashes while
+Acrobat draws the line solid. An empty list throws `invalid-input`. A border from another app can read
+`Beveled` or `Inset`, an [AnnotationBorderStyleName](/docs/native/dotnet/reference/embedpdf-viewer#api-bc00d7d11eed42f4a1242938). It's drawn solid, and you can't
+write either.
+
+For the stroke of a highlighter pen, start from that tool. `strokes` holds one list of points for
+each stroke:
+
+```csharp
+await annotations.CreateAsync(
+    new InkAnnotationDraft(strokes) { Intent = AnnotationInkIntent.InkHighlight },
+    page,
+    new AnnotationCreateOptions { Tool = ToolId.InkHighlight }); // its color, width and Multiply
+```
+
+`BlendMode` says how an annotation's colors mix with the page under it. A highlight you create starts
+as `Multiply`, which keeps the text readable, and every other kind as `Normal`, which paints over the
+page. A `Normal` highlight hides the text unless you lower its `Opacity`. The `InkHighlight` tool draws
+with `Multiply` too. [AnnotationBlendMode](/docs/native/dotnet/reference/embedpdf-viewer#api-81d821e06f6069a8268d6708) has the
+16 modes a PDF knows. A link and a stamp have no `BlendMode`.
 
 `LineEndings` on a line or a polyline takes one ending for each end: `None`, `Square`, `Circle`,
 `Diamond`, `OpenArrow`, `ClosedArrow`, `ReversedOpenArrow`, `ReversedClosedArrow`, `Butt` or `Slash`.
 A reversed arrow points back along the line. Of these, the arrows drawn as triangles, the
-square, the circle and the diamond are filled with `InteriorColor`.
+square, the circle and the diamond are filled with `InteriorColor`, and are outlines without one. The
+open arrows are two strokes, `Butt` is a short line across the end and `Slash` a slanted one. Endings
+grow with the line: the sides of an arrowhead are nine times `StrokeWidth` long. A line has none unless
+you set them.
+
+Two intents are only labels for other apps. With `LineArrow` the arrowhead still comes from
+`LineEndings`, and with `PolygonCloud` the bumps from `CloudyIntensity`.
 
 `Rotation` is in degrees, clockwise as the user sees it. `Box` is the shape before the turn, and
-`Rect` on the created annotation is the upright rectangle that holds the result.
+`Rect` on the created annotation is the upright rectangle that holds the result. A line, a polyline, a
+polygon and ink take a `Rotation` too: give the points as they'd be upright. `Null` in a patch
+straightens the shape. In the file itself the angle counts counterclockwise.
+
+When you know the place on the page that a turned square, ellipse, text box or caret should fill,
+create it as JSON from its `rect` instead of its `box`:
+
+```csharp
+// Fills 120 by 40 points of the page. The engine works out the box before the turn: 40 by 120.
+await annotations.CreateAsync("""
+    {
+        "subtype": "square",
+        "rect": { "x": 100, "y": 200, "width": 120, "height": 40 },
+        "rotation": 90
+    }
+    """, page);
+```
+
+That works for a `rotation` of 0, 90, 180 or 270. Any other angle throws `invalid-input` and asks
+for the `box`, and when you send both, the `rect` is ignored. A stamp takes a `Rotation` in [its own
+call](/docs/native/dotnet/articles/stamps).
+
+The points of a turned line, polyline, polygon or ink drawing read back as they were before the turn,
+and no call gives them as the page shows them. To get those, turn each point clockwise by `Rotation`
+about the middle of the box around all of them. With that middle at (cx, cy) and y pointing down, a
+point (x, y) lands at cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r.
+Once another app has moved such a drawing, its points read as drawn and it has no `Rotation`.
+
+For readers who inspect files, the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the
+fill `/IC`, a cloud `/BE` (with `/RD` on a rectangle or an ellipse), and the box before a turn is in
+`/EMBD_Metadata`. An empty `/C` means no line.
 
 ### Author
 
@@ -226,8 +374,25 @@ foreach (var annotation in squares)
 ```
 
 Each [AnnotationInfo](/docs/native/dotnet/reference/embedpdf-viewer#api-737ccbf7ea8c9b6debb9cc82) carries the subtype, the rectangle in page space and the
-subtype's own fields. Leave the filter out to list every annotation in the document. They come in
-drawing order.
+subtype's own fields. A note reads as the subtype `Text`. Leave the filter out to list every
+annotation in the document. They come in drawing order.
+
+To keep a list or a count on screen, read it once and again after each change. `show` is your own:
+
+```csharp
+var changes = annotations.ObserveEvents(stop); // before the first read, so nothing falls between
+await annotations.WhenSyncedAsync(stop);
+show(await annotations.ListAsync(cancellationToken: stop));
+
+await foreach (var change in changes)
+{
+    if (change is AnnotationEvent.Created or AnnotationEvent.Updated or AnnotationEvent.Deleted
+        or AnnotationEvent.Reordered or AnnotationEvent.Resynced)
+    {
+        show(await annotations.ListAsync(cancellationToken: stop));
+    }
+}
+```
 
 Replies, review statuses and check marks are in the list too, as annotations of the subtype `Text`,
 most of them without text. Their `InReplyTo` names the annotation they belong to. To list or count
@@ -236,7 +401,8 @@ a [group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments)
 a group's member and `reply` for the others.
 
 An annotation of a kind the engine doesn't model is listed as `AnnotationSubtype.Unsupported`, with
-its position and common fields. You can't create one. In a tagged PDF, `structurePosition` in
+its position and common fields. You can't create or change one, and a save keeps it as it was. In a
+tagged PDF, `structurePosition` in
 `FieldsJson` says where the tags put an annotation: the index at each step down from the root of the
 tag tree. Compare two of them number by number to list annotations in reading order. It's `null` for
 an annotation that isn't tagged. Form fields aren't in the list; read them
@@ -262,7 +428,23 @@ A patch changes only the members you set and leaves the rest alone. Removing a v
 same as leaving it alone, so a member the engine can set to nothing is a
 [JsonNullable\<T>](/docs/native/dotnet/reference/embedpdf-viewer#api-0dff062d99b49d9947ff9280), with three states. Leave it `null` to keep the current value, set
 `JsonNullable<T>.Null` to remove the value, or assign a value, which converts implicitly. A patch
-of another subtype's fields throws `invalid-input`.
+of another subtype's fields throws `invalid-input`. A list you set, such as `Vertices`, `InkList`,
+`QuadPoints` or `DashArray`, replaces the old one whole.
+
+You can also change what you read and send all of it back:
+
+```csharp
+if (await annotations.GetAsync(square) is { } info)
+{
+    var fields = JsonNode.Parse(info.FieldsJson)!;
+    fields["opacity"] = 0.5;
+    await annotations.UpdateAsync(square, fields.ToJsonString());
+}
+```
+
+Members that are the same change nothing, and those the engine writes, such as `ref`, `author` and
+`modifiedAt`, are ignored. `FromJson` on a typed patch reads the same JSON. A text box of another app
+can read an empty `fontFamily`, which an update refuses, so leave that member out.
 
 Each call is one undo step, and there's no way to join several into one. Marking selected text is
 the exception: it takes one step for each page the selection covers. Pass `new
@@ -273,7 +455,9 @@ so a step on the same annotation may no longer put anything back.
 ### Move
 
 A patch moves an annotation through the member that holds its geometry: `Box`, `Vertices`, `InkList`,
-`QuadPoints` or `Rect`. A line takes `Start` and `End` together. In JSON, `rect` moves any kind:
+`QuadPoints` or `Rect`. A line takes `Start` and `End` together. `Rect` is the member of a note, a link,
+an attached file and a popup. On the others it's the box around everything drawn, line width, endings
+and clouds included, so it can be larger than the `Box` or the points. In JSON, `rect` moves any kind:
 
 ```csharp
 if (await annotations.GetAsync(square) is { Square.Box: var box })
@@ -299,17 +483,45 @@ if (await annotations.GetAsync(square) is { Rect: var rect })
 }
 ```
 
-On a drawing with a `Rotation`, `rect` can move it but not resize it. A `rect` of another size throws
-`invalid-input`, so resize it by its `Box`.
+A `rect` of another size stretches the drawing into it. With a `Rotation`, that works only for a kind
+with a `Box`, turned by 90, 180 or 270 degrees. On any other turned drawing a `rect` can move it but
+not resize it, and another size throws `invalid-input`: change its `Box` or its points instead.
+
+The line width and the endings keep their size when a drawing is stretched, so the `Rect` you read back
+can differ a little from the one you sent. A `rect` without a width or a height throws `invalid-input`,
+and so does one sent together with a new `box`.
 
 ### Change its kind
 
 A highlight, an underline, a squiggly and a strikeout can turn into one another, and so can a square
-and a circle. The annotation keeps its ref. Select it and send the new kind through the selection,
-which is `annotations.GetSelection()`: `UpdateAsync("""{"subtype":"underline"}""")`. The capability's
+and a circle. The annotation keeps its ref, comment, author, creation date, replies, group and place in
+the drawing order. Select it and send the new kind through the selection, which is
+`annotations.GetSelection()`: `UpdateAsync("""{"subtype":"underline"}""")`. The capability's
 own JSON update ignores a `subtype` that comes alone, without an error, and takes it when the patch
 sets another field too. Any other kind stays what it is, and a patch that asks for one along with
 other fields is refused whole: create a new annotation and delete the old one.
+
+A mark that becomes a highlight keeps its `Normal` blend mode and paints over the text, so send
+`"blendMode":"multiply"` along with the `subtype`.
+
+A value the new kind can't hold is never dropped: the update throws and names the field to clear first.
+A strikeout that belongs to a suggested replacement stays a strikeout until you clear its `Intent`,
+in an update of its own. Until then the call on the selection changes nothing and still lists it in
+`Applied`, and the capability's own update throws `invalid-input`. Here `strikeout` is its ref:
+
+```csharp
+// First on its own: the same patch as the subtype is refused.
+await annotations.UpdateAsync(strikeout, new StrikeoutAnnotationPatch
+{
+    Intent = JsonNullable<AnnotationStrikeoutIntent>.Null,
+});
+
+// The capability's own update takes a subtype when another field comes with it.
+await annotations.UpdateAsync(strikeout, """{"subtype":"highlight","blendMode":"multiply"}""");
+```
+
+That makes two undo steps. The highlight stays in the group with the caret, so deleting the caret
+still deletes it. When the suggestion itself should go, ungroup the two and then delete the caret.
 
 ### Copy and reorder
 
@@ -329,8 +541,48 @@ await annotations.ReorderAsync([first], new AnnotationPosition.After(second)); /
 ```
 
 A copy has its own identity, dates and author, the user who made it. Set `Page` to copy to another
-page. Replies are copied only when you name them too, and `DroppedJson` lists what a copy couldn't
-carry. `CanDuplicateAsync` answers `false` for a locked annotation.
+page, where the copy keeps its distance from the page's top left corner, moved by `Offset`. Without
+an `Offset`, a copy lies exactly on its original, where nobody sees it; only the [call on the
+selection](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) moves the copies by itself. Replies are copied only when
+you name them too, and `DroppedJson` lists what a copy couldn't carry, for [the same
+reasons](/docs/native/dotnet/articles/import-export#what-an-import-leaves-out) as an import: a whole annotation, or a single
+field such as a link's target. One call takes as much as [an export](/docs/native/dotnet/articles/import-export#limits) and
+throws past that, so copy a large set in parts.
+
+A copy keeps the style, comment, flags, link, picture and file. The copies come back in the order of
+your refs, and a ref you name twice is copied twice. A reply copied together with its annotation answers
+the copy, and a group copied whole is a group of its own. A reply or a group member copied alone stands
+alone. `CreateAsync` with an annotation's `FieldsJson` isn't a copy: the name comes along, so the same
+page refuses it with `invalid-input`.
+
+`ReorderAsync` puts several refs together, in the order you pass them. Form fields always draw above
+annotations and can't be named here. The form orders those.
+
+Enable a Duplicate button with `CanDuplicateAsync`, on the capability or the selection. It answers
+`false` with nothing selected, without the right to create annotations, and for a locked annotation,
+whose copy would be locked too. Leave the button out where `IsMovableAsync` answers `false`, as for
+marks on text: nobody could drag the copy off the original. Copying doesn't need `doc.download`.
+
+For a keyboard shortcut, [add a command](/docs/native/dotnet/articles/commands-and-panels#add-your-own-command). `commands` is the
+[CommandsCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-7d65a1a480fc8fb4ec1e51c5):
+
+```csharp
+var registration = await commands.RegisterAsync(new CommandDefinition("edit:duplicate", "Duplicate")
+{
+    Shortcuts = ["Mod+D"], // Ctrl, or Cmd on a Mac
+    Handler = new CommandHandler(run: async context =>
+    {
+        var document = (await viewer.GetDocumentsAsync()).FirstOrDefault(open => open.Id == context.DocumentId);
+        if (document is null) return;
+        using var annotations = await viewer.GetAnnotationAsync(document);
+        using var selection = annotations.GetSelection();
+        if (await selection.CanDuplicateAsync()) await selection.DuplicateAsync();
+    }),
+});
+```
+
+No call works out the `Box` or the points that put an annotation at a rectangle of your choice. To
+place a copy somewhere, duplicate it and then set the copy's `rect`, as under [Move](/docs/native/dotnet/articles/annotations#move).
 
 ### Delete
 
@@ -354,21 +606,25 @@ await annotations.UpdateAsync(square, new SquareAnnotationPatch
 });
 ```
 
-| Flag                     | Effect                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Print`                  | Shows on paper. On for a new annotation, and the only one that is, except that the `Note` and `Attachment` tools turn on `NoZoom` and `NoRotate` too                                                          |
-| `Hidden`                 | Not shown anywhere                                                                                                                                                                                            |
-| `NoView`, `ToggleNoView` | `NoView`: not shown on screen. `ToggleNoView` is kept for other readers and does nothing here                                                                                                                 |
-| `ReadOnly`               | Shown, but the user can't select or change it                                                                                                                                                                 |
-| `Locked`                 | The user can't move, restyle or delete it                                                                                                                                                                     |
-| `LockedContents`         | The user can't change its text                                                                                                                                                                                |
-| `NoZoom`, `NoRotate`     | Meant to keep its size when the view zooms, or stay upright on a turned page. Clicks follow them, but the drawing doesn't: see [Notes](/docs/native/dotnet/articles/annotations#notes-and-formatted-comments) |
-| `Invisible`              | Hides an annotation of a kind no viewer knows                                                                                                                                                                 |
+| Flag                     | Effect                                                                                                                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Print`                  | Shows on paper. On for a new annotation, and the only one that is, except that the `Note` and `Attachment` tools turn on `NoZoom` and `NoRotate` too. Another app's annotation can have it off, so set it on those that have to print |
+| `Hidden`                 | Not shown anywhere                                                                                                                                                                                                                    |
+| `NoView`, `ToggleNoView` | `NoView`: not shown on screen. `ToggleNoView` is kept for other readers and does nothing here                                                                                                                                         |
+| `ReadOnly`               | Shown, but the user can't select or change it                                                                                                                                                                                         |
+| `Locked`                 | The user can't move, restyle or delete it                                                                                                                                                                                             |
+| `LockedContents`         | The user can't change its text                                                                                                                                                                                                        |
+| `NoZoom`, `NoRotate`     | Meant to keep its size when the view zooms, or stay upright on a turned page. Clicks follow them, but the drawing doesn't: see [Notes](/docs/native/dotnet/articles/annotations#notes-and-formatted-comments)                         |
+| `Invisible`              | Hides an annotation of a kind no viewer knows                                                                                                                                                                                         |
 
-`Common` also takes a `Subject` and a `GroupId`, the group of people that a scope with `:group=`
-compares. It doesn't join annotations: [`GroupAsync`](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) does that.
+`Common` also takes a `Subject`, a short title such as "Question" that other PDF apps show with the
+comment, and a `GroupId`, the group of people that a scope with `:group=` compares. You can change that
+group but not take it away: `null` throws `invalid-input`. It doesn't join annotations:
+[`GroupAsync`](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) does that, or a [`Reply` of the type `Group`](/docs/native/dotnet/articles/annotations#comments)
+when you create them.
 `Nm`, a name of your own, can only be set in the draft that creates the annotation, and has to be
-unique on its page. An `UpdateAsync` patch ignores it without an error.
+unique on its page: a taken one throws `invalid-input`, and nothing is created. A typed `UpdateAsync` patch ignores it without an error, and a JSON one with another
+`nm` throws `invalid-input`.
 
 `CanUpdateAsync` and `CanDeleteAsync` answer `false` for an annotation that's `Locked`, `ReadOnly`,
 `Hidden` or `NoView`, and the tools don't move, restyle or erase it. A double click still opens a
@@ -453,20 +709,27 @@ puts the annotation back as it was. To store each change as it happens, see [Kee
 own database](/docs/native/dotnet/articles/import-export#keep-annotations-in-your-own-database), and to send changes to other
 people, [Sync](/docs/native/dotnet/articles/sync).
 
-| Event                                        | When                                                                                                                                                                              |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Created`, `Updated`, `Deleted`, `Reordered` | An annotation changed                                                                                                                                                             |
-| `Resynced`                                   | Many may have changed at once: list them again                                                                                                                                    |
-| `ThreadChanged`                              | A call on the threads changed a reply, a status or a check mark. An `UpdateAsync` on the capability raises only `Updated`, and an undo or redo `Updated`, `Deleted` or `Resynced` |
-| `SelectionChanged`, `HoverChanged`           | The user pointed at something else                                                                                                                                                |
-| `EditingChanged`                             | Typing in a text box started or ended                                                                                                                                             |
-| `DraftChanged`                               | A shape the user is drawing gained or lost a point, or ended                                                                                                                      |
-| `WriteFailed`                                | The engine refused a change that was already on screen                                                                                                                            |
+| Event                              | When                                                                                                                                                                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Created`, `Updated`, `Deleted`    | An annotation changed                                                                                                                                                                                                                                |
+| `Reordered`                        | The drawing order of a `Page` changed. `Order` is the whole of it, from the back to the front                                                                                                                                                        |
+| `Resynced`                         | Many may have changed at once: list them again                                                                                                                                                                                                       |
+| `ThreadChanged`                    | A call on the threads changed something: `RootRef` is the thread, and `Change` is `Reply`, `Text`, `Status`, `Marked` or `Deleted`. An `UpdateAsync` on the capability raises only `Updated`, and an undo or redo `Updated`, `Deleted` or `Resynced` |
+| `SelectionChanged`, `HoverChanged` | The user pointed at something else                                                                                                                                                                                                                   |
+| `EditingChanged`                   | Typing in a text box started or ended                                                                                                                                                                                                                |
+| `DraftChanged`                     | A shape the user is drawing gained or lost a point, or ended                                                                                                                                                                                         |
+| `WriteFailed`                      | The engine refused a change that was already on screen                                                                                                                                                                                               |
+
+A call that changes many annotations, such as an import, raises an event for each, and nothing marks the
+last one. Refresh once, when the call returns.
+
+No event says that the settings changed. Read `GetSettingsAsync` again after your own change.
 
 ## Comments
 
 Any annotation's `Contents` is its comment, and other annotations can reply to it. A thread is the
-annotation, its replies and its review status. No comments panel ships with the packages; this
+annotation, its replies, its review status and, in `GroupedParts`, the comments of the annotations
+grouped with one in the thread. No comments panel ships with the packages; this
 reads what one shows:
 
 ```csharp
@@ -475,9 +738,15 @@ using var threads = annotations.GetThreads();
 
 foreach (var thread in await threads.GetThreadsAsync())
 {
-    if (string.IsNullOrEmpty(thread.Root.Contents) && thread.Replies.Count == 0) continue;
+    // What's written on the other members of a group. These aren't replies.
+    var parts = thread.GroupedParts.Where(part => !string.IsNullOrEmpty(part.Contents)).ToList();
+    if (string.IsNullOrEmpty(thread.Root.Contents) && parts.Count == 0 && thread.Replies.Count == 0) continue;
 
     Console.WriteLine($"{thread.Root.Author}: {thread.Root.Contents} [{thread.Status}]");
+    foreach (var part in parts)
+    {
+        Console.WriteLine($"  {part.Author}, on a grouped annotation: {part.Contents}");
+    }
     foreach (var reply in thread.Replies)
     {
         Console.WriteLine($"  {reply.Author}: {reply.Contents}");
@@ -486,13 +755,56 @@ foreach (var thread in await threads.GetThreadsAsync())
 ```
 
 Every annotation but a link or a popup starts a thread, whether it has a comment or not, which is
-why the loop skips the silent ones. A group has one thread, on the member the others hang off, so
-read the other members' `Contents` from the annotations themselves. For the thread of one annotation,
-such as the one your user clicked, call `GetThreadAsync` with its ref. A reply's ref or a status's
+why the loop skips the silent ones. A group has one thread, on the member the others hang off. What's
+written on the others is in `GroupedParts`, which also lists the members without text. By the PDF
+standard, other apps show only the comment, author and date of the member the others hang off. For
+the thread of one annotation, such as the one your user clicked, call `GetThreadAsync` with its ref. A reply's ref or a status's
 gives the same thread. Read the threads again on
-`ThreadChanged`, `Created`, `Updated`, `Deleted` and `Resynced`. Replies other people make reach you
-through [sync](/docs/native/dotnet/articles/sync). To jump to a comment, scroll to its annotation's `Rect` with [the
-stage](/docs/native/dotnet/articles/viewing#move-through-the-pages) and select it.
+`ThreadChanged`, `Created`, `Updated`, `Deleted` and `Resynced`. `showThreads` fills your panel:
+
+```csharp
+using var threads = annotations.GetThreads();
+var changes = annotations.ObserveEvents(stop); // before the first read, so nothing falls between
+await annotations.WhenSyncedAsync(stop);
+showThreads(await threads.GetThreadsAsync(stop));
+
+await foreach (var change in changes)
+{
+    if (change is AnnotationEvent.ThreadChanged or AnnotationEvent.Created or AnnotationEvent.Updated
+        or AnnotationEvent.Deleted or AnnotationEvent.Resynced)
+    {
+        showThreads(await threads.GetThreadsAsync(stop));
+    }
+}
+```
+
+The threads come by page, then from the top of the page, and the replies oldest first. A reply to a
+reply, as other apps can write it, is in the same list, and review statuses aren't. To jump to a
+comment, read its annotation with `GetAsync`, since a thread has no page of its own, scroll to the
+`Rect` on that `Page` with [the stage](/docs/native/dotnet/articles/viewing#move-through-the-pages) and select it.
+
+Threads, statuses and popups are stored as the PDF standard says, so those made here show in other PDF
+apps and theirs show here. For readers who inspect files, a reply points at its annotation with `/IRT`,
+and `/RT` is `/Group` for a group's member.
+
+Replies other people make reach you through [sync](/docs/native/dotnet/articles/sync), as `Created` and not as `ThreadChanged`. To
+tell your user about an answer, where `displayName` is theirs and `notify` your own:
+
+```csharp
+using var threads = annotations.GetThreads();
+await foreach (var change in annotations.ObserveEvents(stop))
+{
+    if (change is not AnnotationEvent.Created { Annotation: var answer } || answer.Author == displayName) continue;
+
+    // Only real replies: statuses and the members of a group name another annotation too.
+    if (await threads.GetThreadAsync(answer.AnnotationRef, stop) is { } thread
+        && thread.Root.Author == displayName
+        && thread.Replies.Any(reply => reply.AnnotationRef == answer.AnnotationRef))
+    {
+        notify($"{answer.Author ?? "Someone"} answered: {answer.Contents}");
+    }
+}
+```
 
 `comment` is the ref of any annotation in the thread:
 
@@ -518,7 +830,38 @@ a small comment icon at the annotation's top left. The status is `Accepted`, `Re
 `Cancelled`, `Completed` or `None`, and the latest one counts. The mark is a personal check:
 `MarkedBy` lists the `UserId` of everyone who set theirs. Without an `Identity` in the viewer
 options, setting it succeeds and nobody is listed. Hide the buttons that
-[AnnotationCommentPermissions](/docs/native/dotnet/reference/embedpdf-viewer#api-67c6e98fb836b83770942f73) answers `false` for.
+[AnnotationCommentPermissions](/docs/native/dotnet/reference/embedpdf-viewer#api-67c6e98fb836b83770942f73) answers `false` for:
+
+| Answer                                 | Takes                | Also `false` when                                                        |
+| -------------------------------------- | -------------------- | ------------------------------------------------------------------------ |
+| `CanReply`                             | `annotations:create` |                                                                          |
+| `CanSetStatus`, for the check mark too | `annotations:create` |                                                                          |
+| `CanEditText`                          | `annotations:update` | The comment is `LockedContents` or `ReadOnly`, or a measurement's        |
+| `CanDelete`                            | `annotations:delete` | The comment is `Locked` or `ReadOnly`, or a reply to it can't be deleted |
+| `CanDeleteThread`                      | `annotations:delete` | Anything in the thread can't be deleted                                  |
+
+To choose a reply's place, icon and color yourself, create it as a note with a `Reply`. `comment` is
+the annotation it answers, which has to be on the same page:
+
+```csharp
+if (await annotations.GetAsync(comment) is { } parent)
+{
+    await annotations.CreateAsync(
+        new NoteAnnotationDraft(new PdfRect(parent.Rect.X + parent.Rect.Width, parent.Rect.Y, 20, 20))
+        {
+            Contents = "See page 4",
+            Icon = AnnotationNoteIcon.Comment,
+            Color = new AnnotationColor(120, 200, 120),
+            Common = new AnnotationCommonFields { Reply = new AnnotationReply(comment) },
+        },
+        parent.Page);
+}
+```
+
+A `Reply` of the type `Group` joins the new annotation to the other one's
+[group](/docs/native/dotnet/articles/annotations#tools-selection-and-comments) instead, with nothing selected. A patch with `Reply` set to
+`JsonNullable<AnnotationReply>.Null` takes a reply out of its thread and leaves an annotation of its
+own.
 
 `Status` is one answer for the thread. When several people review, each status is an annotation of
 its own with its author, so you can show what each of them decided:
@@ -544,7 +887,9 @@ foreach (var (reviewer, state) in verdicts) Console.WriteLine($"{reviewer}: {sta
 ```
 
 A state of `none` means that person took their verdict back. People are told apart by name here; two
-with the same name need the `userId` from `FieldsJson`.
+with the same name need the `userId` from `FieldsJson`. A state another app made up reads as it was
+written. To write one of your own, create the note with both a `State` and a `StateModel`: without the
+model it throws `invalid-input`.
 
 ```csharp
 using var threads = annotations.GetThreads();
@@ -558,7 +903,8 @@ foreach (var failure in result.Failed)
 }
 ```
 
-`DeleteAsync` on the threads removes the reply you pass. Pass the thread's first comment and it
+`DeleteAsync` on the threads removes the reply you pass, with any replies to it. Pass the thread's
+first comment and it
 deletes the annotation itself with every reply. To clear only that comment's text, call
 `SetTextAsync` with an empty string. A measurement's comment is its label, so
 `SetTextAsync` throws `invalid-input` for one.
@@ -566,8 +912,8 @@ deletes the annotation itself with every reply. To clear only that comment's tex
 ### Review a file from start to finish
 
 This opens a file, puts every comment thread before your reviewer and saves the outcome. Text boxes
-and measurements come along, because their text is a comment too. A group has one thread, so what is
-written on its other members doesn't. `viewer` needs an
+and measurements come along, because their text is a comment too. A group has one thread, so show
+its `GroupedParts` in your dialog as well. `viewer` needs an
 [`Identity`](/docs/native/dotnet/articles/annotations#author), or the replies and verdicts carry no name. `decide` shows your dialog and
 returns `null` for a comment that stays open:
 
@@ -579,7 +925,8 @@ using var threads = annotations.GetThreads();
 
 foreach (var thread in await threads.GetThreadsAsync())
 {
-    if (string.IsNullOrEmpty(thread.Root.Contents) && thread.Replies.Count == 0) continue; // a drawing nobody commented on
+    var written = thread.GroupedParts.Prepend(thread.Root).Any(part => !string.IsNullOrEmpty(part.Contents));
+    if (!written && thread.Replies.Count == 0) continue; // a drawing nobody commented on
     if (await decide(thread) is not { } decision) continue; // your reviewer left it open
 
     var comment = thread.Root.AnnotationRef;
@@ -594,13 +941,36 @@ await viewer.CloseAsync(document);
 
 The save appends to the original file, so a signature on it still covers what was signed. On a
 signed document, ask `CanSetStatus` and `CanReply` first, because a certified one can forbid comments.
-To have several people review at once, use [sync](/docs/native/dotnet/articles/sync) instead of passing the file around. For an
-approve button in your toolbar, see [Add your own
-command](/docs/native/dotnet/articles/commands-and-panels#add-your-own-command).
+To have several people review at once, use [sync](/docs/native/dotnet/articles/sync) instead of passing the file around.
+
+A PDF has no field for a verdict on the whole document, so keep that in your app. These two commands sit
+beside your checklist and the comments. `done` answers whether every item is ticked, and `setVerdict`
+stores the outcome:
+
+```csharp
+var approve = await commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
+{
+    Handler = new CommandHandler(run: _ => setVerdict("approved"), enabled: _ => done()),
+});
+
+var requestChanges = await commands.RegisterAsync(new CommandDefinition("review:request-changes", "Request changes")
+{
+    Handler = new CommandHandler(run: async _ =>
+    {
+        await setVerdict("changes-requested");
+        using var interaction = await viewer.GetInteractionAsync(document);
+        if (await interaction.CanUseToolAsync(ToolId.Note)) await interaction.ActivateToolAsync(ToolId.Note);
+    }),
+});
+```
+
+The toolbar asks `done` again only after something in the viewer changes, so call `SetAppStateAsync` when
+your user ticks an item. After Request changes, the next click on a page leaves a note.
 
 ### Notes and formatted comments
 
-A note is an icon with a comment. A comment can have paragraphs and styled words:
+A note is an icon with a comment. The comment of any kind but a link and a popup can have paragraphs
+and styled words:
 
 ```csharp
 var comment = new AnnotationRichText(
@@ -619,14 +989,19 @@ await annotations.CreateAsync(
 ```
 
 `Contents` then holds the plain text. Set one or the other; when you send both, they have to match.
+Setting `Contents` alone replaces the text and drops the styles, and `RichText` set to `Null` keeps
+the text and drops them. `RichText` reads `null` for a comment that never had any.
 [Style words in a text box](/docs/native/dotnet/articles/drawing-tools#style-words) lists the style keys. The page doesn't
 draw a comment, so its fonts and sizes are a hint to whoever shows it. The other icons are
 `Comment`, `Key`, `NewParagraph`, `Paragraph` and `Insert`. An icon of another app that isn't one of
 these reads as `note`.
 
 A note from code is opaque yellow, `#ffff00`, with the `Note` icon, in the rectangle you give it. The
-`Note` tool makes one of 20 by 20 points around the click, in `#facc15` with the `Comment` icon.
-`Open` tells other PDF readers to show the comment's window from the start. Nothing here opens for it.
+`Note` tool makes one of 20 by 20 points around the click, in `#facc15` with the `Comment` icon. The icon
+fills its rectangle, so a larger one draws it larger and one that isn't square stretches it. Its outline
+is black or white, whichever stands out from the `Color`.
+`Open` tells other PDF readers to show the comment's window from the start, and is `false` unless you
+set it. Nothing here opens for it.
 
 > \[!IMPORTANT]
 > Clicks can miss a note or an attached file. A render draws the icon larger as the user zooms in,
@@ -657,7 +1032,10 @@ if (await annotations.GetAsync(note) is { } info)
 }
 ```
 
-An annotation has one popup at most, and a second create throws `invalid-input`.
+An annotation has one popup at most, and a second create throws `invalid-input`. Its ref is `popup` in
+the annotation's `FieldsJson`, or `null`. Right after the create that can still read `null`, until
+`RefreshAsync`. Move the popup with a JSON `rect`, open or close it with `open`, and delete it before you
+create another. A note and its popup share one `open`. The other kinds have it only on the popup.
 
 ## Links
 
@@ -688,10 +1066,16 @@ await annotations.UpdateAsync(link, new LinkAnnotationPatch
 | `FitR`                | A rectangle                                                                           |
 
 This viewer uses the whole page for `FitB`, `FitBH` and `FitBV`. Other readers may fit the content.
+A new link is written with a border of zero, so that other readers don't draw a frame around it.
+
+`X` and `Y` are points on the page the link goes to, from its top left. A page the document doesn't have
+throws `not-found`. A link to a named destination reads as a `GoTo` with its page and position. Setting
+`Target` to `JsonNullable<T>.Null` leaves a link that goes nowhere.
 
 `AnnotationLinkTarget.Named` takes an [AnnotationLinkVerb](/docs/native/dotnet/reference/embedpdf-viewer#api-24b097d991e11655754eee1c): `NextPage`,
 `PreviousPage`, `FirstPage` or `LastPage`. You can't create a link that opens another file, starts a
-program or runs a script.
+program or runs a script. When a file has one, moving or resizing it keeps what it does, and a new
+`Target` replaces all of it, with any steps chained to the first.
 
 Any other annotation can carry a link too. The threads capability attaches it:
 
@@ -791,10 +1175,19 @@ foreach (var failure in deleted.Failed)
 await selection.ClearAsync();
 ```
 
+`SelectAsync(refs, adding: true)` adds to the selection instead of replacing it. `SelectAllAsync`
+takes a page, or the whole document without one. It selects replies as well, and grouping those
+[breaks their threads](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/198). For a
+label such as "3 selected", count `GetSelectedAsync` on `SelectionChanged`. A rectangle, passed or
+dragged, has to touch what an annotation draws: one inside an unfilled rectangle doesn't select it.
+
+`CanUngroupAsync` is for an Ungroup button. A group is saved the way Acrobat does it, so it's one there
+too. Turning keeps annotations on their page, moving them the least it takes.
+
 A change to the selection is one undo step however many annotations it covers. `DuplicateAsync` puts
 the copies 10 points right and down, or left or up where they'd leave the page, unless you pass an
-offset. A group isn't a thread: its members are parts of one drawing, and selecting one selects them
-all.
+offset. Undoing it selects the originals again. A group isn't a thread: its members are parts of one
+drawing, and selecting one selects them all.
 
 ```csharp
 if (await annotations.HitTestAsync(page, point) is { } hit)
@@ -806,8 +1199,27 @@ if (await annotations.HitTestAsync(page, point) is { } hit)
 
 `HitTestAsync` finds what a click there would select, and [a note](/docs/native/dotnet/articles/annotations#notes-and-formatted-comments)
 wherever its icon is drawn. An unfilled shape answers on its line, not inside it, and a `ReadOnly`
-annotation doesn't answer. [Build a style panel](/docs/native/dotnet/articles/drawing-tools#build-a-style-panel) shows the
+annotation doesn't answer. A point on one of its handles answers the selected annotation, since a press
+there takes hold of it. [Build a style panel](/docs/native/dotnet/articles/drawing-tools#build-a-style-panel) shows the
 controls that fit the selection.
+
+An annotation can act as a button. Before you forward a press, ask whether it hit yours. `buttons` holds
+their refs and `press` does what the button is for:
+
+```csharp
+if (await interaction.GetActiveToolIdAsync() == ToolId.Pan
+    && await annotations.HitTestAsync(page, point) is { } hit
+    && buttons.Contains(hit.AnnotationRef))
+{
+    await press(hit.AnnotationRef);
+    return true;
+}
+
+return false;
+```
+
+When it answers `true`, don't forward the press. Checking for one tool leaves the annotation editable
+under the others.
 
 ### Show a menu beside an annotation
 
@@ -834,7 +1246,25 @@ await foreach (var change in annotations.ObserveEvents(stop))
 
 `place` is in viewport units and holds until the view moves, so hide the menu or ask again on
 [StageEvent.CameraChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-5df3565b1f876ed24f2b60a2). `Updated` comes when the user has dragged the annotation
-elsewhere. Offer only what `selected.CanUpdate` and `selected.CanDelete` allow.
+elsewhere. Offer only what `selected.CanUpdate` and `selected.CanDelete` allow, and a button for one kind,
+such as Bold, only when `FreeText` isn't `null` on every selected annotation. For several annotations,
+join their `Rect`s yourself: no call gives the box around them. To show the comments there instead, call
+`GetThreadAsync` with the selected ref.
+
+`place` can lie near or outside the edge of your view. Put the menu below the annotation, or more than 32
+units above it, where the [handle that turns it](/docs/native/dotnet/articles/drawing-tools#what-the-packages-dont-draw) sits. Take
+the other side when there's no room, and keep the menu inside the viewport.
+
+A menu can't follow an annotation while it's dragged, because the new place is known only when `Updated`
+comes. Hide it for as long as `setDragging` last got `true`, whatever the loop above asks:
+
+```csharp
+await foreach (var change in interaction.ObserveEvents(stop))
+{
+    if (change is InteractionEvent.GestureStarted) setDragging(true);
+    if (change is InteractionEvent.GestureEnded or InteractionEvent.GestureCancelled) setDragging(false);
+}
+```
 
 A card with the comment, shown while the mouse rests on an annotation, works the same way:
 
@@ -858,7 +1288,37 @@ await foreach (var change in annotations.ObserveEvents(stop))
 
 `HoverChanged` needs the mouse moves [forwarded](/docs/native/dotnet/articles/drawing-tools#forward-the-pointer), also those
 with no button down. A finger doesn't hover, so on touch show the card on a tap. Pick your own delay
-before the card opens: the event comes at once.
+before the card opens: the event comes at once. Wait a moment before it closes too, and keep it open
+while the mouse is over the card, or nobody can reach a button in it.
+
+A mark that stays on its annotation, such as a badge with the number of replies, needs a place for
+each. `show` draws your badges, each beside a rectangle in viewport units:
+
+```csharp
+using var threads = annotations.GetThreads();
+var badges = new List<(int Count, PdfRect Place)>();
+foreach (var thread in await threads.GetThreadsAsync())
+{
+    // Only the pages on screen need badges.
+    if (thread.Replies.Count > 0
+        && await annotations.GetAsync(thread.Root.AnnotationRef) is { } root
+        && await stage.IsPageVisibleAsync(root.Page)
+        && await stage.PageRectToViewportAsync(root.Page, root.Rect) is { } place)
+    {
+        badges.Add((thread.Replies.Count, place));
+    }
+}
+
+show(badges);
+```
+
+Run it again on `CameraChanged` and on the events that [change a thread](/docs/native/dotnet/articles/annotations#comments). Only pages in view get
+badges, so hundreds of annotations don't mean hundreds of badges to draw. Use a mark for what everyone
+should see at a glance, and a card or a menu for the one annotation the user points at. To mark one sort
+of stamp, list the subtype `Stamp` and compare `Stamp.Name`, such as `Approved`.
+
+What you draw over the page is in your view only. The saved PDF, prints and other apps show the
+annotation's own look.
 
 After its document closes, every call on the capability throws `instance-closed`.
 

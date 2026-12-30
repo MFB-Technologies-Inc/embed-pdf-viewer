@@ -2656,7 +2656,7 @@ An observable model of a document’s form layer: the widgets a native overlay d
 
 ### Overview
 
-[items(on:)](/docs/native/apple/reference/embedpdfmodels#api-a43bd3356475adb9aa4a8257) holds the widgets of each page [load(\_:)](/docs/native/apple/reference/embedpdfmodels#api-ec4179b8bd6457032d6e1614) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) runs, a confirmed change made elsewhere reads them again too, and [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675), [settings](/docs/native/apple/reference/embedpdfmodels#api-e58841b0e647ee26293eb6f3) and [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follow the form.
+[items(on:)](/docs/native/apple/reference/embedpdfmodels#api-a43bd3356475adb9aa4a8257) holds the widgets of each page [load(\_:)](/docs/native/apple/reference/embedpdfmodels#api-ec4179b8bd6457032d6e1614) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) runs, a confirmed change made elsewhere and a change of the form’s settings read them again too, and [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675), [settings](/docs/native/apple/reference/embedpdfmodels#api-e58841b0e647ee26293eb6f3) and [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follow the form.
 
 While [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.show` or `.design`, [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e90b6e7fd1f41a120e1b4b68), [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-27f7109c82431b61d9dd22e3), [select(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-ccd298ee48e9d9069bf79579), [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208) do nothing: the fields take no input then. [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) is `.fill` until [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1) first reads it. A `disabled` box takes no new value and becomes no signature target; [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e90b6e7fd1f41a120e1b4b68) on one only runs the action it would run anyway.
 
@@ -2702,6 +2702,8 @@ A failed read leaves the model as it was. A failed write or cursor move leaves i
 
 * [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-cc352705ca9dfb5ff7edaeb0)
 
+* [finish(\_:with:claims:)](/docs/native/apple/reference/embedpdfmodels#api-b37694a868444a23da1125b7)
+
 * [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3080163ffe70376a197502dd)
 
 * [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-02b1e945b900a1e981ab6208)
@@ -2719,6 +2721,8 @@ A failed read leaves the model as it was. A failed write or cursor move leaves i
 * [setDraft(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-616b6dbb3b3c1e1396478b02)
 
 * [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e)
+
+* [sign(\_:with:claims:)](/docs/native/apple/reference/embedpdfmodels#api-d09b2eca6d066548e219207a)
 
 * [start()](/docs/native/apple/reference/embedpdfmodels#api-6ea02d61cc0142098fc17ec1)
 
@@ -2746,7 +2750,7 @@ An observable model of a document’s form layer: the widgets a native overlay d
 
 ### Overview
 
-[items(on:)](/docs/native/apple/reference/embedpdfmodels#api-e898322c30eabb08bde39400) holds the widgets of each page [load(\_:)](/docs/native/apple/reference/embedpdfmodels#api-a607a5133653056714b20d2b) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) runs, a confirmed change made elsewhere reads them again too, and [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8), [settings](/docs/native/apple/reference/embedpdfmodels#api-742ba060dfa5e3ac14963ff0) and [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follow the form.
+[items(on:)](/docs/native/apple/reference/embedpdfmodels#api-e898322c30eabb08bde39400) holds the widgets of each page [load(\_:)](/docs/native/apple/reference/embedpdfmodels#api-a607a5133653056714b20d2b) read, until [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd). A write reads every loaded page again once it lands, so a control that reads its item right after shows the new value. While [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) runs, a confirmed change made elsewhere and a change of the form’s settings read them again too, and [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8), [settings](/docs/native/apple/reference/embedpdfmodels#api-742ba060dfa5e3ac14963ff0) and [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follow the form.
 
 While [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.show` or `.design`, [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4e014d2996a20247845eec6e), [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77), [select(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-2518e92cc9b6faa5c6b726e7), [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3) and [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37) do nothing: the fields take no input then. [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) is `.fill` until [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b) first reads it. A `disabled` box takes no new value and becomes no signature target; [press(\_:)](/docs/native/apple/reference/embedpdfmodels#api-4e014d2996a20247845eec6e) on one only runs the action it would run anyway.
 
@@ -2792,6 +2796,8 @@ A failed read leaves the model as it was. A failed write or cursor move leaves i
 
 * [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-530aaf63d182a8fd6db93523)
 
+* [finish(\_:with:claims:)](/docs/native/apple/reference/embedpdfmodels#api-8e2901304818f9a95c03ccb6)
+
 * [focus(\_:)](/docs/native/apple/reference/embedpdfmodels#api-363a6d1095232e53519033e3)
 
 * [focusNext(backward:)](/docs/native/apple/reference/embedpdfmodels#api-580dec56d74264dc69ec2f37)
@@ -2809,6 +2815,8 @@ A failed read leaves the model as it was. A failed write or cursor move leaves i
 * [setDraft(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-0f9e0e8bb20a062d7f257ab3)
 
 * [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b)
+
+* [sign(\_:with:claims:)](/docs/native/apple/reference/embedpdfmodels#api-8215c05fd120e80c0913dfb5)
 
 * [start()](/docs/native/apple/reference/embedpdfmodels#api-7783c87208f1fe77d85c8d6b)
 
@@ -3184,6 +3192,26 @@ What the form layer does now: `.fill` takes input, `.design` leaves the widgets 
 
 [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8), then `SignatureCapability.sign(_:with:)`. The plugin writes the text typed into its own drafts before it seals, but this model’s drafts are not the plugin’s: signing through the capability alone seals the value the field held before the editor opened. Nothing is signed when a draft does not land, and its text comes back as [commitText(\_:for:)](/docs/native/apple/reference/embedpdfmodels#api-a0cd4c30b3e4fe26fd7e7d77) says, unless its page unloaded or the box was disabled: one whose write fails lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e) and `sign` throws that error; one the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-86f6e0267682fbe05780c63d) and `sign` throws `invalid-input`. Text that does not come back stops only this call. Throws `unsupported` when the model has no signature plugin.
 
+<a id="api-d09b2eca6d066548e219207a" />
+
+## sign(\_:with:claims:)
+
+```swift
+@MainActor func sign(_ input: SignatureSignInput, with signer: any SignatureSigner, claims: any SignatureClaimsProvider) async throws(PDFError) -> SignatureCompletion
+```
+
+[sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e), with facts the key’s holder states in the signature: see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+
+<a id="api-8215c05fd120e80c0913dfb5" />
+
+## sign(\_:with:claims:)
+
+```swift
+@MainActor func sign(_ input: SignatureSignInput, with signer: any SignatureSigner, claims: any SignatureClaimsProvider) async throws(PDFError) -> SignatureCompletion
+```
+
+[sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b), with facts the key’s holder states in the signature: see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+
 <a id="api-1c2a0d0ff99ec74454b484a5" />
 
 ## draft(for:)
@@ -3331,6 +3359,26 @@ Follows the form until the calling task is cancelled or the document closes.
 ```
 
 [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8), then `SignatureCapability.finish(_:with:)`, so what is sealed is the text on screen. Nothing is signed when a draft does not land, and its text comes back, unless its page unloaded or the box was disabled, as for [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b): one whose write fails lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e) and `finish` throws that error; one the form refuses lands in [lastRejection](/docs/native/apple/reference/embedpdfmodels#api-86f6e0267682fbe05780c63d) and `finish` throws `invalid-input`. `nil` options are the defaults. Throws `unsupported` when the model has no signature plugin.
+
+<a id="api-b37694a868444a23da1125b7" />
+
+## finish(\_:with:claims:)
+
+```swift
+@MainActor func finish(_ options: SignatureFinishOptions? = nil, with signer: any SignatureSigner, claims: any SignatureClaimsProvider) async throws(PDFError) -> SignatureFinishResult
+```
+
+[finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-cc352705ca9dfb5ff7edaeb0), with facts the key’s holder states in the signature: see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
+
+<a id="api-8e2901304818f9a95c03ccb6" />
+
+## finish(\_:with:claims:)
+
+```swift
+@MainActor func finish(_ options: SignatureFinishOptions? = nil, with signer: any SignatureSigner, claims: any SignatureClaimsProvider) async throws(PDFError) -> SignatureFinishResult
+```
+
+[finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-530aaf63d182a8fd6db93523), with facts the key’s holder states in the signature: see `SignatureCapability.sign(_:with:claims:)`. Nobody verifies them.
 
 <a id="api-ccd298ee48e9d9069bf79579" />
 
@@ -7391,7 +7439,7 @@ The rule is the model’s only: `StageCapability.currentPageIndex()` and the sta
 @MainActor var linkActivations: AsyncStream<LinkActivation> { get }
 ```
 
-Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-5bfcd0aa08d118bf4cee5e1f) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. A `.uri` is the app’s to open. Never yields without a `LinkCapability`.
+Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-5bfcd0aa08d118bf4cee5e1f) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. A `.uri` is the app’s to open, and an `.openedUri` isn’t: the viewer’s `ViewerURIOpener` has it. Never yields without a `LinkCapability`.
 
 ### Mentioned in
 
@@ -7409,7 +7457,7 @@ Each read is a new stream, and every stream open when an activation arrives gets
 @MainActor var linkActivations: AsyncStream<LinkActivation> { get }
 ```
 
-Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. A `.uri` is the app’s to open. Never yields without a `LinkCapability`.
+Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. A `.uri` is the app’s to open, and an `.openedUri` isn’t: the viewer’s `ViewerURIOpener` has it. Never yields without a `LinkCapability`.
 
 ### Mentioned in
 

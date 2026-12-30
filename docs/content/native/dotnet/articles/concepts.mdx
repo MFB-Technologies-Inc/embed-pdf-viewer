@@ -387,10 +387,10 @@ change, or on [a state revision](/docs/native/dotnet/articles/concepts#events).
 [UpdateSettingsAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-baff840e54c230916ca5a9a9) on the viewer itself holds hints for your own views,
 such as an accent color. Which plugins are installed, the scope, the identity and most of the
 callbacks you pass in the options are fixed when the viewer starts. To change one of those, create a
-new viewer. It starts empty: save the documents with changes, dispose the old viewer, and open them again
-in the new one. The signer, the trust, the signature transport, the commands platform and the annotation
-file picker have a `Set...` method, which works at any time. The viewer doesn't store settings, so
-save the ones a person chose and pass them in next time.
+new viewer. It starts empty: save the documents with changes, dispose the old viewer, and open them
+again in the new one. The signer, the trust, the signature transport, the commands platform, the
+viewer platform and the annotation file picker have a `Set...` method, which works at any time. The
+viewer doesn't store settings, so save the ones a person chose and pass them in next time.
 
 You can run several viewers in one process. Each has an engine and a thread of its own and shares no
 documents, settings or undo history with the others.
@@ -427,18 +427,18 @@ catch (PdfException error) when (error.Code == PdfErrorCode.PermissionDenied)
 needs no new constant and breaks no `switch` of yours. `Detail` is the engine's message, for your
 logs. `Name` says what raised the error and is for logging too, not for matching.
 
-| Code                  | What it means                                                                                                                                                                     | What to do                                                                                                                                      |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid-input`       | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF. Also a damaged part of a file that did open, from the call that meets it | Fix the call, or check what the server sends. `Detail` says what was wrong                                                                      |
-| `not-ready`           | The document is loading, locked by a password, or failed to open                                                                                                                  | Wait for `DocumentEvent.Opened`, or unlock it. From a save, check that the document is still open                                               |
-| `permission-denied`   | The scope, the file's flags, a signature or a wrong password refused it                                                                                                           | Ask with a `Can...Async` method first, and hide the control                                                                                     |
-| `not-found`           | No such document, page, annotation or field                                                                                                                                       | Read the list again: it was deleted or closed                                                                                                   |
-| `conflict`            | The document changed under the call, or a signing is under way                                                                                                                    | Read again and retry. That doesn't help when an edit needs an object number past 8,000,000, and neither does a rewrite, which keeps the numbers |
-| `unsupported`         | The plugin isn't installed, or the engine can't do this                                                                                                                           | Install the plugin                                                                                                                              |
-| `instance-closed`     | The document or the viewer closed                                                                                                                                                 | Stop using the capability                                                                                                                       |
-| `operation-cancelled` | The engine stopped at your cancellation                                                                                                                                           | Nothing. You normally see `OperationCanceledException`                                                                                          |
-| `operation-failed`    | Anything else, including opening bytes of your own that aren't a PDF                                                                                                              | Log `Detail`, and tell the person if it was their file                                                                                          |
-| `invalid-state`       | A value didn't survive the trip to or from the engine                                                                                                                             | Report it as a bug                                                                                                                              |
+| Code                  | What it means                                                                                                                                                                                                    | What to do                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid-input`       | An argument is wrong, the input is past a size limit, or a URL answered with something other than a PDF. Also a damaged part of a file that did open, from the call that meets it                                | Fix the call, or check what the server sends. `Detail` says what was wrong                                                                      |
+| `not-ready`           | The document is loading, locked by a password, or failed to open                                                                                                                                                 | Wait for `DocumentEvent.Opened`, or unlock it. From a save, check that the document is still open                                               |
+| `permission-denied`   | The scope, the file's flags, a signature or a wrong password refused it                                                                                                                                          | Ask with a `Can...Async` method first, and hide the control                                                                                     |
+| `not-found`           | No such document, page, annotation or field                                                                                                                                                                      | Read the list again: it was deleted or closed                                                                                                   |
+| `conflict`            | The document changed under the call, or a signing is under way                                                                                                                                                   | Read again and retry. That doesn't help when an edit needs an object number past 8,000,000, and neither does a rewrite, which keeps the numbers |
+| `unsupported`         | The plugin isn't installed, the engine can't do this, or nobody does it for the viewer, such as saving a file without [a platform](/docs/native/dotnet/articles/opening-and-saving#save-through-your-own-dialog) | Install the plugin, or set the platform                                                                                                         |
+| `instance-closed`     | The document or the viewer closed                                                                                                                                                                                | Stop using the capability                                                                                                                       |
+| `operation-cancelled` | The engine stopped at your cancellation                                                                                                                                                                          | Nothing. You normally see `OperationCanceledException`                                                                                          |
+| `operation-failed`    | Anything else, including opening bytes of your own that aren't a PDF                                                                                                                                             | Log `Detail`, and tell the person if it was their file                                                                                          |
+| `invalid-state`       | A value didn't survive the trip to or from the engine                                                                                                                                                            | Report it as a bug                                                                                                                              |
 
 [Sync annotations between copies](/docs/native/dotnet/articles/sync) has the codes only a synced document raises.
 
@@ -519,18 +519,21 @@ Your callbacks run on one of two threads, and each interface's remarks say which
   [IStampLibraryStore](/docs/native/dotnet/reference/embedpdf-viewer#api-1a480434a85a0bb35c6e602a), [IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a), script engines, the action
   UI and submit handlers, a command's state hooks, a tool's permission check,
   `IStandardCommandsPlatform.SaveFile`, `ISyncStorageSession.Release`, and the signing members that
-  answer at once, such as [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db). Return quickly, and never wait for the
+  answer at once, such as [ISignatureTrust](/docs/native/dotnet/reference/embedpdf-viewer#api-384df90648151296c27bf3db) and
+  [ISignatureClaimsProvider](/docs/native/dotnet/reference/embedpdf-viewer#api-18a0f0ce5f55468806de40a8). Return quickly, and never wait for the
   viewer there: the viewer's next call needs the thread you're holding.
 * On the thread pool: [IDocumentFetcher](/docs/native/dotnet/reference/embedpdf-viewer#api-8592a33fa2faa82388b49ef8), [ILocaleLoader](/docs/native/dotnet/reference/embedpdf-viewer#api-f91d9e3e67e5566f99bdc200),
   [IActionExecutor](/docs/native/dotnet/reference/embedpdf-viewer#api-7fe8d52eafc006486a1e8e3b), [IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7),
   [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) and its sessions except for `Release`,
   [ISyncConnector](/docs/native/dotnet/reference/embedpdf-viewer#api-d47e31b3f32d92d2c4500cf7), a command's run, the copy members of
-  [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719), and the signing members that do slow work:
+  [IStandardCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-618986ecf2152cfdae467719), every member of an [IViewerPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-c42f3713d8a8e16f534728d2), and
+  the signing members that do slow work:
   `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.
 
 A callback that throws never crashes the engine. A member that can return an error answers the
-kernel with your exception's message, a `bool` member answers `false` (`true` for the two on
+kernel with your exception's message, as `IStandardCommandsPlatform.SaveFile` does for the command
+that saves, a `bool` member answers `false` (`true` for the two on
 [IFormFocusTarget](/docs/native/dotnet/reference/embedpdf-viewer#api-2126ee7d65bde0bba496ca0a)), and the rest are logged through the viewer's `ILogger` and
 dropped. Set the logger with [Logger](/docs/native/dotnet/reference/embedpdf-viewer#api-622408e7b3a223e5be1d07f8) to see them. A command's state
 hooks, `ISignatureTrust.GetAnchors` and a stamp store's `Put` and `Delete` aren't logged either, so

@@ -82,7 +82,7 @@ func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFV
   let redaction = try await viewer.redaction(for: document)
   let annotations = try await viewer.annotations(for: document)
   let pageEdit = try await viewer.pageEdit(for: document)
-  // `apply` doesn't check the permissions itself.
+  // Ask first, before the user confirms something that would be refused.
   guard try await redaction.canApply(), try await pageEdit.canExtract(),
     try await viewer.metadata(for: document).canUpdate()
   else { throw RedactionProblem.notAllowed }
@@ -548,11 +548,11 @@ whatever you didn't mark is still there to read.
 | [`RedactionCapability/canUpdateLabel(_:)`](/docs/native/apple/reference/embedpdf#api-cc2c3d81fbb1856bb4b2faf4) | `annotations:update`, for that mark                                   |
 | [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8)         | `doc.redact`, `doc.pages.modify` and `doc.annotate.modify`, all three |
 
-> Warning: Ask [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) before every apply, as the sample does. The apply calls
-> don't check these permissions themselves: they remove the content for a person whose scope has none of
-> them, and from a certified document.
+Without them, or on a document whose certification or field lock forbids it, the apply calls throw [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) and change nothing. Ask
+[`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) before you let the user confirm. An ordinary signature doesn't stop an apply, which
+breaks it.
 
-With that check, one person can mark and another approve. See [Permissions](/docs/native/apple/permissions).
+So one person can mark and another approve. See [Permissions](/docs/native/apple/permissions).
 [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) can be `true` for a signed document, so it isn't a check for a
 `.rewrite` save. Making the copy also takes `doc.download` and `doc.metadata.modify`.
 

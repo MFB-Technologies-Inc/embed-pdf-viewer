@@ -36,8 +36,6 @@ struct ThemedReaderScreen: View {
     let form = try await session.viewer.form(for: session.document)
     try await form.updateSettings(
       FormSettingsPatch(fields: FormFieldSettingsPatch(tint: 0.3, tintColor: "#7c3aed", required: "#dc2626")))
-    // The fields on screen take the new tint when the form is read again.
-    try await form.refresh()
   }
 
   private var session: PDFReaderModel.Session? {
@@ -75,7 +73,7 @@ how. The cost is that you then run the models yourself.
 
 [`SearchCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-1e1a59ffcd43a16f58321a30) and [`FormCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-35500bb0657afb3a07b01991) apply at once, to
 every document in the viewer, and `resetSettings()` on the same capability goes back to what the
-viewer started with. A form on screen needs a [`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4) before it shows a new tint. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
+viewer started with. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 / 0.5)`.
 
 [`PDFViewer/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-05f683aaf431eee08b385bca) has an `accent`, a `pageBackground` and a `pageShadow`. They're hints
 for an interface you draw yourself, and no view in the package reads them. They start as `#3858e9`, `#ffffff` and

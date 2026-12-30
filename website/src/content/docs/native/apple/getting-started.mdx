@@ -43,14 +43,14 @@ You can start with the first and drop down later, since all three share the same
 ## Add the package
 
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
-your `Package.swift`. Choose an exact version from the
-[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags).
+your `Package.swift`. Choose an exact version, such as `0.0.0-swift.23`. The
+[Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
 
-For a `Package.swift` dependency, replace `<tag>` with your chosen version.
+In a `Package.swift`:
 
 ```swift
 // In the package's dependencies
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "<tag>")
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.23")
 // In the target's dependencies
 .product(name: "EmbedPDF", package: "embed-pdf-swift"),
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
@@ -82,9 +82,12 @@ machine.
 
 > Important: The package needs Xcode 27.1 or later.
 
-> Note: The engine archive is a download of about 124 MiB, with three slices: `ios-arm64`,
+> Note: The engine archive is a download of about 125 MiB, with three slices: `ios-arm64`,
 > `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86\_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
+
+The engine makes a finished iOS app about 48 MB larger, or about 21 MB in a zip. Turning features or plugins off doesn't change that,
+because the engine is prebuilt. App Store Connect shows the real size for each device after an upload.
 
 ## Let a macOS app read the file
 
@@ -349,6 +352,8 @@ every plugin, its model and its view.
 
 ## Make it yours
 
+[Plugins](/docs/native/apple/plugins) has one configuration that sets the layout, the colors, the features and a button together.
+
 | Change                             | How                                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Your brand color                   | `AccentColor` in the asset catalog, and `.tint(_:)` for the controls ([Theming](/docs/native/apple/theming)) |
@@ -405,6 +410,12 @@ to every call that works on one document, including each plugin's accessor, such
 Call [`PDFViewer/destroy()`](/docs/native/apple/reference/embedpdf#api-534484de17a665b8e1fde1bd) when you're done. It closes every document and finishes every
 stream the viewer handed out. After it, every call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
 
+You can make the viewer and start it before you have a document, such as at launch, so that the first open has less to wait for.
+
+In a unit test, use the real engine: it runs on the Mac and in a simulator. Make a viewer, `start()` it, open a small PDF from the
+test bundle, and `destroy()` it, once per test. A test of scrolling or zoom also calls [`StageCapability/setViewportSize(_:)`](/docs/native/apple/reference/embedpdf#api-3b3a6bb3f792a3baed020eb4), because
+without a view the stage has no size.
+
 > Note: Every document call is `async` and safe from any task or actor. The engine runs on a
 > thread of its own and starts your calls in the order you make them, but a call that waits on
 > document work, such as an open, a save or a close, can finish after a later call.
@@ -444,6 +455,88 @@ try await viewer.destroy()
 ```
 
 [Plugins](/docs/native/apple/plugins) lists every plugin, what it needs beside it, and what your app provides.
+
+## From a PDF to a saved copy
+
+Here is one document without a view, from opening it to saving a copy. `url` is the PDF and `output` is where
+the copy goes:
+
+```swift
+let viewer = try PDFViewer(
+  ViewerConfigBuilder().render(RenderConfig()).search(SearchConfig())
+    .interaction().selection().annotation())
+try await viewer.start()
+let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
+
+// Page 1 as a `CGImage`, 1,200 pixels wide.
+if let first = try await viewer.page(at: 0, in: document) {
+  let render = try await viewer.render(for: document)
+  let picture = try await render.renderPage(first.page, options: RenderPageOptions(width: 1200))
+  print("Drew \(picture.width) by \(picture.height) pixels")
+
+  // Its text. An index past the last character stops at the end of the page.
+  let text = try await viewer.selection(for: document).readText(
+    in: SelectionTextRange(
+      start: SelectionTextPosition(page: first.page, index: 0),
+      end: SelectionTextPosition(page: first.page, index: .max)))
+  print(text)
+}
+
+// Find a word, and highlight the first match in the document itself.
+let hits = try await viewer.search(for: document).findAll(SearchQuery(text: "page"))
+if let hit = hits.first {
+  let highlight = HighlightAnnotationDraft(quadPoints: hit.segments.map(\.quad), color: "#ffd500")
+  _ = try await viewer.annotations(for: document).create(highlight, on: hit.page)
+}
+
+// A copy with the highlight in it. The file you opened isn't touched.
+try await viewer.save(document).write(to: output)
+try await viewer.close(document)
+try await viewer.destroy()
+```
+
+Each step has a guide: [Opening and saving documents](/docs/native/apple/opening-and-saving), [Rendering](/docs/native/apple/rendering), [Text](/docs/native/apple/text) for reading and searching, and
+[Annotations](/docs/native/apple/annotations).
+
+## When something doesn't show up
+
+| You see                                                                                                                                                                                                                                             | The mistake                                                                                                                     | The fix                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Making the [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15), with `requires capability "interaction"` | A plugin is missing that another one needs                                                                                      | Add the one it names. [Plugins](/docs/native/apple/plugins) has the list. The advice in the message about `interactionPlugin()` is for JavaScript |
+| An accessor throws [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), with `No capability "search"`                                                                                                 | The plugin isn't in the configuration                                                                                           | Add its builder method                                                                                                                            |
+| A failed tab, or `.failed` in a reader, for a file that's there                                                                                                                                                                                     | On macOS, no sandbox entitlement. On iOS, no security-scoped access                                                             | The section on macOS above, or [Opening and saving documents](/docs/native/apple/opening-and-saving)                                              |
+| Tool buttons that stay disabled, or a panel that stays empty                                                                                                                                                                                        | Nothing runs the model's `task()`                                                                                               | Run it in a `.task` of your view. The package's own views do it for their model                                                                   |
+| Nothing at all                                                                                                                                                                                                                                      | A document was opened before [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b) returned | Await `start()` first                                                                                                                             |
+
+The last one is easy to miss. An open before `start()` isn't refused, and much of the viewer works anyway, but the
+plugins do their setup in it.
+
+## Run the sample app
+
+The project's repository has a small SwiftUI app for iOS around `PDFReaderView`, with a tool picker, notes, undo, an
+outline, attachments and metadata. The Swift package doesn't include it. [Tuist](https://tuist.dev/) 4.218.5 makes its
+Xcode project:
+
+```sh
+git clone --depth 1 https://github.com/MFB-Technologies-Inc/embed-pdf-viewer.git
+cd embed-pdf-viewer/platforms/apple/EmbedPDFDemo
+tuist generate
+```
+
+Run the `EmbedPDFDemo` scheme on an iPhone simulator. The clone takes about 525 MB, and the app builds the package from
+the same checkout, which can be ahead of the latest release. For a device, set your team in `Project.swift`.
+
+## License and help
+
+The package is licensed under the
+[Apache License 2.0](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/blob/main/LICENSE). Its engine contains PDFium,
+which has [its own license](https://github.com/MFB-Technologies-Inc/embed-pdf-runtime/blob/embedpdf/main/LICENSE). That
+notice isn't in the download, so copy it into your app's credits.
+
+Report a bug or ask a question in the
+[project's issues](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues). Name the version you use, and
+attach a small PDF that shows the problem if you may share it, since issues are public. For a security
+problem, [Security](/docs/native/apple/security) says what to do instead.
 
 ## Next steps
 

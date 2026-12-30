@@ -358,9 +358,20 @@ document in it once. `GetDocumentCountAsync` counts the tabs, loading, locked an
 `HasDocumentAsync` asks for one by its id. `RenameAsync` changes only
 the tab's name, not the file's.
 
-While it loads, a tab can have a temporary `Id`, such as `pending:2`. It gets its real one when it's
-open, and no event links the two, so read `GetDocumentsAsync` again on every document event instead of
-updating a list by `Id`.
+While it loads, a tab can have a temporary `Id`, such as `pending:2`. It gets its real one as it
+opens, and [DocumentEvent.IdChanged](/docs/native/dotnet/reference/embedpdf-viewer#api-72144aa902cb6d40fee288ac) links the two, before `Opened`. The old one names
+nothing from then on. If you keep something by a document's id, move it there:
+
+```csharp
+await foreach (var e in viewer.ObserveDocumentEvents(stop))
+{
+    // Here paths holds each document's file, by the document's id.
+    if (e is DocumentEvent.IdChanged change && paths.Remove(change.PreviousDocumentId, out var path))
+    {
+        paths[change.DocumentId] = path;
+    }
+}
+```
 
 Each document keeps its own zoom, scroll position, selection, search and undo history, so a
 person who switches tabs comes back to where they were. When the active tab changes, also because
@@ -457,6 +468,94 @@ Nothing saves on its own, and the viewer never writes back to the file, stream o
 came from: edits you don't save are gone when the document closes. `SaveAsync` and
 `SaveLayerAsync` both return a `byte[]`, and your app sends it to wherever the document lives, on
 disk or on your server.
+
+### Save through your own dialog
+
+`SaveAsync` hands you bytes, and the viewer never hears what became of them. To let it wait until the
+file is stored, give it a platform: a class with what your app does for the viewer. Implement only the
+parts you need. This one saves files, opens web addresses and shows a document's messages. `askWhere`
+is your save dialog, `null` when it's canceled, `confirm` the question from [Open web links
+safely](/docs/native/dotnet/articles/actions#open-web-links-safely), and `showMessage` a message box:
+
+```csharp
+/// <summary>What the viewer needs from your app: a place for files, the browser and a message box.</summary>
+public sealed class AppPlatform(
+    Func<string, Task<string?>> askWhere, Func<Uri, Task<bool>> confirm, Func<string, Task> showMessage)
+    : IViewerFileSaver, IViewerUriOpener, IViewerAlertPresenter
+{
+    public async Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
+    {
+        // Pictures and other files come here too, so ask for a new place each time.
+        // The name can come from the document: propose it, and never use it as a path.
+        if (await askWhere(Path.GetFileName(file.Name)) is not { } path) return SaveOutcome.Cancelled;
+        await WriteWholeAsync(path, file.Bytes.ToArray());
+        return SaveOutcome.Saved;
+    }
+
+    public Task OpenUriAsync(string address, string? documentId) => WebLinks.OpenAsync(address, confirm);
+
+    public Task AlertAsync(string message, string? title, string? documentId) =>
+        showMessage($"The document says: {message}");
+}
+```
+
+```csharp
+viewer.SetPlatform(platform); // once, for every document
+try
+{
+    var outcome = await viewer.SaveDocumentAsync(document);
+    Console.WriteLine(outcome is SaveOutcome.Saved ? "saved" : "canceled, so the changes are still unsaved");
+}
+catch (PdfException e)
+{
+    showError($"Not saved: {e.Message}");
+}
+```
+
+[SaveDocumentAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-3cecd3b7b24393e34db9b9d3) ends when your `SaveFileAsync` does, with the
+outcome you return: [Saved](/docs/native/dotnet/reference/embedpdf-viewer#api-d3d261cebe3229939aecd7cc), or [Cancelled](/docs/native/dotnet/reference/embedpdf-viewer#api-19619244551dc11c3caa17a6) when
+the user canceled. Every exception there fails the save. After a cancel or a failure the changes stay
+unsaved. The `document:download`
+[command](/docs/native/dotnet/articles/commands-and-panels#install-the-standard-commands) saves the same way, unless you also set
+a commands platform that saves files. That command and `snapshot:save` then give their file to its
+`SaveFile`, and `SaveDocumentAsync` still goes to your viewer platform. Pass `savesFiles: false` to
+[SetCommandsPlatform](/docs/native/dotnet/reference/embedpdf-viewer#api-b8b7da306cc6fcd5cfda40cc) to send all of them to the viewer platform. With no
+platform that saves files, the call throws `unsupported`.
+
+Nothing tells you whether changes are unsaved. If you show that, [count the
+edits](/docs/native/dotnet/articles/opening-and-saving#know-when-theres-something-to-save) and save with `SaveDocumentAsync` of the `UnsavedChanges`
+sample there, which calls this one and knows what the file covers. It doesn't hear of a save by the
+`document:download` command, so `HasChanges` stays `true` after one: your user is asked once too often,
+and nothing is lost. To keep the two in step, [replace that
+command](/docs/native/dotnet/articles/commands-and-panels#replace-a-standard-command) with one that calls the sample.
+
+> \[!IMPORTANT]
+> Saves of one document take turns, and the next one waits for as long as yours takes. Cancelling the
+> call or closing the document doesn't end that wait. So always end the task, with a time limit on an
+> upload, and never save the same document from inside `SaveFileAsync`.
+
+This one gives an upload a time limit. `upload` sends the file to your server, and stops when its token
+does. The file can still arrive there after the limit, so let a second attempt replace the first:
+
+```csharp
+/// <summary>Stores the document on your server, and gives up after <paramref name="limit"/>.</summary>
+public sealed class UploadPlatform(Func<ViewerFile, CancellationToken, Task> upload, TimeSpan limit) : IViewerFileSaver
+{
+    public async Task<SaveOutcome> SaveFileAsync(ViewerFile file, SaveFileContext context)
+    {
+        if (context.Kind is not SaveFileKind.Document) throw new NotSupportedException("Only the document goes to the server.");
+        using var stop = new CancellationTokenSource(limit);
+        // Past the limit this throws, so the save fails and the changes stay unsaved.
+        await upload(file, stop.Token);
+        return SaveOutcome.Saved;
+    }
+}
+```
+
+Every member runs in the background, so go to your UI thread for a dialog. Await the save there too: a
+UI thread that blocks on `.Result` can't show the dialog the save waits for, so neither ends. The fourth part,
+[IViewerFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-b8968b48473b1d5b84de2602), asks for a file for the tools that place one. An
+[IAnnotationFilePicker](/docs/native/dotnet/reference/embedpdf-viewer#api-80c0478fb37124ccd3a22ee7) goes first for its document.
 
 ### Save as
 
@@ -685,6 +784,25 @@ public sealed class UnsavedChanges : IAsyncDisposable
 
             // A shape that's still being drawn isn't in the file, so that's still unsaved.
             if (!await IsDrawingAsync()) Update(() => saved = covered);
+        }
+        finally
+        {
+            saving.Release();
+        }
+    }
+
+    /// <summary>Saves through your viewer platform. False when the user canceled, which leaves the changes unsaved.</summary>
+    public async Task<bool> SaveDocumentAsync()
+    {
+        await saving.WaitAsync();
+        try
+        {
+            // As above: what comes while your dialog is open isn't in the file.
+            int covered;
+            lock (gate) covered = changes;
+            if (await viewer.SaveDocumentAsync(document) is not SaveOutcome.Saved) return false;
+            if (!await IsDrawingAsync()) Update(() => saved = covered);
+            return true;
         }
         finally
         {

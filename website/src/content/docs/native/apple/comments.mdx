@@ -63,30 +63,56 @@ A note is the sticky-note icon. Its draft is a [`NoteAnnotationDraft`](/docs/nat
 | `color`, `opacity`     | The icon's look                                                                                   | yellow, 1 |
 | `open`                 | Whether a PDF app shows the comment's window open                                                 | `false`   |
 
-A note with an icon the engine doesn't know, from another app, reads as `.note`.
+A note with an icon the engine doesn't know, from another app, reads as `.note`. The icon fills `rect`, so a bigger one
+draws it bigger and one that isn't square stretches it. Its outline is black or white, whichever stands out from the
+`color`.
+
+A comment on any kind of annotation can be styled, with the same [`AnnotationRichText`](/docs/native/apple/reference/embedpdf#api-9770469c6da0524b9f257363) a text box takes:
+
+```swift
+let question = AnnotationRichText(paragraphs: [
+  .init(runs: [.init(text: "Is this total "), .init(text: "right", style: ["weight": .number(700)]), .init(text: "?")])
+])
+_ = try await annotations.create(
+  NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), richText: .value(question)), on: page)
+```
+
+`contents` always reads the plain text. [`AnnotationInfo/note`](/docs/native/apple/reference/embedpdf#api-24b98ab49964f36247c07538), like each kind's own member, has the `richText`, which is
+`nil` for a comment that never had styles. A patch of `contents` alone
+replaces the text and drops its styles, and `richText: .null` keeps the text and drops only the styles. Leave the font and
+size out: most PDF apps show a comment in their own, with just the bold, italic, underline, strikethrough and color.
 
 A short label such as "Question" goes in the `subject` of `common`. To move a note, set `rect` in a
 [`NoteAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-d183b5864b59e9b0ae04312f).
 
 ## Threads
 
-Each [`AnnotationCommentThread`](/docs/native/apple/reference/embedpdf#api-59d4272533d4671769134026) has a `root`, its `replies` from oldest to newest, a `status` and
-`markedBy`. The root and the replies are [`AnnotationComment`](/docs/native/apple/reference/embedpdf#api-e5cd4399e530890461acb2c6) values: a ref, an author, the text and
+Each [`AnnotationCommentThread`](/docs/native/apple/reference/embedpdf#api-59d4272533d4671769134026) has a `root`, its `replies` from oldest to newest, a `status`,
+`markedBy` and `groupedParts`, the comments of the annotations grouped with one in the thread. The root, the replies and
+the parts are [`AnnotationComment`](/docs/native/apple/reference/embedpdf#api-e5cd4399e530890461acb2c6) values: a ref, an author, the text and
 when it last changed, as an ISO 8601 string.
 
 [`AnnotationThreadsCapability/threads()`](/docs/native/apple/reference/embedpdf#api-6d9f60fb9d7c11191c311fa2) returns all of them, page by page and from the top of each page down. Every
 annotation starts a thread, with or without text. Only links, popups, form fields and kinds the engine
-can't read don't. So a list of comments has to filter: keep a thread when its root has `contents` or it
-has replies.
+can't read don't. So a list of comments has to filter: keep a thread when its root or a grouped part has
+`contents`, or it has replies.
 
-[`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652) takes a root or any reply, which makes it the call for a
+[`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652) takes a root, any reply, or the note behind a verdict or a check mark, which
+makes it the call for a
 card about the selected annotation. It returns `nil` when the annotation has no thread.
+
+Another app can nest a reply under a reply. Here it's one of the thread's `replies` like the others. To see what an
+annotation answers directly, read [`AnnotationInfo/inReplyTo`](/docs/native/apple/reference/embedpdf#api-100214f7bd49b5c2da231ad3) in [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157).
 
 A thread has no page or position. [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2) on `root.annotationRef` gives both.
 
 Two shapes grouped as one are parts of one annotation, not replies. They make a single thread, and
-`replies` never lists the second part. Text written on that part is only in its `contents`, from
-[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), so read those too when no comment may be missed.
+`replies` never lists the second part. What is written on it is in the thread's
+`groupedParts`, so read those too when no comment may be missed. Other PDF apps show only the comment, author and date
+of the annotation the others in the group point at. To group a part with another
+annotation as you create it, set `reply` in its `common` to `AnnotationReply(to: main, type: .group)`. For what the
+user has selected, call [`AnnotationSelectionCapability/group()`](/docs/native/apple/reference/embedpdf#api-3a226b370b05532e31692ca1), but leave replies out of the selection: they would
+become parts too, and drop out of their thread.
 
 ### Reply, edit and delete
 
@@ -95,7 +121,23 @@ a thread is one level deep. The reply's note sits at the root's top left corner 
 the root moves. For a styled reply, send plain text first and then a [`NoteAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-d183b5864b59e9b0ae04312f) with
 `richText`.
 
-[`AnnotationThreadsCapability/delete(_:)`](/docs/native/apple/reference/embedpdf#api-b9a1fc41548a244218b86097) removes one comment. On a root it takes the whole thread, as
+A reply is a note, so you can also create one with a place and style of your own. In a patch, `reply = .null` takes
+it out of the thread, and it becomes an annotation of its own:
+
+```swift
+var answering = AnnotationCommonFields()
+answering.reply = .value(AnnotationReply(to: note, type: .reply))
+let styled = try await annotations.create(
+  NoteAnnotationDraft(rect: Rect(x: 72, y: 96, width: 20, height: 20), contents: "Checked.", common: answering),
+  on: page)
+
+var onItsOwn = AnnotationCommonFields()
+onItsOwn.reply = .null
+try await annotations.update(styled, NoteAnnotationPatch(common: onItsOwn))
+```
+
+[`AnnotationThreadsCapability/delete(_:)`](/docs/native/apple/reference/embedpdf#api-b9a1fc41548a244218b86097) removes one comment, with any replies another app nested under it. On a root it
+takes the whole thread, as
 Acrobat does. [`AnnotationThreadsCapability/deleteThread(_:)`](/docs/native/apple/reference/embedpdf#api-02b2b70312568ae993a928aa) does that from any comment in the
 thread, all or nothing: when one reply may not be deleted, nothing goes, and `failed` in the
 [`AnnotationThreadDeleteResult`](/docs/native/apple/reference/embedpdf#api-043eef773f9e9741a98b50ac) names what stopped it.
@@ -109,7 +151,32 @@ personal check mark beside it, one per person.
 `status` is the latest verdict from anyone. It's `nil` before the first one and `"none"` after one was
 taken back, so check for both. Swift has no list of who said what: two reviewers who disagree read as
 the later one. Each verdict is a hidden note in [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) with an author and
-a `state` in [`AnnotationInfo/note`](/docs/native/apple/reference/embedpdf#api-24b98ab49964f36247c07538), if you need them all.
+a `state` in [`AnnotationInfo/note`](/docs/native/apple/reference/embedpdf#api-24b98ab49964f36247c07538), if you need them all. This finds the latest of each reviewer:
+
+```swift
+extension AnnotationCapability {
+  /// The state by the name of the reviewer.
+  func latestVerdicts(on comment: AnnotationRef) async throws -> [String: String] {
+    // Each verdict is a hidden note, and `replies` leaves them out. The first answers the comment,
+    // and the next can answer the one before it, so ask which thread each is in.
+    let verdicts = try await list()
+      .filter { $0.note?.stateModel == "review" }
+      .sorted { ($0.modifiedAt ?? .distantPast) < ($1.modifiedAt ?? .distantPast) }
+    let root = try await threads.thread(comment)?.root.annotationRef
+    var latest: [String: String] = [:]
+    for verdict in verdicts
+    where try await threads.thread(verdict.annotationRef)?.root.annotationRef == root {
+      latest[verdict.author ?? "unknown"] = verdict.note?.state
+    }
+    // `none` is a verdict taken back.
+    return latest.filter { $0.value != "none" }
+  }
+}
+```
+
+Verdicts and check marks are saved as the PDF's own review states, so Acrobat shows them. A state another app made up
+reads as it wrote it. To write one, create the hidden note yourself with both `state` and `stateModel`: a state that isn't
+standard throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) without its model.
 
 `markedBy` holds user ids, or display names for marks made without a user id. A viewer with no
 [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) writes its verdict with no name, and its check mark never appears in `markedBy`. Set
@@ -122,6 +189,28 @@ and deletes one with its annotation. There's no typed draft for one, and you don
 show the comment of a note without it. To write one anyway, pass
 [`AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`](/docs/native/apple/reference/embedpdf#api-8d49d5915e3c3fed37f978af) a `popup` with a `rect` and
 the `parent`'s ref. An annotation has at most one, and a second throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+```swift
+guard let info = try await annotations.get(note),
+  let fields = try JSONSerialization.jsonObject(with: Data(info.fieldsJSON.utf8)) as? [String: Any],
+  let parent = fields["ref"]
+else { return }
+let draft: [String: Any] = [
+  "subtype": "popup", "parent": parent, "open": true,
+  "rect": ["x": 320, "y": 92, "width": 180, "height": 100],
+]
+let json = String(decoding: try JSONSerialization.data(withJSONObject: draft), as: UTF8.self)
+let popup = try await annotations.create(json, on: info.page)
+try await annotations.update(popup, #"{"open":false}"#)
+```
+
+Its `rect` and `open` change like that. To give it to another annotation, patch its `parent`, then call [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360). A note and its
+popup share one `open`, so setting either changes both. Other kinds have it only on the popup. The `popup` key of an
+annotation's `fieldsJSON` is the popup's ref, or `null`. The annotation at the other end of the link reads as before until
+[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360).
+
+For readers who know PDF: a reply is `/IRT` with `/RT`, a popup is linked by `/Popup` and `/Parent`, `open` is `/Open`, a
+verdict is `/State` with `/StateModel`, and a styled comment is `/RC`.
 
 ## Build a comments list
 
@@ -182,7 +271,8 @@ struct ReviewScreen: View {
     var loaded: [ReviewComment] = []
     for thread in threads {
       // Every annotation starts a thread, so leave out the ones nobody wrote on.
-      guard thread.root.contents?.isEmpty == false || !thread.replies.isEmpty,
+      guard ([thread.root] + thread.groupedParts).contains(where: { $0.contents?.isEmpty == false })
+          || !thread.replies.isEmpty,
         let info = try? await annotations.get(thread.root.annotationRef),
         let permissions = try? await annotations.threads.permissions(thread.root.annotationRef)
       else { continue }
@@ -245,6 +335,12 @@ struct CommentRow: View {
     VStack(alignment: .leading) {
       Text(comment.thread.root.author ?? "Unknown").font(.headline)
       Text(comment.thread.root.contents ?? "")
+      // What is written on the other annotations of a group. These aren't replies.
+      ForEach(comment.thread.groupedParts, id: \.annotationRef) { part in
+        if let contents = part.contents, !contents.isEmpty {
+          Text("\(part.author ?? "Unknown"): \(contents)")
+        }
+      }
       ForEach(comment.thread.replies, id: \.annotationRef) { reply in
         Text("\(reply.author ?? "Unknown"): \(reply.contents ?? "")").font(.callout)
       }
@@ -277,7 +373,84 @@ On an iPhone, show the same list in a sheet.
 To jump to a comment, [`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5) scrolls to the root's page and rect, and
 [`AnnotationSelectionCapability/select(_:adding:)`](/docs/native/apple/reference/embedpdf#api-fbfeadbbdca83c554aa516bd) selects it. For a card beside the annotation the user
 taps, listen for `.selectionChanged` instead and pass the ref to
-[`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652).
+[`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652). This one also shows a notice when someone answers in this viewer:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct ReaderWithThreadCard: View {
+  let data: Data
+  @State private var model = PDFReaderModel(configure: {
+    $0.identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
+  })
+  @State private var thread: AnnotationCommentThread?
+  @State private var notice: String?
+
+  var body: some View {
+    PDFReaderView(model: model)
+      .overlay(alignment: .bottomTrailing) {
+        if let thread { ThreadCard(thread: thread).padding() }
+      }
+      .overlay(alignment: .top) {
+        if let notice { Text(notice).padding().background(.regularMaterial) }
+      }
+      .task { await model.open(data) }
+      .task(id: session?.document.id) { await follow() }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+
+  private func follow() async {
+    thread = nil
+    guard let session,
+      let annotations = try? await session.viewer.annotations(for: session.document)
+    else { return }
+    for await event in annotations.events {
+      switch event {
+      case .selectionChanged, .updated, .created, .deleted, .resynced:
+        thread = await selectedThread(annotations)
+      case let .threadChanged(root, change) where change == .reply:
+        // Sent for answers given in this viewer, not for those that sync brings in.
+        if let thread = try? await annotations.threads.thread(root),
+          let answer = thread.replies.last, answer.author != thread.root.author
+        {
+          notice = "\(answer.author ?? "Someone") answered \(thread.root.author ?? "a comment")"
+        }
+      default: break
+      }
+    }
+  }
+
+  private func selectedThread(_ annotations: AnnotationCapability) async -> AnnotationCommentThread? {
+    guard let selected = try? await annotations.selected(), let first = selected.first else { return nil }
+    return (try? await annotations.threads.thread(first.annotationRef)) ?? nil
+  }
+}
+
+private struct ThreadCard: View {
+  let thread: AnnotationCommentThread
+  /// What is written on the other annotations of a group. Most have no text.
+  private var parts: [AnnotationComment] { thread.groupedParts.filter { $0.contents?.isEmpty == false } }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      ForEach([thread.root] + parts + thread.replies, id: \.annotationRef) { comment in
+        VStack(alignment: .leading) {
+          Text(comment.author ?? "No name").font(.caption)
+          Text(comment.contents ?? "No text")
+        }
+      }
+    }
+    .padding()
+    .frame(width: 280, alignment: .leading)
+    .background(.regularMaterial, in: .rect(cornerRadius: 12))
+  }
+}
+```
 
 ### Loading
 
@@ -288,8 +461,10 @@ answers the same question without waiting.
 ### Events
 
 Reload on `.created`, `.updated`, `.deleted`, `.reordered` and `.resynced` from
-[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). They cover every change, including the ones sync brings in from other
-people. `.threadChanged` names the thread's root and what happened to it ([`AnnotationThreadChange`](/docs/native/apple/reference/embedpdf#api-3f5b21eb8834236a238fe622)),
+[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). They cover every change but a deleted page, including the ones sync brings in from other
+people. So also call [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) on `.pagesChanged` from [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6): it sends
+`.resynced`. The list above leaves this out, because its reader can't edit pages. `.threadChanged` names the thread's root and what happened to it: `.reply`, `.text`, `.status`, `.marked` or
+`.deleted`, an [`AnnotationThreadChange`](/docs/native/apple/reference/embedpdf#api-3f5b21eb8834236a238fe622),
 but only for changes made through this viewer's `threads`. It's right for a sound or a badge, and too
 little for a shared list.
 
@@ -304,6 +479,10 @@ little for a shared list.
 | `canEditText`     | [`AnnotationThreadsCapability/setText(_:of:)`](/docs/native/apple/reference/embedpdf#api-60c39decebcf97d2d429a1ac) | `annotations:update`             |
 | `canDelete`       | Deleting this comment                                                                                              | `annotations:delete`             |
 | `canDeleteThread` | Deleting everything in the thread                                                                                  | `annotations:delete` on each one |
+
+The answers count the flags of the annotation too. `lockedContents` turns `canEditText` off, and `locked` turns
+`canDelete` off. In a viewer that may only read, the list still shows every thread and all five are `false`, so hide the
+reply field and the buttons.
 
 A user who may change only their own annotations can still reply to anyone's. `canReply` is about the
 session, so it's `true` for a link too, where a reply throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
@@ -337,12 +516,17 @@ _ = try await samsAnnotations.create(
 let sent = try await first.save(draft)
 try await first.destroy()
 
+/// Whether someone wrote on the annotation, or on one that's grouped with it.
+func hasText(_ thread: AnnotationCommentThread) -> Bool {
+  ([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false }
+}
+
 // Alex opens the saved file, answers every open comment and accepts it.
 let (second, received, annotations) = try await openForReview(
   sent, as: SyncIdentity(userId: "user-2", displayName: "Alex"))
 for thread in try await annotations.threads.threads() {
   // Every annotation starts a thread. Only the ones with text are comments.
-  guard let comment = thread.root.contents, !comment.isEmpty else { continue }
+  guard hasText(thread) else { continue }
   guard thread.status == nil || thread.status == "none" else { continue }
   let root = thread.root.annotationRef
   _ = try await annotations.threads.reply(to: root, "Yes, agreed.")
@@ -350,7 +534,7 @@ for thread in try await annotations.threads.threads() {
 }
 
 // The review is finished when no comment waits for an answer.
-let comments = try await annotations.threads.threads().filter { $0.root.contents?.isEmpty == false }
+let comments = try await annotations.threads.threads().filter(hasText)
 let open = comments.filter { $0.status == nil || $0.status == "none" }
 print("\(comments.count) comments, \(open.count) open")
 let reviewed = try await second.save(received)
@@ -359,7 +543,107 @@ try await second.destroy()
 ```
 
 A document has no verdict of its own. Whether a review is finished is your app's rule, such as the one
-above: no comment without a status. Keep the final Approve button disabled until it holds.
+above: no comment without a status. Keep the final Approve button disabled until it holds, as this screen does. It
+puts a verdict and a checklist of your own around the reader and the list from the first screen:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+/// Your app's verdict on the document. Store it yourself: a PDF has no place for one.
+enum Verdict: String {
+  case inReview = "In review"
+  case approved = "Approved"
+  case changesRequested = "Changes requested"
+}
+
+struct ContractReview<Comments: View>: View {
+  let title: String
+  let model: PDFReaderModel
+  let checks: [String]
+  @Binding var verdict: Verdict
+  /// The list of comments, such as the one in the sample above.
+  @ViewBuilder let comments: Comments
+  @State private var done: Set<String> = []
+  @State private var openComments = 0
+
+  var body: some View {
+    VStack(spacing: 0) {
+      bar
+      Divider()
+      HStack(spacing: 0) {
+        PDFReaderView(model: model)
+        VStack(alignment: .leading, spacing: 0) {
+          checklist.padding()
+          Divider()
+          comments
+        }
+        .frame(width: 320)
+      }
+    }
+    .task(id: session?.document.id) { await countOpenComments() }
+  }
+
+  private var bar: some View {
+    HStack {
+      Text(title).font(.headline)
+      Text(verdict.rawValue).font(.caption).padding(6).background(.quaternary, in: .capsule)
+      Spacer()
+      if openComments > 0 { Text("\(openComments) open").font(.caption) }
+      Button("Request Changes") {
+        verdict = .changesRequested
+        // The next tap on the page leaves a note.
+        Task { await session?.tools?.activate(.note) }
+      }
+      Button("Approve") { verdict = .approved }
+        .buttonStyle(.borderedProminent)
+        .disabled(session == nil || done.count < checks.count || openComments > 0)
+    }
+    .padding()
+  }
+
+  private var checklist: some View {
+    VStack(alignment: .leading) {
+      ForEach(checks, id: \.self) { check in
+        Toggle(check, isOn: Binding(
+          get: { done.contains(check) },
+          set: { if $0 { done.insert(check) } else { done.remove(check) } }))
+      }
+      Text("\(done.count) of \(checks.count) done").font(.caption)
+    }
+  }
+
+  /// Comments nobody has settled with a status yet.
+  private func countOpenComments() async {
+    openComments = 0
+    guard let session,
+      let annotations = try? await session.viewer.annotations(for: session.document)
+    else { return }
+    let events = annotations.events
+    try? await annotations.whenSynced()
+    await count(annotations)
+    for await event in events {
+      switch event {
+      case .created, .updated, .deleted, .resynced: await count(annotations)
+      default: break
+      }
+    }
+  }
+
+  private func count(_ annotations: AnnotationCapability) async {
+    let threads = (try? await annotations.threads.threads()) ?? []
+    openComments = threads.count { thread in
+      (([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false } || !thread.replies.isEmpty)
+        && (thread.status == nil || thread.status == "none")
+    }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+}
+```
 
 Passing a file around means one reviewer at a time. For several at once, [Syncing annotations](/docs/native/apple/syncing-annotations) keeps
 each viewer's annotations the same while they work, and the list above updates by itself. To send only

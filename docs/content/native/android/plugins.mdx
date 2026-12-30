@@ -263,10 +263,11 @@ class AppCommandsPlatform(
 `saveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
 `snapshot:save`. Look at `contentType` before you store the bytes as the document: it's
 `application/pdf` for the first and `image/png` for the second. Nothing says which document they came
-from, so with several open, save from your own code with `viewer.save(document)` instead. The `fileName` is the document's name with `.pdf` added when it's missing, or
-`document.pdf` without a name. A snapshot's is the name without `.pdf` and the page number, such as `Report p2.png`. `saveFile` also
-can't report a failure. The command counts as done once it returns, so tell the user yourself when your
-write fails.
+from, so with several open, use a [`ViewerFileSaver`](/docs/native/android/opening-and-saving#save-through-your-app), which does say it. The `fileName` is the document's name with `.pdf` added when it's missing, or
+`document.pdf` without a name. A snapshot's is the name without `.pdf` and the page number, such as `Report p2.png`. When `saveFile` throws,
+the command fails with your error and the document keeps its unsaved changes. Returning counts as saved. The sample returns before
+anything is written, so it suits an app that tells the user itself when the write fails. For a save that takes time, or that the user may cancel, give the
+viewer a `ViewerFileSaver`, and call `setCommandsPlatform(platform, savesFiles = false)` so that this object only serves the clipboard.
 
 `copyImage` shares the picture through the `FileProvider` from [Share or print a copy](/docs/native/android/opening-and-saving#share-or-print-a-copy), since the clipboard holds an address and not the
 picture.
@@ -294,15 +295,15 @@ val viewer = PdfViewer(
 viewer.setCommandsPlatform(platform)
 ```
 
-| List          | Commands                                                                                                                                                                                                                                                                           |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STAGE`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise`. The Compose readers [don't turn the pictures of the pages](/docs/native/android/viewing#turn-the-view) |
-| `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                                                                                                                           |
-| `SELECTION`   | `selection:copy`                                                                                                                                                                                                                                                                   |
-| `ANNOTATION`  | `annotation:delete`, and `annotation:disarm-stamp`, which puts away a stamp that waits to be placed                                                                                                                                                                                |
-| `HISTORY`     | `history:undo`, `history:redo`                                                                                                                                                                                                                                                     |
-| `RENDER`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                                                                                                                                |
-| `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                                                                                                                              |
+| List          | Commands                                                                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAGE`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise` |
+| `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                   |
+| `SELECTION`   | `selection:copy`                                                                                                                                                           |
+| `ANNOTATION`  | `annotation:delete`, and `annotation:disarm-stamp`, which puts away a stamp that waits to be placed                                                                        |
+| `HISTORY`     | `history:undo`, `history:redo`                                                                                                                                             |
+| `RENDER`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                        |
+| `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                      |
 
 Each is enabled only when it can do something: copy with a selection, `annotation:delete` with a selection the user may delete, undo and redo with a step to take, the
 snapshot commands with a snapshot, and the page commands and zoom in or out with another page or step in that direction. Fit
@@ -355,8 +356,8 @@ in an editor matches `annotation:delete`. When it's `true`, no command matches a
 [Run commands from a hardware keyboard](/docs/native/android/commands-and-tools#run-commands-from-a-hardware-keyboard)
 shows the whole handler.
 
-> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
-> and `snapshot:save` report that they ran and save nothing.
+> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`. `document:download`
+> and `snapshot:save` throw `unsupported` when there's no [`ViewerFileSaver`](/docs/native/android/opening-and-saving#save-through-your-app) either.
 
 ## Use JSON where the typed API stops
 
@@ -413,7 +414,7 @@ JavaScript was off as the document opened, or when the sandbox isn't available, 
 that totals won't be calculated. `true` doesn't promise that a script works: with `enabled = true` and no
 `engine` it's `true` too, and every script fails.
 
-This changes one field of an order form and reads the total its script calculates. With `isScriptingOn` the total follows, and without it the old one stays. The form has one calculated field and no scripts on `quantity`, for the reason below:
+This changes one field of an order form and reads the total its script calculates. With `isScriptingOn` the total follows, and without it the old one stays:
 
 ```kotlin
 suspend fun totalFor(context: Context, form: ByteArray, quantity: String, isScriptingOn: Boolean): FormValueInput? =
@@ -440,17 +441,11 @@ suspend fun totalFor(context: Context, form: ByteArray, quantity: String, isScri
 `updateSettings(ActionsSettingsPatch(javascript = ActionsJavaScriptSettingsPatch(enabled = true)))` on the actions capability turns scripts on later, and `false` off. It counts only for
 documents opened afterwards.
 
-> Important: In this version, a change that runs more than one field script fails with
-> `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,
-> and the value isn't set. A text field with a `keystroke` script is affected, because that script runs
-> twice, and every text field with a date or time format has one. So is a field with both a `validate`
-> and a `format` script, and a form with two or more calculated fields. `setValues` and `importValues` don't throw for it: they
-> list the field in `failed`. A larger budget doesn't help. Leave JavaScript off for forms like
-> these. Totals then aren't calculated, but dates are still checked. If you need JavaScript for something else, set the
-> form's [`validation`](/docs/native/android/forms-and-signatures#change-how-fields-look-and-what-can-be-filled-in) to `NONE`
-> instead, which also stops the date checks on a write.
-
-> Important: A script that runs past its time budget, 50 ms by default, is abandoned. On a WebView
+> Important: A script that runs past its time budget, 50 ms by default, is abandoned. All the scripts of one
+> write to a form share that time, so give a form with many a larger `budget` in `ActionsJavaScriptConfig`.
+> `ActionsScriptBudget` has no defaults of its own. To raise only the time, pass `maxExecutionMs = 200u`, say, and repeat the
+> defaults for the rest: `maxMemoryBytes = 16_777_216uL`, `maxStackBytes = 524_288uL`, `maxEffects = 256u` and
+> `maxOutputBytes = 1_048_576uL`. On a WebView
 > whose sandbox can't stop a running script, that script runs on, and the viewer reports
 > `unsupported` once through `observeReportedErrors()`. Memory and stack budgets aren't enforced.
 > The sandbox's own limits apply.

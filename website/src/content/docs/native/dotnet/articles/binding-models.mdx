@@ -61,8 +61,7 @@ A model has one home `SynchronizationContext`: the one you pass its constructor,
 current when you construct it. It keeps its state there and raises every `PropertyChanged` there,
 including the ones a plugin event or an engine callback causes. So construct your models on the UI
 thread and every notification arrives where your view can apply it. You may call a model from any
-thread; it moves to its home context before it touches state. The exception is
-`OutlineModel.ActivateAsync`: call it on the model's home context.
+thread; it moves to its home context before it touches state.
 
 Without a context, as in a console app, the model makes a private one that runs its work one item
 at a time on the thread pool. Notifications then arrive on pool threads, never two at once.
@@ -120,6 +119,13 @@ plugin registers its drawing tools, such as `Ink`, `Square`, `FreeText` and `Not
 mark text, such as `Highlight`, are registered only when `Selection` is on too. The four measuring
 tools are listed but draw nothing until you add the [`Measurement`
 plugin](/docs/native/dotnet/articles/drawing-tools#measure). The default is `ReaderFeatures.All`, every flag above.
+
+The features are fixed when you make the `PdfReaderModel`, so a user who upgrades gets a new model.
+[Turning commands off](/docs/native/dotnet/articles/commands-and-panels#turn-commands-off) works at any time.
+
+Leaving out `Tools` takes away the drawing tools only. Annotations already in the file still show,
+because they're part of each page's picture. To hide them, render with
+[`IncludeAnnotations`](/docs/native/dotnet/articles/rendering#annotations-and-form-fields) set to `Never`.
 
 For a plugin no feature installs, pass `configure`, which adds to the reader's options. Then make
 its model from `Session.Viewer` and `Session.Document`, as
@@ -223,7 +229,10 @@ StageReaderModel](/docs/native/dotnet/articles/viewing#with-stagereadermodel) ha
 such as a double-click, and why each page's text has to be loaded before a press can select it.
 
 A point on a page overlay maps to page space with
-[PagePoint](/docs/native/dotnet/reference/embedpdf-models#api-cdc784ebdad775d25fd94964). Given an
+[PagePoint](/docs/native/dotnet/reference/embedpdf-models#api-cdc784ebdad775d25fd94964), and a rectangle comes back with
+[LocalRect](/docs/native/dotnet/reference/embedpdf-models#api-4f7468ab962a1e13e7e78606). Both include the page's turn and the
+view's, so make the overlay as big as the page looks, `Transform.ViewWidth` by `ViewHeight`, and don't
+turn it. Given an
 [InteractionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-fd73ee158445c921866f1555), the stage also sends pointer events to the active tool, and
 given a [LinkCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-110ecab5d1e57ada53364a19) too, a tap on a link activates it. `PdfReaderModel` passes
 both when its features install them.
@@ -299,7 +308,8 @@ to the page as shown. Its page list is a snapshot, so make a new model after a p
 rotates, inserts or removes pages.
 
 To mark the page your user is on and go to the one they click, add the `Stage` plugin. `stage` is the
-reader's [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c) and `markCurrent` redraws your list:
+reader's [StageReaderModel](/docs/native/dotnet/reference/embedpdf-models#api-65804adcd4c8ff80011b1a7c) and `markCurrent` redraws your list and scrolls it to
+that page:
 
 ```csharp
 stage.PropertyChanged += (_, e) =>
@@ -310,6 +320,31 @@ markCurrent(stage.PageIndex);
 
 // Call this when a thumbnail is clicked.
 async Task GoToAsync(int index) => await stage.Stage.GoToPageAsync(pages[index].Page);
+```
+
+A page picker, for printing or extracting a few pages, needs no stage. Here `draw` shows one cell with its
+picture and number, and `picked` is your code:
+
+```csharp
+var chosen = new HashSet<PageRef>();
+
+// When a cell scrolls into view.
+async Task ShowAsync(int index)
+{
+    var page = pages[index].Page;
+    await thumbnails.LoadAsync(page);
+    if (thumbnails.GetImage(page) is { } image) draw(image, $"{index + 1}");
+}
+
+// When a cell is clicked: a second click takes the page out again.
+void Toggle(int index)
+{
+    var page = pages[index].Page;
+    if (!chosen.Add(page)) chosen.Remove(page);
+}
+
+// The OK button hands over the pages in the document's order.
+void Accept() => picked([.. pages.Select(page => page.Page).Where(chosen.Contains)]);
 ```
 
 An edit doesn't replace a thumbnail by itself. `GetRevision` rises for the page, and you call
@@ -402,7 +437,8 @@ await following;
 `IsDisabled` is `true` for a tool the document or your scope doesn't allow, and for a moment for
 every tool while a change is on its way. The snapshot tool is an exception: ask `CanSnapshotAsync`
 on the render capability. The list has every tool, the pointer included, so pick the ones your
-toolbar shows by id. The names come from [the standard
+toolbar shows by id. For groups such as Annotate and Shapes, pick the ids of the group that's open, and
+call `ActivateDefaultAsync` when your user goes to another group. The names come from [the standard
 commands](/docs/native/dotnet/articles/commands-and-panels#draw-a-toolbar), or from you.
 
 To decide whether to show annotation tools at all, [AnnotationModel](/docs/native/dotnet/reference/embedpdf-models#api-e053b0c08f89c8e8d397046a) has

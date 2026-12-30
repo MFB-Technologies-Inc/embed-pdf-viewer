@@ -450,13 +450,17 @@ public sealed class TextFieldControl(
         await shownNow.Task;
     }
 
-    /// <summary>Call it when the text box loses the cursor.</summary>
+    /// <summary>Call it when the text box loses the cursor, from the event itself: the next box's EnterAsync comes after it.</summary>
     public async Task LeaveAsync(string typed)
     {
         int left = visit;
+        // Start both before the first await, so that they reach the form in this order and ahead of the next
+        // box's EnterAsync. A blur told after that focus counts as the person's, also when a script moved the cursor.
+        var written = typed != shown ? WriteAsync(typed) : Task.CompletedTask;
+        var told = item is { } field ? form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Blur) : Task.CompletedTask;
         try
         {
-            if (typed != shown) await WriteAsync(typed);
+            await Task.WhenAll(written, told);
         }
         finally
         {
@@ -464,7 +468,6 @@ public sealed class TextFieldControl(
             if (left == visit)
             {
                 editing = false;
-                if (item is { } field) await form.NotifyWidgetEventAsync(field.FieldRef, widget, FormWidgetEvent.Blur);
                 // The field may have refused the text or cut it, so show what it holds now.
                 await ShowAsync();
             }
@@ -633,6 +636,13 @@ await form.FocusNextAsync(new FormFocusNextOptions { Empty = true, Wrap = true }
 attached.Unregister();
 ```
 
+> \[!IMPORTANT]
+> When the cursor goes from one control to another, tell the form the `Blur` of the first before the
+> `Focus` of the second. The form knows which script moved the cursor only until the next `Focus`. A
+> `Blur` after that counts as the person's, so its script may print or submit as if they had asked.
+> Start both calls from your toolkit's own events, in the order they come, and before anything you wait
+> for.
+
 `NotifyWidgetEventAsync` tells the form where the cursor is, which `GetFocusedFieldAsync` and
 `FocusNextAsync` start from. `FocusNextAsync` answers `false` when there's no field to go to or,
 without `Stage`, when the next field has no control attached. It doesn't skip that field, so attach
@@ -740,8 +750,8 @@ await form.ResetAsync();
 JSON back, so you can keep a user's answers apart from the PDF and fill a fresh copy later.
 `ResetAsync` returns every field in this person's scope to its default, or only the fields you name.
 It returns the fields it changed, so not the ones that held their default already. With JavaScript
-on, an empty list can mean that [the scripts failed and every answer is still
-there](/docs/native/dotnet/articles/actions#run-document-javascript). It clears `ReadOnly` fields and the ones `Fillable`
+on, an empty list can mean that [the scripts ran out of time and every answer is still
+there](/docs/native/dotnet/articles/actions#give-form-scripts-enough-time). It clears `ReadOnly` fields and the ones `Fillable`
 leaves out too, so name the fields when your app filled some in itself. Another signer's fields and
 locked ones keep their values, and naming one throws `permission-denied`. You set the default of a
 text field or a drop-down with `DefaultValue` in a [FormFieldPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-1986d68ae545198e81a8eaa5), and of a list
@@ -1065,19 +1075,12 @@ public static async Task<IReadOnlyList<SignatureRow>> RowsAsync(SignatureCapabil
 
 Call it again on [ObserveStateRevisions](/docs/native/dotnet/reference/embedpdf-viewer#api-231366d9564dce4cacc8e78a). `SignatureEvent.Validated` alone isn't enough,
 because no event says that a check started. `IsBusyAsync` and `GetPendingAsync` have no event of their own
-either. For a row that was clicked, scroll to the signature with the `Stage`
+either. For a row that was clicked, scroll to the signature, which needs the `Stage`
 plugin:
 
 ```csharp
-/// <summary>Scrolls to a signature. False for one that shows nowhere, as a document timestamp.</summary>
-public static async Task<bool> RevealAsync(FormCapability form, StageCapability stage, SignatureInfo signature)
-{
-    if (signature.Widget?.Annotation is not { } widget) return false;
-    if (await form.GetWidgetAnchorAsync(widget) is not { Bounds: { Width: > 0, Height: > 0 } } anchor) return false;
-
-    await stage.RevealAsync(anchor.Page, new StageRevealOptions { Rect = anchor.Bounds });
-    return true;
-}
+/// <summary>Scrolls to a signature. One that shows nowhere, as a document timestamp, leaves the view where it is.</summary>
+public static Task RevealAsync(SignatureCapability signatures, SignatureInfo signature) => signatures.RevealAsync(signature.Field);
 ```
 
 ### Read a verdict
@@ -1141,6 +1144,10 @@ When the file claims another name, or `SignerName` is `null`, show the claim on 
 "Name stated in the file". The two differ in an ordinary case: a signing service seals with its own
 certificate for the person the file names. `GetVerdictsAsync` returns `null` until the first check
 is done, and a name you show before then is only the file's claim too.
+
+`ClaimedAttributes` has other facts the signer stated, such as an email address. They're [the signer's
+own words and not verified](/docs/native/dotnet/articles/signature-workflows#state-facts-beside-the-key), also when `Summary` is
+`Valid`.
 
 For the organization, country or email address in the certificate, read `Path[0]` with .NET's own
 classes. `Path` is `null` unless you trust the signer, but a trusted path doesn't make the signature

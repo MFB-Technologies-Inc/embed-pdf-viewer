@@ -30,6 +30,12 @@ for drop in try JSONDecoder().decode([Dropped].self, from: Data(result.droppedJs
 }
 ```
 
+| To do this                                                    | Pass                                                                |
+| ------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Move a review to a new version of the file                    | `"pages": "by-position"`, or pairs when pages were added or removed |
+| Paste into another document                                   | pairs, and `"attribution": "stamp"`                                 |
+| Put a stored set back into the same file, from code you trust | neither                                                             |
+
 Treat the bundle as opaque. An import refuses text that isn't a bundle, or whose images don't match
 their hashes, with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). To make annotations from your own data, call
 [`AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`](/docs/native/apple/reference/embedpdf#api-8d49d5915e3c3fed37f978af) instead. To copy within one document, use
@@ -39,13 +45,18 @@ their hashes, with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/e
 
 With neither argument the bundle holds every annotation. `refs` picks annotations, `pages` picks
 pages, and with both you get the union. Threads stay whole: exporting a comment brings its replies,
-and exporting a reply brings the comments above it. You can't turn that off.
+and exporting a reply brings the comments above it. You can't turn that off. An annotation brings its popup, and a popup its
+annotation. The last edit is in the bundle too, because `export` waits for those still being written.
+
+```swift
+let selection = try await annotations.export(refs: annotations.selected().map(\.annotationRef))
+let firstPage = try await annotations.export(pages: [page])
+```
+
+Each picture or file is in the bundle once, so a logo in a hundred stamps costs its size once.
 
 Form fields aren't in the bundle. [Moving form data](/docs/native/apple/form-data) covers moving their values. Exporting needs
-`doc.download`, and an unknown ref or page throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
-
-> Important: `export` doesn't check `doc.annotate.read`. A user who may not see the annotations can still export
-> them, so ask [`AnnotationCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-b16a70e8d0d22ff3774feef2) before you offer it.
+`doc.annotate.read` and `doc.download`, or it throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). An unknown ref or page throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
 
 ## Match the pages
 
@@ -65,7 +76,9 @@ A pair names two pages by object number:
 ```
 
 When a page in the bundle has no match, the import throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc); a `to` page
-the document doesn't have is [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). Annotations keep their position on the page.
+the document doesn't have is [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). A page that a link goes to needs a match as well as the pages
+the annotations are on. The error's `detail` names those without one, such as `obj:3`. Annotations keep their position on
+the page, measured from the top left corner of its visible part.
 Nothing is scaled, so a page of another size can leave them in the wrong place.
 
 > Warning: `"same"` compares object numbers, not files. Two unrelated PDFs can both have a page 2, and
@@ -77,15 +90,21 @@ engine can't read throws [`PDFError/Code/operationFailed`](/docs/native/apple/re
 ## Keep the authors, or become the author
 
 By default an import restores who wrote each annotation, and when. That needs `doc.annotate.modify`
-and `doc.annotate.import`, because it writes comments in other people's names.
+and `doc.annotate.import`, because it writes comments in other people's names. It keeps the `author`, both dates,
+`userId`, `createdBy`, `modifiedBy` and `groupId` as the bundle has them, and nothing checks that they're true.
+`importedBy` in `fieldsJSON` records who ran the import, from the viewer's identity. Use it in
+code you trust, such as a sync from your own database, and never for what a user pastes.
 
-Pass `{"attribution": "stamp"}` to leave the old names out and date the annotations now. That's right for
+Pass `{"attribution": "stamp"}` to leave the old names out, make the viewer's user the
+author and date the annotations now. That's right for
 pasting or for reusing a set of marks, and needs only the right to create annotations. An annotation that
 belongs to a group still takes the right to use that group.
 
-> Important: Stamped annotations have no author, even with an [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae) on
-> the viewer. Under a rule such as `annotations:update:self` the person who pasted them can't change
-> them. To make someone the author, create each annotation from a draft instead.
+An attached file keeps its own dates either way.
+
+With an [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae) on the viewer, stamped annotations get its user as owner, and as author when it has
+a `displayName`, as if they had drawn them, so a rule such as `annotations:update:self` covers them. That writes the user's name and ID into the file.
+Without an identity they have no author.
 
 ## Read the result
 
@@ -97,13 +116,15 @@ all three members of [`AnnotationImportResult`](/docs/native/apple/reference/emb
 * `droppedJson` is a JSON list of what was left out. An entry with a `field` lost only that field; the
   annotation itself arrived.
 
-| Reason                                                                     | What it means                                                         |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `name-conflict`                                                            | The document already has an annotation with this name                 |
-| `parent-missing`, `parent-dropped`                                         | A reply whose comment isn't in the bundle, or was left out            |
-| `popup-taken`                                                              | The comment already has a popup                                       |
-| `unsupported-kind`, `widget`                                               | A kind the engine doesn't write, or a form field                      |
-| `unsupported-action`, `unsupported-value`, `unknown-measure`, `geospatial` | A link action, a value or a measurement scale this engine can't write |
+| Reason                             | What it means                                                                                                                                   |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name-conflict`                    | The page already has an annotation with this name, or one earlier in the bundle took it                                                         |
+| `parent-missing`, `parent-dropped` | A reply whose comment isn't in the bundle, or was left out                                                                                      |
+| `popup-taken`                      | The comment already has a popup                                                                                                                 |
+| `unsupported-kind`, `widget`       | A kind the engine doesn't write, or a form field                                                                                                |
+| `unsupported-action`               | A link action this engine can't write                                                                                                           |
+| `geospatial`, `unknown-measure`    | The field `measure`: a map's scale, or one of a kind the engine doesn't know. The line arrives without it                                       |
+| `unsupported-value`                | A field the engine can't write, such as a beveled border, or the whole annotation when that value is its shape, such as a polyline of one point |
 
 > Important: An annotation from another app that the engine can't make again isn't left out like that. One of them
 > makes the whole import throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). The usual ones are a text box in a font outside the
@@ -115,14 +136,100 @@ all three members of [`AnnotationImportResult`](/docs/native/apple/reference/emb
 > popups of the annotations you do export come along anyway.
 
 An import draws each annotation again from its data, and only stamps keep their own picture. A highlight or a text
-box that another app drew can look a little different afterwards.
+box that another app drew can look a little different afterwards. Notes and attached files get the engine's own icon in the
+same `rect`. Any other `rect` is worked out again from the box, points or quads, so it can differ slightly, and so is a
+measurement's label, from its scale.
+
+With nothing left out, exporting the imported annotations gives the same data and files. Only the refs and `importedBy` differ,
+and with `"stamp"` the author, the user ids, the group, the dates and the names.
 
 Names are why a second import does no harm. Every annotation made here has one, so importing the same
 bundle twice adds nothing the second time, and `droppedJson` lists each as `name-conflict`. With
 `"stamp"` they get new names, and a second import adds a second copy.
 
 An import is one step to undo, and each annotation arrives as `.created` on
-[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). Pass `{"history": false}` for annotations the user didn't add.
+[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). Pass `{"history": false}` for annotations the user didn't add. Nothing in the events marks
+the last one, so take the return of `import` as the end of the batch.
+
+An undo takes each imported thread away whole. A thread in which someone changed or answered anything since stays whole,
+and counts as one in `skipped` of `.undone`. After an import that restored the authors it needs `doc.annotate.modify` and
+`doc.annotate.import`, not the right to delete other people's annotations. A redo brings the annotations back under the same
+refs.
+
+This menu exports and imports in one open document. Importing here makes copies each time, because of `"stamp"`:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct CommentsMenu: View {
+  let session: PDFReaderModel.Session
+  @State private var bundle: CommentsFile?
+  @State private var isExporting = false
+  @State private var isImporting = false
+  @State private var message = ""
+
+  var body: some View {
+    Menu("Comments") {
+      Button("Export…") { Task { await export() } }
+      Button("Import…") { isImporting = true }
+    }
+    .fileExporter(
+      isPresented: $isExporting, document: bundle, contentType: .json, defaultFilename: "Comments"
+    ) { _ in bundle = nil }
+    .background {
+      Color.clear.fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
+        Task { await importFile(result) }
+      }
+    }
+    Text(message)
+  }
+
+  private func export() async {
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      bundle = CommentsFile(json: try await annotations.export())
+      isExporting = true
+    } catch {
+      message = "Couldn't export the comments."
+    }
+  }
+
+  private func importFile(_ picked: Result<URL, any Error>) async {
+    do {
+      let url = try picked.get()
+      let isScoped = url.startAccessingSecurityScopedResource()
+      defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+      let json = try String(contentsOf: url, encoding: .utf8)
+      let annotations = try await session.viewer.annotations(for: session.document)
+      // `restore`, the default, would write other people's names from a file nobody checked.
+      let result = try await annotations.import(
+        json, optionsJSON: #"{"pages": "by-position", "attribution": "stamp"}"#)
+      let left = result.droppedJson == "[]" ? "" : ". Some parts were left out."
+      message = "\(result.annotationInfos.count) imported\(left)"
+    } catch {
+      message = "Couldn't import the comments. Nothing was changed."
+    }
+  }
+}
+
+struct CommentsFile: FileDocument {
+  static let readableContentTypes: [UTType] = [.json]
+  var json: String
+
+  init(json: String) { self.json = json }
+
+  init(configuration: ReadConfiguration) throws {
+    json = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+  }
+
+  func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+    FileWrapper(regularFileWithContents: Data(json.utf8))
+  }
+}
+```
 
 ## Limits
 
@@ -273,19 +380,111 @@ gone otherwise. The last writer wins: two people with the same document overwrit
 > dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
 > for good.
 
-One row per annotation fits when you query them on the server. Write from the events: `.created` and
+One row per annotation fits when you query them on the server. Key it by page and name: a name is unique only on its
+page, and a duplicated page repeats them. Write from the events: `.created` and
 `.updated` carry the annotation, and `.deleted` its refs. An event means the engine applied the
 change. When `.resynced` arrives, after a load, a flatten, applied redactions, or an undo or redo that
 brings an annotation back, read
 [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) again. Events don't say who made a change: one that sync applied
 looks like the user's own.
 
+Deleting a page, or undoing one that was added, sends none of these. When [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers
+`.pagesChanged`, call [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360). The `.resynced` it sends makes you read everything again. Let that finish
+before you close the document, because a closed one can't be read any more:
+
+```swift
+protocol AnnotationRows: Sendable {
+  func put(_ key: String, json: String) async throws
+  func delete(_ key: String) async throws
+  /// Makes these the document's only rows.
+  func replaceAll(_ rows: [String: String]) async throws
+}
+
+enum MirroredChange { case annotation(AnnotationEvent), pages }
+
+/// Runs until the document closes. An error ends it: start it again, and it sends everything first.
+/// Closing before a deleted page is sent ends it with `instance-closed`, and leaves the page's rows until the next start.
+func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some AnnotationRows) async throws {
+  let annotations = try await viewer.annotations(for: document)
+  // `.deleted` carries refs, so remember which key each one had.
+  var keys: [AnnotationRef: String] = [:]
+
+  func sendAll() async throws {
+    keys = [:]
+    var all: [String: String] = [:]
+    for info in try await annotations.list() {
+      guard let key = rowKey(of: info) else { continue }
+      keys[info.annotationRef] = key
+      all[key] = info.fieldsJSON
+    }
+    try await rows.replaceAll(all)
+  }
+
+  // One stream for both kinds of event, so that two writes never run at once.
+  let (changes, all) = AsyncStream.makeStream(of: MirroredChange.self)
+  let annotationEvents = annotations.events
+  let documentEvents = viewer.documentEvents
+  let following = [
+    Task {
+      for await event in annotationEvents { all.yield(.annotation(event)) }
+      all.finish()
+    },
+    Task { for await event in documentEvents where event == .pagesChanged(documentId: document.id) { all.yield(.pages) } },
+  ]
+  defer { following.forEach { $0.cancel() } }
+
+  try await annotations.whenSynced()
+  try await sendAll()
+  for await change in changes {
+    guard case let .annotation(event) = change else {
+      // A deleted page takes its annotations along, and no annotation event says so.
+      // `.resynced` follows, and sends everything.
+      try await annotations.refresh()
+      continue
+    }
+    switch event {
+    case let .created(event), let .updated(event):
+      let info = event.annotationInfo
+      do {
+        // Its page may be gone by this time.
+        guard try await annotations.get(info.annotationRef) != nil else { continue }
+      } catch {
+        // The document is closed. Without a row, a changed annotation went with its page.
+        if case .annotation(.updated) = change, keys[info.annotationRef] == nil { continue }
+      }
+      guard let key = rowKey(of: info) else { continue }
+      keys[info.annotationRef] = key
+      try await rows.put(key, json: info.fieldsJSON)
+    case let .deleted(event):
+      for ref in event.refs {
+        guard let key = keys.removeValue(forKey: ref) else { continue }
+        try await rows.delete(key)
+      }
+    case .resynced:
+      try await sendAll()
+    default: break
+    }
+  }
+}
+
+/// The page and the name, since a name is unique only on its page and a duplicated page repeats them.
+/// `nil` for an annotation from another app that has no name. It's in the file, and gets no row.
+func rowKey(of info: AnnotationInfo) -> String? {
+  struct Fields: Decodable { var nm: String? }
+  guard let name = try? JSONDecoder().decode(Fields.self, from: Data(info.fieldsJSON.utf8)).nm else { return nil }
+  return "\(info.page.pageObjectNumber)/\(name)"
+}
+```
+
+A row holds the annotation's fields, not the picture of a stamp or the bytes of an attached file. If you need to put
+annotations back from the server, store a snapshot too.
+
 For several people at once, use [Syncing annotations](/docs/native/apple/syncing-annotations), which merges edits instead of replacing
 them.
 
 ### Which id to store
 
-Store the annotation's name, `nm` in [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356), with your document's id. It's in the
-file, it survives every save, and it's the same in every copy. An annotation from another app may have
+Store the annotation's name, `nm` in [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356), with its page's object number
+and your document's id. The name is in the file, it survives every save, and it's the same in every copy. An annotation from another app may have
 none, and importing one of those again adds it twice. An [`AnnotationRef`](/docs/native/apple/reference/embedpdf#api-7725ad7d37a475d52fef4814) identifies the
 annotation in this file only: [Concepts](/docs/native/apple/concepts) says how long it holds.

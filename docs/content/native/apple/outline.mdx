@@ -160,8 +160,8 @@ func follow(
   openURL: (URL) -> Void
 ) async throws {
   switch try await outline.activate(item) {
-  case .revealed, .dispatched, .none:
-    break  // The view moved, the actions plugin took it, or the item goes nowhere.
+  case .revealed, .dispatched, .openedUri, .none:
+    break  // The view moved, the plugin or your ViewerURIOpener took it, or it goes nowhere.
   case let .uri(uri):
     // The PDF wrote this address, so open only the kinds a reader expects.
     if let url = URL(string: uri), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
@@ -183,6 +183,8 @@ plugin is installed. An item whose page was deleted answers `.reported`, and not
 
 With the actions plugin installed, an item that has an action answers `.dispatched`, web addresses and
 page targets included, and the plugin takes it from there ([Links and actions](/docs/native/apple/links-and-actions)).
+
+With a [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) set, a web address goes there and the item answers `.openedUri`, so don't open it again.
 
 > Important: The address comes from the PDF, so check its scheme before you open it.
 

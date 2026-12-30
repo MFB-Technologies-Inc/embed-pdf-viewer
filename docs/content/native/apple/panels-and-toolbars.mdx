@@ -413,9 +413,8 @@ four, and [Annotation tools and editing](/docs/native/apple/annotation-tools) co
 | [`ToolID/zoom`](/docs/native/apple/reference/embedpdf#api-694e8d3ebdd82bd74fd8cc1a)     | nothing, until you add a handler              | see the note below                                                       |
 | [`ToolID/snapshot`](/docs/native/apple/reference/embedpdf#api-bc4826a41a039b78939c3aaa) | takes that part of the page as an image       | a click takes the whole page ([Rendering](/docs/native/apple/rendering)) |
 
-In the package's reader, form fields take taps only while the default tool is active, and only if that tool enables
-`form-fill`, as `pointer`, `pan` and `form-fill` do. Under [`ToolID/pan`](/docs/native/apple/reference/embedpdf#api-034130816ebe14fb12f1e791), or even [`ToolID/formFill`](/docs/native/apple/reference/embedpdf#api-b002ce441a7545ed41e619ac), a tap on a
-field does nothing unless you made that tool the default. In
+In the package's reader, form fields take taps while the active tool enables
+`form-fill`, as `pointer`, `pan` and `form-fill` do. In
 a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 [`StageCapability/registerScrollHandler(panFallback:)`](/docs/native/apple/reference/embedpdf#api-9851988def8d455502e1cce7). A `PDFReaderModel` with `.tools` calls it for you.
 
@@ -439,11 +438,11 @@ It holds for the whole viewer, and documents you open later start in it. One tha
 its tool until you call [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332).
 
 In the package's reader, a new default also swaps what the two tools do, because every drag under the default tool
-scrolls. With `pan` as the default, form fields take taps under it, but a drag no longer moves an annotation. The
-pointer tool then gets the drags and moves annotations, and form fields take no taps under it.
+scrolls. With `pan` as the default, a drag no longer moves an annotation. The
+pointer tool then gets the drags and moves annotations.
 Long-press selection works only under the default tool too, and the reader draws selected text only then. With `pan` as
 the default, people select text under `pan`, and a tap no longer clears the selection. With `activateTool(.pan)`, they
-have to go back to `pointer` to select text or fill in a field.
+have to go back to `pointer` to select text.
 
 ### Hold a tool for a moment
 

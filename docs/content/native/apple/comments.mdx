@@ -85,14 +85,15 @@ A short label such as "Question" goes in the `subject` of `common`. To move a no
 
 ## Threads
 
-Each [`AnnotationCommentThread`](/docs/native/apple/reference/embedpdf#api-59d4272533d4671769134026) has a `root`, its `replies` from oldest to newest, a `status` and
-`markedBy`. The root and the replies are [`AnnotationComment`](/docs/native/apple/reference/embedpdf#api-e5cd4399e530890461acb2c6) values: a ref, an author, the text and
+Each [`AnnotationCommentThread`](/docs/native/apple/reference/embedpdf#api-59d4272533d4671769134026) has a `root`, its `replies` from oldest to newest, a `status`,
+`markedBy` and `groupedParts`, the comments of the annotations grouped with one in the thread. The root, the replies and
+the parts are [`AnnotationComment`](/docs/native/apple/reference/embedpdf#api-e5cd4399e530890461acb2c6) values: a ref, an author, the text and
 when it last changed, as an ISO 8601 string.
 
 [`AnnotationThreadsCapability/threads()`](/docs/native/apple/reference/embedpdf#api-6d9f60fb9d7c11191c311fa2) returns all of them, page by page and from the top of each page down. Every
 annotation starts a thread, with or without text. Only links, popups, form fields and kinds the engine
-can't read don't. So a list of comments has to filter: keep a thread when its root has `contents` or it
-has replies.
+can't read don't. So a list of comments has to filter: keep a thread when its root or a grouped part has
+`contents`, or it has replies.
 
 [`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652) takes a root, any reply, or the note behind a verdict or a check mark, which
 makes it the call for a
@@ -104,8 +105,9 @@ annotation answers directly, read [`AnnotationInfo/inReplyTo`](/docs/native/appl
 A thread has no page or position. [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2) on `root.annotationRef` gives both.
 
 Two shapes grouped as one are parts of one annotation, not replies. They make a single thread, and
-`replies` never lists the second part. Text written on that part is only in its `contents`, from
-[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), so read those too when no comment may be missed. To group a part with another
+`replies` never lists the second part. What is written on it is in the thread's
+`groupedParts`, so read those too when no comment may be missed. Other PDF apps show only the comment, author and date
+of the annotation the others in the group point at. To group a part with another
 annotation as you create it, set `reply` in its `common` to `AnnotationReply(to: main, type: .group)`. For what the
 user has selected, call [`AnnotationSelectionCapability/group()`](/docs/native/apple/reference/embedpdf#api-3a226b370b05532e31692ca1), but leave replies out of the selection: they would
 become parts too, and drop out of their thread.
@@ -267,7 +269,8 @@ struct ReviewScreen: View {
     var loaded: [ReviewComment] = []
     for thread in threads {
       // Every annotation starts a thread, so leave out the ones nobody wrote on.
-      guard thread.root.contents?.isEmpty == false || !thread.replies.isEmpty,
+      guard ([thread.root] + thread.groupedParts).contains(where: { $0.contents?.isEmpty == false })
+          || !thread.replies.isEmpty,
         let info = try? await annotations.get(thread.root.annotationRef),
         let permissions = try? await annotations.threads.permissions(thread.root.annotationRef)
       else { continue }
@@ -330,6 +333,12 @@ struct CommentRow: View {
     VStack(alignment: .leading) {
       Text(comment.thread.root.author ?? "Unknown").font(.headline)
       Text(comment.thread.root.contents ?? "")
+      // What is written on the other annotations of a group. These aren't replies.
+      ForEach(comment.thread.groupedParts, id: \.annotationRef) { part in
+        if let contents = part.contents, !contents.isEmpty {
+          Text("\(part.author ?? "Unknown"): \(contents)")
+        }
+      }
       ForEach(comment.thread.replies, id: \.annotationRef) { reply in
         Text("\(reply.author ?? "Unknown"): \(reply.contents ?? "")").font(.callout)
       }
@@ -422,10 +431,12 @@ struct ReaderWithThreadCard: View {
 
 private struct ThreadCard: View {
   let thread: AnnotationCommentThread
+  /// What is written on the other annotations of a group. Most have no text.
+  private var parts: [AnnotationComment] { thread.groupedParts.filter { $0.contents?.isEmpty == false } }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      ForEach([thread.root] + thread.replies, id: \.annotationRef) { comment in
+      ForEach([thread.root] + parts + thread.replies, id: \.annotationRef) { comment in
         VStack(alignment: .leading) {
           Text(comment.author ?? "No name").font(.caption)
           Text(comment.contents ?? "No text")
@@ -503,12 +514,17 @@ _ = try await samsAnnotations.create(
 let sent = try await first.save(draft)
 try await first.destroy()
 
+/// Whether someone wrote on the annotation, or on one that's grouped with it.
+func hasText(_ thread: AnnotationCommentThread) -> Bool {
+  ([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false }
+}
+
 // Alex opens the saved file, answers every open comment and accepts it.
 let (second, received, annotations) = try await openForReview(
   sent, as: SyncIdentity(userId: "user-2", displayName: "Alex"))
 for thread in try await annotations.threads.threads() {
   // Every annotation starts a thread. Only the ones with text are comments.
-  guard let comment = thread.root.contents, !comment.isEmpty else { continue }
+  guard hasText(thread) else { continue }
   guard thread.status == nil || thread.status == "none" else { continue }
   let root = thread.root.annotationRef
   _ = try await annotations.threads.reply(to: root, "Yes, agreed.")
@@ -516,7 +532,7 @@ for thread in try await annotations.threads.threads() {
 }
 
 // The review is finished when no comment waits for an answer.
-let comments = try await annotations.threads.threads().filter { $0.root.contents?.isEmpty == false }
+let comments = try await annotations.threads.threads().filter(hasText)
 let open = comments.filter { $0.status == nil || $0.status == "none" }
 print("\(comments.count) comments, \(open.count) open")
 let reviewed = try await second.save(received)
@@ -616,7 +632,7 @@ struct ContractReview<Comments: View>: View {
   private func count(_ annotations: AnnotationCapability) async {
     let threads = (try? await annotations.threads.threads()) ?? []
     openComments = threads.count { thread in
-      (thread.root.contents?.isEmpty == false || !thread.replies.isEmpty)
+      (([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false } || !thread.replies.isEmpty)
         && (thread.status == nil || thread.status == "none")
     }
   }
