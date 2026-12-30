@@ -128,8 +128,10 @@ impl ActionsCapability {
             })
             .map(|a| script_annot(a, page_index, crop))
             .collect::<Vec<_>>();
-        let fields = script_fields_from_snapshot(&snapshot)?;
-        let page_count = self.0.cx.document().map_or(0.0, |meta| f64::from(meta.page_count));
+        let document = self.0.cx.document();
+        let pages = document.as_ref().map(|meta| &*meta.pages);
+        let fields = script_fields_from_snapshot(&snapshot, pages)?;
+        let page_count = document.as_ref().map_or(0.0, |meta| f64::from(meta.page_count));
         let world = ScriptWorldInput {
             fields,
             annots: Some(annots),
