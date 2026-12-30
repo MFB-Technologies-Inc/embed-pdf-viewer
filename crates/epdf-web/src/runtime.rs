@@ -28,7 +28,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use epdf_kernel::error::{ErrorClass, code};
+use epdf_kernel::error::ErrorClass;
 use epdf_kernel::rt::{self, Promise};
 use epdf_kernel::{Error, is_undefined, undefined};
 use serde_json::Value;
@@ -358,14 +358,6 @@ pub fn error_to_js(error: &Error) -> JsValue {
     live.into()
 }
 
-/// Whether an error that crossed was a `PluginError` in JavaScript: an app's
-/// source or callback may throw one, and `toPluginError` keeps its code.
-fn is_plugin_error(error: &Error) -> bool {
-    error.name == "PluginError"
-        && error.member("capability").is_some_and(Value::is_string)
-        && error.code().is_some_and(|own| code::ALL.contains(&own))
-}
-
 /// What a JavaScript promise rejected with: a canonical `{"$error": ...}`,
 /// an `Error` or any object with a string `message` (its `name`, `message`
 /// and any `code`), or anything else as an `Error` whose message is
@@ -374,7 +366,14 @@ pub(crate) fn js_to_error(value: &JsValue) -> Error {
     let spec = js_to_value(value).ok();
     if let Some(spec) = spec.as_ref().filter(|spec| spec.get("$error").is_some()) {
         let error = Error::from_spec(spec);
-        return if is_plugin_error(&error) { error.of_class(ErrorClass::Plugin) } else { error };
+        // The class the shim saw (`thrown` in `packages/core-wasm/src/proxy.ts`):
+        // an app may throw one of the kernel's own errors, and
+        // `toPluginError` tells those by class, not by name.
+        return match spec.get("$class").and_then(Value::as_str) {
+            Some("PluginError") => error.of_class(ErrorClass::Plugin),
+            Some("CancelledError") => error.of_class(ErrorClass::Cancelled),
+            _ => error,
+        };
     }
     let member = |key: &str| {
         js_sys::Reflect::get(value, &JsValue::from_str(key)).ok().filter(|v| !v.is_undefined())

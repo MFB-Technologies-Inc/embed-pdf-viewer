@@ -801,7 +801,7 @@ export class Wire {
       out = fn(...args);
     } catch (error) {
       answered?.();
-      throw errorSpec(error, (v) => this.encode(v));
+      throw this.thrown(error);
     }
     const locale = this.i18nLoaders.has(fn);
     if (!isThenable(out)) {
@@ -821,10 +821,20 @@ export class Wire {
       },
       (error) => {
         answered?.();
-        throw errorSpec(error, (v) => this.encode(v));
+        throw this.thrown(error);
       },
     );
   };
+
+  /** What a callback threw, for the kernel. Upstream tells its own errors by class
+   *  (`toPluginError`), so the class crosses beside the error: not every error with
+   *  the name `PluginError` is one. */
+  private thrown(error: unknown): unknown {
+    const spec = errorSpec(error, (v) => this.encode(v)) as object;
+    if (error instanceof PluginError) return { ...spec, $class: 'PluginError' };
+    if (error instanceof CancelledError) return { ...spec, $class: 'CancelledError' };
+    return spec;
+  }
 
   /** A trust request's `check` id swapped for that check's object (see the header), and what
    *  to call once the port has answered it; `undefined` for any other argument. */
