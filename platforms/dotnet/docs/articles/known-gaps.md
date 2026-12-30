@@ -132,7 +132,7 @@ search, select or redact by search.
   [Collect the mark yourself](signature-workflows.md#draw-a-signature-without-a-certificate) as
   strokes or a picture. A typed name works too, in one of the 14 fonts, as [a stamp you
   keep](signature-workflows.md#keep-a-persons-signature).
-- Signing without a field, facts under the signer's key and timestamps on other data. None has a call.
+- Timestamps on other data, and checking a certificate by itself. Neither has a call.
   [What a signing can't do on .NET](signature-workflows.md#what-a-signing-cant-do-on-net) says what
   to do instead.
 - The time of signing. It comes from the machine's clock, and no option sets it.

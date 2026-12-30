@@ -251,6 +251,7 @@ Here `confirm` shows the address in a dialog of yours and answers whether to go 
 | `Revealed` | The stage went there. |
 | `Destination` | The item has a place to go, and there's no stage to go there. |
 | `Uri` | A web address, not opened and not checked. |
+| `OpenedUri` | A web address that went to [your viewer platform](opening-and-saving.md#save-through-your-own-dialog). Don't open it again. |
 | `Named` | A command such as `NextPage` or `Print`, for your app to carry out. |
 | `Reported` | A target the viewer doesn't follow: a script, another file, a program to launch, or a page that's gone. |
 | `Dispatched` | The `Actions` plugin is installed and ran the item's action. Web addresses go to its handlers. |

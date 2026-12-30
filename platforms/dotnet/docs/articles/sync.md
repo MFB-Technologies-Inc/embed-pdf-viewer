@@ -91,10 +91,10 @@ record in one list:
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](#size-limits). Read every entry before you do, because the same result can hold a
-refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with
-[name prefixes](#check-whose-change-it-is) it can be one that somebody else sent in an earlier
-call. For a log or a database, make a text of the key yourself, because <xref:EmbedPDF.SyncKey> has
-none. This one works for a deleted annotation too:
+refusal that a second attempt won't repeat. With [name prefixes](#check-whose-change-it-is) an entry
+can be one that somebody else sent in an earlier call. `AuthorId` is the user id of the author it was
+applied as, or `null` for one applied without an author. For a log or a database, make a text of the
+key yourself, because <xref:EmbedPDF.SyncKey> has none. This one works for a deleted annotation too:
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/Sync.cs#key-text)]
 

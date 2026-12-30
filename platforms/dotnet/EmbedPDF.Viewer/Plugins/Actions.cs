@@ -38,13 +38,20 @@ public interface IActionExecutor
 /// </remarks>
 public interface IActionUiHandler
 {
-    /// <summary>Opens a URI. It passed the scheme allowlist (http, https, mailto, tel) but is still document-supplied: treat it as untrusted.</summary>
+    /// <summary>Opens a URI. It passed the scheme allowlist (http, https, mailto, tel) but is still document-supplied: treat it as untrusted. One that starts with <c>www.</c> or <c>//</c> arrives as https; any other without a scheme never arrives.</summary>
     void OpenUri(string uri, ActionUriOptions options);
 
-    /// <summary>The Named Print verb and script <c>print()</c>.</summary>
+    /// <summary>
+    /// The Named Print verb and script <c>print()</c>. <paramref name="context"/>
+    /// is <see langword="null"/> for the verb, which the policy has let through:
+    /// print it. A script's comes whatever the policy says, with who started the
+    /// script: <see cref="ActionOrigin.User"/> and <see cref="ScriptPhase.User"/>
+    /// for a person, <see cref="ActionOrigin.Lifecycle"/> for a document that
+    /// prints as it opens.
+    /// </summary>
     void Print(ActionUiContext? context);
 
-    /// <summary>A script alert.</summary>
+    /// <summary>A script alert, whatever the policy says. <paramref name="options"/> say who started the script.</summary>
     void Alert(string message, ActionAlertOptions options);
 
     /// <summary>A script page change; <paramref name="page"/> is what the script asked for, zero-based and unchecked.</summary>
@@ -222,7 +229,7 @@ public sealed class ActionsCapability : IDisposable
         return new(await viewer.Run(() => handle.RegisterExecutor(actionType, adapter), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Installs the UI handler; <see langword="null"/> uninstalls it. Installing one releases an <see cref="OpenSequence.Auto"/> open sequence. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.</summary>
+    /// <summary>Installs a UI handler over the ones before it: it goes first, and what its <paramref name="support"/> leaves out goes to the next one, then to the viewer's own way (the <see cref="PdfViewer.SetPlatform"/> object, and the Stage for a page). Unregistering it leaves the others. <see langword="null"/> takes them all out, and the Stage follows no script to a page until what it returns is unregistered; the <see cref="PdfViewer.SetPlatform"/> object still gets addresses and messages. Installing one starts an <see cref="OpenSequence.Auto"/> open sequence that hasn't started. The viewer keeps it until the registration is unregistered or the document closes, and with it anything it captures: one that captures the viewer or this capability keeps the viewer alive until then.</summary>
     public async Task<Registration> SetUiHandlerAsync(IActionUiHandler? handler, ActionUiSupport? support = null, CancellationToken cancellationToken = default)
     {
         var adapter = handler is null ? null : new UiAdapter(handler, viewer.Mark);

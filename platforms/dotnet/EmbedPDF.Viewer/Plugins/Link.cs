@@ -26,7 +26,7 @@ public abstract record LinkResolution
     /// <summary>Go to a destination, given as the page-space <c>PageDestination</c> JSON.</summary>
     public sealed record Destination(string DestinationJson) : LinkResolution;
 
-    /// <summary>Open a URI; the app's to open.</summary>
+    /// <summary>Open a web address, which the app does or its <see cref="IViewerUriOpener"/>.</summary>
     public sealed record Uri(string Value) : LinkResolution;
 
     /// <summary>Run a named action.</summary>
@@ -56,8 +56,11 @@ public abstract record LinkEvent
 /// its document closes, every call throws <see cref="PdfErrorCode.InstanceClosed"/>.
 /// </summary>
 /// <remarks>
-/// The plugin never opens a URL. A <see cref="LinkActivation.Uri"/>, returned
-/// or on <see cref="ObserveEvents"/>, is the app's to open. Targets cross as
+/// A web address goes to the app's <see cref="IViewerUriOpener"/>, set with
+/// <see cref="PdfViewer.SetPlatform"/>, and comes back as
+/// <see cref="LinkActivation.OpenedUri"/>: don't open that one again. Without an
+/// opener nothing opens, and the <see cref="LinkActivation.Uri"/>, returned or on
+/// <see cref="ObserveEvents"/>, is the app's to open. Targets cross as
 /// the engine's JSON: <see cref="LinkItem.TargetJson"/> is the page-space
 /// <c>PageLinkTarget</c> record, and a destination carries the
 /// <c>PageDestination</c> record. A target string with an unpaired

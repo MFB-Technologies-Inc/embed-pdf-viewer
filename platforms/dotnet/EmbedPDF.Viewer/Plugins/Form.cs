@@ -94,7 +94,14 @@ public sealed class FormCapability : IDisposable
         return new(await viewer.Run(() => handle.AttachFocusTarget(Ffi.ToFfi(widget), adapter), cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Tells the plugin about a pointer or focus event on a widget, for its scripts.</summary>
+    /// <summary>
+    /// Tells the plugin about a pointer or focus event on a widget, for its
+    /// scripts. When the cursor goes from one widget to another, start the
+    /// <see cref="FormWidgetEvent.Blur"/> of the first before the
+    /// <see cref="FormWidgetEvent.Focus"/> of the second: after that focus the
+    /// plugin no longer knows what moved the cursor, and the blur counts as the
+    /// user's.
+    /// </summary>
     public Task NotifyWidgetEventAsync(FormFieldRef field, AnnotationRef widget, FormWidgetEvent widgetEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(field);

@@ -272,6 +272,57 @@ public static class OpeningAndSaving
     }
     #endregion
 
+    #region viewer-platform
+    /// <summary>What the viewer needs from your app: a place for files, the browser and a message box.</summary>
+    public sealed class AppPlatform(
+        Func<string, Task<string?>> askWhere, Func<Uri, Task<bool>> confirm, Func<string, Task> showMessage)
+        : IViewerFileSaver, IViewerUriOpener, IViewerAlerter
+    {
+        public async Task SaveFileAsync(ViewerFile file, SaveFileContext context)
+        {
+            // Pictures and other files come here too, so ask for a new place each time.
+            // The name can come from the document: propose it, and never use it as a path.
+            if (await askWhere(Path.GetFileName(file.Name)) is not { } path) throw new OperationCanceledException();
+            await WriteWholeAsync(path, file.Bytes.ToArray());
+        }
+
+        public Task OpenUriAsync(string address, string? documentId) => WebLinks.OpenAsync(address, confirm);
+
+        public Task AlertAsync(string message, string? title, string? documentId) =>
+            showMessage($"The document says: {message}");
+    }
+    #endregion
+
+    public static async Task SaveThroughPlatform(PdfViewer viewer, DocumentInfo document, AppPlatform platform, Action<string> showError)
+    {
+        #region save-document
+        viewer.SetPlatform(platform); // once, for every document
+        try
+        {
+            var outcome = await viewer.SaveDocumentAsync(document);
+            Console.WriteLine(outcome is SaveOutcome.Saved ? "saved" : "canceled, so the changes are still unsaved");
+        }
+        catch (PdfException e)
+        {
+            showError($"Not saved: {e.Message}");
+        }
+        #endregion
+    }
+
+    public static async Task FollowIds(PdfViewer viewer, Dictionary<string, string> paths, CancellationToken stop)
+    {
+        #region changed-id
+        await foreach (var e in viewer.ObserveDocumentEvents(stop))
+        {
+            // Here paths holds each document's file, by the document's id.
+            if (e is DocumentEvent.IdChanged change && paths.Remove(change.PreviousDocumentId, out var path))
+            {
+                paths[change.DocumentId] = path;
+            }
+        }
+        #endregion
+    }
+
     #region save-as
     static string ProposedFileName(DocumentInfo document)
     {

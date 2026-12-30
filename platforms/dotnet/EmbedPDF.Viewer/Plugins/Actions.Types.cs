@@ -128,7 +128,11 @@ public enum DocumentVerb
 /// <summary>What happens to the document's open actions.</summary>
 public enum OpenSequence
 {
-    /// <summary>They run once a UI handler is installed.</summary>
+    /// <summary>
+    /// They run once somebody may be looking: when the Stage first shows a page,
+    /// a UI handler is installed or the user acts, whichever comes first. A
+    /// handler that has to hear them goes in before the Stage gets a size.
+    /// </summary>
     Auto,
     /// <summary>They run without a UI.</summary>
     Headless,

@@ -49,11 +49,35 @@ public sealed class DocumentUi(SynchronizationContext ui, Func<Uri, Task<bool>> 
     public void Alert(string message, ActionAlertOptions options) =>
         ui.Post(_ => Console.WriteLine($"The document says: {message}"), null);
 
-    public void Print(ActionUiContext? context) =>
-        ui.Post(_ => Console.WriteLine("Show your print dialog"), null);
+    public void Print(ActionUiContext? context)
+    {
+        // No context: a Print action, which the policy has let through. Otherwise a script asks, for a person or by itself.
+        if (context is null or { Origin: ActionOrigin.User, Phase: ScriptPhase.User })
+        {
+            ui.Post(_ => Console.WriteLine("Show your print dialog"), null);
+        }
+    }
 
     public void GotoPage(double page, ActionUiContext context) =>
         ui.Post(_ => Console.WriteLine($"Go to page index {page}"), null);
+}
+#endregion
+
+#region self-printing-ui
+/// <summary>Your usual handler, for a PDF that may print by itself. Only a script that the passing pointer runs still can't.</summary>
+public sealed class SelfPrintingUi(DocumentUi usual, Action showPrintDialog) : IActionUiHandler
+{
+    public void OpenUri(string uri, ActionUriOptions options) => usual.OpenUri(uri, options);
+
+    public void Alert(string message, ActionAlertOptions options) => usual.Alert(message, options);
+
+    public void GotoPage(double page, ActionUiContext context) => usual.GotoPage(page, context);
+
+    // Go to your UI thread in showPrintDialog, and return at once.
+    public void Print(ActionUiContext? context)
+    {
+        if (context?.Origin is not ActionOrigin.Hover) showPrintDialog();
+    }
 }
 #endregion
 
@@ -212,7 +236,7 @@ public static class Actions
         #endregion
     }
 
-    public static async Task PrintOnOpen(PdfViewer viewer, string path, DocumentUi documentUi)
+    public static async Task PrintOnOpen(PdfViewer viewer, string path, SelfPrintingUi selfPrinting)
     {
         #region print-on-open
         var document = await viewer.OpenFileAsync(path);
@@ -221,11 +245,12 @@ public static class Actions
         // The policy is the viewer's, so every document it opens may print by itself from now on.
         await actions.UpdatePolicyAsync(new ActionPolicyPatch
         {
-            Print = new PartialActionPolicyRow { Lifecycle = ActionPolicyDecision.Adapter },
+            Print = new PartialActionPolicyRow { Lifecycle = ActionPolicyDecision.Allow },
         });
 
-        // This starts the opening actions, so the rule has to be there first.
-        await actions.SetUiHandlerAsync(documentUi);
+        // This starts the opening actions, so the rule has to be there first. So does the stage when it shows
+        // the first page: give it a size only after this, or the print is dropped and doesn't come again.
+        await actions.SetUiHandlerAsync(selfPrinting);
         #endregion
     }
 
@@ -235,6 +260,7 @@ public static class Actions
         await links.EnsureLoadedAsync(page);
         switch (await links.ActivateAtAsync(page, point))
         {
+            // Never open an OpenedUri: your viewer platform has that address already.
             case LinkActivation.Uri link:
                 await WebLinks.OpenAsync(link.Value, confirm);
                 break;
@@ -257,7 +283,7 @@ public static class Actions
         using Registration taps = await links.RegisterTapHandlerAsync();
         await foreach (var e in links.ObserveEvents(stop))
         {
-            // With the Actions plugin, an address goes to its UI handler instead.
+            // With the Actions plugin an address goes to its UI handler instead, and with a viewer platform to that.
             if (e is LinkEvent.Activated { Activation: LinkActivation.Uri link })
             {
                 await WebLinks.OpenAsync(link.Value, confirm);

@@ -278,10 +278,10 @@ change, or on [a state revision](#events).
 <xref:EmbedPDF.PdfViewer.UpdateSettingsAsync*> on the viewer itself holds hints for your own views,
 such as an accent color. Which plugins are installed, the scope, the identity and most of the
 callbacks you pass in the options are fixed when the viewer starts. To change one of those, create a
-new viewer. It starts empty: save the documents with changes, dispose the old viewer, and open them again
-in the new one. The signer, the trust, the signature transport, the commands platform and the annotation
-file picker have a `Set...` method, which works at any time. The viewer doesn't store settings, so
-save the ones a person chose and pass them in next time.
+new viewer. It starts empty: save the documents with changes, dispose the old viewer, and open them
+again in the new one. The signer, the trust, the signature transport, the commands platform, the
+viewer platform and the annotation file picker have a `Set...` method, which works at any time. The
+viewer doesn't store settings, so save the ones a person chose and pass them in next time.
 
 You can run several viewers in one process. Each has an engine and a thread of its own and shares no
 documents, settings or undo history with the others.
@@ -304,7 +304,7 @@ logs. `Name` says what raised the error and is for logging too, not for matching
 | `permission-denied` | The scope, the file's flags, a signature or a wrong password refused it | Ask with a `Can...Async` method first, and hide the control |
 | `not-found` | No such document, page, annotation or field | Read the list again: it was deleted or closed |
 | `conflict` | The document changed under the call, or a signing is under way | Read again and retry. That doesn't help when an edit needs an object number past 8,000,000, and neither does a rewrite, which keeps the numbers |
-| `unsupported` | The plugin isn't installed, or the engine can't do this | Install the plugin |
+| `unsupported` | The plugin isn't installed, the engine can't do this, or nobody does it for the viewer, such as saving a file without [a platform](opening-and-saving.md#save-through-your-own-dialog) | Install the plugin, or set the platform |
 | `instance-closed` | The document or the viewer closed | Stop using the capability |
 | `operation-cancelled` | The engine stopped at your cancellation | Nothing. You normally see `OperationCanceledException` |
 | `operation-failed` | Anything else, including opening bytes of your own that aren't a PDF | Log `Detail`, and tell the person if it was their file |
@@ -376,18 +376,21 @@ Your callbacks run on one of two threads, and each interface's remarks say which
   <xref:EmbedPDF.IStampLibraryStore>, <xref:EmbedPDF.IFormFocusTarget>, script engines, the action
   UI and submit handlers, a command's state hooks, a tool's permission check,
   `IStandardCommandsPlatform.SaveFile`, `ISyncStorageSession.Release`, and the signing members that
-  answer at once, such as <xref:EmbedPDF.ISignatureTrust>. Return quickly, and never wait for the
+  answer at once, such as <xref:EmbedPDF.ISignatureTrust> and
+  <xref:EmbedPDF.ISignatureClaimsProvider>. Return quickly, and never wait for the
   viewer there: the viewer's next call needs the thread you're holding.
 - On the thread pool: <xref:EmbedPDF.IDocumentFetcher>, <xref:EmbedPDF.ILocaleLoader>,
   <xref:EmbedPDF.IActionExecutor>, <xref:EmbedPDF.IAnnotationFilePicker>,
   <xref:EmbedPDF.ISyncStorage> and its sessions except for `Release`,
   <xref:EmbedPDF.ISyncConnector>, a command's run, the copy members of
-  <xref:EmbedPDF.IStandardCommandsPlatform>, and the signing members that do slow work:
+  <xref:EmbedPDF.IStandardCommandsPlatform>, every member of an <xref:EmbedPDF.IViewerPlatform>, and
+  the signing members that do slow work:
   `ISignatureSigner.SignAsync`, `ISignatureTransport.PostAsync` and
   `ISignatureTrustProvider.TrustAnchorsAsync`. These may take their time.
 
 A callback that throws never crashes the engine. A member that can return an error answers the
-kernel with your exception's message, a `bool` member answers `false` (`true` for the two on
+kernel with your exception's message, as `IStandardCommandsPlatform.SaveFile` does for the command
+that saves, a `bool` member answers `false` (`true` for the two on
 <xref:EmbedPDF.IFormFocusTarget>), and the rest are logged through the viewer's `ILogger` and
 dropped. Set the logger with <xref:EmbedPDF.PdfViewerOptions.Logger> to see them. A command's state
 hooks, `ISignatureTrust.GetAnchors` and a stamp store's `Put` and `Delete` aren't logged either, so

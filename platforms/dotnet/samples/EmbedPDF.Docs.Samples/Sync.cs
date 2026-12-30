@@ -64,7 +64,7 @@ public static class Sync
         };
         var result = await viewer.GetClientSync(document)
             .ApplyAsync(DocumentSync.ParseChange(text), new SyncApplyOptions { Author = author });
-        foreach (var drop in result.Dropped) Console.WriteLine($"left out {drop.Record.Key}: {drop.Reason}");
+        foreach (var drop in result.Dropped) Console.WriteLine($"left out {drop.Record.Key} of {drop.AuthorId}: {drop.Reason}");
         #endregion
     }
 
