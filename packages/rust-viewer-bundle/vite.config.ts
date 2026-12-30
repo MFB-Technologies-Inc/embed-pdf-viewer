@@ -3,7 +3,7 @@
  * snippet`) on the Rust kernel: one self-contained, relocatable folder, with
  * every asset emitted beside the entry and referenced by a relative URL.
  *
- * Two differences from the snippet pass:
+ * Three differences from the snippet pass:
  *
  *   - The `rust-kernel` plugin (as in `examples/rust-kernel-eval`) resolves
  *     the bare specifiers `@embedpdf/core`, `@embedpdf/core-signature` (its
@@ -13,6 +13,8 @@
  *   - `epdf_web_bg.wasm` is emitted as a file, not inlined: wasm-bindgen's glue
  *     locates it with `new URL('epdf_web_bg.wasm', import.meta.url)`, which
  *     library mode would turn into 13 MB of base64.
+ *   - `<embedpdf-viewer>` is defined after the snippet door has registered its
+ *     engine, not before (`elementAfterEngine`).
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -82,9 +84,53 @@ function kernelWasmAsAsset(): Plugin {
   };
 }
 
+const DEFINE_ELEMENT = `if (typeof customElements !== 'undefined' && !customElements.get('embedpdf-viewer')) {
+  customElements.define('embedpdf-viewer', EmbedPdfViewerElement);
+}
+`;
+
+/**
+ * Moves the element's definition from its own module to the end of the snippet door. Defining it
+ * upgrades the elements that wait in the page, and one that has a property already mounts right
+ * then. In the viewer's own order that is before the door registers its engine, and importing the
+ * registration first doesn't help: it needs the class, so it loads the module that defines it.
+ */
+function elementAfterEngine(): Plugin {
+  const element = path.join(viewerMain, 'src/kernel/element.ts');
+  const door = path.join(viewerMain, 'src/doors/snippet.ts');
+  const moved = new Set<string>();
+  return {
+    name: 'rust-kernel:element-after-engine',
+    enforce: 'pre',
+    apply: 'build',
+    transform(code, id) {
+      const file = path.resolve(id.split('?')[0]);
+      if (file === element && code.includes(DEFINE_ELEMENT)) {
+        moved.add(file);
+        return { code: code.replace(DEFINE_ELEMENT, ''), map: null };
+      }
+      if (file === door && code.includes('registerLocalEngine(localEngine')) {
+        moved.add(file);
+        const footer = `import { EmbedPdfViewerElement } from '../kernel';\n${DEFINE_ELEMENT}`;
+        return { code: `${code}\n${footer}`, map: null };
+      }
+      return null;
+    },
+    buildEnd(error) {
+      if (!error && moved.size !== 2) {
+        this.error(
+          'the definition of <embedpdf-viewer> or the registration of its engine has changed in ' +
+            'packages/viewer/main, so the bundle would define the element at the wrong time.',
+        );
+      }
+    },
+  };
+}
+
 // Which source this build came from, exported as `buildInfo`.
 function buildInfo() {
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: here, encoding: 'utf8' }).trim();
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: here, encoding: 'utf8' }).trim();
   return {
     commit: git('rev-parse', 'HEAD'),
     branch: git('rev-parse', '--abbrev-ref', 'HEAD'),
@@ -94,7 +140,13 @@ function buildInfo() {
 }
 
 export default defineConfig({
-  plugins: [rustKernel(), kernelWasmAsAsset(), workerFilesAsAssets(), tailwindcss()],
+  plugins: [
+    rustKernel(),
+    elementAfterEngine(),
+    kernelWasmAsAsset(),
+    workerFilesAsAssets(),
+    tailwindcss(),
+  ],
   css: { postcss: { plugins: [shadowStylesheet()] } },
   resolve: {
     // The workspace packages' production exports point at dist/, which

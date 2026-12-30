@@ -87,7 +87,10 @@ export interface EmbedPdfViewerElement extends HTMLElement {
   readonly viewer: Viewer | null;
 }
 
-/** Load the kernel's wasm and install its hosts. Idempotent; `createViewer` calls it. */
+/**
+ * Load the kernel's wasm, install its hosts and define `<embedpdf-viewer>`. Idempotent;
+ * `createViewer` calls it.
+ */
 export function initKernel(): Promise<void>;
 
 /** Create an `<embedpdf-viewer>` on the Rust kernel, configure it, and append it to `target`. */

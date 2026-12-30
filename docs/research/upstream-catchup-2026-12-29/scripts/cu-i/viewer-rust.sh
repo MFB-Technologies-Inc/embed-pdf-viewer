@@ -22,11 +22,14 @@ trap cleanup EXIT
 if [[ ! -e $OUT/dist-rust/embedpdf.js ]]; then
   # The kernel first, then the door: loading the door defines the element, and an
   # <embedpdf-viewer src> already in the page mounts at once. Both are dynamic imports, so that no
-  # chunk they share is this entry, which waits for them.
+  # chunk they share is this entry, which waits for them. Not the bundle's `initKernel()`: it loads
+  # the door too, so the import below would come after the element is defined, and the viewer could
+  # be ready before the test page listens for it. The bundle's own order is in its `test:browser`.
   cat > "$B/src/cu-i-kernel.ts" <<'TS'
-import { initKernel } from './index';
+import { initWasm } from '@embedpdf/core-wasm/browser';
+import { installHosts } from './hosts';
 
-export const ready = initKernel();
+export const ready = initWasm().then(installHosts);
 TS
   names=$(tr '\n' ' ' < "$V/dist/embedpdf.js" | grep -oE 'export ?\{[^}]*\}' | tail -1 | grep -oE '[A-Za-z_$][A-Za-z0-9_$]* ?[,}]' |
     tr -d ' ,}' | grep -v '^default$' | paste -sd,)

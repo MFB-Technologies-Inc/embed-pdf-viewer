@@ -1,7 +1,8 @@
 /**
  * The built bundle (`dist/index.js`) in a browser: an `<embedpdf-viewer>` in the page's HTML
- * shows its document once the bundle has loaded, alone or beside a `createViewer()`, and a kernel
- * that can't load says so in the console. Build first (`pnpm run build:all`).
+ * shows its document once the bundle has loaded, alone or beside a `createViewer()`, so does one
+ * that got its properties before the element was defined, and a kernel that can't load says so in
+ * the console. Build first (`pnpm run build:all`).
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -30,6 +31,44 @@ const page = (body, script) => `<!doctype html><html><head><meta charset="utf-8"
 </style></head><body>${body}<script type="module">${script}</script></body></html>`;
 const ELEMENT = '<embedpdf-viewer src="/sample.pdf"></embedpdf-viewer>';
 const PAGES = {
+  '/config.html': page(
+    '',
+    `import { initKernel } from '/index.js';
+     await initKernel();
+     window.defined = customElements.get('embedpdf-viewer') !== undefined;
+     const element = document.createElement('embedpdf-viewer');
+     element.config = { src: '/sample.pdf' };
+     document.body.append(element);`,
+  ),
+  '/listener.html': page(
+    ELEMENT,
+    `import { initKernel } from '/index.js';
+     await initKernel();
+     const element = document.querySelector('embedpdf-viewer');
+     window.early = element.viewer !== null;
+     element.addEventListener('epdf:ready', () => (window.ready = true));`,
+  ),
+  '/property.html': page(
+    '',
+    `import '/index.js';
+     const element = document.createElement('embedpdf-viewer');
+     element.src = '/sample.pdf';
+     document.body.append(element);`,
+  ),
+  '/theme.html': page(
+    ELEMENT,
+    `import '/index.js';
+     document.querySelector('embedpdf-viewer').theme = 'dark';`,
+  ),
+  '/several.html': page(
+    `${ELEMENT}${ELEMENT}`,
+    `import '/index.js';
+     document.querySelector('embedpdf-viewer').theme = 'dark';
+     for (const properties of [{ src: '/sample.pdf' }, { config: { src: '/sample.pdf' } }]) {
+       const element = Object.assign(document.createElement('embedpdf-viewer'), properties);
+       document.body.append(element);
+     }`,
+  ),
   '/element.html': page(ELEMENT, `import '/index.js';`),
   '/later.html': page(
     '<div id="viewer"></div>',
@@ -107,6 +146,67 @@ test('an element in the HTML shows its document', async () => {
 test('an element in the HTML and createViewer() work side by side', async () => {
   const { tab, errors } = await open('/beside.html');
   await shown(tab, 2);
+  assert.deepEqual(errors, []);
+  await tab.close();
+});
+
+test('an element made after initKernel() shows its config', async () => {
+  const { tab, errors } = await open('/config.html');
+  await shown(tab, 1);
+  assert.equal(await tab.evaluate(() => window.defined), true);
+  assert.deepEqual(errors, []);
+  await tab.close();
+});
+
+test('initKernel() resolves before an element in the HTML is ready, in time to listen', async () => {
+  const { tab, errors } = await open('/listener.html');
+  await shown(tab, 1);
+  assert.deepEqual(await tab.evaluate(() => [window.early, window.ready]), [false, true]);
+  assert.deepEqual(errors, []);
+  await tab.close();
+});
+
+test('an element made before the kernel is there shows its src property', async () => {
+  const { tab, errors } = await open('/property.html');
+  await shown(tab, 1);
+  assert.deepEqual(errors, []);
+  await tab.close();
+});
+
+test('an element in the HTML takes a property set before the kernel is there', async () => {
+  const { tab, errors } = await open('/theme.html');
+  await shown(tab, 1);
+  const theme = () => document.querySelector('embedpdf-viewer').theme;
+  assert.equal(await tab.evaluate(theme), 'dark');
+  assert.deepEqual(errors, []);
+  await tab.close();
+});
+
+test('several elements, with attributes and with properties, all show their document', async () => {
+  const { tab, errors } = await open('/several.html');
+  await shown(tab, 4);
+  assert.deepEqual(errors, []);
+  await tab.close();
+});
+
+test("a property set while the kernel's wasm is still loading counts", async () => {
+  let answer;
+  const held = new Promise((ok) => (answer = ok));
+  const { tab, errors } = await open('/element.html', (tab) =>
+    tab.route('**/epdf_web_bg.wasm', async (route) => {
+      await held;
+      await route.continue();
+    }),
+  );
+  const defined = await tab.evaluate(() => {
+    document.querySelector('embedpdf-viewer').config = { src: '/sample.pdf', theme: 'dark' };
+    return customElements.get('embedpdf-viewer') !== undefined;
+  });
+  assert.equal(defined, false, 'the property was set too late to prove anything');
+  answer();
+  await shown(tab, 1);
+  const theme = () => document.querySelector('embedpdf-viewer').theme;
+  assert.equal(await tab.evaluate(theme), 'dark');
   assert.deepEqual(errors, []);
   await tab.close();
 });

@@ -13,7 +13,8 @@
  *
  * Loading the door defines `<embedpdf-viewer>`, and one that is already in the
  * page's HTML mounts at once. So the kernel's wasm and its hosts come first,
- * and the door after them, in an import of its own. Both start as this module
+ * and the door after them, in an import of its own; the Vite config makes the
+ * door define the element once its engine is registered. Both start as this module
  * loads, so an element in the HTML needs no code. The cost: a page that imports
  * the bundle and shows no viewer has downloaded the kernel.
  */
@@ -44,14 +45,20 @@ function once<T>(first: () => Promise<T>): () => Promise<T> {
   };
 }
 
-/** Load the Rust kernel's wasm and install its hosts. Idempotent; `createViewer` calls it. */
-export const initKernel: () => Promise<void> = once(() => initWasm().then(installHosts));
-
 /** The door, which defines the element: never before the kernel is there to build with. */
 const openDoor = once(async () => {
-  await initKernel();
+  await initWasm();
+  installHosts();
   return (await import('../../viewer/main/src/doors/snippet')).default;
 });
+
+/**
+ * Load the Rust kernel's wasm, install its hosts and define `<embedpdf-viewer>`. Idempotent;
+ * `createViewer` calls it.
+ */
+export async function initKernel(): Promise<void> {
+  await openDoor();
+}
 
 /** `EmbedPDF.init` on the Rust kernel: create an <embedpdf-viewer>, configure it, append it to `target`. */
 export async function createViewer(options: InitOptions) {
