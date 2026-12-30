@@ -184,6 +184,13 @@
     },
     {
       "crate": "actions",
+      "path": "crates/plugins/actions/src/dispatch/dispatcher.rs",
+      "owner": "ActionsCapability",
+      "symbol": "dispatch_with",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "actions",
       "path": "crates/plugins/actions/src/lifecycle/document_events.rs",
       "owner": "ActionsCapability",
       "symbol": "run_document_verb",
@@ -204,7 +211,14 @@
     },
     {
       "crate": "actions",
-      "path": "crates/plugins/actions/src/lifecycle/page_lifecycle.rs",
+      "path": "crates/plugins/actions/src/lifecycle/open_sequence.rs",
+      "owner": "ActionsCapability",
+      "symbol": "follow_ui_adapter",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/lifecycle/open_sequence.rs",
       "owner": "ActionsCapability",
       "symbol": "report_page_state",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
@@ -314,6 +328,20 @@
       "path": "crates/plugins/actions/src/services/ports.rs",
       "owner": "ActionsCapability",
       "symbol": "register_form_focus",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/services/ports.rs",
+      "owner": "ActionsCapability",
+      "symbol": "register_page_navigator",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "actions",
+      "path": "crates/plugins/actions/src/services/ports.rs",
+      "owner": "ActionsCapability",
+      "symbol": "register_submit_announcer",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
@@ -644,6 +672,13 @@
     },
     {
       "crate": "annotation",
+      "path": "crates/plugins/annotation/src/read/render.rs",
+      "owner": "Core",
+      "symbol": "get_text_item",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "annotation",
       "path": "crates/plugins/annotation/src/services/authority.rs",
       "owner": "Core",
       "symbol": "can_read",
@@ -727,6 +762,16 @@
       "path": "crates/plugins/annotation/src/services/file_picker.rs",
       "owner": "Core",
       "symbol": "set_file_picker_provider",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",
+        "symbol": "setFilePicker"
+      }
+    },
+    {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/services/file_picker.rs",
+      "owner": "Core",
+      "symbol": "clear_file_picker_provider",
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Annotation.kt",
         "symbol": "setFilePicker"
@@ -1544,6 +1589,13 @@
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
+      "crate": "annotation",
+      "path": "crates/plugins/annotation/src/write/text_editing.rs",
+      "owner": "Core",
+      "symbol": "get_family_of_css",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
       "crate": "attachment",
       "path": "crates/plugins/attachment/src/controller.rs",
       "owner": "AttachmentCapability",
@@ -1716,13 +1768,6 @@
     {
       "crate": "commands",
       "path": "crates/plugins/commands/src/controller.rs",
-      "owner": "CommandsCapability",
-      "symbol": "resolve_command_text",
-      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
-    },
-    {
-      "crate": "commands",
-      "path": "crates/plugins/commands/src/controller.rs",
       "owner": "WeakCommandsCapability",
       "symbol": "upgrade",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
@@ -1842,6 +1887,13 @@
       "crate": "commands",
       "path": "crates/plugins/commands/src/controller.rs",
       "owner": "CommandsCapability",
+      "symbol": "resolve_command_text",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
       "symbol": "resolve_command",
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Commands.kt",
@@ -1947,6 +1999,20 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Commands.kt",
         "symbol": "menuTarget"
       }
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "retained_documents",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "commands",
+      "path": "crates/plugins/commands/src/controller.rs",
+      "owner": "CommandsCapability",
+      "symbol": "retained_families",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
       "crate": "commands",
@@ -2497,6 +2563,13 @@
     },
     {
       "crate": "form",
+      "path": "crates/plugins/form/src/services/looks.rs",
+      "owner": "Core",
+      "symbol": "get_widget_font_css",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "form",
       "path": "crates/plugins/form/src/services/pictures.rs",
       "owner": "Core",
       "symbol": "get_appearance_epoch",
@@ -2773,6 +2846,13 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Form.kt",
         "symbol": "moveInGroup"
       }
+    },
+    {
+      "crate": "form",
+      "path": "crates/plugins/form/src/write/focus.rs",
+      "owner": "Core",
+      "symbol": "focus_for_script",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
       "crate": "form",
@@ -6648,6 +6728,16 @@
     },
     {
       "crate": "signature",
+      "path": "crates/plugins/signature/src/write/place.rs",
+      "owner": "SignatureCapability",
+      "symbol": "reveal",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Signature.kt",
+        "symbol": "reveal"
+      }
+    },
+    {
+      "crate": "signature",
       "path": "crates/plugins/signature/src/write/sign.rs",
       "owner": "SignatureCapability",
       "symbol": "sign",
@@ -6933,6 +7023,20 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Stage.kt",
         "symbol": "goToDestination"
       }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/navigation/reveal.rs",
+      "owner": "StageCapability",
+      "symbol": "reveal_for",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/navigation/reveal.rs",
+      "owner": "StageCapability",
+      "symbol": "is_in_view",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
       "crate": "stage",
@@ -7557,6 +7661,20 @@
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/Stage.kt",
         "symbol": "placeInitial"
       }
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/services/placement_latch.rs",
+      "owner": "StageCapability",
+      "symbol": "may_move_view",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "stage",
+      "path": "crates/plugins/stage/src/services/placement_latch.rs",
+      "owner": "StageCapability",
+      "symbol": "navigate_for",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
     },
     {
       "crate": "stamp",
@@ -8625,36 +8743,6 @@
       "crate": "epdf-kernel",
       "path": "crates/epdf-kernel/src/kernel.rs",
       "owner": "Documents",
-      "symbol": "save_with_signal",
-      "kotlin": {
-        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
-        "symbol": "save"
-      }
-    },
-    {
-      "crate": "epdf-kernel",
-      "path": "crates/epdf-kernel/src/kernel.rs",
-      "owner": "Documents",
-      "symbol": "save_layer",
-      "kotlin": {
-        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
-        "symbol": "saveLayer"
-      }
-    },
-    {
-      "crate": "epdf-kernel",
-      "path": "crates/epdf-kernel/src/kernel.rs",
-      "owner": "Documents",
-      "symbol": "save_layer_with_signal",
-      "kotlin": {
-        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
-        "symbol": "saveLayer"
-      }
-    },
-    {
-      "crate": "epdf-kernel",
-      "path": "crates/epdf-kernel/src/kernel.rs",
-      "owner": "Documents",
       "symbol": "list_pages",
       "kotlin": {
         "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
@@ -8796,6 +8884,91 @@
       "owner": "Kernel",
       "symbol": "viewer_sync",
       "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "app_function_setting",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_app_function",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "set_app_functions",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Kernel",
+      "symbol": "app_functions",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "can_open_files",
+      "exclusion": "Excluded in platforms/apple/swift-api-coverage.json, which gives the reason."
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
+        "symbol": "save"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_with_signal",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
+        "symbol": "save"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_layer",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
+        "symbol": "saveLayer"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "download_layer_with_signal",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
+        "symbol": "saveLayer"
+      }
+    },
+    {
+      "crate": "epdf-kernel",
+      "path": "crates/epdf-kernel/src/kernel.rs",
+      "owner": "Documents",
+      "symbol": "on_id_changed",
+      "kotlin": {
+        "path": "platforms/android/embedpdf/embedpdf/src/main/kotlin/com/embedpdf/PdfViewer.kt",
+        "symbol": "observeDocumentEvents"
+      }
     }
   ]
 }
