@@ -8,12 +8,12 @@ native engine that ships inside the packages.
 ## Install
 
 The packages are `.nupkg` files on the release [C# viewer
-0.0.0-dotnet.12](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12),
+0.0.0-dotnet.13](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.13),
 which need no account. Download them into a folder and add it to your `nuget.config` as
 [Installing](https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal/docs/native/dotnet/articles/installing) shows, then reference the viewer:
 
 ```xml
-<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.13" />
 ```
 
 They're under the Apache License 2.0. The PDFium inside has [its own

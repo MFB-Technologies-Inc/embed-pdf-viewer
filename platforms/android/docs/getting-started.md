@@ -96,13 +96,13 @@ Download and verify the zip for your chosen [Android release]. The zip's root is
 repository with all five artifacts, a `maven-metadata.xml` per artifact, and the checksums that
 a remote repository serves. You can read it without a token.
 
-[Android release]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-android.15
+[Android release]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-android.16
 
 Run these commands from your app's root to download and unpack the repository for
-`0.0.0-android.15`.
+`0.0.0-android.16`.
 
 ```bash
-V=0.0.0-android.15
+V=0.0.0-android.16
 base=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/$V
 curl -fLO "$base/embedpdf-android-maven-$V.zip" -fLO "$base/embedpdf-android-maven-$V.zip.sha256"
 sha256sum -c "embedpdf-android-maven-$V.zip.sha256"   # shasum -a 256 -c on macOS
@@ -130,9 +130,9 @@ Add the dependencies to your app module's `build.gradle.kts`. You can replace
 
 ```gradle
 dependencies {
-    implementation("com.embedpdf:embedpdf-compose:0.0.0-android.15")
+    implementation("com.embedpdf:embedpdf-compose:0.0.0-android.16")
     // Only for PDF JavaScript:
-    implementation("com.embedpdf:embedpdf-javascript:0.0.0-android.15")
+    implementation("com.embedpdf:embedpdf-javascript:0.0.0-android.16")
 }
 ```
 
@@ -142,11 +142,11 @@ dependencies {
 > artifact before publication. It holds only the EmbedPDF artifacts, so a machine without internet also needs mirrors
 > of `google()` and `mavenCentral()`.
 
-[release workflow]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/.github/workflows/release-android.yml
+[release workflow]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/.github/workflows/release-android.yml
 
 ## From GitHub Packages
 
-All five artifacts are in this repository's registry, `0.0.0-android.15` included. They're public, but
+All five artifacts are in this repository's registry, `0.0.0-android.16` included. They're public, but
 GitHub Packages requires a token even so: give each machine resolving the packages a classic personal
 access token with `read:packages`. The zip needs none, but you keep its files yourself.
 
@@ -205,7 +205,7 @@ The [demo settings] use this included build by default. With `-Pembedpdf.fromMav
 resolves Maven Local instead. The [Local engine guide](local-engine.md) has the toolchain and
 local consumer check.
 
-[demo settings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/platforms/android/EmbedPDFDemo/settings.gradle.kts
+[demo settings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/platforms/android/EmbedPDFDemo/settings.gradle.kts
 
 ## Show a PDF in Compose
 
@@ -586,21 +586,21 @@ reader's `onError` doesn't get it and the app crashes. `catch (e: LinkageError)`
 
 | ABI | Measured `libepdf_viewer_host.so` | Measured `libc++_shared.so` | Per-ABI total |
 |---|---|---|---|
-| `arm64-v8a` | 45,155,928 bytes | 1,374,336 bytes | 46,530,264 bytes |
-| `x86_64` | 51,405,896 bytes | 1,337,488 bytes | 52,743,384 bytes |
+| `arm64-v8a` | 45,790,176 bytes | 1,374,336 bytes | 47,164,512 bytes |
+| `x86_64` | 52,130,072 bytes | 1,337,488 bytes | 53,467,560 bytes |
 
-Those are the libraries in the `0.0.0-android.15` release. The sizes change with the engine version.
+Those are the libraries in the `0.0.0-android.16` release. The sizes change with the engine version.
 
 ### Native crash symbols
 
 Fetch the `native-debug-symbols` classifier for the engine version your app resolved. The
 release zip and the Maven registry both carry it. For example, in `build.gradle.kts` for a
-build that resolves the `0.0.0-android.15` engine:
+build that resolves the `0.0.0-android.16` engine:
 
 ```gradle
 val engineSymbols by configurations.creating
 dependencies {
-    engineSymbols("com.embedpdf:embedpdf-bindings:0.0.0-engine.23265cac3f4f0193:native-debug-symbols@zip")
+    engineSymbols("com.embedpdf:embedpdf-bindings:0.0.0-engine.e3fd18f3783f0b9d:native-debug-symbols@zip")
 }
 ```
 
@@ -614,7 +614,7 @@ PDFium, which has [a license of its own][pdfium license] that asks for its notic
 packages don't include that text, so add it to your app's credits. Other libraries the packages bring in, such
 as JNA, have their own licenses too.
 
-[license]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/LICENSE
+[license]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/LICENSE
 [pdfium license]: https://github.com/MFB-Technologies-Inc/embed-pdf-runtime/blob/e7735d39292448b5ab725bf468625a9ec4eeb2da/LICENSE
 
 ## Report a problem
@@ -626,4 +626,4 @@ anyone may see it: issues are public.
 Don't report a security problem there. [SECURITY.md] says how to do that privately.
 
 [issue]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues
-[SECURITY.md]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/SECURITY.md
+[SECURITY.md]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/SECURITY.md

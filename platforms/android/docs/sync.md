@@ -506,7 +506,7 @@ An open, or the unlock, that can't use the storage throws one of these:
 | `stale-checkpoint` | Somebody else claimed the slot during the open | Open again |
 
 [`SyncStorageSession`]: https://mfb-technologies-inc.github.io/embed-pdf-viewer/android/embedpdf/com.embedpdf/-sync-storage-session/index.html
-[a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncStorageSupport.kt
+[a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/platforms/android/embedpdf/embedpdf/src/test/kotlin/com/embedpdf/SyncStorageSupport.kt
 
 ### Recover from a storage failure
 

@@ -49,4 +49,4 @@ finish closes it.
 > Note: The demo's minified release variant uses a debug signing key. Use it to check R8 and
 > APK packaging locally. The contributor README records [device and emulator coverage].
 
-[device and emulator coverage]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/docs/content/native/android/package-readme.mdx#device-runs
+[device and emulator coverage]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/docs/content/native/android/package-readme.mdx#device-runs

@@ -23,14 +23,14 @@ You can start with the first and drop down later, since all three share the same
 ## Add the package
 
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
-your `Package.swift`. Choose an exact version, such as `0.0.0-swift.22`. The
+your `Package.swift`. Choose an exact version, such as `0.0.0-swift.23`. The
 [Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
 
 In a `Package.swift`:
 
 ```swift
 // In the package's dependencies
-.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.22")
+.package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.23")
 // In the target's dependencies
 .product(name: "EmbedPDF", package: "embed-pdf-swift"),
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
@@ -62,7 +62,7 @@ machine.
 
 > Important: The package needs Xcode 27.1 or later.
 
-> Note: The engine archive is a download of about 124 MiB, with three slices: `ios-arm64`,
+> Note: The engine archive is a download of about 125 MiB, with three slices: `ios-arm64`,
 > `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86_64 simulator slice, so an iOS
 > simulator on an Intel Mac can't run it.
 

@@ -328,7 +328,7 @@ reservation holds within one process only. No test suite for a storage ships wit
 at least a retried commit, a stale one, a second writer, a commit after `Release`, and that every
 list comes back in its order.
 
-[a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.12/platforms/dotnet/EmbedPDF.Viewer.Tests/SyncStorageTests.cs
+[a storage that keeps each slot in a file]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.13/platforms/dotnet/EmbedPDF.Viewer.Tests/SyncStorageTests.cs
 
 The members other than `Release` run on the thread pool, and their token fires when the viewer has
 given up on the call. Four optional members of `ISyncStorage` tune it:

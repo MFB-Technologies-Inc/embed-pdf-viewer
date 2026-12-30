@@ -302,7 +302,7 @@ don't match word for word: `commands.zoom.fitWidth`, `commands.zoom.fitPage`, `c
 `commands.view.rotateCounterclockwise` and `commands.annotation.disarmStamp`. A translator can start from
 [the package's `en.json`][command strings], which has them all.
 
-[command strings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.15/crates/plugins/i18n/src/strings/en.json
+[command strings]: https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-android.16/crates/plugins/i18n/src/strings/en.json
 
 `addTranslations` also needs a registered language, and overrides the package's own words. It takes strings from your server as well, and the code of a language in
 `lazyLocales` that hasn't loaded: the strings wait, and go on top when it does. For a language that's in `locales` as well, add them after its file has loaded, because the file

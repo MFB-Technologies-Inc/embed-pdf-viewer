@@ -16,14 +16,14 @@ cd ReadPdf
 
 You need two files from one release: `EmbedPDF`, and the `EmbedPDF.Runtime` it brings along,
 which has a version of its own. These are the ones of
-[`0.0.0-dotnet.12`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12).
+[`0.0.0-dotnet.13`](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.13).
 In the project's folder, on macOS or Linux:
 
 ```shell
 mkdir embedpdf-packages
 cd embedpdf-packages
-release=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/0.0.0-dotnet.12
-for package in EmbedPDF.0.0.0-dotnet.12 EmbedPDF.Runtime.0.0.0-engine.a16512672583905c; do
+release=https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/download/0.0.0-dotnet.13
+for package in EmbedPDF.0.0.0-dotnet.13 EmbedPDF.Runtime.0.0.0-engine.d7eecd6ad805c9ca; do
   curl -fLO "$release/$package.nupkg"
   curl -fLO "$release/$package.nupkg.sha256"
 done
@@ -32,7 +32,7 @@ cd ..
 ```
 
 On Windows, download the two `.nupkg` files from [that release's
-page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.12) into a
+page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases/tag/0.0.0-dotnet.13) into a
 folder of the same name. For a newer version, look on the [releases
 page](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/releases) for the highest
 `0.0.0-dotnet.<n>`: the tag is the version, and the page lists other platforms' releases as well. Take
@@ -67,7 +67,7 @@ the folder and everything else from nuget.org. If your project already has a `nu
 ## Reference the packages
 
 ```xml
-<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.12" />
+<PackageReference Include="EmbedPDF" Version="0.0.0-dotnet.13" />
 ```
 
 `EmbedPDF` brings `EmbedPDF.Runtime` with it. Add the others at the same version when you use them, and
@@ -182,18 +182,18 @@ when .NET 10 leaves support, in November 2028.
 `EmbedPDF.Runtime` carries the native engine and the PDFium it links for five runtime
 identifiers: `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` and `win-x64`.
 
-An app published for one of them, with `dotnet publish -r <rid>`, grows by 51 to 72 MB, or 21 to 26 MB
+An app published for one of them, with `dotnet publish -r <rid>`, grows by 52 to 74 MB, or 22 to 26 MB
 zipped:
 
 | Runtime | On disk | Zipped |
 |---|---|---|
-| `linux-x64` | 59 MB | 24 MB |
-| `linux-arm64` | 54 MB | 22 MB |
-| `osx-arm64` | 51 MB | 21 MB |
-| `osx-x64` | 56 MB | 23 MB |
-| `win-x64` | 72 MB | 26 MB |
+| `linux-x64` | 60 MB | 24 MB |
+| `linux-arm64` | 55 MB | 23 MB |
+| `osx-arm64` | 52 MB | 22 MB |
+| `osx-x64` | 56 MB | 24 MB |
+| `win-x64` | 74 MB | 26 MB |
 
-Those are for `0.0.0-dotnet.12` in a console app that isn't self-contained. Without `-r` the app gets
+Those are for `0.0.0-dotnet.13` in a console app that isn't self-contained. Without `-r` the app gets
 the native files of all five. Leaving a plugin out of <xref:EmbedPDF.PdfViewerOptions> doesn't make it
 smaller, because every plugin is in the one native library. It changes what runs, not the size.
 
@@ -234,7 +234,7 @@ inner exception. To find out before you create a viewer, call
 ## License
 
 All five packages are under the [Apache License
-2.0](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.12/LICENSE).
+2.0](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/0.0.0-dotnet.13/LICENSE).
 `EmbedPDF.Runtime` also contains PDFium, which has its own license and asks that its notice goes with
 every copy. Include that notice in your app's credits. Its text is the file `PDFIUM_LICENSE`, beside
 the native library in `runtimes/<rid>/native` of the package.
