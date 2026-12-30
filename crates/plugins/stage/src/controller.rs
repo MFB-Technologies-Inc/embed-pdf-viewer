@@ -34,6 +34,7 @@ use epdf_kernel::types::DocumentMeta;
 use serde_json::Value;
 
 use crate::prelude::*;
+use crate::services::placement_latch::PlacementLatch;
 
 /// A `TypeError` for a member read on `undefined`, with V8's message.
 pub(crate) fn read_of_undefined(member: &str) -> Error {
@@ -77,14 +78,6 @@ pub(crate) struct Events {
     pub(crate) motion_ended: EventHookSource<StageMotionEndedEvent>,
     pub(crate) settings_changed: EventHookSource<StageSettingsChangedEvent>,
     pub(crate) viewport_changed: EventHookSource<StageViewportChangedEvent>,
-}
-
-/// `services/placement-latch.ts`: flips when initial placement starts,
-/// while `state.placed` flips only after it finishes. `pending` is the last
-/// navigation asked for before placement; placement applies it last.
-pub(crate) struct PlacementLatch {
-    pub(crate) started: Cell<bool>,
-    pub(crate) pending: RefCell<Option<Box<dyn FnOnce(&StageCapability)>>>,
 }
 
 /// `camera/write.ts`'s gesture bracket.
@@ -213,7 +206,7 @@ pub(crate) fn create_stage_controller(
         inner: Rc::new(Inner {
             events,
             clock: ctx.clock(),
-            placement: PlacementLatch { started: Cell::new(false), pending: RefCell::new(None) },
+            placement: PlacementLatch::default(),
             grouping_memo: RefCell::new(None),
             scene_cache: RefCell::new(None),
             scene_key_builds: Cell::new(0),

@@ -1,8 +1,8 @@
 //! `connect.ts`: the stage's wiring to its surroundings, run once every
 //! dependency exists. The refit on page-registry changes and the working
 //! set (every lens) and, for the default lens only, the page-state feed and
-//! the navigation executors of the actions plugin. A thumbnail lens must
-//! never report page state or win the last-wins executor registry.
+//! the navigation of the actions plugin. A thumbnail lens must never report
+//! page state or win the last-wins executor registry.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -46,7 +46,7 @@ pub(crate) fn connect_stage(
     }
     let Some(actions) = ctx.try_get(&ACTIONS)? else { return Ok(()) };
     feed_page_state(ctx, stage, &actions)?;
-    register_navigation_executors(ctx, stage, &actions);
+    register_navigation(ctx, stage, &actions);
     Ok(())
 }
 
@@ -171,17 +171,31 @@ fn has_page(stage: &StageCapability, page: Option<&Value>) -> Result<bool, Error
     }
 }
 
-/// The GoTo and Named page verbs for the action engine, run as deferred
-/// navigation effects. They move the view by its own `scrollBehavior`
-/// setting, as a link does. /N Print is the dispatcher's.
-fn register_navigation_executors(
+/// How a navigation an action asked for ended.
+fn settle(navigated: bool) -> Result<Promise<ActionExecutorResult>, Error> {
+    if navigated {
+        resolved(ActionExecutorResult::Executed)
+    } else {
+        inert("the app or the user already chose a page")
+    }
+}
+
+/// The GoTo and Named page verbs and a script's `this.pageNum = n`, for the
+/// action engine. The verbs run as deferred navigation effects and move the
+/// view by its own `scrollBehavior` setting, as a link does. /N Print is the
+/// dispatcher's.
+///
+/// Not everything may move it (`navigate_for`): what the document asks for as
+/// it opens says where the view starts, and counts only while neither the app
+/// nor the user chose a place.
+fn register_navigation(
     ctx: &Controller<StageState, Value>,
     stage: &StageCapability,
     actions: &ActionsCapability,
 ) {
     let goto: ActionExecutor = {
         let stage = stage.clone();
-        Rc::new(move |node: &Value, _| {
+        Rc::new(move |node: &Value, action_context| {
             if node.get("type").and_then(Value::as_str) != Some("goto") {
                 return inert("not a goto node");
             }
@@ -195,43 +209,59 @@ fn register_navigation_executors(
                     error: "the destination page is not in this document".into(),
                 });
             }
-            match serde_json::from_value::<PageDestination>(destination.clone()) {
-                Ok(destination) => stage.go_to_destination(&destination, None),
-                // A kind `revealOfDestination` does not name gives no spot:
-                // a bare reveal of the page.
-                Err(_) => {
-                    let page = js_get(destination, "page");
-                    let target = match page.and_then(Value::as_f64) {
-                        Some(index) => Some(PageTarget::Index(index)),
-                        None => page.and_then(PageRef::from_json).map(PageTarget::Ref),
-                    };
-                    if let Some(index) = target.and_then(|target| stage.index_of(target)) {
-                        stage.reveal(index, Some(RevealOptions::default()));
+            let started_by = action_context.clone().into();
+            settle(stage.navigate_for(&started_by, |stage, behavior| {
+                match serde_json::from_value::<PageDestination>(destination.clone()) {
+                    Ok(destination) => stage
+                        .go_to_destination(&destination, Some(GoToDestinationOptions { behavior })),
+                    // A kind `revealOfDestination` does not name gives no
+                    // spot: a bare reveal of the page.
+                    Err(_) => {
+                        let page = js_get(destination, "page");
+                        let target = match page.and_then(Value::as_f64) {
+                            Some(index) => Some(PageTarget::Index(index)),
+                            None => page.and_then(PageRef::from_json).map(PageTarget::Ref),
+                        };
+                        if let Some(index) = target.and_then(|target| stage.index_of(target)) {
+                            stage.reveal(
+                                index,
+                                Some(RevealOptions { behavior, ..Default::default() }),
+                            );
+                        }
                     }
                 }
-            }
-            resolved(ActionExecutorResult::Executed)
+            }))
         })
     };
     let off = actions.register_executor("goto", goto);
     ctx.cleanup_fn(move || off());
     let named: ActionExecutor = {
         let stage = stage.clone();
-        Rc::new(move |node: &Value, _| {
+        Rc::new(move |node: &Value, action_context| {
             if node.get("type").and_then(Value::as_str) != Some("named") {
                 return inert("not a named node");
             }
             let name = node.get("name").and_then(Value::as_str).unwrap_or("undefined");
-            match name {
-                "NextPage" => stage.next_page(None),
-                "PrevPage" => stage.previous_page(None),
-                "FirstPage" => stage.go_to_first_page(None),
-                "LastPage" => stage.go_to_last_page(None),
+            let verb = match name {
+                "NextPage" => StageCapability::next_page,
+                "PrevPage" => StageCapability::previous_page,
+                "FirstPage" => StageCapability::go_to_first_page,
+                "LastPage" => StageCapability::go_to_last_page,
                 other => return inert(format!("unknown named action '{other}'")),
-            }
-            resolved(ActionExecutorResult::Executed)
+            };
+            let started_by = action_context.clone().into();
+            settle(stage.navigate_for(&started_by, |stage, behavior| {
+                verb(stage, behavior.map(GoToOptions::behavior));
+            }))
         })
     };
     let off = actions.register_executor("named", named);
+    ctx.cleanup_fn(move || off());
+    let navigating = stage.clone();
+    let off = actions.register_page_navigator(Rc::new(move |page_index, started_by| {
+        navigating.navigate_for(started_by, |stage, behavior| {
+            stage.go_to_page(PageTarget::Index(page_index), behavior.map(GoToOptions::behavior));
+        })
+    }));
     ctx.cleanup_fn(move || off());
 }

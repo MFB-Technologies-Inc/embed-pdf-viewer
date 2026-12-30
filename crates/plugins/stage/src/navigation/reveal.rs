@@ -5,6 +5,8 @@
 //! camera lands per the alignment policy, and a resolved zoom becomes the zoom
 //! intent. A destination is a positioned reveal of the spot it names.
 
+use epdf_plugin_actions::StartedBy;
+
 use crate::destination::reveal_of_destination;
 use crate::model::{CameraObject, patch_settings, set_cursor};
 use crate::prelude::*;
@@ -241,6 +243,52 @@ impl StageCapability {
         if let Some(index) = self.index_of_target(page.into()) {
             self.when_placed_reveal(options, move |stage, go| stage.reveal_at(index, go));
         }
+    }
+
+    /// `reveal` for a script, or for the user or the app (no `view` in
+    /// `started_by`). False, and the view stays, when what started it may not
+    /// move the view ([`may_move_view`](Self::may_move_view)). A document
+    /// that opens says where its view starts, so its reveal lands at once.
+    pub fn reveal_for(
+        &self,
+        started_by: &StartedBy,
+        page: impl Into<PageTarget>,
+        options: Option<RevealOptions>,
+    ) -> bool {
+        self.navigate_for(started_by, |stage, behavior| {
+            let options = match behavior {
+                Some(_) => Some(RevealOptions { behavior, ..options.unwrap_or_default() }),
+                None => options,
+            };
+            stage.reveal(page, options);
+        })
+    }
+
+    /// Whether a spot on a page (`rect`, in the page's units) is in view as a
+    /// whole: revealing it moves nothing.
+    pub fn is_in_view(&self, page: impl Into<PageTarget>, rect: Rect) -> bool {
+        let index = self.index_of_target(page.into()).and_then(|index| usize::try_from(index).ok());
+        let Some(index) = index.filter(|_| self.inner.placement.started.get()) else {
+            return false;
+        };
+        let current = self.build_scene();
+        // In paged flow the scene holds one item: a page that isn't in it
+        // doesn't show.
+        let item = if self.paged() {
+            current.items.iter().find(|item| item.pages.iter().any(|p| p.page_index == index))
+        } else {
+            current.items.get(self.item_index_of_page(index))
+        };
+        // An index past the end has an item, and no page in it.
+        let Some(item) = item.filter(|item| item.pages.iter().any(|p| p.page_index == index))
+        else {
+            return false;
+        };
+        let spot = Self::world_rect_for_content(item, index, rect);
+        let Camera { x, y, zoom } = self.camera();
+        let size = self.viewport();
+        self.reveal_axis(None, x, spot.x, spot.width, size.width, zoom, false) == x
+            && self.reveal_axis(None, y, spot.y, spot.height, size.height, zoom, false) == y
     }
 
     /// Go where a destination says. It may change the zoom, as the
