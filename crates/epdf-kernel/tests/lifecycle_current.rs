@@ -1268,3 +1268,42 @@ fn a_close_during_a_failed_open_cleanup_leaves_no_failed_tab_to_retry() {
         run(kernel.destroy()).unwrap();
     }
 }
+
+/// `commitReady` tells `onOpened` with the document it published, also when a
+/// store subscriber closed that document in the same write.
+#[test]
+fn a_document_closed_by_the_write_that_publishes_it_was_still_opened() {
+    rt::reset();
+    let kernel = Kernel::new(Rc::new(TestEngine(doc(false))), vec![], options()).unwrap();
+    run(kernel.start()).unwrap();
+    let documents = kernel.documents();
+    let heard: Rc<RefCell<Vec<(&'static str, Value)>>> = Rc::default();
+    let events = documents.events().unwrap();
+    let (opened, closed) = (heard.clone(), heard.clone());
+    let _off_opened = events.opened.on(move |event| {
+        opened.borrow_mut().push(("opened", event.clone()));
+        Ok(())
+    });
+    let _off_closed = events.closed.on(move |event| {
+        closed.borrow_mut().push(("closed", event.clone()));
+        Ok(())
+    });
+    let closing: Rc<RefCell<Option<Promise<()>>>> = Rc::default();
+    let (closes, closer) = (closing.clone(), documents.clone());
+    let _off = kernel.subscribe(Rc::new(move || {
+        if closer.get("doc").is_some_and(|info| info.status == DocStatus::Ready) {
+            *closes.borrow_mut() = Some(closer.close("doc"));
+        }
+        Ok(())
+    }));
+
+    let error = run(documents.open(input(), OpenOptions::default())).unwrap_err();
+    assert_eq!(error.code(), Some("instance-closed"));
+    let closing = closing.borrow().clone().expect("the subscriber closed it");
+    run(closing).unwrap();
+    assert!(!documents.has("doc"));
+    let heard = heard.borrow();
+    assert_eq!(heard.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["opened", "closed"]);
+    assert_eq!(heard[0].1["documentId"], "doc");
+    assert_eq!(heard[0].1["info"]["status"], "ready");
+}

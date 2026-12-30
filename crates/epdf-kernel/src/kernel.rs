@@ -1171,14 +1171,16 @@ impl Inner {
             &session.page_view.current(),
         );
         let id = session.id();
+        // The event tells of what is published here: a store subscriber may
+        // rename or close the document in this very write.
+        let published = meta.clone();
         self.set_core(
             |core| {
-                core.documents.insert(id.clone(), meta);
+                core.documents.insert(id.clone(), published);
                 core.pending.shift_remove(&id);
             },
             &core_action(CORE_DOCUMENT_ADDED),
         );
-        let meta = self.store.core().documents.get(&id).cloned().expect("committed");
         self.events.opened.emit(&serde_json::json!({
             "documentId": id,
             "info": serde_json::to_value(DocInfo::from_meta(&meta)).unwrap_or(Value::Null),
