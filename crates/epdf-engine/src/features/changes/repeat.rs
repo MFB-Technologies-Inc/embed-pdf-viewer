@@ -59,8 +59,7 @@ pub fn repeat_field(
 ) -> Result<Done, EngineError> {
     ctx.cancel.check()?;
     ctx.authority.require(DocCapability::DocFormsModify)?;
-    let may_script =
-        ctx.authority.grants.as_ref().is_none_or(|g| g.allows(DocCapability::DocFormsScript));
+    let may_script = ctx.authority.allows(DocCapability::DocFormsScript);
     let plan = plan(ctx, reference, pages, as_, object_numbers, may_script)?;
     let dropped = plan.dropped.clone();
     if plan.pages.is_empty() {

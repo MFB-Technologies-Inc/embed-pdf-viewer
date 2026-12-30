@@ -70,6 +70,13 @@ impl ChangeAuthority {
         }
     }
 
+    /// `allowsCapability`: what [`require`](Self::require) checks, as a yes
+    /// or no.
+    pub fn allows(&self, capability: DocCapability) -> bool {
+        !self.protects(capability)
+            && self.grants.as_ref().is_none_or(|grants| grants.allows(capability))
+    }
+
     /// `authorizeUnprotected`: what the document's signatures forbid is
     /// refused `ProtectedDocument`, whoever asks.
     pub fn require_unprotected(&self, capability: DocCapability) -> Result<(), EngineError> {

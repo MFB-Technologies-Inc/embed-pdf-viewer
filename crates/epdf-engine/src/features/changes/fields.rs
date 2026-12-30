@@ -1199,8 +1199,7 @@ pub fn import_form(
     ctx.cancel.check()?;
     ctx.authority.require(DocCapability::DocFormsModify)?;
     let rights = import_rights(ctx, attribution)?;
-    let may_script = may_script
-        && ctx.authority.grants.as_ref().is_none_or(|g| g.allows(DocCapability::DocFormsScript));
+    let may_script = may_script && ctx.authority.allows(DocCapability::DocFormsScript);
     let mut bundle = bundle.bundle()?;
     check_wire_bundle(BundleKind::Form, &bundle, limits)?;
     // A bundle an earlier version wrote imports as today's, as a file read
@@ -1367,8 +1366,7 @@ pub fn copy_fields(
     if let Some(page) = page {
         ctx.session.document()?.page_index(page.object_number())?;
     }
-    let may_script =
-        ctx.authority.grants.as_ref().is_none_or(|g| g.allows(DocCapability::DocFormsScript));
+    let may_script = ctx.authority.allows(DocCapability::DocFormsScript);
     let form = {
         let owned = ctx.session.document()?;
         let document = owned.document();

@@ -1141,6 +1141,88 @@ fn assert_not_locked(signatures: &[SignatureDto], field_name: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::signature::types::{
+        FieldLockAction, FieldLockSpec, SignatureCoverage, SignatureKind, SignatureSigner,
+    };
+
+    /// The signature `index`, in the field `signer-<index>`.
+    fn signature(index: u32) -> SignatureDto {
+        SignatureDto {
+            index,
+            field: FormFieldRef::ObjectNumber { field: 10 + index },
+            field_name: format!("signer-{index}"),
+            widget: None,
+            signed: true,
+            kind: SignatureKind::Signature,
+            filter: None,
+            sub_filter: None,
+            byte_range: Some([0, 1, 2, 3]),
+            contents_size_bytes: 8,
+            coverage: Some(SignatureCoverage::WholeRevision),
+            revision_index: Some(1),
+            signer: SignatureSigner::default(),
+            doc_mdp: None,
+            catalog_certification: false,
+            field_mdp: None,
+            lock: None,
+            seed_value: None,
+        }
+    }
+
+    fn locks(action: FieldLockAction, fields: &[&str]) -> Option<FieldLockSpec> {
+        let fields = fields.iter().map(|name| (*name).to_owned()).collect();
+        Some(FieldLockSpec { action, fields, permission: None })
+    }
+
+    /// The refusal of `field` names the signature `index` and its `source`.
+    fn assert_locked_by(signatures: &[SignatureDto], field: &str, index: u32, source: &str) {
+        let refused = assert_not_locked(signatures, field).unwrap_err();
+        assert_eq!(refused.code, EngineErrorCode::SignatureRefused, "{refused}");
+        assert_eq!(
+            refused.message,
+            format!(
+                "the signature in \"signer-{index}\" locked the field \"{field}\", \
+                 so it can't be signed"
+            )
+        );
+        assert_eq!(
+            refused.details,
+            Some(serde_json::json!({ "lockedBy": { "signatureIndex": index, "source": source } }))
+        );
+    }
+
+    #[test]
+    fn a_locked_field_names_the_lock_of_a_later_signature() {
+        let mut signatures = [signature(0), signature(1), signature(2)];
+        signatures[1].lock = locks(FieldLockAction::Include, &["group"]);
+        assert_locked_by(&signatures, "group.total", 1, "lock");
+        assert!(assert_not_locked(&signatures, "other").is_ok());
+        // An unsigned field's `/Lock` locks nothing yet.
+        signatures[1].signed = false;
+        assert!(assert_not_locked(&signatures, "group.total").is_ok());
+    }
+
+    #[test]
+    fn of_two_locks_on_a_field_the_first_is_named() {
+        let mut signatures = [signature(0), signature(1), signature(2)];
+        signatures[1].field_mdp = locks(FieldLockAction::Include, &["sig"]);
+        signatures[1].lock = locks(FieldLockAction::Include, &["sig", "extra"]);
+        signatures[2].lock = locks(FieldLockAction::All, &[]);
+        // One signature's FieldMDP comes before its `/Lock`, and an earlier
+        // signature before a later one.
+        assert_locked_by(&signatures, "sig", 1, "fieldmdp");
+        assert_locked_by(&signatures, "extra", 1, "lock");
+        assert_locked_by(&signatures, "anything", 2, "lock");
+    }
+
+    #[test]
+    fn a_signature_that_covers_part_of_the_file_still_locks() {
+        let mut signatures = [signature(0)];
+        signatures[0].coverage = Some(SignatureCoverage::Partial);
+        signatures[0].field_mdp = locks(FieldLockAction::Exclude, &["free"]);
+        assert_locked_by(&signatures, "sig", 0, "fieldmdp");
+        assert!(assert_not_locked(&signatures, "free").is_ok());
+    }
 
     /// `bakeWidgetAppearance` reads the mark's format first
     /// (`pictureFormatOf`), then loads the widget (`withWidgetAnnotation`):

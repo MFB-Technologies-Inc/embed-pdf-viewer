@@ -305,6 +305,21 @@ fn a_fill_of_a_signed_document_names_the_signature() {
     refuses_after(&[filled], json!({ "type": "forms.reset", "fields": [name] }), capability);
 }
 
+#[test]
+fn a_mark_on_a_signature_field_of_a_signed_document_names_the_signature() {
+    let field = json!({ "type": "forms.create",
+        "draft": { "kind": "signature", "name": "sig", "widgets": [{ "page": number(3),
+            "rect": { "x": 20, "y": 200, "width": 120, "height": 40 } }] } });
+    let mark = json!({ "type": "forms.setSignatureAppearance",
+        "field": { "kind": "fqn", "name": "sig" }, "appearance": { "payload": 0 } });
+    let artwork = "packages/engine/main/test/fixtures/signature_artwork.pdf";
+    refused_and_taken_back_nowhere(
+        &[field],
+        |_| (mark.clone(), vec![test_support::fixture(artwork)]),
+        "doc.sign",
+    );
+}
+
 /// The whole document's bundle (`export`) as an import `op` takes it, with
 /// `changed` applied since, so the import has something to write.
 fn import_of(
