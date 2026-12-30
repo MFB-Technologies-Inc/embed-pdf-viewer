@@ -9,18 +9,21 @@ use epdf_kernel::fetch::{FetchResponse, FetchedBytes, HostFetch};
 use epdf_kernel::kernel::{InitialDocument, OpenSource};
 use epdf_kernel::print::PrintOptions;
 use epdf_kernel::rt::{self, Promise};
+use epdf_kernel::save::SaveOptions;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::types::*;
 use epdf_kernel::{
-    AnyPlugin, AnyToken, DOCUMENTS, Documents, Error, Kernel, KernelOptions, define, is_undefined,
-    undefined,
+    AnyPlugin, AnyToken, AppFunctions, DOCUMENTS, Documents, Error, HostPlatform, Kernel,
+    KernelOptions, define, is_undefined, undefined,
 };
 use serde_json::{Value, json};
 
 use crate::fake_engine::FakeEngine;
 use crate::harness::{
-    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, not_ported,
-    with_call_signal,
+    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, with_call_signal,
+};
+use crate::platform::{
+    PlatformAdapter, ScriptedPlatform, registered_settings, save_file, settings_change,
 };
 use crate::scrub;
 
@@ -34,6 +37,7 @@ impl Registry {
     pub fn new() -> Self {
         let mut registry = Registry::default();
         registry.add(Rc::new(DocumentsAdapter::default()));
+        registry.add(Rc::new(PlatformAdapter));
         registry.add(Rc::new(crate::probe::Probe));
         registry
     }
@@ -99,6 +103,7 @@ const DOCUMENTS_MEMBERS: &[&str] = &[
     "onOpenFailed",
     "onLocked",
     "onClosed",
+    "onIdChanged",
     "onActiveChanged",
     "onPagesChanged",
     "onUnsavedChangesChanged",
@@ -106,13 +111,13 @@ const DOCUMENTS_MEMBERS: &[&str] = &[
 
 /// Subscribe a scripted `$fn` listener to a lifecycle event; the outcome is
 /// the unsubscribe, as a ref.
-fn subscribe_listener(
-    hook: &epdf_kernel::event_hook::EventHookSource<Value>,
+fn subscribe_listener<T: serde::Serialize + 'static>(
+    hook: &epdf_kernel::event_hook::EventHookSource<T>,
     spec: &Value,
     h: &Harness,
 ) -> Outcome {
     let callback = h.callback(spec);
-    let off = hook.on(move |event| match callback.call(vec![event.clone()]) {
+    let off = hook.on(move |event| match callback.call(vec![json!(event)]) {
         Answer::Throws(error) => Err(error),
         _ => Ok(()),
     });
@@ -261,13 +266,32 @@ impl HarnessPlugin for DocumentsAdapter {
             "download" => {
                 let mode = arg(&args, 1).and_then(|o| o.get("mode")).filter(|m| !is_undefined(m));
                 Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
-                    docs.save_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
+                    docs.download_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
                 }))
             }
-            "save" => Outcome::Threw(not_ported("CU-K4", "documents.save()")),
-            "onIdChanged" => Outcome::Threw(not_ported("CU-K1", "documents.onIdChanged()")),
+            "save" => {
+                let given = arg(&args, 1);
+                let member =
+                    |name: &str| given.and_then(|o| o.get(name)).filter(|m| !is_undefined(m));
+                let options = SaveOptions {
+                    mode: member("mode").cloned(),
+                    signal: h.call_signal(given),
+                    save_file: member("saveFile").map(|spec| save_file(h.callback(spec))),
+                };
+                let id = str_arg(&args, 0);
+                // A live host fires a signal of its own through the promise. A case names the
+                // signal a later step fires.
+                let saving = if h.is_live() {
+                    with_call_signal(given, |signal| {
+                        docs.save(id, SaveOptions { signal: Some(signal), ..options })
+                    })
+                } else {
+                    docs.save(id, options)
+                };
+                Outcome::Promise(saving.convert(|end| Ok(json!({ "status": end.as_str() }))))
+            }
             "downloadLayer" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
-                docs.save_layer_with_signal(str_arg(&args, 0), Some(signal))
+                docs.download_layer_with_signal(str_arg(&args, 0), Some(signal))
             })),
             "listPages" => {
                 Outcome::Text(self.list_pages.get_or_print(&docs.list_pages(str_arg(&args, 0))))
@@ -328,6 +352,9 @@ impl HarnessPlugin for DocumentsAdapter {
             "allows" => Outcome::Returned(json!(
                 docs.allows(str_arg(&args, 0).unwrap_or_default(), str_arg(&args, 1))
             )),
+            "onIdChanged" => {
+                subscribe_listener(&docs.on_id_changed(), arg(&args, 0).unwrap_or(&Value::Null), h)
+            }
             "onOpened"
             | "onOpenFailed"
             | "onLocked"
@@ -404,7 +431,8 @@ fn kernel_call(kernel: &Kernel, method: &str, args: &[Value], h: &Harness) -> Ou
         "getState" => Outcome::Returned(kernel.state_json()),
         "getSettings" => Outcome::Returned((*kernel.get_settings()).clone()),
         "updateSettings" => {
-            kernel.update_settings(args.first().unwrap_or(&Value::Null));
+            let changes = args.first().unwrap_or(&Value::Null);
+            kernel.update_settings(&settings_change(changes, kernel, h));
             Outcome::undefined()
         }
         "subscribe" => {
@@ -467,9 +495,14 @@ fn spy(h: &Harness) -> AnyPlugin {
                     });
                     fx.cleanup_fn(move || off.call());
                 }
-                // CU-K1: observe `idChanged` here, after `closed` (`scenario.ts`).
-                // Until then its cleanup alone, for the turn it takes at destroy.
-                fx.cleanup_fn(|| ());
+                let h = h.clone();
+                let off = events.id_changed.on(move |value| {
+                    let value = scrub(&json!(value));
+                    let event = json!({"event": "idChanged", "value": value});
+                    h.0.entry.borrow_mut().document_events.push(event);
+                    Ok(())
+                });
+                fx.cleanup_fn(move || off.call());
             }
             Ok(())
         })
@@ -616,10 +649,16 @@ pub fn install_case_entropy() -> CaseEntropy {
 /// is (the signal as the TypeScript runner logs it), answering
 /// `{ok, status, arrayBuffer}`, `arrayBuffer` a scripted callback of its own
 /// whose answer is the file's `{"$bytes": ...}`.
-struct ScriptedFetch(Callback, Harness);
+pub(crate) struct ScriptedFetch(Callback, Harness);
+
+impl ScriptedFetch {
+    pub(crate) fn new(callback: Callback, h: Harness) -> Self {
+        ScriptedFetch(callback, h)
+    }
+}
 
 /// A callback's answer as the promise an `async` caller awaits.
-fn answered(answer: Answer) -> Promise<Value> {
+pub(crate) fn answered(answer: Answer) -> Promise<Value> {
     match answer {
         Answer::Returns(value) => Promise::resolved(value),
         Answer::Throws(error) => Promise::rejected(error),
@@ -686,12 +725,6 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
             tokens.insert(token.name().to_string(), token);
         }
     }
-    for (member, what) in [("platform", "the host's platform"), ("settings", "the app's functions")]
-    {
-        if case.get(member).is_some() {
-            panic!("{}", not_ported("CU-K3", what).message);
-        }
-    }
     let h = Harness::new(registry.adapters.clone(), tokens);
     let fake = FakeEngine::new(case.get("engine").cloned().unwrap_or_else(|| json!({})));
     *h.0.fake.borrow_mut() = Some(fake.clone());
@@ -731,6 +764,13 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
 
     let report_h = h.clone();
     let dispatch_h = h.clone();
+    let (app_functions, registered) = match case.get("settings") {
+        Some(settings) => {
+            let (functions, rest) = registered_settings(settings, &h);
+            (functions, Some(rest))
+        }
+        None => (AppFunctions::default(), None),
+    };
     let options = KernelOptions {
         report: Some(Rc::new(move |error: &Error| report_h.report(error))),
         on_dispatch: Some(Rc::new(move |slice: &str, action: &dyn epdf_kernel::Action| {
@@ -743,15 +783,20 @@ pub fn run_case(case: &Value, registry: &Registry) -> Run {
         })),
         release_closed_sessions: false,
         printer: None,
-        fetch: case
-            .get("fetch")
-            .map(|spec| Rc::new(ScriptedFetch(h.callback(spec), h.clone())) as Rc<dyn HostFetch>),
+        fetch: case.get("fetch").map(|spec| {
+            Rc::new(ScriptedFetch::new(h.callback(spec), h.clone())) as Rc<dyn HostFetch>
+        }),
+        platform: case
+            .get("platform")
+            .map(|spec| Rc::new(ScriptedPlatform::new(spec, &h)) as Rc<dyn HostPlatform>),
+        app_functions,
     };
-    let kernel = match Kernel::new_with_clock(
+    let kernel = match Kernel::new_with_clock_and_settings(
         Rc::new(crate::fake_engine::AsEngine(fake.clone())),
         plugins,
         options,
         Rc::new(ScenarioClock { frames: case["clock"]["frames"].as_bool() == Some(true) }),
+        registered,
     ) {
         Ok(kernel) => Rc::new(kernel),
         Err(error) => {
@@ -853,7 +898,7 @@ fn run_step(step: &Value, kernel: &Kernel, fake: &Rc<FakeEngine>, h: &Harness) {
             let name = step["signal"].as_str().unwrap_or_default();
             let signal = h.0.signals.borrow().get(name).cloned();
             let Some(signal) = signal else { panic!("[scenario] no signal \"{name}\"") };
-            signal.abort(Error::abort(None));
+            signal.abort(Error::dom_abort());
         }
         "drain" => {}
         other => panic!("[scenario] unknown op {other}"),

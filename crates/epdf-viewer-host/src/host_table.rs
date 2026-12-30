@@ -48,8 +48,12 @@ impl HostTable {
     /// per thread.
     pub fn install_bytes_resolver() {
         epdf_kernel::bytes::set_host_releaser(Some(std::rc::Rc::new(|value| {
-            if let Some(id) = value.get("$host").and_then(serde_json::Value::as_u64) {
-                HostTable::release(id);
+            // A picture's id, or a file's: an entry is under one id only, and a file whose
+            // bytes were taken is gone already.
+            for key in ["$host", "$hostBytes"] {
+                if let Some(id) = value.get(key).and_then(serde_json::Value::as_u64) {
+                    HostTable::release(id);
+                }
             }
             crate::sync_storage::release_storage(value);
         })));
@@ -61,5 +65,26 @@ impl HostTable {
     /// Entries held.
     pub fn len() -> usize {
         TABLE.with(|t| t.borrow().1.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use epdf_kernel::bytes::{Bytes, release_host};
+    use serde_json::json;
+
+    use super::HostTable;
+
+    /// A download nobody takes goes back like a picture does, and taking the bytes first is fine.
+    #[test]
+    fn a_file_nobody_takes_leaves_the_table() {
+        HostTable::install_bytes_resolver();
+        let unread = json!({ "$hostBytes": HostTable::put(vec![1, 2]) });
+        let read = json!({ "$hostBytes": HostTable::put(vec![3]) });
+        assert_eq!(Bytes::from_json(&read), Some(Bytes(vec![3])));
+        release_host(&read);
+        assert_eq!(HostTable::len(), 1);
+        release_host(&unread);
+        assert_eq!(HostTable::len(), 0);
     }
 }

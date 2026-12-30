@@ -84,7 +84,9 @@ pub struct StageOptions {
 
 /// `StagedPrint`: what a printer got ready.
 pub trait StagedPrint {
-    /// Open the print dialog. Resolves once the printer has the job.
+    /// Open the print dialog. Resolves once the printer has the job. Reject with an `AbortError`
+    /// when the user closed the dialog: the print ends there. Any other rejection is a print that
+    /// failed, and for a PDF the same pages are then staged again as pictures.
     fn print(&self) -> Promise<()>;
     /// Free what staging took.
     fn dispose(&self);
@@ -116,6 +118,13 @@ pub trait HostPrinter {
             None,
             None,
         ))
+    }
+
+    /// The printer this one hands its prints to now, for a printer that follows a prop
+    /// ([`AppFunctionsFollower`](crate::app_functions::AppFunctionsFollower)). A print takes it
+    /// when it starts, and keeps it to its end.
+    fn followed(&self) -> Option<Rc<dyn HostPrinter>> {
+        None
     }
 }
 
@@ -152,7 +161,8 @@ impl PreparedPrint {
         self.needs_tap
     }
     /// Open the print dialog, inside every `aroundPrint` wrap, preparing it
-    /// again first when the document changed since. Rejects `invalid-input`
+    /// again first when the document changed since. Resolves when the printer has the job, or the
+    /// user closed its dialog. Rejects `invalid-input`
     /// once disposed, `operation-cancelled` when `signal` fires first.
     pub fn print(&self, signal: Option<AbortSignal>) -> Promise<()> {
         (self.print)(signal)

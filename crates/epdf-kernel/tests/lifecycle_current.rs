@@ -499,9 +499,9 @@ fn save_and_layer_send_holds_wait_for_apply_and_keep_the_original_session() {
         let held = ctx.changes().unwrap().hold(json!({"key":"typing"}), None).unwrap();
         held.set(vec![json!({"type":"metadata.set","values":{"Title":"held"}})], vec![]).unwrap();
         let saved = if layer {
-            kernel.documents().save_layer(None)
+            kernel.documents().download_layer(None)
         } else {
-            kernel.documents().save(None, None)
+            kernel.documents().download(None, None)
         };
         rt::run_until_stalled();
         assert_eq!(
@@ -540,7 +540,7 @@ fn close_during_settle_prevents_download_even_after_apply_answers() {
             vec![json!({"type":"metadata.set"})],
         ))
         .unwrap();
-    let saved = kernel.documents().save(None, None);
+    let saved = kernel.documents().download(None, None);
     run(kernel.documents().close("doc")).unwrap();
     assert_eq!(run(saved).unwrap_err().code(), Some("operation-cancelled"));
     answer.resolve(json!({}));
@@ -583,19 +583,19 @@ fn construction_mutations_are_dirty_and_only_unchanged_successful_download_clear
             opened["document"]["hasUnsavedChanges"], local,
             "connect-time fact is staged before publish"
         );
-        run(kernel.documents().save(None, None)).unwrap();
+        run(kernel.documents().download(None, None)).unwrap();
         assert!(!kernel.documents().get("doc").unwrap().has_unsaved_changes);
         document.events.emit(&json!({"type":"metadata.changed","origin":{"kind":"remote"}}));
         let (read, land) = Promise::pending();
         *document.download_answer.borrow_mut() = Some(read);
-        let saving = kernel.documents().save(None, None);
+        let saving = kernel.documents().download(None, None);
         rt::run_until_stalled();
         document.events.emit(&json!({"type":"metadata.changed","origin":{"kind":"local"}}));
         land.resolve(json!({"bytes":"read"}));
         run(saving).unwrap();
         assert_eq!(kernel.documents().get("doc").unwrap().has_unsaved_changes, local);
         *document.download_answer.borrow_mut() = None;
-        run(kernel.documents().save(None, None)).unwrap();
+        run(kernel.documents().download(None, None)).unwrap();
         assert!(!kernel.documents().get("doc").unwrap().has_unsaved_changes);
         run(kernel.destroy()).unwrap();
     }
@@ -679,7 +679,7 @@ fn download_flushes_report_failures_and_wraps_preserve_post_read_mutations() {
     for (before, after, mutate) in [("before1", "after1", true), ("before2", "after2", false)] {
         let log = log.clone();
         let document = document.clone();
-        ctx.around_download(Rc::new(move |read| {
+        ctx.around_download(Rc::new(move |read, _| {
             log.borrow_mut().push(before);
             let log = log.clone();
             let document = document.clone();
@@ -696,7 +696,7 @@ fn download_flushes_report_failures_and_wraps_preserve_post_read_mutations() {
         }))
         .unwrap();
     }
-    let saved = run(kernel.documents().save(None, None)).unwrap();
+    let saved = run(kernel.documents().download(None, None)).unwrap();
     assert_eq!(saved["fileOf"], "doc");
     assert_eq!(*log.borrow(), ["flush1", "flush2", "before1", "before2", "after2", "after1"]);
     assert_eq!(*errors.borrow(), ["flush failed"]);
@@ -724,15 +724,15 @@ fn download_permissions_and_layer_absence_refuse_before_flushes() {
         Ok(None)
     }))
     .unwrap();
-    let unsupported = run(kernel.documents().save_layer(None)).unwrap_err();
+    let unsupported = run(kernel.documents().download_layer(None)).unwrap_err();
     assert_eq!(unsupported.code(), Some("unsupported"));
     assert_eq!(calls.get(), 0);
     document.security.0.set(true);
     for layer in [false, true] {
         let denied = run(if layer {
-            kernel.documents().save_layer(None)
+            kernel.documents().download_layer(None)
         } else {
-            kernel.documents().save(None, None)
+            kernel.documents().download(None, None)
         })
         .unwrap_err();
         assert_eq!(denied.code(), Some("permission-denied"));
@@ -741,7 +741,7 @@ fn download_permissions_and_layer_absence_refuse_before_flushes() {
     assert_eq!(calls.get(), 0);
     assert!(!document.calls.borrow().iter().any(|c| c.starts_with("download")));
     run(kernel.destroy()).unwrap();
-    assert_eq!(run(kernel.documents().save(None, None)).unwrap_err().code(), Some("not-ready"));
+    assert_eq!(run(kernel.documents().download(None, None)).unwrap_err().code(), Some("not-ready"));
 }
 
 #[test]
@@ -764,7 +764,7 @@ fn caller_cancel_during_flush_stops_waiting_without_closing_the_document() {
     }))
     .unwrap();
     let caller = AbortSignal::new();
-    let saved = kernel.documents().save_with_signal(None, None, Some(caller.clone()));
+    let saved = kernel.documents().download_with_signal(None, None, Some(caller.clone()));
     rt::run_until_stalled();
     caller.abort(Error::new("caller stopped"));
     assert_eq!(run(saved).unwrap_err().code(), Some("operation-cancelled"));
@@ -797,7 +797,7 @@ fn caller_cancel_during_read_preserves_dirty_state_and_ignores_late_bytes() {
     });
     *document.download_answer.borrow_mut() = Some(read);
     let caller = AbortSignal::new();
-    let saved = kernel.documents().save_with_signal(None, None, Some(caller.clone()));
+    let saved = kernel.documents().download_with_signal(None, None, Some(caller.clone()));
     rt::run_until_stalled();
     assert!(document.calls.borrow().iter().any(|c| c == "download"));
     caller.abort(Error::new("stop read"));
@@ -915,17 +915,9 @@ fn a_page_mirror_subscribes_to_the_handle_at_creation_between_the_kernel_and_con
     run(kernel.destroy()).unwrap();
 }
 
-/// `workspaceViewOf` (kernel.ts:1005): a workspace capability resolved for
-/// a document is its `inScope` view, the same object on every call; a
-/// rekey drops it (kernel.ts:537, "a view is bound to the id it was built
-/// for") and so does close (kernel.ts:568).
-#[test]
-fn a_workspace_view_is_kept_per_document_and_dropped_on_rekey_and_close() {
-    rt::reset();
-    let first = doc(false);
-    *first.id.borrow_mut() = "renamed".into();
-    let (snapshot, land) = Promise::pending();
-    *first.page_answer.borrow_mut() = Some(snapshot);
+/// A workspace plugin whose `inScope` view names its document, and how many
+/// views it built.
+fn scoped_plugin() -> (epdf_kernel::AnyPlugin, Token<Rc<String>>, Rc<Cell<usize>>) {
     let token = Token::<Rc<String>>::new("scoped");
     let built = Rc::new(Cell::new(0));
     let count = built.clone();
@@ -936,43 +928,81 @@ fn a_workspace_view_is_kept_per_document_and_dropped_on_rekey_and_close() {
             Rc::new(format!("view:{id}"))
         })
         .build();
-    // A document context held across the close keeps the session alive, so
-    // only the close-time clear can drop its views.
-    let held = Token::<epdf_kernel::plugin::Controller<Value, CoreAction>>::new("held");
-    let holder = define::<Value, CoreAction>("held")
-        .document_scoped()
-        .initial_state(|| json!(0))
-        .create(&held, |ctx| Ok((ctx, None)))
-        .build();
+    (plugin, token, built)
+}
+
+fn text(view: &Rc<dyn std::any::Any>) -> String {
+    view.downcast_ref::<Rc<String>>().expect("the scoped capability").to_string()
+}
+
+/// `workspaceViewOf`: a workspace capability resolved for a document is its
+/// `inScope` view, the same object on every call while anyone holds it. It
+/// depends only on the id, so neither a rekey nor a close moves it, and
+/// nothing falls back to the capability itself.
+#[test]
+fn a_workspace_view_is_shared_while_held_and_stays_through_a_rekey_and_a_close() {
+    rt::reset();
+    let first = doc(false);
+    *first.id.borrow_mut() = "renamed".into();
+    let (snapshot, land) = Promise::pending();
+    *first.page_answer.borrow_mut() = Some(snapshot);
+    let (plugin, token, built) = scoped_plugin();
     let kernel = Kernel::new(
         Rc::new(QueueEngine(RefCell::new([first.clone()].into()))),
-        vec![plugin, holder],
-        KernelOptions { release_closed_sessions: false, ..options() },
+        vec![plugin],
+        options(),
     )
     .unwrap();
     run(kernel.start()).unwrap();
-    let unscoped = kernel.capability(&token, None).unwrap();
-    assert_eq!(*unscoped, "workspace");
+    let view_of = |id: &str| kernel.capability_any(token.any(), Some(id)).unwrap();
+    assert_eq!(*kernel.capability(&token, None).unwrap(), "workspace");
     let opening = kernel.documents().open(input(), OpenOptions::default());
-    let before = kernel.capability(&token, Some("doc")).unwrap();
-    assert_eq!(*before, "view:doc");
-    assert!(Rc::ptr_eq(&before, &kernel.capability(&token, Some("doc")).unwrap()));
+    let before = view_of("doc");
+    assert_eq!(text(&before), "view:doc");
+    assert!(Rc::ptr_eq(&before, &view_of("doc")));
+    let tried = kernel.try_capability_any(token.any(), Some("doc")).unwrap().unwrap();
+    assert!(Rc::ptr_eq(&before, &tried));
     assert_eq!(built.get(), 1);
     rt::run_until_stalled();
     assert!(kernel.documents().has("renamed"));
-    let after = kernel.capability(&token, Some("renamed")).unwrap();
-    assert_eq!(*after, "view:renamed", "the rekey dropped the view built for the ticket id");
+    let after = view_of("renamed");
+    assert_eq!(text(&after), "view:renamed");
+    assert!(Rc::ptr_eq(&before, &view_of("doc")), "the id the tab had keeps its view");
     assert_eq!(built.get(), 2);
     land.resolve(json!({ "pageCount": 0, "pages": [], "labels": [] }));
     let _ = run(opening);
-    let kept = kernel.try_capability(&held, Some("renamed")).unwrap().unwrap();
-    let view = Rc::downgrade(&after);
-    drop(after);
-    assert!(view.upgrade().is_some(), "the session keeps its view while open");
     run(kernel.documents().close("renamed")).unwrap();
-    assert!(view.upgrade().is_none(), "close dropped the view (kernel.ts:568)");
-    drop(kept);
-    assert_eq!(*kernel.capability(&token, Some("renamed")).unwrap(), "workspace");
+    assert!(Rc::ptr_eq(&after, &view_of("renamed")), "the close keeps it");
+    assert_eq!(built.get(), 2);
+    drop(after);
+    assert_eq!(text(&view_of("renamed")), "view:renamed");
+    assert_eq!(text(&view_of("")), "view:", "an empty string is an id");
+    run(kernel.destroy()).unwrap();
+}
+
+// ts: packages/core/main/test/in-scope.test.ts:95
+#[test]
+fn goes_once_nobody_holds_it_whether_its_document_is_open_closed_or_never_was() {
+    rt::reset();
+    let named = |id: &str| {
+        let document = doc(false);
+        *document.id.borrow_mut() = id.into();
+        document
+    };
+    let engine = QueueEngine(RefCell::new([named("a"), named("b")].into()));
+    let (plugin, token, _) = scoped_plugin();
+    let kernel = Kernel::new(Rc::new(engine), vec![plugin], options()).unwrap();
+    run(kernel.start()).unwrap();
+    for id in ["a", "b"] {
+        let input = OpenSource::Input(json!({ "id": id }));
+        run(kernel.documents().open(input, OpenOptions::default())).unwrap();
+    }
+    run(kernel.documents().close("b")).unwrap();
+    for id in ["a", "b", "never"] {
+        let view = Rc::downgrade(&kernel.capability_any(token.any(), Some(id)).unwrap());
+        assert!(view.upgrade().is_none(), "{id}");
+        assert_eq!(*kernel.capability(&token, Some(id)).unwrap(), format!("view:{id}"));
+    }
     run(kernel.destroy()).unwrap();
 }
 
@@ -1267,4 +1297,87 @@ fn a_close_during_a_failed_open_cleanup_leaves_no_failed_tab_to_retry() {
         assert_eq!(again.message, "doc didn't fail to open; nothing to retry");
         run(kernel.destroy()).unwrap();
     }
+}
+
+/// `commitReady` tells `onOpened` with the document it published, also when a
+/// store subscriber closed that document in the same write.
+#[test]
+fn a_document_closed_by_the_write_that_publishes_it_was_still_opened() {
+    rt::reset();
+    let kernel = Kernel::new(Rc::new(TestEngine(doc(false))), vec![], options()).unwrap();
+    run(kernel.start()).unwrap();
+    let documents = kernel.documents();
+    let heard: Rc<RefCell<Vec<(&'static str, Value)>>> = Rc::default();
+    let events = documents.events().unwrap();
+    let (opened, closed) = (heard.clone(), heard.clone());
+    let _off_opened = events.opened.on(move |event| {
+        opened.borrow_mut().push(("opened", event.clone()));
+        Ok(())
+    });
+    let _off_closed = events.closed.on(move |event| {
+        closed.borrow_mut().push(("closed", event.clone()));
+        Ok(())
+    });
+    let closing: Rc<RefCell<Option<Promise<()>>>> = Rc::default();
+    let (closes, closer) = (closing.clone(), documents.clone());
+    let _off = kernel.subscribe(Rc::new(move || {
+        if closer.get("doc").is_some_and(|info| info.status == DocStatus::Ready) {
+            *closes.borrow_mut() = Some(closer.close("doc"));
+        }
+        Ok(())
+    }));
+
+    let error = run(documents.open(input(), OpenOptions::default())).unwrap_err();
+    assert_eq!(error.code(), Some("instance-closed"));
+    let closing = closing.borrow().clone().expect("the subscriber closed it");
+    run(closing).unwrap();
+    assert!(!documents.has("doc"));
+    let heard = heard.borrow();
+    assert_eq!(heard.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["opened", "closed"]);
+    assert_eq!(heard[0].1["documentId"], "doc");
+    assert_eq!(heard[0].1["info"]["status"], "ready");
+}
+
+/// A listener that closes the document and opens its id again in the write
+/// that publishes it: each document is told of its own opening, in order.
+#[test]
+fn a_document_reopened_in_the_write_that_publishes_it_is_heard_twice() {
+    rt::reset();
+    let kernel = Kernel::new(Rc::new(TestEngine(doc(false))), vec![], options()).unwrap();
+    run(kernel.start()).unwrap();
+    let documents = kernel.documents();
+    let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+    let events = documents.events().unwrap();
+    let (active, opened, closed) = (heard.clone(), heard.clone(), heard.clone());
+    let _off_active = events.active_changed.on(move |event| {
+        let id = event["documentId"].as_str().unwrap_or("none");
+        active.borrow_mut().push(format!("active {id}"));
+        Ok(())
+    });
+    let _off_opened = events.opened.on(move |event| {
+        let status = event["info"]["status"].as_str().unwrap_or_default();
+        opened.borrow_mut().push(format!("opened ({status})"));
+        Ok(())
+    });
+    let _off_closed = events.closed.on(move |_| {
+        closed.borrow_mut().push("closed".into());
+        Ok(())
+    });
+    let reopening: Rc<RefCell<Option<Promise<Value>>>> = Rc::default();
+    let (reopens, listener) = (reopening.clone(), documents.clone());
+    let _off = kernel.subscribe(Rc::new(move || {
+        let ready = listener.get("doc").is_some_and(|info| info.status == DocStatus::Ready);
+        if ready && reopens.borrow().is_none() {
+            listener.close("doc").ignore();
+            *reopens.borrow_mut() = Some(listener.open(input(), OpenOptions::default()));
+        }
+        Ok(())
+    }));
+
+    let error = run(documents.open(input(), OpenOptions::default())).unwrap_err();
+    assert_eq!(error.code(), Some("instance-closed"));
+    assert_eq!(error.message, "doc was closed");
+    let reopening = reopening.borrow().clone().expect("the listener opened it again");
+    assert_eq!(run(reopening).unwrap()["document"]["status"], "ready");
+    assert_eq!(*heard.borrow(), ["active doc", "opened (ready)", "closed", "opened (ready)"]);
 }

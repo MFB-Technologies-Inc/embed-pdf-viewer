@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::engine::{DocumentHandle, EngineCall, SyncOrder};
 use crate::error::{Error, plugin_error};
 use crate::rt::{self, Promise};
+use crate::setting_handles::SettingHandles;
 use crate::signal::AbortSignal;
 use crate::store::{Report, Unsubscribe};
 
@@ -737,60 +738,35 @@ fn before(deadline: &AbortSignal, work: Promise<()>) -> Promise<bool> {
 /// The member that names a connection in the kernel's JSON settings.
 const CONNECTION_HANDLE: &str = "$syncConnection";
 
-/// The viewer's connections, by handle. The kernel keeps its settings as one JSON value, so a
-/// connection is stored as `{"order": "client", "$syncConnection": n}` into this table, as a
-/// plugin stores a loader (`crates/plugins/i18n/src/settings.rs`). The same connection reads
-/// back as the same value, so giving the viewer the connection it has changes nothing, as the
-/// TypeScript's `Object.is` decides; another connection is a change of `sync`.
-#[derive(Default)]
-pub(crate) struct SyncConnections {
-    entries: RefCell<Vec<(u64, ViewerSync)>>,
-    next: Cell<u64>,
-    write_depth: Cell<usize>,
+/// The viewer's connections, by handle: a connection is stored in the settings as
+/// `{"order": "client", "$syncConnection": n}`.
+pub(crate) struct SyncConnections(SettingHandles<ViewerSync>);
+
+impl Default for SyncConnections {
+    fn default() -> Self {
+        SyncConnections(SettingHandles::new(CONNECTION_HANDLE))
+    }
 }
 
 impl SyncConnections {
     /// `sync` as the settings hold it: an order or `null` as it is, a connection by handle.
     pub fn to_json(&self, sync: &ViewerSync) -> Value {
         let Some(key) = sync.connection_key() else { return sync.order() };
-        let found = self
-            .entries
-            .borrow()
-            .iter()
-            .find(|(_, held)| held.connection_key() == Some(key))
-            .map(|(n, _)| *n);
-        let n = found.unwrap_or_else(|| {
-            let n = self.next.get();
-            self.next.set(n + 1);
-            self.entries.borrow_mut().push((n, sync.clone()));
-            n
-        });
-        serde_json::json!({ "order": sync.order(), CONNECTION_HANDLE: n })
+        let handle = self.0.handle_of(sync, |held| held.connection_key() == Some(key));
+        serde_json::json!({ "order": sync.order(), CONNECTION_HANDLE: handle })
     }
 
     /// The `sync` a settings value holds: `None` for one that is neither an order, `null`,
     /// nor a connection of this table.
     pub fn of_json(&self, value: &Value) -> Option<ViewerSync> {
-        if let Some(n) = value.get(CONNECTION_HANDLE).and_then(Value::as_u64) {
-            return self.entries.borrow().iter().find(|(m, _)| *m == n).map(|(_, s)| s.clone());
+        if value.get(CONNECTION_HANDLE).is_some_and(Value::is_u64) {
+            return self.0.get(value);
         }
         ViewerSync::from_json(value)
     }
 
-    /// Run a settings write, then drop the connections neither the registered settings nor the
-    /// current ones name. A write that a settings listener makes inside another waits for the
-    /// outer one, so every listener of the outer event can still read its connection.
+    /// Run a settings write, then drop the connections no setting names.
     pub fn write(&self, settings: &crate::settings::Settings, write: impl FnOnce()) {
-        self.write_depth.set(self.write_depth.get() + 1);
-        write();
-        let depth = self.write_depth.get() - 1;
-        self.write_depth.set(depth);
-        if depth == 0 {
-            let named = settings.named_handles(CONNECTION_HANDLE);
-            // Dropping a connection can release what its `connect` holds.
-            let removed: Vec<_> =
-                self.entries.borrow_mut().extract_if(.., |(n, _)| !named.contains(n)).collect();
-            drop(removed);
-        }
+        self.0.write(settings, write);
     }
 }

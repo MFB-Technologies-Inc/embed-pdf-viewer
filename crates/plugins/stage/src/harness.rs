@@ -27,7 +27,7 @@ use epdf_plugin_interaction::harness::{answer_truthy, truthy};
 use epdf_plugin_interaction::{INTERACTION, RegisterHandlerOptions};
 use epdf_stage_core::ZoomSpec;
 use plugin_conformance::js::{arg, from_value, to_value};
-use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome, not_ported};
+use plugin_conformance::{Answer, FunctionTable, Harness, HarnessPlugin, Outcome};
 use serde_json::{Map, Value, json};
 
 use crate::controller::serde_str;
@@ -254,6 +254,9 @@ const MEMBERS: &[&str] = &[
     // navigation/reveal
     "reveal",
     "goToDestination",
+    "revealFor",
+    "mayMoveView",
+    "isInView",
     // settings/settings
     "getSettings",
     "resetSettings",
@@ -460,9 +463,9 @@ fn call_stage(
             cap.reveal(page_arg(args, 0), opt(args, 1)?);
             unit()
         }
-        "revealFor" | "mayMoveView" | "isInView" => {
-            Outcome::Threw(not_ported("CU-P2", &format!("stage.{method}()")))
-        }
+        "revealFor" => r(json!(cap.reveal_for(&arg(args, 0)?, page_arg(args, 1), opt(args, 2)?))),
+        "mayMoveView" => r(json!(cap.may_move_view(&arg(args, 0)?))),
+        "isInView" => r(json!(cap.is_in_view(page_arg(args, 0), arg(args, 1)?))),
         "goToDestination" => {
             let destination: PageDestination = arg(args, 0)?;
             cap.go_to_destination(&destination, opt(args, 1)?);

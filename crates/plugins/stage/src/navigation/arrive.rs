@@ -183,23 +183,6 @@ impl StageCapability {
         }
     }
 
-    /// Run a navigation verb now, or, before the first placement, when it
-    /// happens (`whenPlaced`): the last call waits and lands instantly
-    /// after the initial view.
-    pub(crate) fn when_placed<O: Clone + 'static>(
-        &self,
-        options: Option<O>,
-        instant: impl Fn(Option<O>) -> O + 'static,
-        run: impl Fn(&StageCapability, Option<O>) + 'static,
-    ) {
-        if self.inner.placement.started.get() {
-            run(self, options);
-            return;
-        }
-        *self.inner.placement.pending.borrow_mut() =
-            Some(Box::new(move |stage: &StageCapability| run(stage, Some(instant(options)))));
-    }
-
     fn when_placed_go(
         &self,
         options: Option<GoToOptions>,
@@ -260,8 +243,14 @@ impl StageCapability {
         self.when_placed_go(options, |stage, go| stage.step(-1, go));
     }
 
-    /// Back to the first page at the current zoom intent.
+    /// Back to the first page at the current zoom intent. Before the first
+    /// view shows, it takes the place of a page asked for earlier.
     pub fn reset_view(&self) {
+        self.when_placed_go(None, |stage, _| stage.place_first_page());
+    }
+
+    /// `resetView`: the view itself, which chooses nothing.
+    pub(crate) fn place_first_page(&self) {
         self.go_to_target(0, Some(GoToOptions::behavior(ScrollBehaviorKind::Instant)));
     }
 }

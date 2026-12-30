@@ -74,7 +74,9 @@ impl Core {
     }
 
     /// `placeAt(page, point, displayRotation, zoom)`: armed payload first,
-    /// then the active tool's kind decides.
+    /// then the active tool's kind decides: a stamp's source spec (fixed
+    /// bytes, or a file the user picks), a note at once, an attachment's file
+    /// once the user picked it.
     pub fn place_at(
         &self,
         page: f64,

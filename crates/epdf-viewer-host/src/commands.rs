@@ -11,9 +11,13 @@ use std::sync::{Arc, Mutex};
 use epdf_ffi::{ForeignSettle, HostFailure, KernelPost};
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
+use epdf_kernel::platform::{
+    HostPlatform, PickFileRequest, PickedFile, SaveFile, SavedFile, Unwaited,
+};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{Error, undefined};
-use epdf_plugin_commands::{CommandItem, DocumentCommandsPlatform, create_document_commands};
+use epdf_plugin_actions::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
+use epdf_plugin_commands::{CommandItem, create_document_commands};
 use epdf_plugin_render::PageImage;
 use epdf_plugin_render::commands::{RenderCommandsPlatform, create_render_commands};
 use epdf_plugin_selection::SelectionCapability;
@@ -97,13 +101,18 @@ impl StandardCommandCompletion {
 /// The platform a host has set.
 pub type StandardCommandsSlot = Arc<Mutex<Option<Arc<dyn StandardCommandsPlatform>>>>;
 
-/// The owners' platform traits over the host's slot.
-struct NativePlatform {
+/// The owners' platform traits, and the kernel's, over the host's slot.
+#[derive(Clone)]
+pub(crate) struct NativePlatform {
     slot: StandardCommandsSlot,
     post: KernelPost,
 }
 
 impl NativePlatform {
+    pub(crate) fn new(slot: StandardCommandsSlot, post: KernelPost) -> Self {
+        NativePlatform { slot, post }
+    }
+
     fn platform(&self) -> Result<Arc<dyn StandardCommandsPlatform>, Error> {
         self.slot.lock().unwrap().clone().ok_or_else(|| {
             plugin_error(
@@ -136,31 +145,57 @@ impl NativePlatform {
         send(&*platform, completion);
         promise
     }
+}
 
-    /// The bytes as the kernel hands them: the download's `$hostBytes`,
-    /// taken out of the table, or `$bytes`. Without a platform nothing is
-    /// saved, as a browser without a download path saves nothing.
-    fn save(&self, bytes: Value, file_name: String, content_type: String) {
-        let bytes = match bytes.get("$hostBytes").and_then(Value::as_u64) {
-            Some(id) => HostTable::take(id),
-            None => Bytes::from_json(&bytes).map(|b| b.0),
-        };
-        if let (Some(bytes), Ok(platform)) = (bytes, self.platform()) {
-            platform.save_file(bytes, file_name, content_type);
-        }
+/// The bytes as the kernel hands them: the download's `$hostBytes`, taken
+/// out of the table, or `$bytes`. None when the table doesn't hold them.
+fn file_bytes(bytes: &Value) -> Option<Vec<u8>> {
+    match bytes.get("$hostBytes").and_then(Value::as_u64) {
+        Some(id) => HostTable::take(id),
+        None => Bytes::from_json(bytes).map(|b| b.0),
     }
 }
 
-impl DocumentCommandsPlatform for NativePlatform {
-    fn save_file(&self, bytes: Value, file_name: String, content_type: String) {
-        self.save(bytes, file_name, content_type);
+/// What the viewer does outside itself, as far as a native app can be asked: it saves files, and
+/// says which addresses may open. It opens and shows nothing and picks no file, so those need a
+/// handler of the app's.
+impl HostPlatform for NativePlatform {
+    fn address_of(&self, uri: &str) -> Option<String> {
+        sanitize_external_uri(uri, &DEFAULT_ALLOWED_URI_SCHEMES)
+    }
+    fn open_uri(&self, _: &str) -> Option<Unwaited> {
+        None
+    }
+    /// The app's platform now, or none while the app set none, and the save is refused. The app's
+    /// `save_file` returns at once and tells nothing back, so a file it got counts as saved.
+    fn save_file(&self) -> Option<SaveFile> {
+        let platform = self.platform().ok()?;
+        Some(Rc::new(move |SavedFile { name, content_type, bytes }, _| {
+            let Some(bytes) = file_bytes(&bytes) else {
+                return Promise::rejected(plugin_error(
+                    code::OPERATION_FAILED,
+                    "platform",
+                    "the host no longer holds the file's bytes",
+                    None,
+                    None,
+                ));
+            };
+            platform.save_file(bytes, name, content_type);
+            Promise::resolved(())
+        }))
+    }
+    fn pick_file(&self, _: PickFileRequest) -> Option<Promise<Option<PickedFile>>> {
+        None
+    }
+    fn alert(&self, _: &str, _: Option<&str>) -> Option<Unwaited> {
+        None
     }
 }
 
 impl SelectionCommandsPlatform for NativePlatform {
     fn copy_selection(&self, selection: &SelectionCapability) -> Promise<Value> {
         let read = selection.read_text(Default::default());
-        let this = NativePlatform { slot: self.slot.clone(), post: self.post.clone() };
+        let this = self.clone();
         Promise::spawn(async move {
             let text = read.await?;
             this.copy(|platform, completion| platform.copy_text(text, completion)).await
@@ -170,7 +205,7 @@ impl SelectionCommandsPlatform for NativePlatform {
 
 impl RenderCommandsPlatform for NativePlatform {
     fn copy_image(&self, image: Promise<PageImage>) -> Promise<Value> {
-        let this = NativePlatform { slot: self.slot.clone(), post: self.post.clone() };
+        let this = self.clone();
         Promise::spawn(async move {
             let png = encode_png(&image.await?)?;
             this.copy(|platform, completion| platform.copy_image(png, completion)).await
@@ -182,10 +217,6 @@ impl RenderCommandsPlatform for NativePlatform {
             Ok(png) => Promise::resolved(Bytes(png).to_json()),
             Err(error) => Promise::rejected(error),
         }
-    }
-
-    fn save_file(&self, bytes: Value, file_name: String, content_type: String) {
-        self.save(bytes, file_name, content_type);
     }
 }
 
@@ -236,7 +267,7 @@ pub fn standard_commands(
     slot: StandardCommandsSlot,
     post: KernelPost,
 ) -> Vec<CommandItem> {
-    let platform = Rc::new(NativePlatform { slot, post });
+    let platform = Rc::new(NativePlatform::new(slot, post));
     let mut out: Vec<CommandItem> = Vec::new();
     for list in StandardCommandList::ALL.into_iter().filter(|l| lists.contains(l)) {
         match list {
@@ -266,9 +297,58 @@ pub fn standard_commands(
                 out.extend(create_render_commands(platform.clone()).into_iter().map(Into::into))
             }
             StandardCommandList::Document => {
-                out.extend(create_document_commands(platform.clone()).into_iter().map(Into::into))
+                out.extend(create_document_commands(None).into_iter().map(Into::into))
             }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use epdf_ffi::KernelThread;
+    use epdf_kernel::platform::{SaveFileContext, SaveFileKind};
+    use epdf_kernel::rt;
+    use serde_json::json;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct App(Mutex<Vec<Vec<u8>>>);
+    impl StandardCommandsPlatform for App {
+        fn save_file(&self, bytes: Vec<u8>, _: String, _: String) {
+            self.0.lock().unwrap().push(bytes);
+        }
+        fn copy_text(&self, _: String, _: Arc<StandardCommandCompletion>) {}
+        fn copy_image(&self, _: Vec<u8>, _: Arc<StandardCommandCompletion>) {}
+    }
+
+    /// A file whose bytes the host no longer holds is a save that failed, not one that worked.
+    #[test]
+    fn a_file_without_its_bytes_is_not_saved() {
+        rt::reset();
+        let thread = KernelThread::spawn(|_| Ok(())).unwrap();
+        let app = Arc::new(App::default());
+        let slot: StandardCommandsSlot = Arc::new(Mutex::new(Some(app.clone())));
+        let save_file = HostPlatform::save_file(&NativePlatform::new(slot, thread.post()))
+            .expect("a platform is set");
+        let context =
+            SaveFileContext { document_id: Some("a".into()), kind: SaveFileKind::DOCUMENT };
+        let save = |id| {
+            let file = SavedFile {
+                name: "a.pdf".into(),
+                content_type: "application/pdf".into(),
+                bytes: json!({ "$hostBytes": id }),
+            };
+            let saving = save_file(file, &context);
+            rt::run_until_stalled();
+            saving.peek().expect("it settles")
+        };
+
+        let held = HostTable::put(vec![1, 2]);
+        assert_eq!(save(held), Ok(()));
+        let error = save(held).unwrap_err();
+        assert_eq!(error.code(), Some(code::OPERATION_FAILED));
+        assert_eq!(*app.0.lock().unwrap(), [vec![1, 2]]);
+    }
 }

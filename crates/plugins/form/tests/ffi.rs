@@ -14,15 +14,20 @@ use epdf_ffi::{
     ResourceStatus, ViewerError,
 };
 use epdf_kernel::rt;
+use epdf_plugin_actions::ffi::ports::{FormSubmissionEntry, FormSubmissionValue};
 use epdf_plugin_actions::ffi::sandbox::{
     ScriptEngine, ScriptEngineFactory, ScriptEvaluation, sandbox_factory,
 };
-use epdf_plugin_actions::{ActionsConfig, JavaScriptConfig, actions_plugin};
+use epdf_plugin_actions::{
+    ACTIONS, ActionContext, ActionNodeStatus, ActionOrigin, ActionSource, ActionTriggerEvent,
+    ActionsConfig, JavaScriptConfig, actions_plugin,
+};
 use epdf_plugin_form::ffi::{
     FormConfig, FormCreateFieldInput, FormDuplicateOptions, FormEvent, FormEventListener,
     FormFieldAssignment, FormFieldDetail, FormFieldFormat, FormFieldPatch, FormFieldPatchKey,
     FormFieldSettingsPatch, FormFillControl, FormGroup, FormGroupInput, FormHandle, FormKind,
-    FormSetValueStatus, FormSettingsPatch, FormValidation, FormValueInput,
+    FormSetValueStatus, FormSettingsPatch, FormSubmission, FormSubmitListener, FormValidation,
+    FormValueInput,
 };
 use epdf_plugin_form::{FORM, form_plugin};
 use epdf_plugin_interaction::{InteractionConfig, interaction_plugin};
@@ -302,6 +307,85 @@ impl FormEventListener for Events {
     fn on_end(&self) {
         self.1.fetch_add(1, Ordering::SeqCst);
     }
+}
+
+#[derive(Default)]
+struct Submits(Mutex<Vec<FormSubmission>>, AtomicUsize);
+
+impl FormSubmitListener for Submits {
+    fn on_submitted(&self, submission: FormSubmission) {
+        self.0.lock().unwrap().push(submission);
+    }
+    fn on_end(&self) {
+        self.1.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// Runs a submit of the form as a click on a button does: how it ended.
+fn click_submit(thread: &KernelThread<TestKernel>) -> ActionNodeStatus {
+    block_on(thread.call(|kernel| {
+        let actions = kernel.capability(&ACTIONS).unwrap();
+        let tree = json!({ "incomplete": false, "warnings": [], "root": {
+            "type": "submit-form", "subtype": "SubmitForm", "next": [], "payload": {
+                "url": "https://example.test/form", "fields": null, "exclude": false,
+                "includeNoValueFields": false, "format": "html", "method": "post",
+                "submitCoordinates": false, "includeAppendSaves": false,
+                "includeAnnotations": false, "canonicalFormat": false,
+                "exclNonUserAnnots": false, "exclFKey": false, "embedForm": false } } });
+        let context = ActionContext {
+            origin: ActionOrigin::User,
+            source: ActionSource::Api,
+            event: ActionTriggerEvent::Activate,
+        };
+        let running = actions.execute(tree, context, None);
+        rt::run_until_stalled();
+        running.peek().unwrap().unwrap().nodes[0].status
+    }))
+    .unwrap()
+}
+
+/// A submit reaches the app that listens for submits. One that listens to the
+/// form's other events alone is nobody who takes it, and is not told so.
+#[test]
+fn a_submit_goes_to_who_listens_for_submits() {
+    let thread = KernelThread::spawn(|_| {
+        TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                actions_plugin(ActionsConfig::default()),
+                form_plugin(None),
+            ],
+            spec(),
+        )
+    })
+    .unwrap();
+    let post = thread.post();
+    let form = block_on(thread.call(move |k| FormHandle::new(k.capability(&FORM).unwrap(), post)))
+        .unwrap();
+    let _events = form.subscribe(Arc::new(Events::default()));
+    assert_eq!(click_submit(&thread), ActionNodeStatus::Blocked);
+
+    let submits = Arc::new(Submits::default());
+    let subscription = form.subscribe_submits(submits.clone());
+    assert_eq!(click_submit(&thread), ActionNodeStatus::Executed);
+    let entry = FormSubmissionEntry {
+        name: "name".into(),
+        value: FormSubmissionValue::Text { value: "Ada".into() },
+    };
+    let sent = FormSubmission {
+        entries: vec![entry],
+        url: Some("https://example.test/form".into()),
+        method: "post".into(),
+        format: "html".into(),
+    };
+    assert_eq!(*submits.0.lock().unwrap(), [sent]);
+
+    subscription.cancel();
+    assert_eq!(click_submit(&thread), ActionNodeStatus::Blocked);
+    let ending = Arc::new(Submits::default());
+    let _subscription = form.subscribe_submits(ending.clone());
+    block_on(thread.call(|k| k.close())).unwrap().unwrap();
+    assert_eq!((submits.0.lock().unwrap().len(), ending.1.load(Ordering::SeqCst)), (1, 1));
 }
 
 fn code(error: &ViewerError) -> Option<&str> {

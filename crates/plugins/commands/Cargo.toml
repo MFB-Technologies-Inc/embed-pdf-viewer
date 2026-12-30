@@ -61,6 +61,10 @@ name = "behavior"
 required-features = ["harness"]
 
 [[test]]
+name = "closed_document"
+required-features = ["harness"]
+
+[[test]]
 name = "teardown"
 required-features = ["harness"]
 

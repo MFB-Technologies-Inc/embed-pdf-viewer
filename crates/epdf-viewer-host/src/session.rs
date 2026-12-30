@@ -68,7 +68,10 @@ impl Session {
             .annotation_name_prefix
             .map(|prefix| serde_json::json!({ "annotationNamePrefix": prefix }));
         let reporter = delegate.clone();
+        let platform =
+            crate::commands::NativePlatform::new(commands_platform.clone(), post.clone());
         let options = KernelOptions {
+            platform: Some(Rc::new(platform)),
             fetch: fetcher.map(|foreign| {
                 Rc::new(crate::fetch::NativeFetch { foreign, post: post.clone() })
                     as Rc<dyn epdf_kernel::fetch::HostFetch>
@@ -253,11 +256,10 @@ impl Session {
         }));
         // Once a close finishes, its id is gone, even if `end` has not answered.
         let on_closed = kernel.documents().events().map(|events| {
-            let (connecting, documents) = (connecting.clone(), kernel.documents());
+            let connecting = connecting.clone();
             events.closed.on(move |event: &serde_json::Value| {
                 if let Some(id) = event.get("documentId").and_then(serde_json::Value::as_str) {
-                    // A tab under the id is a newer session's (a retry); this close was not it.
-                    connecting.closed(id, documents.has(id));
+                    connecting.closed(id);
                 }
                 Ok(())
             })

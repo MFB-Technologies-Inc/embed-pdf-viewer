@@ -26,6 +26,14 @@ catalog, events, authority), `dispatch/` (dispatcher, run, triggers, fold), `lif
 sequence, page lifecycle, document events), `scripting/` (environment, realm, executor, world,
 surface) and `submit/` (intent, perform). Every verb still has one home.
 
+## How a document opens
+
+`lifecycle/open_sequence.rs` goes to the page the document names, runs its start-up scripts, runs the rest of
+`/OpenAction`, and then lets the first page's own open action go. It runs once, at the first sign of someone; a
+page the stage shows is one. What the start-up scripts change and ask for counts once (`scripting/realm.rs`), also
+when a fault makes the realm run them again. `StartedBy.view` goes along with everything the opening starts, and
+the stage refuses a move with `the app or the user already chose a page`.
+
 ## The two lenses
 
 The TypeScript splits the capability into a public lens (`/contract`) and a host lens
@@ -38,7 +46,8 @@ The TypeScript splits the capability into a public lens (`/contract`) and a host
 `onScriptDiagnosticReported`, `onScriptFailed`, `onOpenSequenceCompleted`). The verbs that take
 `OperationOptions` in the TypeScript take a trailing `Option<AbortSignal>`. The host lens adds
 `register_annot_commit_sink`, `register_form_commit_sink`, `register_form_reader`,
-`register_submit_resolver`, `report_page_state`,
+`register_form_focus`, `register_page_navigator`, `register_submit_resolver`,
+`register_submit_announcer`, `report_page_state`, `dispatch_with`,
 `surface_script_result`, `surface_script_commit`, `script_realm` and
 `create_detached_script_realm`.
 
@@ -58,11 +67,13 @@ change. `javascript.identity` may be a function, which JSON can't hold: `setting
 handle, `{"$identity": n}`, into a table the registration owns, so the same function reads back as
 the same `Rc` (`a_function_identity_keeps_its_identity_through_the_store` in `tests/behavior.rs`).
 
-Rust ships no default UI adapter, so the dispatcher does the URI check the TypeScript's default
-adapter does. `sanitize_external_uri` holds a link's scheme to http, https, mailto and tel before
-`open_uri`, and any other scheme ends the node `blocked` with `uri: scheme not allowed`. The cost:
-an embedder cannot receive a custom scheme through `open_uri`, where a TypeScript override adapter
-can. No vector covers it, since every vector link is https.
+`services/ui.rs` finds who opens an address, shows a message or moves the view: the app's newest
+adapter that has the handler, then the viewer itself through the kernel's platform and the Stage.
+`set_ui_adapter(None)` turns the viewer's own way off for the document until its disposer runs. An
+address reaches an adapter only as the platform's `address_of` gives it. For a native host that is
+`sanitize_external_uri` with http, https, mailto and tel, and any other address ends the node
+`blocked` with `uri: this address must not open`. The cost: an embedder cannot receive a custom
+scheme through `open_uri`.
 
 ## Host inputs
 
@@ -79,8 +90,8 @@ Print requests go to the kernel's print when the host gave the kernel a printer
 (`KernelOptions::printer`): `DocumentPrint` reads `can_print()` and `print()` on the documents
 capability as this document's scope sees it, and `around_print` runs `/WP` and `/DP` around every
 kernel print, as `controller.ts` does with `ctx.aroundPrint`. Without a printer every print falls back
-to the UI adapter. The printer branches (user prints, the M14 non-user refusal, the form pipeline's
-print effect, the wrap holding the print latch) are tested in `lifecycle/document_events.rs`; no
+to the UI adapter, which gets every script's request whatever the `print` rule says. The printer
+branches (the `print` rule for each origin, the form pipeline's print effect, the wrap holding the print latch) are tested in `lifecycle/document_events.rs`; no
 vector configures a printer.
 
 ## Scripting without a sandbox

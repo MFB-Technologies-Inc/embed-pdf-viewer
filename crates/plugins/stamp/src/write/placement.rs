@@ -20,6 +20,7 @@ use epdf_kernel::{Error, undefined};
 use epdf_plugin_actions::{
     ACTIONS, ActionOrigin, ActionsCapability, DetachedScriptRealm, PhasedUiEffect,
     ScriptCommitContext, ScriptCommitSurface, ScriptDocument, ScriptRealmKind, ScriptRealmTarget,
+    StartedBy,
 };
 use epdf_plugin_annotation::write::stamps::{StampInput, StampPreview};
 use epdf_plugin_annotation::{ANNOTATION, AnnotationCapability};
@@ -334,9 +335,8 @@ impl StampCapability {
                 error: result.error.clone(),
             },
             &ScriptCommitContext {
-                origin: ActionOrigin::User,
+                started_by: StartedBy::origin(ActionOrigin::User),
                 realm: ScriptRealmKind::Detached,
-                source: None,
             },
         )?;
         if result.status == ScriptStatus::Failed {

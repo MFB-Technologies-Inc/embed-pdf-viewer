@@ -1,8 +1,13 @@
-use epdf_ffi::{CancelToken, Rect};
+use epdf_ffi::{CancelToken, PageRef, Rect, ViewerError};
+use epdf_plugin_commands::ffi::CommandExecuteResult;
+use epdf_plugin_interaction::ffi::InteractionHandle;
 use epdf_plugin_render::ffi::{RenderConfig, RenderPageOptions, RenderRotation, RenderedImage};
-use epdf_viewer_host::{ViewerConfig, ViewerHost};
+use epdf_viewer_host::{
+    StandardCommandCompletion, StandardCommandList, StandardCommandsPlatform, ViewerConfig,
+    ViewerHost,
+};
 use futures::executor::block_on;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 mod common;
 
 fn pixel(image: &RenderedImage, x: usize, y: usize) -> &[u8] {
@@ -73,31 +78,9 @@ fn native_crops_and_absolute_rotations_preserve_orientation_and_scale() {
     assert_eq!(pixel(&clipped, 30, 30), [51, 102, 153, 255]);
 }
 
-#[test]
-fn native_snapshot_round_trip_is_document_scoped_and_owns_its_pixels() {
+/// Drag the snapshot tool from (20, 0) to (60, 20) on `page`, seen turned by 90 degrees.
+fn take_snapshot(interaction: &InteractionHandle, page: PageRef) {
     use epdf_ffi::{Modifiers, Point, PointerPageHit, PointerPhase, PointerSample};
-    let host = ViewerHost::new(
-        ViewerConfig {
-            render: Some(RenderConfig::default()),
-            interaction: true,
-            ..Default::default()
-        },
-        Arc::new(common::NullDelegate),
-    )
-    .unwrap();
-    block_on(host.start()).unwrap();
-    let doc = block_on(
-        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
-    )
-    .unwrap();
-    let other_doc = block_on(
-        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
-    )
-    .unwrap();
-    let page = block_on(host.pages(doc.id.clone())).unwrap()[0].page;
-    let render = block_on(host.render(doc.id.clone())).unwrap();
-    let other = block_on(host.render(other_doc.id.clone())).unwrap();
-    let interaction = block_on(host.interaction(doc.id.clone())).unwrap();
     block_on(interaction.activate_tool("snapshot".into())).unwrap();
     for (phase, point) in [
         (PointerPhase::Down, Point { x: 20.0, y: 0.0 }),
@@ -120,6 +103,93 @@ fn native_snapshot_round_trip_is_document_scoped_and_owns_its_pixels() {
             source: None,
         });
     }
+}
+
+#[derive(Default)]
+struct Saves(Mutex<Vec<(Vec<u8>, String, String)>>);
+
+impl StandardCommandsPlatform for Saves {
+    fn save_file(&self, bytes: Vec<u8>, file_name: String, content_type: String) {
+        self.0.lock().unwrap().push((bytes, file_name, content_type));
+    }
+    fn copy_text(&self, _: String, completion: Arc<StandardCommandCompletion>) {
+        completion.finish();
+    }
+    fn copy_image(&self, _: Vec<u8>, completion: Arc<StandardCommandCompletion>) {
+        completion.finish();
+    }
+}
+
+/// `snapshot:save` goes the way `document:download` goes: the platform the app set gets the PNG
+/// and its name, and without one the command says that nobody saved it (CU-K4-D3).
+#[test]
+fn a_snapshot_is_saved_by_the_apps_platform_and_refused_without_one() {
+    let host = ViewerHost::new(
+        ViewerConfig {
+            render: Some(RenderConfig::default()),
+            interaction: true,
+            commands: true,
+            standard_commands: Some(vec![StandardCommandList::Render]),
+            ..Default::default()
+        },
+        Arc::new(common::NullDelegate),
+    )
+    .unwrap();
+    block_on(host.start()).unwrap();
+    let doc = block_on(
+        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
+    )
+    .unwrap();
+    block_on(host.rename_document(doc.id.clone(), "Report.pdf".into())).unwrap();
+    let page = block_on(host.pages(doc.id.clone())).unwrap()[0].page;
+    take_snapshot(&block_on(host.interaction(doc.id.clone())).unwrap(), page);
+    let commands = block_on(host.commands()).unwrap();
+    let save = || block_on(commands.execute("snapshot:save".into(), Some(doc.id.clone()), None));
+
+    let refused = save().unwrap_err();
+    let ViewerError::Kernel { code, .. } = &refused else { panic!("{refused:?}") };
+    assert_eq!(code.as_deref(), Some("unsupported"), "{refused:?}");
+
+    let app = Arc::new(Saves::default());
+    host.set_commands_platform(Some(app.clone()));
+    assert_eq!(save().unwrap(), CommandExecuteResult::Executed);
+    {
+        let saved = app.0.lock().unwrap();
+        let [(png, name, content_type)] = &saved[..] else { panic!("{} saves", saved.len()) };
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!((name.as_str(), content_type.as_str()), ("Report p1.png", "image/png"));
+    }
+
+    host.set_commands_platform(None);
+    assert!(save().is_err());
+    assert_eq!(app.0.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn native_snapshot_round_trip_is_document_scoped_and_owns_its_pixels() {
+    let host = ViewerHost::new(
+        ViewerConfig {
+            render: Some(RenderConfig::default()),
+            interaction: true,
+            ..Default::default()
+        },
+        Arc::new(common::NullDelegate),
+    )
+    .unwrap();
+    block_on(host.start()).unwrap();
+    let doc = block_on(
+        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
+    )
+    .unwrap();
+    let other_doc = block_on(
+        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
+    )
+    .unwrap();
+    let page = block_on(host.pages(doc.id.clone())).unwrap()[0].page;
+    let render = block_on(host.render(doc.id.clone())).unwrap();
+    let other = block_on(host.render(other_doc.id.clone())).unwrap();
+    let interaction = block_on(host.interaction(doc.id.clone())).unwrap();
+    take_snapshot(&interaction, page);
     let snapshot = block_on(render.snapshot()).unwrap().unwrap();
     assert_eq!(snapshot.rect, Rect { x: 20.0, y: 0.0, width: 40.0, height: 20.0 });
     assert!(block_on(other.snapshot()).unwrap().is_none());

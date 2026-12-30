@@ -1,11 +1,19 @@
 //! The cursor and the controls currently able to receive it.
+//!
+//! A control says that it took or lost the cursor, never why. This service
+//! knows: it remembers what put the cursor in a box, or hid the one it was in,
+//! until the control's focus or blur arrives. That can be much later: a window
+//! the user isn't in says it when they come to it.
 use crate::{
     controller::Core,
-    model::{field_by_ref, field_key_of, shared_field_by_key, widget_row_of},
+    model::{field_by_ref, field_key_of, shared_field_by_key, shown_on_screen, widget_row_of},
     read::fields::widget_object_of,
+    services::scripting::the_user,
     value::number_key,
 };
+use epdf_geometry::Rect;
 use epdf_kernel::{Error, Unsubscribe};
+use epdf_plugin_actions::{StartedBy, StartedView};
 use epdf_plugin_stage::{PageTarget, RevealOptions, STAGE};
 use serde_json::{Value, json};
 use std::{
@@ -53,10 +61,30 @@ fn takes(target: &FocusTarget) -> bool {
     target.takes_cursor.as_ref().is_none_or(|takes| takes())
 }
 
-/// `enter(target, select)`: put the cursor in a control; `false` when it
-/// takes none (it says so, or nothing in it took it).
-fn enter(target: &FocusTarget, select: bool) -> bool {
-    takes(target) && (target.focus)(select)
+/// A page's object number, as JSON has it.
+fn page_number_of(page: &Value) -> Option<u32> {
+    page["objectNumber"].as_f64().map(|number| number as u32)
+}
+
+/// `CursorEntry`: how the cursor goes into a box.
+#[derive(Clone)]
+pub(crate) struct CursorEntry {
+    /// Select a text box's text, so typing replaces it.
+    pub select: bool,
+    /// Who moves it: the focus and blur scripts it causes count for them.
+    pub started_by: StartedBy,
+    /// Whether a box that isn't in view may be brought into it, asked only
+    /// for such a box.
+    pub may_move_view: Option<Rc<dyn Fn() -> bool>>,
+    /// Where the cursor goes instead, if the box comes in holding nothing to
+    /// focus.
+    pub onward: Option<Rc<dyn Fn()>>,
+}
+
+/// `Cause`: a box, and what put the cursor in it or hid it.
+struct Cause {
+    widget: f64,
+    started_by: StartedBy,
 }
 
 /// `CursorMove`: what became of a move to a box.
@@ -66,16 +94,16 @@ pub enum CursorMove {
     Taken,
     /// Its control takes no cursor: the move passes over the box.
     Declined,
-    /// It isn't on screen, and no Stage can bring it in.
+    /// No Stage can bring it into view, or what asked for it may not move the
+    /// view.
     Unreachable,
 }
 
 /// A box asked for that isn't on screen yet.
 struct Pending {
-    widget: String,
-    select: bool,
-    /// Where the cursor goes if the box comes in holding nothing to focus.
-    onward: Option<Rc<dyn Fn()>>,
+    widget: f64,
+    page: Option<u32>,
+    entry: CursorEntry,
     /// Ends the wait for its page.
     expire: RefCell<Option<Unsubscribe>>,
     /// Ends the turn a box that came in with nothing to focus is given,
@@ -89,6 +117,10 @@ pub(crate) struct Cursor {
     pending: RefCell<Option<Rc<Pending>>>,
     leaving: RefCell<Option<Unsubscribe>>,
     last: Cell<Option<f64>>,
+    /// The box the cursor was last put in, until its control says it took it.
+    entered: RefCell<Option<Rc<Cause>>>,
+    /// The box the cursor is in, once something hid it.
+    hidden: RefCell<Option<Cause>>,
 }
 impl Core {
     pub(crate) fn wire_cursor(&self) -> Result<(), Error> {
@@ -128,6 +160,61 @@ impl Core {
         });
         Ok(())
     }
+    /// `enter(target, widget, entry)`: put the cursor in a control; `false`
+    /// when it takes none (it says so, or nothing in it took it). A control may
+    /// say it has the cursor before `focus` returns.
+    fn enter(&self, target: &FocusTarget, widget: f64, entry: &CursorEntry) -> bool {
+        if !takes(target) {
+            return false;
+        }
+        let cause = Rc::new(Cause { widget, started_by: entry.started_by.clone() });
+        *self.cursor.entered.borrow_mut() = Some(cause.clone());
+        if (target.focus)(entry.select) {
+            return true;
+        }
+        let mut entered = self.cursor.entered.borrow_mut();
+        if entered.as_ref().is_some_and(|now| Rc::ptr_eq(now, &cause)) {
+            *entered = None;
+        }
+        false
+    }
+
+    /// `whoLeft(widget)`: who took the cursor out of a box: what put it in
+    /// another, what hid the box, else the user.
+    fn who_left(&self, widget: f64) -> StartedBy {
+        if let Some(entered) = &*self.cursor.entered.borrow()
+            && entered.widget != widget
+        {
+            return entered.started_by.clone();
+        }
+        let hidden = self.cursor.hidden.borrow();
+        let Some(hidden) = hidden.as_ref().filter(|hidden| hidden.widget == widget) else {
+            return the_user();
+        };
+        // Shown again since, or the change was refused: the user left it.
+        match widget_row_of(&self.view(), widget) {
+            Some(row) if shown_on_screen(row) => the_user(),
+            _ => hidden.started_by.clone(),
+        }
+    }
+
+    /// `cursor.hides(ops, startedBy)`: a change shows these ops: when they
+    /// hide the box the cursor is in, its blur counts for `started_by`.
+    pub(crate) fn cursor_hides(&self, ops: &[Value], started_by: &StartedBy) {
+        let Some(focused) = self.focused_widget() else { return };
+        let Some(widget) = focused["widget"].as_f64() else { return };
+        let index = self.view();
+        let hides_it = ops.iter().any(|op| {
+            op["type"] == "forms.setDisplay"
+                && field_by_ref(&index, &op["field"])
+                    .is_some_and(|field| focused["field"] == field_key_of(field).as_str())
+        });
+        if hides_it {
+            *self.cursor.hidden.borrow_mut() =
+                Some(Cause { widget, started_by: started_by.clone() });
+        }
+    }
+
     pub(crate) fn clear_pending_focus(&self) {
         let pending = self.cursor.pending.borrow_mut().take();
         if let Some(pending) = pending {
@@ -147,6 +234,17 @@ impl Core {
         self.cursor.pending.borrow().as_ref().is_some_and(|p| Rc::ptr_eq(p, waiting))
     }
 
+    /// `stillAskedFor(waiting)`: whether nobody went elsewhere since a box was
+    /// asked for: the view is still on its page.
+    fn still_asked_for(&self, waiting: &Pending) -> bool {
+        let Some(stage) = self.cx.try_get(&STAGE).ok().flatten() else { return true };
+        stage.may_move_view(&waiting.entry.started_by)
+            && stage
+                .list_current_pages()
+                .iter()
+                .any(|page| page_number_of(&page["ref"]) == waiting.page)
+    }
+
     /// `settleLater(waiting)`: a box asked for came in holding nothing to
     /// focus. It is given the turn to draw what does (a control of an app's
     /// own may render after its box), and if nothing in it takes the cursor
@@ -164,12 +262,15 @@ impl Core {
             if !core.is_pending(&held) {
                 return;
             }
-            let now = core.cursor.targets.borrow().get(&held.widget).cloned();
+            let now = core.cursor.targets.borrow().get(&number_key(held.widget)).cloned();
             // Gone again within the turn: it's still awaited.
             let Some(now) = now else { return };
             core.clear_pending_focus();
-            if !enter(&now, held.select)
-                && let Some(onward) = &held.onward
+            if !core.still_asked_for(&held) {
+                return;
+            }
+            if !core.enter(&now, held.widget, &held.entry)
+                && let Some(onward) = &held.entry.onward
             {
                 onward();
             }
@@ -180,7 +281,9 @@ impl Core {
     /// `arrive(waiting, target)`: the box asked for has come in: its
     /// control takes the cursor, or gets its turn to.
     fn arrive(&self, waiting: &Rc<Pending>, target: &FocusTarget) {
-        if !enter(target, waiting.select) {
+        if !self.still_asked_for(waiting) {
+            self.clear_pending_focus();
+        } else if !self.enter(target, waiting.widget, &waiting.entry) {
             self.settle_later(waiting);
         } else if self.is_pending(waiting) {
             self.clear_pending_focus();
@@ -195,33 +298,48 @@ impl Core {
     fn set_focused_widget(&self, next: Option<Value>) {
         self.cx.update_state(|state| crate::model::set_focused_widget(state, next));
     }
-    pub(crate) fn note_widget_focus(&self, event: &str, field_ref: &Value, widget_ref: &Value) {
+    fn cancel_leaving(&self) {
+        let leaving = self.cursor.leaving.borrow_mut().take();
+        if let Some(leaving) = leaving {
+            leaving.call();
+        }
+    }
+
+    /// `cursor.note('focus', field, widget)`: a control has the cursor.
+    /// Answers who put it there: what started the script that did, else the
+    /// user.
+    pub(crate) fn note_widget_focus(&self, field_ref: &Value, widget_ref: &Value) -> StartedBy {
         let widget = widget_object_of(widget_ref);
-        if event == "focus" {
-            let leaving = self.cursor.leaving.borrow_mut().take();
-            if let Some(leaving) = leaving {
-                leaving.call();
-            }
-            let pending_elsewhere = self
-                .cursor
-                .pending
-                .borrow()
-                .as_ref()
-                .is_some_and(|p| p.widget != number_key(widget));
-            if pending_elsewhere {
-                self.clear_pending_focus();
-            }
-            let index = self.view();
-            let field = field_by_ref(&index, field_ref);
-            self.cursor.last.set(Some(widget));
-            self.set_focused_widget(
-                field.map(|f| json!({"field":field_key_of(f),"widget":widget})),
-            );
-        } else if self.focused_widget().and_then(|f| f["widget"].as_f64()) == Some(widget) {
-            let leaving = self.cursor.leaving.borrow_mut().take();
-            if let Some(leaving) = leaving {
-                leaving.call();
-            }
+        let entered = self.cursor.entered.borrow_mut().take();
+        let started_by = match entered {
+            Some(entered) if entered.widget == widget => entered.started_by.clone(),
+            _ => the_user(),
+        };
+        self.cursor.hidden.borrow_mut().take();
+        self.cancel_leaving();
+        let pending_elsewhere =
+            self.cursor.pending.borrow().as_ref().is_some_and(|p| p.widget != widget);
+        if pending_elsewhere {
+            self.clear_pending_focus();
+        }
+        let index = self.view();
+        let field = field_by_ref(&index, field_ref);
+        self.cursor.last.set(Some(widget));
+        self.set_focused_widget(field.map(|f| json!({"field":field_key_of(f),"widget":widget})));
+        started_by
+    }
+
+    /// `cursor.note('blur', field, widget)`: a control lost the cursor.
+    /// Answers who took it out, as [`who_left`](Self::who_left) has it.
+    pub(crate) fn note_widget_blur(&self, widget_ref: &Value) -> StartedBy {
+        let widget = widget_object_of(widget_ref);
+        let started_by = self.who_left(widget);
+        // The cursor was in it all along, so nothing more comes of putting it
+        // there.
+        self.cursor.entered.borrow_mut().take_if(|entered| entered.widget == widget);
+        self.cursor.hidden.borrow_mut().take();
+        if self.focused_widget().and_then(|f| f["widget"].as_f64()) == Some(widget) {
+            self.cancel_leaving();
             let weak = self.weak();
             let cancel = self.cx.clock().after(0.0, move || {
                 if let Some(core) = weak.upgrade() {
@@ -231,42 +349,49 @@ impl Core {
             });
             *self.cursor.leaving.borrow_mut() = Some(cancel);
         }
+        started_by
     }
-    /// `cursor.goTo(row, select, onward)`: bring a box into view and put
-    /// the cursor in it, now if its control is there, else when it comes. A
-    /// box on screen whose control says it takes no cursor is declined
-    /// before the view moves. `onward` runs if the box comes in holding
-    /// nothing to focus: where the cursor goes instead.
-    pub(crate) fn go_to(
-        &self,
-        row: &Value,
-        select: bool,
-        onward: Option<Rc<dyn Fn()>>,
-    ) -> CursorMove {
-        let widget = number_key(widget_object_of(&row["ref"]));
-        let shown = self.cursor.targets.borrow().get(&widget).cloned();
+
+    /// `cursor.goTo(row, entry)`: bring a box into view and put the cursor in
+    /// it, now if its control is there, else when it comes. A box on screen
+    /// whose control says it takes no cursor is declined before the view
+    /// moves.
+    pub(crate) fn go_to(&self, row: &Value, entry: &CursorEntry) -> CursorMove {
+        if entry.started_by.view == Some(StartedView::Stays) {
+            return CursorMove::Unreachable;
+        }
+        let widget = widget_object_of(&row["ref"]);
+        let target_key = number_key(widget);
+        let shown = self.cursor.targets.borrow().get(&target_key).cloned();
         // On screen, and it says it holds nothing to focus: the view stays
         // where it is.
         if shown.as_ref().is_some_and(|shown| !takes(shown)) {
             return CursorMove::Declined;
         }
         let stage = self.cx.try_get(&STAGE).ok().flatten();
-        if let Some(stage) = &stage
-            && let (Some(page), Some(rect)) =
-                (row["page"]["objectNumber"].as_u64(), row.get("rect"))
-        {
-            let rect = epdf_kernel::engine::decode(rect.clone()).ok();
-            stage.reveal(
-                PageTarget::Ref(epdf_kernel::geometry::PageRef::new(page as u32)),
-                Some(RevealOptions { rect, ..Default::default() }),
-            );
+        let page = page_number_of(&row["page"]);
+        if let (Some(stage), Some(page)) = (&stage, page) {
+            let target = || PageTarget::Ref(epdf_kernel::geometry::PageRef::new(page));
+            let rect = row
+                .get("rect")
+                .and_then(|rect| epdf_kernel::engine::decode::<Rect>(rect.clone()).ok());
+            if let Some(may_move_view) = &entry.may_move_view
+                && !rect.is_some_and(|rect| stage.is_in_view(target(), rect))
+                && !may_move_view()
+            {
+                return CursorMove::Unreachable;
+            }
+            let options = RevealOptions { rect, ..Default::default() };
+            if !stage.reveal_for(&entry.started_by, target(), Some(options)) {
+                return CursorMove::Unreachable;
+            }
         }
         self.clear_pending_focus();
         // Read again: a host may draw the box, and lend its control, as the
         // view moves.
-        let target = self.cursor.targets.borrow().get(&widget).cloned();
+        let target = self.cursor.targets.borrow().get(&target_key).cloned();
         if let Some(target) = &target
-            && enter(target, select)
+            && self.enter(target, widget, entry)
         {
             return CursorMove::Taken;
         }
@@ -281,8 +406,8 @@ impl Core {
         }
         let waiting = Rc::new(Pending {
             widget,
-            select,
-            onward,
+            page,
+            entry: entry.clone(),
             expire: RefCell::new(None),
             settle: RefCell::new(None),
         });
@@ -308,9 +433,10 @@ impl Core {
     /// is mounted; a box asked for before its page came in takes the cursor
     /// now. Replacement releases are identity-safe.
     pub fn attach_focus_target(&self, widget: &Value, target: FocusTarget) -> Unsubscribe {
-        let widget = number_key(widget_object_of(widget));
+        let number = widget_object_of(widget);
+        let widget = number_key(number);
         self.cursor.targets.borrow_mut().insert(widget.clone(), target.clone());
-        let pending = self.cursor.pending.borrow().as_ref().filter(|p| p.widget == widget).cloned();
+        let pending = self.cursor.pending.borrow().as_ref().filter(|p| p.widget == number).cloned();
         if let Some(pending) = pending {
             self.arrive(&pending, &target);
         }

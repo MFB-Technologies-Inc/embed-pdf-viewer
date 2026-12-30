@@ -50,6 +50,10 @@ name = "api"
 required-features = ["harness"]
 
 [[test]]
+name = "opening"
+required-features = ["harness"]
+
+[[test]]
 name = "zoom_tools"
 required-features = ["harness"]
 

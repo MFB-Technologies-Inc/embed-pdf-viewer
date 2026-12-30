@@ -67,7 +67,8 @@ pub struct ActionUriOptions {
 /// What a script alert carries.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ActionAlertOptions {
-    /// Why the script ran.
+    /// What started the script, or for a start-up script, the script it ran
+    /// ahead of.
     pub origin: ActionOrigin,
     /// Which kind of script it is.
     pub phase: ScriptPhase,
@@ -77,9 +78,9 @@ pub struct ActionAlertOptions {
     pub title: Option<String>,
 }
 
-/// Which optional UI members the handler implements. Without `alert`, a
-/// script alert is suppressed with a diagnostic; without `goto_page`, a
-/// script page change is.
+/// Which optional UI members the handler implements. What a handler leaves
+/// out goes to the one installed before it, and then to the viewer. When
+/// nobody takes it, a diagnostic says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ActionUiSupport {
     /// `true` when the handler implements `alert`.
@@ -90,15 +91,25 @@ pub struct ActionUiSupport {
     pub goto_page: bool,
 }
 
-/// The UI a document's actions reach. A throw propagates into the dispatch.
+/// The app's own UI for one document's actions, over the viewer's way. A
+/// throw propagates into the dispatch.
 #[uniffi::export(with_foreign)]
 pub trait ActionUiHandler: Send + Sync {
-    /// Already through the scheme allowlist (http, https, mailto, tel), but
-    /// still document-supplied: treat it as untrusted.
+    /// Open a website. `uri` is complete (`www.acme.com` arrives as
+    /// `https://www.acme.com`) and has an allowed scheme (http, https,
+    /// mailto, tel). It is still document-supplied: treat it as untrusted.
     fn open_uri(&self, uri: String, options: ActionUriOptions) -> Result<(), HostError>;
-    /// The Named Print verb and script `print()`.
+    /// Print the document. `context` is absent for the document's own print
+    /// action, which the `print` rule already let through. A script's
+    /// `print()` always arrives, whatever that rule says, also one nobody
+    /// asked for. The user asked only when `context.origin` and
+    /// `context.phase` are both `User`: a start-up script that a click
+    /// started comes with the origin `User` and the phase `Boot`.
     fn print(&self, context: Option<ActionUiContext>) -> Result<(), HostError>;
-    /// Show a script's alert with `message`.
+    /// Show a script's alert with `message`, also one nobody asked for. The
+    /// user's own action led to it only when `options.origin` and
+    /// `options.phase` are both `User`: a start-up script that a click
+    /// started comes with the origin `User` and the phase `Boot`.
     fn alert(&self, message: String, options: ActionAlertOptions) -> Result<(), HostError>;
     /// `page` is what the script asked for, zero-based and unchecked.
     fn goto_page(&self, page: f64, context: ActionUiContext) -> Result<(), HostError>;
@@ -141,7 +152,7 @@ fn ui_adapter(
             h.goto_page(page, context.clone()).map_err(Error::from)
         }) as GotoPage
     });
-    plugin::ActionUiAdapter { open_uri, print, alert, goto_page }
+    plugin::ActionUiAdapter { open_uri: Some(open_uri), print: Some(print), alert, goto_page }
 }
 
 /// A submitted value: a string, a list (multi-select), or name only.
@@ -187,35 +198,40 @@ impl TryFrom<&plugin::ActionSubmitRequest> for ActionSubmitRequest {
     type Error = Error;
 
     fn try_from(request: &plugin::ActionSubmitRequest) -> Result<Self, Error> {
-        let entries = request
-            .entries
-            .iter()
-            .map(|entry| {
-                let value = match &entry.value {
-                    Value::String(value) => FormSubmissionValue::Text { value: value.clone() },
-                    Value::Null => FormSubmissionValue::NameOnly,
-                    Value::Array(items) => FormSubmissionValue::List {
-                        values: items
-                            .iter()
-                            .map(|item| item.as_str().map(str::to_string))
-                            .collect::<Option<Vec<_>>>()
-                            .ok_or_else(|| bad_entry(&entry.name, &entry.value))?,
-                    },
-                    other => return Err(bad_entry(&entry.name, other)),
-                };
-                Ok(FormSubmissionEntry { name: entry.name.clone(), value })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
         Ok(ActionSubmitRequest {
             url: request.url.clone(),
             method: request.method.clone(),
             format: request.format.clone(),
             char_set: request.char_set.clone(),
-            entries,
+            entries: submission_entries(&request.entries)?,
             origin: request.origin,
             event: request.event.clone(),
         })
     }
+}
+
+/// The submitted fields, typed.
+pub fn submission_entries(
+    entries: &[plugin::FormSubmissionEntry],
+) -> Result<Vec<FormSubmissionEntry>, Error> {
+    entries
+        .iter()
+        .map(|entry| {
+            let value = match &entry.value {
+                Value::String(value) => FormSubmissionValue::Text { value: value.clone() },
+                Value::Null => FormSubmissionValue::NameOnly,
+                Value::Array(items) => FormSubmissionValue::List {
+                    values: items
+                        .iter()
+                        .map(|item| item.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| bad_entry(&entry.name, &entry.value))?,
+                },
+                other => return Err(bad_entry(&entry.name, other)),
+            };
+            Ok(FormSubmissionEntry { name: entry.name.clone(), value })
+        })
+        .collect()
 }
 
 fn bad_entry(name: &str, value: &Value) -> Error {
@@ -223,7 +239,7 @@ fn bad_entry(name: &str, value: &Value) -> Error {
         .with("code", "invalid-state")
 }
 
-/// Sink 1 of the submit chain. Return to accept (the network call is yours,
+/// The app's own handler for submits. Return to accept (the network call is yours,
 /// and its outcome is yours to report); throw to fail the node.
 #[uniffi::export(with_foreign)]
 pub trait ActionSubmitHandler: Send + Sync {
@@ -288,7 +304,7 @@ impl ActionsHandle {
             .call(move |c| {
                 let settle_post = post.clone();
                 let run: plugin::ActionExecutor =
-                    Rc::new(move |node: &Value, ctx: &plugin::ActionContext| {
+                    Rc::new(move |node: &Value, ctx: &crate::HostActionContext| {
                         let (promise, resolver) = Promise::pending();
                         let completion = Arc::new(ActionExecutorCompletion {
                             settle: ForeignSettle::new(
@@ -299,7 +315,7 @@ impl ActionsHandle {
                         });
                         executor.execute(
                             Arc::new(PdfActionNode(node.clone())),
-                            ctx.into(),
+                            (&ctx.context).into(),
                             completion,
                         );
                         Ok(promise)
@@ -309,7 +325,17 @@ impl ActionsHandle {
             .await
     }
 
-    /// `None` uninstalls. Installing one releases an `auto` open sequence.
+    /// Install the app's UI for this document. With several, the newest that
+    /// implements a member runs it, and `unregister` takes out this one alone.
+    /// Installing one releases an `auto` open sequence.
+    ///
+    /// A new handler doesn't replace the one before. That one stays until it
+    /// is unregistered or the document closes, and gets what the newer one
+    /// doesn't implement: after a handler with `alert: false`, alerts still
+    /// go to the old one. To replace a handler, unregister it first.
+    ///
+    /// `None` takes out all of them, and turns the viewer's own way off for
+    /// this document until the registration it returns is unregistered.
     pub async fn set_ui_adapter(
         &self,
         handler: Option<Arc<dyn ActionUiHandler>>,

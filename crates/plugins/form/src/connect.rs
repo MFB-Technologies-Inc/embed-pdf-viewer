@@ -9,7 +9,7 @@ use std::rc::Rc;
 use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
 use epdf_plugin_actions::{
-    ActionExecutor, ActionExecutorResult, ActionOrigin, FormCommitSink, FormReader, SubmitResolver,
+    ActionExecutor, ActionExecutorResult, FormCommitSink, FormReader, SubmitResolver,
 };
 use epdf_plugin_interaction::{INTERACTION, RegisterHandlerOptions, RegisterToolOptions, Tool};
 use serde_json::{Value, json};
@@ -92,8 +92,8 @@ impl Core {
         // Script form effects are written through this plugin, which owns
         // the fields, and scripts read the form as the user sees it.
         let me = self.weak();
-        let sink: FormCommitSink = Rc::new(move |effects| match me.upgrade() {
-            Some(core) => Ok(core.commit_script_form_effects(effects)),
+        let sink: FormCommitSink = Rc::new(move |effects, started_by| match me.upgrade() {
+            Some(core) => Ok(core.commit_script_form_effects(effects, started_by.clone())),
             None => Err(Error::new("[form] the document closed")),
         });
         let off = actions.register_form_commit_sink(sink);
@@ -101,10 +101,11 @@ impl Core {
         let me = self.weak();
         let reader: FormReader = Rc::new(move || me.upgrade().and_then(|core| core.get_snapshot()));
         let focus_core = self.weak();
-        let off = actions.register_form_focus(Rc::new(move |name| {
+        let off = actions.register_form_focus(Rc::new(move |name, started_by, rules| {
+            let field = crate::engine::to_field_ref(name);
             focus_core
                 .upgrade()
-                .is_some_and(|core| core.focus(&crate::engine::to_field_ref(name), None))
+                .is_some_and(|core| core.focus_for_script(&field, started_by, rules))
         }));
         self.cx.cleanup_fn(move || off());
         let off = actions.register_form_reader(reader);
@@ -121,9 +122,26 @@ impl Core {
             });
         let off = actions.register_submit_resolver(resolver);
         self.cx.cleanup_fn(move || off());
-        // The executor passes its action context through, so a ResetForm run
-        // by a page or document trigger reports its recalculation with that
-        // origin.
+        // A submit goes to `on_submitted`. Nobody listening is said, so that
+        // the submit is reported as one nobody took.
+        let me = self.weak();
+        let off = actions.register_submit_announcer(Rc::new(move |request| {
+            let Some(core) = me.upgrade() else { return false };
+            if !core.events.submitted.has_listeners() {
+                return false;
+            }
+            core.events.submitted.emit(&json!({
+                "entries": epdf_kernel::js::to_value(&request.entries),
+                "url": epdf_kernel::js::to_value(&request.url),
+                "method": epdf_kernel::js::to_value(&request.method),
+                "format": epdf_kernel::js::to_value(&request.format),
+            }));
+            true
+        }));
+        self.cx.cleanup_fn(move || off());
+        // The executor passes its action context through, with what the
+        // action may do with the view: what the recalculation asks for
+        // counts for what ran the ResetForm.
         let me = self.weak();
         let executor: ActionExecutor = Rc::new(move |node, action_context| {
             let Some(core) = me.upgrade() else {
@@ -137,8 +155,7 @@ impl Core {
             let targets = get(node, "fields").and_then(Value::as_array).cloned();
             // `node.exclude`, passed as it is.
             let exclude = get(node, "exclude").cloned().unwrap_or_else(epdf_kernel::undefined);
-            let origin: ActionOrigin = action_context.origin;
-            let running = core.reset_form_action(targets, exclude, Some(origin));
+            let running = core.reset_form_action(targets, exclude, action_context.clone().into());
             Ok(Promise::spawn(async move {
                 let result = running.await?;
                 Ok(match result.status {

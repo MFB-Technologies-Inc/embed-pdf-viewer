@@ -61,6 +61,10 @@ pub struct ScriptFieldInput {
     /// (Acrobat `exportValues`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_values: Option<Vec<String>>,
+    /// The zero-based page of each of its widgets, in widget order, and -1 for
+    /// one on no page (Acrobat `page`). Absent when the host doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<Vec<i64>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

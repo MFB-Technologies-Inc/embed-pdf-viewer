@@ -4,7 +4,8 @@
 //! kernel.ts:249-265, registered at 374-376).
 
 use epdf_kernel::{
-    DOCUMENTS, Error, Kernel, KernelOptions, OpenOptions, OpenSource, Promise,
+    AppFunction, AppFunctionName, AppFunctions, AppFunctionsFollower, DOCUMENTS, Error, Kernel,
+    KernelOptions, OpenOptions, OpenSource, Promise,
     action::CoreAction,
     define,
     engine::{DocumentHandle, DocumentSecurity, Engine, EngineCall},
@@ -179,18 +180,30 @@ struct Printer {
     fail_pdf_print: bool,
     /// `stagePdf` aborts the job's signal, then rejects with its reason.
     abort_in_pdf: bool,
+    /// The user closes the printer's dialog, which rejects with an `AbortError`: the one it opens
+    /// to print, or one it opens while it gets the PDF ready.
+    closed: Option<Dialog>,
     staged: Cell<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Dialog {
+    Print,
+    Stage,
 }
 
 struct Staged {
     log: Log,
     name: String,
     fail: bool,
+    closed: bool,
 }
 impl StagedPrint for Staged {
     fn print(&self) -> Promise<()> {
         self.log.borrow_mut().push(format!("print {}", self.name));
-        if self.fail {
+        if self.closed {
+            Promise::rejected(Error::named("AbortError", "The user closed it."))
+        } else if self.fail {
             Promise::rejected(Error::new("the printer refused the PDF"))
         } else {
             Promise::resolved(())
@@ -215,9 +228,9 @@ impl HostPrinter for Printer {
         let sizes: Vec<String> =
             sheets.iter().map(|s| format!("{}x{} {}", s.width_pt, s.height_pt, s.image)).collect();
         self.log.borrow_mut().push(format!("stage {name} {} [{}]", options.name, sizes.join(", ")));
-        Promise::resolved(
-            Rc::new(Staged { log: self.log.clone(), name, fail: false }) as Rc<dyn StagedPrint>
-        )
+        let closed = self.closed == Some(Dialog::Print);
+        Promise::resolved(Rc::new(Staged { log: self.log.clone(), name, fail: false, closed })
+            as Rc<dyn StagedPrint>)
     }
     fn prints_pdf(&self) -> bool {
         self.pdf
@@ -229,6 +242,9 @@ impl HostPrinter for Printer {
             signal.abort_value(Error::abort(Some(json!("stop"))), json!("stop"));
             return Promise::rejected(Error::abort(Some(json!("stop"))));
         }
+        if self.closed == Some(Dialog::Stage) {
+            return Promise::rejected(Error::named("AbortError", "The user closed it."));
+        }
         if self.refuse_pdf {
             self.log.borrow_mut().push("stagePdf refused".into());
             return Promise::rejected(Error::new("no PDF viewer"));
@@ -236,10 +252,12 @@ impl HostPrinter for Printer {
         self.staged.set(self.staged.get() + 1);
         let name = format!("pdf#{}", self.staged.get());
         self.log.borrow_mut().push(format!("stagePdf {name} {} {pdf}", options.name));
-        Promise::resolved(
-            Rc::new(Staged { log: self.log.clone(), name, fail: self.fail_pdf_print })
-                as Rc<dyn StagedPrint>,
-        )
+        Promise::resolved(Rc::new(Staged {
+            log: self.log.clone(),
+            name,
+            fail: self.fail_pdf_print,
+            closed: self.closed == Some(Dialog::Print),
+        }) as Rc<dyn StagedPrint>)
     }
 }
 
@@ -251,6 +269,7 @@ fn printer(log: &Log) -> Printer {
         refuse_pdf: false,
         fail_pdf_print: false,
         abort_in_pdf: false,
+        closed: None,
         staged: Cell::new(0),
     }
 }
@@ -314,7 +333,7 @@ fn without_a_printer_nothing_prints() {
     assert_eq!(code(&error), "unsupported");
     assert_eq!(
         error.message,
-        "no printer: pass one to createKernel({ printer }), such as browserPrinter() from @embedpdf/web"
+        "nobody prints: pass createKernel({ printer }), such as browserPrinter() from @embedpdf/web"
     );
     let error = run(docs.print(None, PrintOptions::default())).unwrap_err();
     assert_eq!(code(&error), "unsupported");
@@ -557,6 +576,33 @@ fn a_refused_pdf_copy_prints_as_pictures() {
     assert_eq!(prepared.quality(), PRINT_HIGH);
 }
 
+// ts: packages/core/main/test/print.test.ts:383
+#[test]
+fn ends_when_the_user_closes_the_printers_dialog_and_prints_no_pictures_instead() {
+    let log: Log = Rc::default();
+    let closing = |dialog| Printer { pdf: true, closed: Some(dialog), ..printer(&log) };
+    let rig = rig(&log, Some(closing(Dialog::Print)), vec![]);
+    rig.permissions.borrow_mut().extend(["doc.print.high", "doc.download"]);
+    open(&rig.kernel, "doc");
+    let documents = rig.kernel.documents();
+    run(documents.print(None, PrintOptions::default())).unwrap();
+    assert_eq!(take(&log)[2..], ["print pdf#1", "dispose pdf#1"]);
+
+    // One that asks the user while it gets ready: there is no print then.
+    set_printer(&rig.kernel, Some(Rc::new(closing(Dialog::Stage))));
+    let error = run(documents.prepare_print(None, PrintOptions::default())).unwrap_err();
+    assert_eq!(code(&error), "operation-cancelled");
+    let lines = take(&log);
+    assert!(!lines.iter().any(|l| l.contains(":render ") || l.starts_with("stage ")), "{lines:?}");
+
+    // Pictures end the same way.
+    rig.permissions.borrow_mut().retain(|permission| *permission != "doc.print.high");
+    set_printer(&rig.kernel, Some(Rc::new(closing(Dialog::Print))));
+    run(documents.print(None, PrintOptions::default())).unwrap();
+    let lines = take(&log);
+    assert_eq!(lines[lines.len() - 2..], ["print sheets#1", "dispose sheets#1"]);
+}
+
 #[test]
 fn a_print_cancelled_before_the_dialog_rejects_operation_cancelled() {
     // kernel.ts:938-942.
@@ -662,9 +708,9 @@ fn a_document_scope_sees_the_documents_capability_for_its_document() {
 }
 
 #[test]
-fn a_documents_view_is_kept_per_document_and_rebuilt_after_a_rekey() {
-    // `session.views` (kernel.ts:537): one view per document, the same on
-    // every get, and cleared when the session takes a new id.
+fn a_documents_view_is_kept_per_id_also_after_a_rekey() {
+    // `workspaceViewOf`: one view per id, the same on every get while it is
+    // held, whichever document has the id.
     let log: Log = Rc::default();
     let rig = rig(&log, Some(printer(&log)), vec![]);
     open(&rig.kernel, "a");
@@ -684,9 +730,122 @@ fn a_documents_view_is_kept_per_document_and_rebuilt_after_a_rekey() {
     resolver.resolve(doc as Rc<dyn DocumentHandle>);
     run(opening).unwrap();
     let after = rig.kernel.capability_any(DOCUMENTS.any(), Some("c2")).unwrap();
-    assert!(!Rc::ptr_eq(&before, &after), "the rekey builds the view again");
+    assert!(!Rc::ptr_eq(&before, &after), "another id has a view of its own");
     let after = after.downcast_ref::<epdf_kernel::Documents>().unwrap();
     assert_eq!(after.get_document(None).map(|d| d.id).as_deref(), Some("c2"));
     let before = before.downcast_ref::<epdf_kernel::Documents>().unwrap();
     assert_eq!(before.get_document(None).map(|d| d.id), None, "the old view names no document");
+}
+
+// ── the app's printer ─────────────────────────────────────────────────────────
+
+fn set_printer(kernel: &Kernel, printer: Option<Rc<dyn HostPrinter>>) {
+    kernel.set_app_function(AppFunctionName::Printer, printer.map(AppFunction::Printer));
+}
+
+fn shared_printer(log: &Log) -> Rc<dyn HostPrinter> {
+    Rc::new(printer(log))
+}
+
+/// A rig whose document may be printed at every quality.
+fn printable(host: Option<Printer>) -> Rig {
+    let rig = rig(&Rc::default(), host, vec![]);
+    rig.permissions.borrow_mut().extend(["doc.print.high", "doc.download", "doc.forms.read"]);
+    open(&rig.kernel, "doc");
+    rig
+}
+
+fn count_of(log: &[String], what: &str) -> usize {
+    log.iter().filter(|line| line.starts_with(what)).count()
+}
+
+// ts: packages/core/main/test/print.test.ts:401
+#[test]
+fn prints_with_the_apps_printer_before_the_hosts_and_the_hosts_once_it_goes() {
+    let (host, app) = (Log::default(), Log::default());
+    let rig = printable(Some(printer(&host)));
+    let docs = rig.kernel.documents();
+    assert_eq!(docs.get_print_quality(None), Some(PRINT_HIGH));
+
+    set_printer(&rig.kernel, Some(Rc::new(Printer { pdf: true, ..printer(&app) })));
+    assert_eq!(docs.get_print_quality(None), Some(PRINT_PDF));
+    run(docs.print(None, PrintOptions::default())).unwrap();
+    assert_eq!(count_of(&take(&app), "stagePdf"), 1);
+    assert_eq!(count_of(&host.borrow(), "stage"), 0);
+
+    set_printer(&rig.kernel, None);
+    run(docs.print(None, PrintOptions::default())).unwrap();
+    assert_eq!(count_of(&host.borrow(), "stage "), 1);
+}
+
+// ts: packages/core/main/test/print.test.ts:419
+#[test]
+fn replaces_the_apps_printer_whole_one_that_prints_no_pdf_keeps_nothing_of_the_last() {
+    let log = Log::default();
+    let rig = printable(None);
+    let docs = rig.kernel.documents();
+    assert!(!docs.can_print(None));
+    set_printer(&rig.kernel, Some(Rc::new(Printer { pdf: true, ..printer(&log) })));
+    set_printer(&rig.kernel, Some(shared_printer(&log)));
+    assert!(docs.can_print(None));
+    assert_eq!(docs.get_print_quality(None), Some(PRINT_HIGH));
+}
+
+// ts: packages/core/main/test/print.test.ts:428
+#[test]
+fn a_print_that_is_ready_stays_with_the_printer_it_was_made_for_also_when_made_again() {
+    let (first, second) = (Log::default(), Log::default());
+    let rig = printable(None);
+    set_printer(&rig.kernel, Some(shared_printer(&first)));
+    let prepared =
+        run(rig.kernel.documents().prepare_print(None, PrintOptions::default())).unwrap();
+    set_printer(&rig.kernel, Some(shared_printer(&second)));
+    let doc = rig.engine.docs.borrow()[0].clone();
+    doc.events.emit(&json!({ "type": "metadata.updated", "origin": { "kind": "local" } }));
+    run(prepared.print(None)).unwrap();
+
+    let first = take(&first);
+    assert_eq!(count_of(&first, "stage "), 2);
+    assert_eq!(first.last().map(String::as_str), Some("print sheets#2"));
+    assert_eq!(count_of(&second.borrow(), "stage"), 0);
+}
+
+/// Start a print, change the printer the app's prop follows, then print.
+fn printer_changes_while_preparing(rig: &Rig, render: impl Fn(Rc<dyn HostPrinter>), second: &Log) {
+    let first = Log::default();
+    render(shared_printer(&first));
+    let preparing = rig.kernel.documents().prepare_print(None, PrintOptions::default());
+    render(shared_printer(second));
+    let prepared = run(preparing).unwrap();
+    run(prepared.print(None)).unwrap();
+    assert_eq!(count_of(&first.borrow(), "print"), 1);
+    assert_eq!(count_of(&second.borrow(), "stage"), 0);
+}
+
+// ts: packages/core/main/test/print.test.ts:444
+#[test]
+fn a_print_stays_with_the_printer_it_started_with_when_the_prop_it_follows_changes() {
+    let second = Log::default();
+    let rig = printable(None);
+    let follower = AppFunctionsFollower::default();
+    let render = |printer| {
+        let given = AppFunctions { printer: Some(printer), ..AppFunctions::default() };
+        rig.kernel.set_app_functions(&follower.follow(given));
+    };
+    printer_changes_while_preparing(&rig, render, &second);
+
+    run(rig.kernel.documents().print(None, PrintOptions::default())).unwrap();
+    assert_eq!(count_of(&second.borrow(), "stage "), 1);
+}
+
+// ts: packages/core/main/test/print.test.ts:463
+#[test]
+fn also_when_the_printer_it_follows_follows_another_as_a_viewer_inside_a_viewer() {
+    let rig = printable(None);
+    let (outer, inner) = (AppFunctionsFollower::default(), AppFunctionsFollower::default());
+    let render = |printer| {
+        let given = AppFunctions { printer: Some(printer), ..AppFunctions::default() };
+        rig.kernel.set_app_functions(&inner.follow(outer.follow(given)));
+    };
+    printer_changes_while_preparing(&rig, render, &Log::default());
 }

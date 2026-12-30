@@ -266,3 +266,29 @@ fn test_kernel_opens_its_document_on_the_current_open_answer() {
     assert!(kernel.document_id.starts_with(plugin_conformance::test_kernel::DOCUMENT));
     kernel.close().unwrap();
 }
+
+/// A case's host that fails later is reported in the step that settles it.
+#[test]
+fn a_scripted_host_that_fails_later_is_reported() {
+    for (member, call) in [
+        ("openUri", json!({"method":"openUri","args":["https://a.test"]})),
+        ("alert", json!({"method":"alert","args":["Hello",{"title":null}]})),
+    ] {
+        let mut step = json!({"op":"call","target":{"token":"platform"}});
+        step["method"] = call["method"].clone();
+        step["args"] = call["args"].clone();
+        let mut platform = json!({"addresses":{"https://a.test":"https://a.test"}});
+        platform[member] = json!({"$fn":format!("platform.{member}"),"defer":"later"});
+        let case = json!({
+            "platform": platform,
+            "steps": [step, {"op":"settle","label":"later","error":{"name":"Error","message":"blocked"}}],
+        });
+        let registry = plugin_conformance::Registry::new();
+        let trace = plugin_conformance::scenario::run_case(&case, &registry).trace;
+        assert_eq!(trace[0]["reports"], json!([]), "{member}");
+        let reports = trace[1]["reports"].as_array().expect("reports");
+        assert_eq!(reports.len(), 1, "{member}");
+        assert_eq!(reports[0]["$error"]["message"], json!(format!("{member} failed")));
+        assert_eq!(reports[0]["$error"]["cause"]["$error"]["message"], "blocked", "{member}");
+    }
+}

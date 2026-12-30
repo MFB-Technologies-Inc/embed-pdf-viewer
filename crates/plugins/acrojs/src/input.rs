@@ -51,6 +51,19 @@ fn row_key(number: f64) -> u64 {
     if number == 0.0 { 0f64.to_bits() } else { number.to_bits() }
 }
 
+/// Where each page is, by its object number.
+fn page_indexes(pages: &Value) -> HashMap<u64, i64> {
+    let pages = pages.as_array().map(Vec::as_slice).unwrap_or_default();
+    let number = |page: &Value| page.pointer("/ref/objectNumber").and_then(Value::as_f64);
+    (0..).zip(pages).filter_map(|(index, page)| Some((row_key(number(page)?), index))).collect()
+}
+
+/// The index of a widget's page, -1 for a widget on no page of the document.
+fn page_of(widget: &Value, indexes: &HashMap<u64, i64>) -> i64 {
+    let number = widget.pointer("/page/objectNumber").and_then(Value::as_f64);
+    number.and_then(|number| indexes.get(&row_key(number))).copied().unwrap_or(-1)
+}
+
 /// `displayOf`: how a widget shows, as Acrobat's `field.display` reads its
 /// flags. A field with no row shows as visible.
 fn display_of(row: Option<&Value>) -> &'static str {
@@ -72,13 +85,17 @@ fn malformed(what: &str) -> Error {
 
 /// Build the VM's field view from `doc.forms.list()`. The snapshot is the
 /// engine's DTO; one without the members the TypeScript reads is refused.
+/// `pages` are the document's (`DocumentMeta.pages`), in order: they give each
+/// field its page numbers.
 pub fn script_fields_from_snapshot(
     snapshot: &FormSnapshot,
+    pages: Option<&Value>,
 ) -> Result<Vec<ScriptFieldInput>, Error> {
     let fields =
         snapshot.get("fields").and_then(Value::as_array).ok_or_else(|| malformed("fields"))?;
     let rows =
         snapshot.get("widgets").and_then(Value::as_array).ok_or_else(|| malformed("widgets"))?;
+    let page_indexes = pages.map(page_indexes);
     // `new Map(rows)`: a later row under the same key replaces an earlier one.
     let mut by_number: HashMap<u64, &Value> = HashMap::new();
     for row in rows {
@@ -155,6 +172,15 @@ pub fn script_fields_from_snapshot(
                         .collect::<Result<Vec<_>, Error>>()
                 })
                 .transpose()?;
+            // With the document's pages, every kind reads `field.widgets`
+            // unguarded.
+            let pages = page_indexes
+                .as_ref()
+                .map(|indexes| {
+                    let widgets = widgets.ok_or_else(|| malformed("widgets"))?;
+                    Ok::<_, Error>(widgets.iter().map(|widget| page_of(widget, indexes)).collect())
+                })
+                .transpose()?;
             Ok(ScriptFieldInput {
                 field_ref: field.get("ref").cloned().ok_or_else(|| malformed("ref"))?,
                 name: text("name")?,
@@ -174,6 +200,7 @@ pub fn script_fields_from_snapshot(
                 required: flag("required")?,
                 options,
                 export_values,
+                pages,
             })
         })
         .collect()
@@ -257,7 +284,7 @@ mod tests {
                 { "ref": { "kind": "fqn", "name": "x" }, "hidden": true },
             ],
         });
-        let got: Vec<(String, String, Value, Value)> = script_fields_from_snapshot(&snapshot)
+        let got: Vec<(String, String, Value, Value)> = script_fields_from_snapshot(&snapshot, None)
             .unwrap()
             .into_iter()
             .map(|f| {
@@ -286,8 +313,23 @@ mod tests {
         ]
         .map(|(n, d, v, e)| (n.to_string(), d.to_string(), v, e));
         assert_eq!(got, expected);
-        let radio = &script_fields_from_snapshot(&snapshot).unwrap()[10];
+        let radio = &script_fields_from_snapshot(&snapshot, None).unwrap()[10];
         assert_eq!(radio.default_value, Some(json!("Z")), "no widget has onState Z");
+    }
+
+    // ts: packages/core/acrojs/test/input.test.ts:106
+    #[test]
+    fn gives_the_page_of_each_widget_by_the_documents_pages() {
+        let on = |page: Value| json!({ "objectNumber": 9, "page": page });
+        let of = |n: u32| json!({ "objectNumber": n });
+        let widgets = vec![on(of(30)), on(Value::Null), on(of(10)), on(of(99))];
+        let snapshot =
+            json!({ "fields": [field(8, "initials", "text", widgets, json!({}))], "widgets": [] });
+        let pages = json!([{ "ref": of(10) }, { "ref": of(20) }, { "ref": of(30) }]);
+        let with = script_fields_from_snapshot(&snapshot, Some(&pages)).unwrap();
+        assert_eq!(with[0].pages, Some(vec![2, -1, 0, -1]));
+        let without = script_fields_from_snapshot(&snapshot, None).unwrap();
+        assert!(!json!(without[0]).as_object().unwrap().contains_key("pages"));
     }
 
     #[test]
@@ -299,7 +341,7 @@ mod tests {
         });
         // `checked?.exportValue ?? entry.value`; the field's own exportValues
         // read is refused, as the TypeScript would carry `undefined`.
-        let error = script_fields_from_snapshot(&snapshot).unwrap_err();
+        let error = script_fields_from_snapshot(&snapshot, None).unwrap_err();
         assert_eq!(error.message, "[acrojs] malformed form field: exportValue");
         assert_eq!(
             field_value_from_entry(
@@ -315,7 +357,7 @@ mod tests {
     fn a_snapshot_without_widget_rows_or_toggle_widgets_is_refused() {
         let no_rows = json!({ "fields": [] });
         assert_eq!(
-            script_fields_from_snapshot(&no_rows).unwrap_err().message,
+            script_fields_from_snapshot(&no_rows, None).unwrap_err().message,
             "[acrojs] malformed form field: widgets"
         );
         let toggle = json!({
@@ -324,7 +366,7 @@ mod tests {
             "widgets": [],
         });
         assert_eq!(
-            script_fields_from_snapshot(&toggle).unwrap_err().message,
+            script_fields_from_snapshot(&toggle, None).unwrap_err().message,
             "[acrojs] malformed form field: widgets"
         );
     }

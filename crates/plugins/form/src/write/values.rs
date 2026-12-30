@@ -7,7 +7,6 @@ use epdf_kernel::Error;
 use epdf_kernel::error::{code, to_plugin_error};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
-use epdf_plugin_actions::ActionOrigin;
 use serde_json::{Value, json};
 
 use crate::contract::FormCommitStatus;
@@ -15,6 +14,7 @@ use crate::controller::CAPABILITY;
 use crate::engine::field_value_write_of;
 use crate::model::field_by_ref;
 use crate::read::fields::write_of_plain_value;
+use crate::services::scripting::the_user;
 use crate::value::get;
 use crate::write::fill::{FillRequest, FillScripts, failed_fill};
 
@@ -65,7 +65,7 @@ impl crate::controller::Core {
                     field: reference.clone(),
                     value: value.clone(),
                 }),
-                origin: ActionOrigin::User,
+                started_by: the_user(),
             };
             let outcome = me.fill(request, signal).await?;
             let result = outcome.result;
@@ -134,7 +134,7 @@ impl crate::controller::Core {
                 label: None,
                 ops: accepted.iter().map(|(r, v)| set_value_op(r, v)).collect(),
                 scripts: Some(FillScripts::Recalculate),
-                origin: ActionOrigin::User,
+                started_by: the_user(),
             };
             let outcome = match me.fill(request, signal).await {
                 Ok(outcome) if outcome.result.status == FormCommitStatus::Failed => {

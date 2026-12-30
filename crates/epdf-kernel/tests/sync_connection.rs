@@ -13,8 +13,8 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use epdf_kernel::{
-    ClientSyncView, Connected, Error, Kernel, KernelOptions, OpenOptions, OpenSource, Promise,
-    ServerSyncView, SyncCleanup, SyncDocument, ViewerSync,
+    ClientSyncView, Connected, Error, Kernel, KernelOptions, KernelStatus, OpenOptions, OpenSource,
+    Promise, ServerSyncView, SyncCleanup, SyncDocument, ViewerSync,
     action::CoreAction,
     changes::{ChangeQueue, StagedChange},
     client_sync, define,
@@ -901,6 +901,24 @@ mod a_document_opened_with_a_sync_connection {
         assert_eq!(connected.lines(), ["a", "b", "a"]);
     }
 
+    // ts: packages/core/main/test/documents-events.test.ts:144
+    #[test]
+    fn emits_locked_when_a_document_parks_on_a_password() {
+        let document = synced("l", SyncOrder::Client);
+        document.security.locked.set(true);
+        let (kernel, _, _) = boot(&[&document], vec![]);
+        let locked: Rc<RefCell<Vec<Value>>> = Rc::default();
+        let heard = locked.clone();
+        let _off = kernel.documents().events().unwrap().locked.on(move |event| {
+            heard.borrow_mut().push(event.clone());
+            Ok(())
+        });
+        run(&kernel.documents().open(bytes_input("l"), OpenOptions::default())).unwrap();
+        assert_eq!(*locked.borrow(), [json!({ "documentId": "l", "passwordProvided": false })]);
+        assert_eq!(status(&kernel, "l"), Some(DocStatus::Locked));
+        run(&kernel.destroy()).unwrap();
+    }
+
     // ts: packages/core/main/test/sync-connection.test.ts:488
     #[test]
     fn connects_a_locked_document_once_it_is_unlocked() {
@@ -1661,6 +1679,62 @@ mod closing_a_document_with_annotation_sync {
 
     // ts: packages/core/main/test/sync-connection.test.ts:966
     #[test]
+    fn finishes_the_edits_before_a_document_opened_again_under_the_id_connects() {
+        let log = Log::default();
+        let (flush, flush_resolve) = Promise::<()>::pending();
+        let finish: Finish = Rc::new(move || Some(flush.clone()));
+        let document = synced("d", SyncOrder::Client);
+        let (kernel, engine, _) = boot(&[&document], vec![holder_plugin(&log, Some(finish))]);
+        let connecting = log.clone();
+        let sync = client(move |_| {
+            connecting.push("connected");
+            connected_now(Some(cleanup_logging(&connecting, "cleanup")))
+        });
+        run(&kernel.documents().open(bytes_input("d"), with_sync(sync.clone()))).unwrap();
+        log.clear();
+
+        kernel.documents().close("d").ignore();
+        let reopened = kernel.documents().open(bytes_input("d"), with_sync(sync));
+        tick();
+        assert_eq!(status(&kernel, "d"), Some(DocStatus::Loading));
+        assert_eq!(engine.options.borrow().len(), 1);
+
+        flush_resolve.resolve(());
+        run(&reopened).unwrap();
+        assert_eq!(
+            log.lines(),
+            ["plugin finishes", "plugin torn down", "cleanup", "connected", "plugin created"]
+        );
+        run(&kernel.destroy()).unwrap();
+    }
+
+    // ts: packages/core/main/test/sync-connection.test.ts:996
+    #[test]
+    fn destroy_lets_it_finish_its_edits_when_another_document_waits_for_its_id() {
+        let (flush, flush_resolve) = Promise::<()>::pending();
+        let finish: Finish = Rc::new(move || Some(flush.clone()));
+        let document = synced("d", SyncOrder::Client);
+        let plugin = holder_plugin(&Log::default(), Some(finish));
+        let (kernel, engine, _) = boot(&[&document], vec![plugin]);
+        let opened = kernel.documents().open(bytes_input("d"), with_sync(ViewerSync::Client));
+        run(&opened).unwrap();
+
+        kernel.documents().close("d").ignore();
+        let reopened = kernel.documents().open(bytes_input("d"), with_sync(ViewerSync::Client));
+        let destroyed = kernel.destroy();
+        tick();
+        // The plugin's last writes still need the kernel whole.
+        assert_ne!(kernel.status(), KernelStatus::Destroying);
+
+        flush_resolve.resolve(());
+        run(&destroyed).unwrap();
+        assert_eq!(code_of(&reopened).as_deref(), Some("operation-cancelled"));
+        assert_eq!(engine.options.borrow().len(), 1);
+        assert_eq!(document.closes.get(), 1);
+    }
+
+    // ts: packages/core/main/test/sync-connection.test.ts:1016
+    #[test]
     fn cleans_up_once_when_the_document_is_closed_twice() {
         let document = synced("d", SyncOrder::Client);
         let (kernel, _, _) = boot(&[&document], vec![]);
@@ -1682,7 +1756,7 @@ mod closing_a_document_with_annotation_sync {
         assert_eq!(cleanups.get(), 1);
     }
 
-    // ts: packages/core/main/test/sync-connection.test.ts:977
+    // ts: packages/core/main/test/sync-connection.test.ts:1027
     #[test]
     fn finishes_the_edits_of_a_document_opened_with_the_plain_order() {
         let log = Log::default();
@@ -1696,7 +1770,7 @@ mod closing_a_document_with_annotation_sync {
         assert_eq!(log.lines(), ["plugin finishes", "plugin torn down"]);
     }
 
-    // ts: packages/core/main/test/sync-connection.test.ts:989
+    // ts: packages/core/main/test/sync-connection.test.ts:1039
     #[test]
     fn finishes_the_edits_of_every_synced_document_before_the_kernel_is_destroyed() {
         #[derive(Clone)]
@@ -1763,7 +1837,7 @@ mod closing_a_document_with_annotation_sync {
 mod closing_a_document_without_annotation_sync {
     use super::*;
 
-    // ts: packages/core/main/test/sync-connection.test.ts:1027
+    // ts: packages/core/main/test/sync-connection.test.ts:1077
     #[test]
     fn takes_the_tab_away_at_once_and_asks_no_plugin_to_finish() {
         let log = Log::default();
@@ -1779,7 +1853,7 @@ mod closing_a_document_without_annotation_sync {
         assert_eq!(log.lines(), ["plugin torn down"]);
     }
 
-    // ts: packages/core/main/test/sync-connection.test.ts:1040
+    // ts: packages/core/main/test/sync-connection.test.ts:1090
     #[test]
     fn closes_a_local_document_that_tracks_nothing_in_the_same_way() {
         let log = Log::default();

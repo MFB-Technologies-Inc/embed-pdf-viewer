@@ -444,6 +444,18 @@ impl Harness {
         self.0.entry.borrow_mut().callbacks.push(json!({ "fn": name, "args": args }));
     }
 
+    /// Record what a scripted callback called (`@@called`), an outcome as
+    /// [`outcome_json`](Self::outcome_json) prints it. It goes in as it is:
+    /// [`log`](Self::log) would drop a `returned` that is `undefined`, which
+    /// the TypeScript keeps (`scriptedFn` in `scenario.ts`).
+    fn log_called(&self, outcome: Value) {
+        if self.0.live.is_some() {
+            return;
+        }
+        let call = json!({ "fn": "@@called", "args": [outcome] });
+        self.0.entry.borrow_mut().callbacks.push(call);
+    }
+
     /// Report an error into the current trace entry, as the kernel's
     /// `report` does.
     pub fn report(&self, error: &Error) {
@@ -949,10 +961,10 @@ impl Callback {
         for call in answer.get("calls").and_then(Value::as_array).into_iter().flatten() {
             let reenter = self.harness.0.reenter.borrow().clone();
             let outcome = reenter.expect("a scripted callback calls while its case runs")(call);
-            self.harness.log("@@called", vec![outcome]);
+            self.harness.log_called(outcome);
         }
         if let Some(member) = answer.get("asks").and_then(Value::as_str) {
-            self.harness.log("@@called", vec![json!({ "returned": ask(member) })]);
+            self.harness.log_called(json!({ "returned": crate::scrub(&ask(member)) }));
         }
         if let Some(error) = answer.get("throws") {
             return Answer::Throws(Error::from_spec(error));

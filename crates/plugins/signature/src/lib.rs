@@ -47,6 +47,7 @@ use epdf_kernel::{AnyPlugin, Error, define};
 use epdf_plugin_annotation::ANNOTATION;
 use epdf_plugin_form::FORM;
 use epdf_plugin_interaction::INTERACTION;
+use epdf_plugin_stage::STAGE;
 use epdf_plugin_stamp::STAMP;
 use serde_json::Value;
 
@@ -64,7 +65,7 @@ pub use write::finish::SignatureFinishOptions;
 use services::settings::{defaults_json, register};
 
 /// `signaturePlugin(config)`: document-scoped; requires the form plugin,
-/// and takes the interaction hub, the stamp plugin and the annotation plugin
+/// and takes the interaction hub and the stamp, annotation and stage plugins
 /// when they are there. `config` is the settings the app registers, over
 /// [`signature_defaults`].
 pub fn signature_plugin(config: SignatureConfig) -> AnyPlugin {
@@ -99,6 +100,7 @@ pub fn signature_plugin_creating(
         .optional(INTERACTION.any())
         .optional(STAMP.any())
         .optional(ANNOTATION.any())
+        .optional(STAGE.any())
         .initial_state(initial_signature_state)
         // A signing key, a timestamp authority, a revocation source and a
         // trust port are one value each: a change replaces them, never

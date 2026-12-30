@@ -23,14 +23,17 @@ use super::triggers::plan_page_steps;
 use crate::ActionsCapability;
 use crate::contract::{
     ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionDispatchResult,
-    ActionExecutedEvent, ActionOrigin, ActionPolicyDecision, ActionResultStatus, ActionSource,
-    ActionStepResult, ActionTreeSource, ActionTrigger, ActionTriggerEvent, ActionTriggerResult,
-    DocumentTriggerEvent, PageEventKind, PartialActionContext, PdfActionTree, event_of,
-    trigger_origin_of,
+    ActionExecutedEvent, ActionOrigin, ActionResultStatus, ActionSource, ActionStepResult,
+    ActionTreeSource, ActionTrigger, ActionTriggerEvent, ActionTriggerResult, DocumentTriggerEvent,
+    PageEventKind, PartialActionContext, PdfActionTree, event_of, trigger_origin_of,
 };
+use crate::host_contract::{DispatchOptions, HostActionContext, StartedView};
 use crate::services::catalog::doc_event_tree_key;
 use crate::services::policy::Decision;
 use crate::services::{DiagnosticPlace, get, str_of, truthy};
+
+/// What a trigger's actions count for, and what they may do with the view.
+type Counts = (ActionOrigin, Option<StartedView>);
 
 /// `sourceOfTrigger(trigger)`: the source a trigger reports for, what its
 /// diagnostics carry before a tree is found.
@@ -97,7 +100,7 @@ impl ActionsCapability {
     pub(crate) fn run_and_emit(
         self,
         tree: Value,
-        action_ctx: ActionContext,
+        action_ctx: HostActionContext,
         signal: Option<AbortSignal>,
     ) -> LocalFuture<Result<ActionDispatchResult, Error>> {
         Box::pin(async move {
@@ -106,7 +109,7 @@ impl ActionsCapability {
             self.0.events.executed.emit(&ActionExecutedEvent {
                 tree,
                 result: result.clone(),
-                source: action_ctx.source,
+                source: action_ctx.context.source,
             });
             Ok(result)
         })
@@ -134,9 +137,12 @@ impl ActionsCapability {
             move || {
                 this.0.script_nodes.set(0.0); // one script budget per dispatch
                 Ok(Promise::spawn(async move {
-                    let result =
-                        rt::returned(this.clone().run_and_emit(tree, action_ctx, signal.clone()))
-                            .await?;
+                    let result = rt::returned(this.clone().run_and_emit(
+                        tree,
+                        action_ctx.into(),
+                        signal.clone(),
+                    ))
+                    .await?;
                     if result.status == ActionResultStatus::Cancelled {
                         return Err(cancelled("actions.execute", signal.as_ref()));
                     }
@@ -156,14 +162,14 @@ impl ActionsCapability {
         let root = get(tree, "root").cloned().unwrap_or(Value::Null);
         matches!(
             self.decision_for(&root, action_ctx.origin),
-            Decision::Policy(ActionPolicyDecision::Allow | ActionPolicyDecision::Adapter)
+            Decision::Policy(decision) if decision.lets()
         )
     }
 
     async fn run_steps(
         self,
         steps: Vec<(ActionSource, Value)>,
-        origin: ActionOrigin,
+        (origin, view): Counts,
         event: ActionTriggerEvent,
         diagnostics: Rc<RefCell<Vec<ActionDiagnostic>>>,
         signal: Option<AbortSignal>,
@@ -174,7 +180,8 @@ impl ActionsCapability {
             if aborted() {
                 break;
             }
-            let ctx = ActionContext { origin, source: source.clone(), event: event.clone() };
+            let context = ActionContext { origin, source: source.clone(), event: event.clone() };
+            let ctx = HostActionContext { context, view };
             let result =
                 rt::returned(self.clone().run_and_emit(tree.clone(), ctx, signal.clone())).await?;
             results.push(ActionStepResult { source, tree, result });
@@ -186,7 +193,7 @@ impl ActionsCapability {
                 diagnostics: diagnostics.borrow().clone(),
             });
         }
-        Ok(fold_steps(results, diagnostics.borrow().clone()))
+        Ok(fold_steps(results, diagnostics.borrow().clone(), None))
     }
 
     /// Everything a trigger needs, reads included, inside the queued
@@ -194,6 +201,7 @@ impl ActionsCapability {
     async fn resolve_and_run(
         self,
         trigger: ActionTrigger,
+        counts: Counts,
         signal: Option<AbortSignal>,
     ) -> ActionTriggerResult {
         let diagnostics: Rc<RefCell<Vec<ActionDiagnostic>>> = Rc::default();
@@ -218,7 +226,6 @@ impl ActionsCapability {
                 ));
                 return Ok(inert(&diagnostics));
             }
-            let origin = trigger_origin_of(&trigger);
             match &trigger {
                 ActionTrigger::Activate { annotation, .. }
                 | ActionTrigger::Annotation { annotation, .. } => {
@@ -247,7 +254,7 @@ impl ActionsCapability {
                     let source = source_of_trigger(&trigger);
                     rt::returned(self.clone().run_steps(
                         vec![(source, tree)],
-                        origin,
+                        counts,
                         event_of(&trigger),
                         diagnostics.clone(),
                         signal.clone(),
@@ -267,7 +274,7 @@ impl ActionsCapability {
                     );
                     rt::returned(self.clone().run_steps(
                         steps,
-                        origin,
+                        counts,
                         event_of(&trigger),
                         diagnostics.clone(),
                         signal.clone(),
@@ -330,9 +337,26 @@ impl ActionsCapability {
         trigger: ActionTrigger,
         signal: Option<AbortSignal>,
     ) -> Promise<ActionTriggerResult> {
+        self.dispatch_with(trigger, DispatchOptions { signal, started_by: None })
+    }
+
+    /// Host lens: `dispatch` for a sibling plugin, which can say that a script
+    /// caused the trigger.
+    pub fn dispatch_with(
+        &self,
+        trigger: ActionTrigger,
+        DispatchOptions { signal, started_by }: DispatchOptions,
+    ) -> Promise<ActionTriggerResult> {
+        let own = trigger_origin_of(&trigger);
+        // A script can take the user out of a trigger, never put them in one.
+        let origin = match &started_by {
+            Some(started_by) if own == ActionOrigin::User => started_by.origin,
+            _ => own,
+        };
+        let counts = (origin, started_by.and_then(|started_by| started_by.view));
         // A user-origin trigger is user activity, noted before taking the
         // slot so an armed open sequence runs first.
-        if trigger_origin_of(&trigger) == ActionOrigin::User {
+        if origin == ActionOrigin::User {
             self.note_user_activity();
         }
         let this = self.clone();
@@ -340,7 +364,9 @@ impl ActionsCapability {
         let result = self.enqueue(
             move || {
                 this.0.script_nodes.set(0.0); // one script budget per dispatch
-                Ok(Promise::spawn(async move { Ok(this.resolve_and_run(trigger, signal).await) }))
+                Ok(Promise::spawn(async move {
+                    Ok(this.resolve_and_run(trigger, counts, signal).await)
+                }))
             },
             queued,
         );

@@ -29,6 +29,15 @@ pub fn continuous_render_policy() -> Value {
     serde_json::json!({ "kind": "continuous" })
 }
 
+/// `DocumentIdChangedEvent`: a document got its own id in place of the
+/// temporary one its tab started with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentIdChanged {
+    pub document_id: String,
+    pub previous_document_id: String,
+}
+
 /// What the kernel knows about a ready document.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

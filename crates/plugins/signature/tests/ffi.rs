@@ -201,6 +201,54 @@ fn refresh_decodes_the_snapshot() {
     assert!(block_on(s.snapshot()).unwrap().is_some());
 }
 
+/// `SignatureHandle::reveal` by each kind of ref, over the document of the `signature-reveal`
+/// vectors: `Sig1` is on page 2, and `Sig2` has no size.
+#[test]
+fn reveal_takes_the_stage_to_the_field() {
+    use epdf_plugin_stage::{STAGE, StagePluginOptions, stage_plugin};
+    let thread = KernelThread::spawn(|_| {
+        let engine =
+            plugin_conformance::load("plugins/signature-reveal.json")["cases"][0]["engine"].clone();
+        let kernel = TestKernel::open(
+            vec![
+                interaction_plugin(InteractionConfig::default()),
+                form_plugin(None),
+                stage_plugin(StagePluginOptions::default()),
+                signature_plugin(SignatureConfig::default()),
+            ],
+            TestSpec::new(engine),
+        )?;
+        let size = serde_json::from_value(json!({ "width": 300, "height": 200 })).unwrap();
+        kernel.capability(&STAGE)?.set_viewport_size(size)?;
+        epdf_kernel::rt::run_until_stalled();
+        Ok(kernel)
+    })
+    .unwrap();
+    let post = thread.post();
+    let s = block_on(
+        thread.call(move |k| SignatureHandle::new(k.capability(&SIGNATURE).unwrap(), post)),
+    )
+    .unwrap();
+    // The page it ends on, from the first one.
+    let after_reveal = |field: FormFieldRef| {
+        block_on(thread.call(|k| {
+            k.capability(&STAGE).unwrap().go_to_page(0, None);
+            epdf_kernel::rt::advance(1000.0);
+        }))
+        .unwrap();
+        block_on(s.reveal(field)).unwrap();
+        block_on(thread.call(|k| {
+            epdf_kernel::rt::advance(1000.0);
+            k.capability(&STAGE).unwrap().get_current_page()
+        }))
+        .unwrap()
+    };
+    let by_number = |field_object_number| FormFieldRef::ObjectNumber { field_object_number };
+    let second = after_reveal(by_number(1));
+    assert_ne!(second, after_reveal(by_number(2)), "a field of no size");
+    assert_eq!(second, after_reveal(FormFieldRef::Fqn { name: "Sig1".into() }));
+}
+
 #[test]
 fn a_snapshot_the_record_cannot_hold_is_invalid_state() {
     let bad = || spec_listing(json!({ "chainValid": "yes" }));

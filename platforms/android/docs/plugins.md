@@ -362,8 +362,8 @@ in an editor matches `annotation:delete`. When it's `true`, no command matches a
 [Run commands from a hardware keyboard](commands-and-tools.md#run-commands-from-a-hardware-keyboard)
 shows the whole handler.
 
-> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, but `document:download`
-> and `snapshot:save` report that they ran and save nothing.
+> Important: Without `setCommandsPlatform`, a copy throws `invalid-input`, and `document:download`
+> and `snapshot:save` throw `unsupported`.
 
 ## Use JSON where the typed API stops
 

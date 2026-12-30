@@ -2469,6 +2469,72 @@ fn with_actions() -> Arc<ViewerHost> {
     host
 }
 
+/// An app's handler for a document's UI that only opens websites and prints.
+#[derive(Default)]
+struct Websites(Mutex<Vec<String>>);
+
+impl epdf_plugin_actions::ffi::ports::ActionUiHandler for Websites {
+    fn open_uri(
+        &self,
+        uri: String,
+        _: epdf_plugin_actions::ffi::ports::ActionUriOptions,
+    ) -> Result<(), HostError> {
+        self.0.lock().unwrap().push(uri);
+        Ok(())
+    }
+    fn print(&self, _: Option<epdf_plugin_actions::ActionUiContext>) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn alert(
+        &self,
+        _: String,
+        _: epdf_plugin_actions::ffi::ports::ActionAlertOptions,
+    ) -> Result<(), HostError> {
+        unreachable!("not implemented by this handler")
+    }
+    fn goto_page(&self, _: f64, _: epdf_plugin_actions::ActionUiContext) -> Result<(), HostError> {
+        unreachable!("not implemented by this handler")
+    }
+}
+
+/// The app sets this handler and nothing else: links open, and none that
+/// must not.
+#[test]
+fn an_app_with_only_the_ui_handler_opens_websites() {
+    let host = with_actions();
+    let doc =
+        block_on(host.open_document(test_support::fixture(DOCUMENT_ACTIONS), options())).unwrap();
+    let actions = block_on(host.actions(doc.id)).unwrap();
+    let app = Arc::new(Websites::default());
+    let support =
+        epdf_plugin_actions::ffi::ports::ActionUiSupport { alert: false, goto_page: false };
+    let _ui = block_on(actions.set_ui_adapter(Some(app.clone()), support)).unwrap();
+    let open = |uri: &str| {
+        let tree = serde_json::json!({
+            "root": { "type": "uri", "subtype": "URI", "uri": uri, "isMap": false, "next": [] },
+            "incomplete": false, "warnings": [],
+        });
+        let tree = epdf_plugin_actions::ffi::PdfActionTree::from_json(tree.to_string()).unwrap();
+        let context = epdf_plugin_actions::ffi::ActionContext {
+            origin: epdf_plugin_actions::ActionOrigin::User,
+            source: epdf_plugin_actions::ffi::ActionSource::Api,
+            event: epdf_plugin_actions::ActionTriggerEvent::Activate,
+        };
+        block_on(actions.execute(tree, context)).unwrap().nodes[0].status
+    };
+    let statuses = ["https://a.test/x", "www.a.test", "javascript:alert(1)", "/x"].map(open);
+    assert_eq!(*app.0.lock().unwrap(), ["https://a.test/x", "https://www.a.test"]);
+    assert_eq!(
+        statuses,
+        [
+            ActionNodeStatus::Executed,
+            ActionNodeStatus::Executed,
+            ActionNodeStatus::Blocked,
+            ActionNodeStatus::Blocked
+        ]
+    );
+}
+
 #[test]
 fn the_actions_plugin_reads_the_catalog_through_the_native_engine() {
     let host = with_actions();
@@ -3661,6 +3727,82 @@ fn document_download_hands_the_platform_the_file() {
     assert!(saved[0].1.ends_with(".pdf"), "{}", saved[0].1);
 }
 
+/// What the command hands over is what `save` answers, under the document's name, and the host's
+/// table is empty again.
+#[test]
+fn document_download_gives_the_platform_set_last_what_save_answers() {
+    let config = ViewerConfig {
+        metadata: true,
+        commands: true,
+        standard_commands: Some(vec![epdf_viewer_host::StandardCommandList::Document]),
+        ..ViewerConfig::default()
+    };
+    let host = ViewerHost::new(config, Arc::new(Delegate)).unwrap();
+    block_on(host.start()).unwrap();
+    let platform = Arc::new(CommandsPlatform::default());
+    host.set_commands_platform(Some(platform.clone()));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    block_on(host.rename_document(doc.clone(), "Contract".into())).unwrap();
+    let commands = block_on(host.commands()).unwrap();
+    let execute =
+        || block_on(commands.execute("document:download".into(), Some(doc.clone()), None));
+    let download = || execute().unwrap();
+    let unsaved = || block_on(host.has_unsaved_changes(doc.clone())).unwrap();
+    let metadata = block_on(host.metadata(doc.clone())).unwrap();
+    let change = |title: &str| {
+        let patch = MetadataPatch { title: Some(title.into()), ..Default::default() };
+        block_on(metadata.update(patch, CancelToken::new())).unwrap();
+        assert!(unsaved());
+    };
+
+    assert_eq!(download(), CommandExecuteResult::Executed);
+    let expected =
+        block_on(host.save(doc.clone(), SaveMode::Incremental, CancelToken::new())).unwrap();
+    {
+        let saved = platform.saved.lock().unwrap();
+        let (bytes, name, content_type) = &saved[0];
+        assert!(*bytes == expected, "the bytes `save` answers");
+        assert_eq!((name.as_str(), content_type.as_str()), ("Contract.pdf", "application/pdf"));
+    }
+    assert_eq!(block_on(host.host_table_entries()).unwrap(), 0);
+
+    // Another platform gets the next one.
+    let next = Arc::new(CommandsPlatform::default());
+    host.set_commands_platform(Some(next.clone()));
+    change("First");
+    assert_eq!(download(), CommandExecuteResult::Executed);
+    assert!(!unsaved());
+
+    // With none nobody saves files, so the command fails and the change stays unsaved. It still
+    // shows as enabled, as upstream: only the document and the permissions decide that.
+    host.set_commands_platform(None);
+    change("Second");
+    let can = block_on(commands.can_execute("document:download".into(), Some(doc.clone())));
+    assert!(can.unwrap());
+    let error = execute().unwrap_err();
+    assert_eq!(kernel_code(&error), Some("unsupported"), "{error:?}");
+    assert!(unsaved());
+    assert_eq!(platform.saved.lock().unwrap().len(), 1);
+    assert_eq!(next.saved.lock().unwrap().len(), 1);
+    assert_eq!(block_on(host.host_table_entries()).unwrap(), 0);
+}
+
+#[test]
+fn document_download_is_off_once_its_document_has_closed() {
+    let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);
+    let platform = Arc::new(CommandsPlatform::default());
+    host.set_commands_platform(Some(platform.clone()));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    let commands = block_on(host.commands()).unwrap();
+    let can = || block_on(commands.can_execute("document:download".into(), Some(doc.clone())));
+    assert!(can().unwrap());
+    block_on(host.close_document(doc.clone())).unwrap();
+    assert!(!can().unwrap());
+    let ran = block_on(commands.execute("document:download".into(), Some(doc.clone()), None));
+    assert!(matches!(ran, Ok(CommandExecuteResult::Rejected { .. })), "{ran:?}");
+    assert!(platform.saved.lock().unwrap().is_empty());
+}
+
 #[test]
 fn selection_copy_with_nothing_selected_is_rejected() {
     let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Selection]);
@@ -4705,4 +4847,52 @@ fn a_cancelled_two_phase_signing_leaves_the_document_editable() {
         block_on(s.fill_field(field.clone(), mark, CancelToken::new())).unwrap();
         assert!(block_on(s.pending()).unwrap().is_none());
     }
+}
+
+/// A stamp tool with no picker of the app's lets the click through, before one is set and after it
+/// is taken away: this host has no file dialog of its own.
+#[test]
+fn a_tool_that_needs_a_file_declines_the_click_without_a_picker() {
+    use epdf_ffi::Point;
+    use epdf_plugin_annotation::ffi::{
+        AnnotationFilePicker, AnnotationFilePromptRequest, AnnotationPickedFile,
+    };
+    struct Cancels;
+    impl AnnotationFilePicker for Cancels {
+        // What `#[async_trait]` makes of `async fn pick`.
+        fn pick<'a, 'b>(
+            &'a self,
+            _: AnnotationFilePromptRequest,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Option<AnnotationPickedFile>> + Send + 'b>>
+        where
+            'a: 'b,
+            Self: 'b,
+        {
+            Box::pin(async { None })
+        }
+    }
+    let host = ViewerHost::new(
+        ViewerConfig { interaction: true, annotation: Some("{}".into()), ..Default::default() },
+        Arc::new(common::NullDelegate),
+    )
+    .unwrap();
+    block_on(host.start()).unwrap();
+    let doc = block_on(
+        host.open_document(test_support::fixture(test_support::COLORS), common::options()),
+    )
+    .unwrap();
+    let page = block_on(host.pages(doc.id.clone())).unwrap()[0].page;
+    let interaction = block_on(host.interaction(doc.id.clone())).unwrap();
+    block_on(interaction.activate_tool("stamp".into())).unwrap();
+    let annotations = block_on(host.annotation(doc.id.clone())).unwrap();
+    let click = || {
+        let at = Point { x: 20.0, y: 20.0 };
+        block_on(annotations.drafts().request_stamp_at(page, at, None)).unwrap()
+    };
+
+    assert!(!click());
+    block_on(annotations.set_file_picker(Some(Arc::new(Cancels)))).unwrap();
+    assert!(click());
+    block_on(annotations.set_file_picker(None)).unwrap();
+    assert!(!click());
 }

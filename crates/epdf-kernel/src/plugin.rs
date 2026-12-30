@@ -104,6 +104,7 @@ pub(crate) trait SessionView {
     /// and before a document that tracks annotation records closes.
     fn on_settle(&self, flush: crate::settle::SettleFlush) -> Unsubscribe;
     fn around_download(&self, wrap: crate::settle::DownloadWrap) -> Unsubscribe;
+    fn after_save(&self, run: crate::save::SaveFollowUp) -> Unsubscribe;
     fn around_print(&self, wrap: crate::settle::PrintWrap) -> Unsubscribe;
     fn changes(&self) -> crate::changes::DocumentChanges;
     fn page_view(&self) -> crate::page_view::PageView;
@@ -159,9 +160,9 @@ fn gone() -> Error {
 }
 
 /// The tokens a plugin may resolve: its `requires` and `optional`, its own
-/// token, and the documents token.
+/// token, and the built-in ones.
 fn declared_tokens(plugin: &PluginDef) -> Vec<AnyToken> {
-    let mut declared = vec![crate::kernel::DOCUMENTS.any().clone()];
+    let mut declared: Vec<AnyToken> = crate::plan::built_in_tokens().into_iter().cloned().collect();
     declared.extend(plugin.requires.iter().cloned());
     declared.extend(plugin.optional.iter().cloned());
     if let Some(token) = &plugin.token {
@@ -851,13 +852,33 @@ impl ControllerContext {
         Ok(())
     }
 
-    /// Register document save actions; first registered runs outermost.
+    /// `ctx.aroundDownload(wrap)`: run `wrap` around each read of the document's file
+    /// (`documents.download()`, `download_layer()`, `save()`); first registered runs outermost.
+    /// Its flag is true for a save, where the file still has to be saved once it is read: what
+    /// belongs after that goes in [`after_save`](Self::after_save). Removed with the instance.
     pub fn around_download(&self, wrap: crate::settle::DownloadWrap) -> Result<(), Error> {
         let session =
             self.0.session.as_ref().ok_or_else(|| {
                 Error::new("[kernel] workspace plugin has no document to download")
             })?;
         self.listen(session.around_download(wrap));
+        Ok(())
+    }
+
+    /// `ctx.afterSave(run)`: run something of the document's own after a save that worked
+    /// (`documents.save()`): the app has stored the file, or the host has it. The save waits for
+    /// it, so it never waits for a save of the same document itself. When it changes the
+    /// document, `hasUnsavedChanges` stays true. The first registered runs last. Not called when
+    /// the save failed or was cancelled, or once the document closed. Document-scoped plugins
+    /// only; removed with the instance.
+    pub fn after_save(&self, run: crate::save::SaveFollowUp) -> Result<(), Error> {
+        let session = self.0.session.as_ref().ok_or_else(|| {
+            Error::new(format!(
+                "[kernel] workspace plugin \"{}\" has no document to save; ctx.afterSave() is for document-scoped plugins.",
+                self.0.capability
+            ))
+        })?;
+        self.listen(session.after_save(run));
         Ok(())
     }
 
@@ -1462,8 +1483,12 @@ impl<S: Serialize + 'static, A: Action> PluginBuilder<S, A> {
         self
     }
 
-    /// `inScope(api, documentId)`: how the workspace capability looks from
-    /// a document's scope.
+    /// `inScope(api, documentId)`: this capability as seen from inside a
+    /// document's scope, where calls that leave out the document use
+    /// `document_id` instead of the active one. Workspace plugins only. The
+    /// kernel hands out the view whenever that document is named, open or
+    /// not. It is the same one while anyone holds it, and a typed lookup holds
+    /// only its own clone, so a view keeps no state of its own.
     pub fn in_scope<C: 'static>(mut self, view: impl Fn(&C, &str) -> C + 'static) -> Self {
         self.in_scope = Some(Rc::new(move |api: &Rc<dyn Any>, document_id: &str| {
             match api.downcast_ref::<C>() {

@@ -5,8 +5,10 @@
 use std::rc::Rc;
 
 use epdf_kernel::error::{code, plugin_error};
+use epdf_kernel::geometry::PageRef;
 use epdf_kernel::rt::Promise;
 use epdf_plugin_annotation::write::stamps::StampInput;
+use epdf_plugin_stage::RevealOptions;
 use epdf_plugin_stamp::StampDocumentOptions;
 use serde_json::Value;
 
@@ -55,6 +57,37 @@ impl SignatureCapability {
     /// details. Fires `onInspectionRequested`.
     pub fn request_inspection(&self, field: Value) {
         self.0.events.inspection_requested.emit(&SignatureInspectionRequestedEvent { field });
+    }
+
+    /// `reveal(field)`: take the stage to a signature field's box, centred
+    /// across and a third down the view, smoothly. The field goes by its ref
+    /// or by any of its boxes, and shows at its signature's. Does nothing
+    /// without the stage plugin, for a field with no box or one of no size,
+    /// and for a field the document doesn't have.
+    pub fn reveal(&self, field: &Value) {
+        let row = self
+            .find_signature(field)
+            .and_then(|signature| signature.get("widget").cloned())
+            .and_then(|widget| self.form().get_widget(&widget));
+        let Some(row) = row else { return };
+        let (page, options) = (
+            row.get("page").and_then(PageRef::from_json),
+            // A third down the view, as a comment lands, which leaves room
+            // for what opens under it.
+            serde_json::from_value::<RevealOptions>(serde_json::json!({
+                "rect": row.get("rect"),
+                "align": { "x": "center", "y": 0.35 },
+                "behavior": "smooth",
+            })),
+        );
+        let (Some(page), Ok(options)) = (page, options) else { return };
+        // A box of no size shows nowhere.
+        if !options.rect.is_some_and(|rect| rect.width > 0.0 && rect.height > 0.0) {
+            return;
+        }
+        if let Some(stage) = self.stage() {
+            stage.reveal(page, Some(options));
+        }
     }
 
     /// `placeMark(mark, target, options)`: what a click with an armed mark

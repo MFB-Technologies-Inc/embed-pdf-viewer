@@ -183,6 +183,9 @@ impl StageCapability {
 
     /// Tag what drives the next camera or cursor change.
     pub(crate) fn mark_cause(&self, cause: MotionCause) {
+        if cause == MotionCause::User {
+            self.inner.placement.chosen.set(true);
+        }
         self.update(|s| set_motion_cause(s, cause));
     }
 }

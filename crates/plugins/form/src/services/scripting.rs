@@ -12,6 +12,7 @@ use epdf_acrojs::{ScriptDiagnostic, ScriptExecutionError};
 use epdf_kernel::Error;
 use epdf_plugin_actions::{
     ActionOrigin, PhasedUiEffect, ScriptCommitContext, ScriptCommitSurface, ScriptRealmKind,
+    StartedBy,
 };
 use serde_json::Value;
 
@@ -20,6 +21,12 @@ use crate::model::{FieldIndex, form_has_scripts};
 use crate::scripting::controller::{
     FormScriptingController, FormScriptingControllerOptions, TransactionBody, TransactionPort,
 };
+
+/// `THE_USER`: the user, or the app on their behalf. Only what nothing else
+/// started counts for them.
+pub(crate) fn the_user() -> StartedBy {
+    StartedBy::origin(ActionOrigin::User)
+}
 
 #[derive(Default)]
 pub struct ScriptingSeam {
@@ -150,10 +157,14 @@ impl crate::controller::Core {
         scripts.warm(snapshot).ignore();
     }
 
-    /// `scripting.surface(result, origin)`: script results go out through
-    /// the actions plugin, with the origin that caused them. `Err` is a UI
+    /// `scripting.surface(result, startedBy)`: script results go out through
+    /// the actions plugin, and count for what started the scripts. `Err` is a UI
     /// adapter that threw, which the TypeScript lets through to the write.
-    pub(crate) fn surface(&self, result: Surfaced<'_>, origin: ActionOrigin) -> Result<(), Error> {
+    pub(crate) fn surface(
+        &self,
+        result: Surfaced<'_>,
+        started_by: &StartedBy,
+    ) -> Result<(), Error> {
         let Some(actions) = self.actions() else { return Ok(()) };
         let commit = ScriptCommitSurface {
             ui_effects: result
@@ -164,8 +175,10 @@ impl crate::controller::Core {
             diagnostics: result.diagnostics.to_vec(),
             error: result.error.cloned(),
         };
-        let context =
-            ScriptCommitContext { origin, realm: ScriptRealmKind::Document, source: None };
+        let context = ScriptCommitContext {
+            started_by: started_by.clone(),
+            realm: ScriptRealmKind::Document,
+        };
         actions.surface_script_commit(&commit, &context)
     }
 }

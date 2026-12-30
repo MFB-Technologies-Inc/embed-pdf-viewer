@@ -3,4 +3,5 @@
 
 pub mod document_events;
 pub mod open_sequence;
+pub mod opening;
 pub mod page_lifecycle;

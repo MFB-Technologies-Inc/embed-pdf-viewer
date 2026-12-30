@@ -14,8 +14,14 @@ use epdf_kernel::error::code;
 use epdf_kernel::geometry::{PageRef, Point};
 use epdf_kernel::kernel::{OpenOptions, OpenSource};
 use epdf_kernel::mirror::ResourceStatus;
+use epdf_kernel::platform::{
+    AppContext, HostPlatform, OpenUri, PickFileRequest, PickedFile, SaveFile, Unwaited,
+};
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{AnyPlugin, Error, Kernel, KernelOptions, Promise, rt};
+use epdf_kernel::{
+    AnyPlugin, AppFunctionName, AppFunctions, Error, Kernel, KernelOptions, Promise, rt,
+};
+use epdf_plugin_actions::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
 use epdf_plugin_interaction::{InteractionConfig, interaction_plugin};
 use epdf_plugin_link::*;
 use epdf_plugin_stage::{STAGE, StageCapability, StagePluginOptions, stage_plugin};
@@ -80,6 +86,10 @@ impl Rig {
     /// a stage when `stage` is set.
     fn new(responses: Vec<Value>, stage: bool) -> Rig {
         rt::reset();
+        Rig::over(responses, stage, KernelOptions::default())
+    }
+
+    fn over(responses: Vec<Value>, stage: bool, options: KernelOptions) -> Rig {
         let reports: Rc<RefCell<Vec<String>>> = Rc::default();
         let heard_reports = reports.clone();
         let fake = FakeEngine::new(json!({ "documents": { "a": {
@@ -100,7 +110,7 @@ impl Rig {
                 report: Some(Rc::new(move |error: &Error| {
                     heard_reports.borrow_mut().push(error.message.clone())
                 })),
-                ..KernelOptions::default()
+                ..options
             },
         )
         .expect("kernel");
@@ -493,4 +503,83 @@ fn an_undecodable_destination_still_reveals_its_page() {
             assert!(reports[0].starts_with("[link] the stage cannot read destination"));
         }
     }
+}
+
+/// An address the app opened, and the document it came from.
+type Opened = (String, Option<String>);
+
+/// A host that lets the default schemes open, and opens nothing itself here.
+struct Host;
+
+impl HostPlatform for Host {
+    fn address_of(&self, uri: &str) -> Option<String> {
+        sanitize_external_uri(uri, &DEFAULT_ALLOWED_URI_SCHEMES)
+    }
+    fn open_uri(&self, address: &str) -> Option<Unwaited> {
+        panic!("the host opens {address}")
+    }
+    fn save_file(&self) -> Option<SaveFile> {
+        None
+    }
+    fn pick_file(&self, _: PickFileRequest) -> Option<Promise<Option<PickedFile>>> {
+        None
+    }
+    fn alert(&self, _: &str, _: Option<&str>) -> Option<Unwaited> {
+        None
+    }
+}
+
+// ts: packages/plugin/link/test/link.test.ts:354
+#[test]
+fn opens_a_website_with_the_viewers_open_uri_at_once_without_a_frameworks_opener() {
+    rt::reset();
+    let opened: Rc<RefCell<Vec<Opened>>> = Rc::default();
+    let log = opened.clone();
+    let open_uri: OpenUri = Rc::new(move |address, context: &AppContext| {
+        log.borrow_mut().push((address.to_owned(), context.document_id.clone()));
+        Ok(None)
+    });
+    let options = KernelOptions {
+        platform: Some(Rc::new(Host)),
+        app_functions: AppFunctions { open_uri: Some(open_uri), ..AppFunctions::default() },
+        ..KernelOptions::default()
+    };
+    let rig = Rig::over(Vec::new(), false, options);
+    let target = |uri: &str| json!({ "kind": "uri", "uri": uri });
+    let follow = |uri: &str| {
+        rig.link.activate(&target(uri), None).to_json_with(|_| unreachable!("no action"))
+    };
+    let site = |uri: &str| json!({ "status": "uri", "uri": uri });
+    let reported = |uri: &str| json!({ "status": "reported", "target": target(uri) });
+    let from_a = |address: &str| (address.to_owned(), Some("a".to_owned()));
+
+    // Opened by the time the click is over, once, as the address the host makes of it.
+    assert_eq!(follow("https://x"), site("https://x"));
+    assert_eq!(follow("www.y.com"), site("www.y.com"));
+    assert_eq!(opened.take(), [from_a("https://x"), from_a("https://www.y.com")]);
+
+    // An address that must not open reaches nobody.
+    let script = "javascript:alert(1)";
+    assert_eq!(follow(script), reported(script));
+    // With a framework's opener there too, the app's function still goes first.
+    let off = rig.link.register_uri_opener(Rc::new(|uri| panic!("the framework opens {uri}")));
+    follow("https://z");
+    assert_eq!(follow(script), reported(script));
+    off.call();
+    assert_eq!(opened.take(), [from_a("https://z")]);
+
+    // Without the setting the framework opens it, and without an opener the address is the
+    // caller's again.
+    rig.kernel.set_app_function(AppFunctionName::OpenUri, None);
+    let asked: Rc<RefCell<Vec<Value>>> = Rc::default();
+    let log = asked.clone();
+    let off = rig.link.register_uri_opener(Rc::new(move |uri| {
+        log.borrow_mut().push(uri.clone());
+        true
+    }));
+    assert_eq!(follow("https://y"), site("https://y"));
+    assert_eq!(asked.take(), [json!("https://y")]);
+    off.call();
+    assert_eq!(follow("https://y"), site("https://y"));
+    assert!(opened.borrow().is_empty() && asked.borrow().is_empty());
 }

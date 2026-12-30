@@ -126,15 +126,20 @@ impl StageCapability {
                 break;
             }
         }
+        let restored = view.is_some();
         match view {
-            Some(view) => self.apply_view_state(view),
-            None => self.reset_view(),
+            Some(view) => self.restore_view(view),
+            None => self.place_first_page(),
         }
-        // Navigation the app asked for before there was a viewport lands
-        // last, from the initial view.
+        if restored {
+            self.inner.placement.chosen.set(true);
+        }
+        // Navigation asked for before there was a viewport lands last, from
+        // the initial view. The page the document opens on gives way to a
+        // view that was restored.
         let pending = self.inner.placement.pending.borrow_mut().take();
-        if let Some(pending) = pending {
-            pending(self);
+        if let Some(pending) = pending.filter(|pending| !(restored && pending.by_document)) {
+            (pending.run)(self);
         }
         // Publish renderability last.
         self.update(mark_placed);

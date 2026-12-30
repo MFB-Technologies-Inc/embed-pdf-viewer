@@ -382,7 +382,8 @@ fn java_script_program_from_action_tree(args: &[Value]) -> Result<Value, Error> 
 }
 
 fn script_fields_from_snapshot(args: &[Value]) -> Result<Value, Error> {
-    input::script_fields_from_snapshot(args.first().unwrap_or(&Value::Null)).map(|f| to_json(&f))
+    input::script_fields_from_snapshot(args.first().unwrap_or(&Value::Null), args.get(1))
+        .map(|f| to_json(&f))
 }
 
 fn seed(args: &[Value]) -> Result<Value, Error> {

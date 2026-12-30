@@ -1,6 +1,6 @@
-//! Rust-side behaviour the vectors don't pin on their own: M14's decision
-//! rule on the actual JavaScript executor, the form pipeline's print kept as
-//! the TypeScript has it, a realm with no sandbox factory, a dropped
+//! Rust-side behaviour the vectors don't pin on their own: who gets a
+//! script's print and a start-up script's submit from the actual JavaScript
+//! executor, a realm with no sandbox factory, a dropped
 //! detached realm (A1), and the settings store's function identity.
 
 use std::cell::RefCell;
@@ -19,7 +19,7 @@ use epdf_plugin_actions::{
     ActionResultStatus, ActionUiAdapter, ActionUiContext, ActionsCapability, ActionsConfig,
     ActionsScriptIdentity, ActionsSettingsPatch, JavaScriptConfig, JavaScriptSettingsPatch,
     NO_DEFAULT_SANDBOX, OpenSequence, PartialActionPolicyRow, ScriptDocument, ScriptPhase,
-    ScriptRealmKind, ScriptRealmTarget, ScriptSurfaceResult, actions_plugin,
+    ScriptRealmKind, ScriptRealmTarget, ScriptSurfaceResult, StartedBy, actions_plugin,
 };
 use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
 use serde_json::{Value, json};
@@ -91,8 +91,15 @@ struct Viewer {
 impl Viewer {
     fn new(config: ActionsConfig) -> Self {
         rt::reset();
+        let mut scripted = document("scripted");
+        for response in scripted["responses"].as_array_mut().expect("responses") {
+            if response["path"] == "actions.get" {
+                response["value"]["nameTreeScripts"] =
+                    json!([{ "name": "start", "tree": script("start()") }]);
+            }
+        }
         let fake = FakeEngine::new(json!({
-            "documents": { "a": document("a"), "b": document("b") }
+            "documents": { "a": document("a"), "b": document("b"), "scripted": scripted }
         }));
         let handles = Handles::default();
         let kernel = Kernel::new(
@@ -119,6 +126,18 @@ impl Viewer {
 /// A sandbox whose every run asks to print; `log` records what reaches it.
 struct PrintingSandbox {
     log: Rc<RefCell<Vec<String>>>,
+    /// What the start-up scripts ask for.
+    boot: Vec<ScriptUiEffect>,
+}
+
+fn submit_form() -> ScriptUiEffect {
+    ScriptUiEffect::SubmitForm {
+        url: None,
+        field_names: None,
+        include_empty: false,
+        format: None,
+        method: None,
+    }
 }
 
 impl ScriptSandbox for PrintingSandbox {
@@ -132,7 +151,7 @@ impl ScriptSandbox for PrintingSandbox {
         _input: &ScriptInput,
         _budget: Option<&ScriptBudget>,
     ) -> Result<ScriptOutput, Error> {
-        Ok(ScriptOutput::empty())
+        Ok(ScriptOutput { ui_effects: self.boot.clone(), ..ScriptOutput::empty() })
     }
 
     fn run(
@@ -156,7 +175,8 @@ fn printing_factory(log: &Rc<RefCell<Vec<String>>>) -> ScriptSandboxFactory {
     let log = log.clone();
     Rc::new(move || {
         log.borrow_mut().push("factory".into());
-        Promise::resolved(Rc::new(PrintingSandbox { log: log.clone() }) as Rc<dyn ScriptSandbox>)
+        Promise::resolved(Rc::new(PrintingSandbox { log: log.clone(), boot: Vec::new() })
+            as Rc<dyn ScriptSandbox>)
     })
 }
 
@@ -176,13 +196,11 @@ fn scripting(factory: Option<ScriptSandboxFactory>) -> ActionsConfig {
 fn print_adapter(prints: &Rc<RefCell<Vec<Option<ActionUiContext>>>>) -> Rc<ActionUiAdapter> {
     let prints = prints.clone();
     Rc::new(ActionUiAdapter {
-        open_uri: Rc::new(|_, _| Ok(())),
-        print: Rc::new(move |ctx| {
+        print: Some(Rc::new(move |ctx| {
             prints.borrow_mut().push(ctx.cloned());
             Ok(())
-        }),
-        alert: None,
-        goto_page: None,
+        })),
+        ..Default::default()
     })
 }
 
@@ -214,14 +232,6 @@ fn diagnostics(actions: &ActionsCapability) -> Rc<RefCell<Vec<Value>>> {
     seen
 }
 
-/// What `onDiagnosticReported` carries for a refused script print: the
-/// event has no message (`packages/plugin/actions/src/contract.ts`,
-/// `ActionDiagnosticReportedEvent`); the text is pinned in
-/// `lifecycle::document_events::tests`.
-fn blocked_script_print() -> Value {
-    json!({ "code": "blocked", "action": "javascript", "source": { "kind": "api" } })
-}
-
 fn print_row(user: ActionPolicyDecision) -> ActionsSettingsPatch {
     ActionsSettingsPatch {
         policy: Some(ActionPolicyPatch {
@@ -232,112 +242,117 @@ fn print_row(user: ActionPolicyDecision) -> ActionsSettingsPatch {
     }
 }
 
-// ── M14 on the actual executor ────────────────────────────────────────────────
+// ── a script's print, without a kernel printer ────────────────────────────────
 
+/// The adapter decides for itself, so the `print` rule stops none of a
+/// script's requests on their way to it, whatever started the script. The
+/// context says what did.
 #[test]
-fn m14_a_lifecycle_script_print_under_the_default_block_never_reaches_the_adapter() {
+fn a_scripts_print_reaches_the_adapter_whatever_the_print_rule_says() {
+    use epdf_plugin_actions::ActionOrigin::{Lifecycle, User};
     let log = Rc::new(RefCell::new(Vec::new()));
     let viewer = Viewer::new(scripting(Some(printing_factory(&log))));
     let actions = viewer.open("a");
     let prints = Rc::new(RefCell::new(Vec::new()));
     let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
     let reported = diagnostics(&actions);
+    let asked = |origin| Some(ActionUiContext { origin, phase: ScriptPhase::User });
 
-    let result = actions.execute(script("this.print()"), context("lifecycle"), None);
-    rt::run_until_stalled();
-
-    // The real executor ran the script, and its print went through the
-    // print door, where the default `print.lifecycle = block` refused it.
-    assert_eq!(*log.borrow(), ["factory", "run this.print()"]);
-    let result = result.peek().expect("settled").expect("a result");
-    assert_eq!(result.status, ActionResultStatus::Executed);
-    assert!(prints.borrow().is_empty(), "a lifecycle print reached the adapter");
-    assert_eq!(*reported.borrow(), [blocked_script_print()]);
+    // By default the `print` rule blocks `lifecycle`.
+    for (origin, expected) in [("lifecycle", Lifecycle), ("user", User)] {
+        for decision in [ActionPolicyDecision::Block, ActionPolicyDecision::Report] {
+            actions.update_settings(&print_row(decision));
+            let result = actions.execute(script("this.print()"), context(origin), None);
+            rt::run_until_stalled();
+            let result = result.peek().expect("settled").expect("a result");
+            assert_eq!(result.status, ActionResultStatus::Executed);
+            assert_eq!(prints.take(), [asked(expected)]);
+            // A form script's print takes the same way.
+            actions
+                .surface_script_result(&ScriptSurfaceResult {
+                    ui_effects: vec![ScriptUiEffect::Print],
+                    diagnostics: Vec::new(),
+                    error: None,
+                    started_by: StartedBy::origin(expected),
+                    phase: ScriptPhase::User,
+                    realm: ScriptRealmKind::Document,
+                })
+                .expect("surfaced");
+            assert_eq!(prints.take(), [asked(expected)]);
+        }
+    }
+    assert!(reported.borrow().is_empty(), "{:?}", reported.borrow());
 }
 
+/// A script that runs before the document opened starts the start-up scripts
+/// ahead of its own. The adapter gets both prints with that script's origin, so
+/// only the phase tells them apart.
 #[test]
-fn m14_a_user_script_print_follows_the_live_print_row() {
-    let log = Rc::new(RefCell::new(Vec::new()));
-    let viewer = Viewer::new(scripting(Some(printing_factory(&log))));
+fn a_start_up_scripts_print_ahead_of_a_script_reaches_the_adapter_in_the_boot_phase() {
+    use epdf_plugin_actions::ActionOrigin::Hover;
+    let sandbox: Rc<dyn ScriptSandbox> =
+        Rc::new(PrintingSandbox { log: Rc::default(), boot: vec![ScriptUiEffect::Print] });
+    let factory: ScriptSandboxFactory = Rc::new(move || Promise::resolved(sandbox.clone()));
+    let viewer = Viewer::new(ActionsConfig { open_sequence: None, ..scripting(Some(factory)) });
+    let actions = viewer.open("scripted");
+    let prints = Rc::new(RefCell::new(Vec::new()));
+    let _ = actions.execute(script("this.print()"), context("hover"), None);
+    let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
+    rt::run_until_stalled();
+    assert_eq!(
+        prints.take(),
+        [ScriptPhase::Boot, ScriptPhase::User]
+            .map(|phase| Some(ActionUiContext { origin: Hover, phase }))
+    );
+}
+
+/// The document's own print action follows the rule: the walk applies it.
+#[test]
+fn the_named_print_verb_follows_the_print_rule() {
+    let viewer =
+        Viewer::new(ActionsConfig { open_sequence: Some(OpenSequence::Off), ..Default::default() });
     let actions = viewer.open("a");
     let prints = Rc::new(RefCell::new(Vec::new()));
     let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
-    let reported = diagnostics(&actions);
-
-    // Default `print.user = adapter`: one dialog, with the script's context.
-    let _ = actions.execute(script("this.print()"), context("user"), None);
-    rt::run_until_stalled();
-    assert_eq!(
-        *prints.borrow(),
-        [Some(ActionUiContext {
-            origin: epdf_plugin_actions::ActionOrigin::User,
-            phase: ScriptPhase::User
-        })]
-    );
-
-    // Upstream refuses only non-user prints, and only with a kernel printer.
-    // M14 reads the row for every origin on the adapter path, so a user
-    // print under `block` is refused too.
+    let print = || {
+        let result = actions.execute_named("Print", None, None);
+        rt::run_until_stalled();
+        result.peek().expect("settled").expect("a result").nodes[0].status
+    };
+    assert_eq!(print(), ActionNodeStatus::Executed);
+    assert_eq!(prints.take(), [None]);
     actions.update_settings(&print_row(ActionPolicyDecision::Block));
-    let _ = actions.execute(script("this.print()"), context("user"), None);
-    rt::run_until_stalled();
-    assert_eq!(prints.borrow().len(), 1);
-    assert_eq!(*reported.borrow(), [blocked_script_print()]);
-
-    // `report` refuses as well, and says so the same way.
-    actions.update_settings(&print_row(ActionPolicyDecision::Report));
-    let _ = actions.execute(script("this.print()"), context("user"), None);
-    rt::run_until_stalled();
-    assert_eq!(prints.borrow().len(), 1);
-    assert_eq!(*reported.borrow(), [blocked_script_print(), blocked_script_print()]);
+    assert_eq!(print(), ActionNodeStatus::Blocked);
+    assert!(prints.borrow().is_empty());
 }
 
+/// A click can run the document's start-up scripts first. What those submit
+/// is the document's own doing, and the default rules stop it.
 #[test]
-fn the_named_print_verb_is_decided_by_the_dispatch_not_by_m14() {
-    // The dispatch path carries no script context, so the print door does
-    // not read the row again: the walk already did.
-    let viewer =
-        Viewer::new(ActionsConfig { open_sequence: Some(OpenSequence::Off), ..Default::default() });
-    let actions = viewer.open("a");
-    let prints = Rc::new(RefCell::new(Vec::new()));
-    let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
-    let result = actions.execute_named("Print", None, None);
-    rt::run_until_stalled();
-    let result = result.peek().expect("settled").expect("a result");
-    assert_eq!(result.nodes[0].status, ActionNodeStatus::Executed);
-    assert_eq!(*prints.borrow(), [None]);
-}
-
-// ── the form pipeline (Task 14 carry) ─────────────────────────────────────────
-
-#[test]
-fn the_form_pipeline_print_still_skips_the_print_row_as_the_typescript_does() {
-    // `surface.ts` sends a K/V/C/F script's print to the adapter without
-    // reading the policy. This test pins that the Rust port keeps the same
-    // gap; closing it is the Task 14 decision, not M14.
-    let viewer =
-        Viewer::new(ActionsConfig { open_sequence: Some(OpenSequence::Off), ..Default::default() });
-    let actions = viewer.open("a");
-    let prints = Rc::new(RefCell::new(Vec::new()));
-    let _adapter = actions.set_ui_adapter(Some(print_adapter(&prints)));
-    let reported = diagnostics(&actions);
-    let lifecycle = epdf_plugin_actions::ActionOrigin::Lifecycle;
-    actions
-        .surface_script_result(&ScriptSurfaceResult {
-            ui_effects: vec![ScriptUiEffect::Print],
-            diagnostics: Vec::new(),
-            error: None,
-            origin: lifecycle,
-            phase: ScriptPhase::User,
-            realm: ScriptRealmKind::Document,
-            source: None,
-        })
-        .expect("surfaced");
+fn a_start_up_scripts_submit_never_counts_as_the_users() {
+    let submits = |policy: Option<ActionPolicyPatch>| {
+        let sandbox: Rc<dyn ScriptSandbox> =
+            Rc::new(PrintingSandbox { log: Rc::default(), boot: vec![submit_form()] });
+        let factory: ScriptSandboxFactory = Rc::new(move || Promise::resolved(sandbox.clone()));
+        let viewer =
+            Viewer::new(ActionsConfig { policy, open_sequence: None, ..scripting(Some(factory)) });
+        let actions = viewer.open("scripted");
+        let origins = Rc::new(RefCell::new(Vec::new()));
+        let seen = origins.clone();
+        let _ = actions.register_submit_resolver(Rc::new(move |_, context, _| {
+            seen.borrow_mut().push(context.origin);
+            Err(Error::new("no form"))
+        }));
+        let _ = actions.execute(script("x()"), context("user"), None);
+        rt::run_until_stalled();
+        origins.take()
+    };
+    assert!(submits(None).is_empty());
+    let allowed = json!({ "submit-form": { "lifecycle": "allow" } });
     assert_eq!(
-        *prints.borrow(),
-        [Some(ActionUiContext { origin: lifecycle, phase: ScriptPhase::User })]
+        submits(Some(serde_json::from_value(allowed).unwrap())),
+        [epdf_plugin_actions::ActionOrigin::Lifecycle]
     );
-    assert!(reported.borrow().is_empty());
 }
 
 // ── no sandbox factory ────────────────────────────────────────────────────────
@@ -529,9 +544,9 @@ fn script_focus_routes_to_the_form_before_the_ui_adapter_and_old_release_is_safe
         Viewer::new(ActionsConfig { open_sequence: Some(OpenSequence::Off), ..Default::default() });
     let actions = viewer.open("a");
     let heard = Rc::new(RefCell::new(Vec::new()));
-    let old = actions.register_form_focus(Rc::new(|_| panic!("replaced target")));
+    let old = actions.register_form_focus(Rc::new(|_, _, _| panic!("replaced target")));
     let log = heard.clone();
-    let current = actions.register_form_focus(Rc::new(move |name| {
+    let current = actions.register_form_focus(Rc::new(move |name, _, _| {
         log.borrow_mut().push(name.to_string());
         true
     }));
@@ -540,10 +555,9 @@ fn script_focus_routes_to_the_form_before_the_ui_adapter_and_old_release_is_safe
         ui_effects: vec![ScriptUiEffect::FocusField { field: "email".into() }],
         diagnostics: vec![],
         error: None,
-        origin: epdf_plugin_actions::ActionOrigin::User,
+        started_by: StartedBy::origin(epdf_plugin_actions::ActionOrigin::User),
         phase: ScriptPhase::User,
         realm: ScriptRealmKind::Document,
-        source: None,
     };
     let reports = Rc::new(RefCell::new(Vec::new()));
     let log = reports.clone();

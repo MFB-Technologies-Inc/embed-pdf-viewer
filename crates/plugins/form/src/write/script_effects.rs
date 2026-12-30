@@ -8,8 +8,8 @@ use std::rc::Rc;
 use epdf_kernel::Error;
 use epdf_kernel::rt::Promise;
 use epdf_plugin_actions::{
-    ActionContext, ActionDiagnostic, ActionOrigin, ActionSubmitRequest, FormCommitSinkResult,
-    FormCommitStatus as SinkStatus, SubmitIntent,
+    ActionContext, ActionDiagnostic, ActionSubmitRequest, FormCommitSinkResult,
+    FormCommitStatus as SinkStatus, StartedBy, SubmitIntent,
 };
 use serde_json::Value;
 
@@ -63,10 +63,15 @@ impl crate::controller::Core {
         })
     }
 
-    /// `commitScriptFormEffects(effects)`: write what a document script
-    /// changed, with the calculations a value causes, as one change. Never
-    /// rejects; a change it can't stage reports why.
-    pub fn commit_script_form_effects(&self, effects: Vec<Value>) -> Promise<FormCommitSinkResult> {
+    /// `commitScriptFormEffects(effects, startedBy)`: write what a document
+    /// script changed, with the calculations a value causes, as one change.
+    /// What those ask for counts for what started the script. Never rejects;
+    /// a change it can't stage reports why.
+    pub fn commit_script_form_effects(
+        &self,
+        effects: Vec<Value>,
+        started_by: StartedBy,
+    ) -> Promise<FormCommitSinkResult> {
         let me = self.rc();
         Promise::spawn(async move {
             let attempt = (|| -> Result<(), Error> {
@@ -85,7 +90,7 @@ impl crate::controller::Core {
                     label: None,
                     ops: form_effect_ops(&effects),
                     scripts: recalculates.then_some(FillScripts::Recalculate),
-                    origin: ActionOrigin::User,
+                    started_by,
                 })
             })();
             Ok(match attempt {

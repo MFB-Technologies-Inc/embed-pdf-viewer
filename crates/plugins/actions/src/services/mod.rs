@@ -1,14 +1,16 @@
 //! `services/`: the plugin-private services every area is built on (the
 //! settings, the events, the policy decision, the registration ports, the
-//! serial queue, the catalog read, the form, session authority, the
-//! kernel's print and the print latch). The queue, the script-node
-//! aggregate and the print latch are fields of
+//! serial queue, the catalog read, the form, session authority, the UI an
+//! action may need, the kernel's print and the print latch). The queue, the
+//! script-node aggregate and the print latch are fields of
 //! [`crate::controller::Inner`]; the rest have modules or helpers here.
 
 pub mod annotation_rows;
 pub mod catalog;
 pub mod policy;
 pub mod ports;
+pub(crate) mod shown_page;
+pub mod ui;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -162,6 +164,28 @@ pub(crate) fn all2<A: Clone + 'static, B: Clone + 'static>(
                 Ok(value) => {
                     slots.borrow_mut().1 = Some(value);
                     finish();
+                }
+                Err(error) => resolver.reject(error),
+            }
+        });
+    }
+    all
+}
+
+/// `Promise.all(promises)`, with the turns [`all2`] has.
+pub(crate) fn all<T: Clone + 'static>(promises: Vec<Promise<T>>) -> Promise<Vec<T>> {
+    let (all, resolver) = Promise::<Vec<T>>::pending();
+    let slots: Rc<RefCell<Vec<Option<T>>>> = Rc::new(RefCell::new(vec![None; promises.len()]));
+    for (index, promise) in promises.into_iter().enumerate() {
+        let (react, slots, resolver) = (react_to(promise), slots.clone(), resolver.clone());
+        epdf_kernel::rt::spawn(async move {
+            match react.await {
+                Ok(value) => {
+                    slots.borrow_mut()[index] = Some(value);
+                    let done: Option<Vec<T>> = slots.borrow().iter().cloned().collect();
+                    if let Some(values) = done {
+                        resolver.resolve(values);
+                    }
                 }
                 Err(error) => resolver.reject(error),
             }

@@ -238,7 +238,15 @@ impl StageCapability {
     /// Restore a saved view state: it writes the base and the rules
     /// re-assert on top, in one patch, then the cursor and the anchor.
     pub fn apply_view_state(&self, view: impl Into<StageViewPatch>) {
-        let view = view.into();
+        // Before placement the initial view still replaces it, so nothing is
+        // chosen yet.
+        if self.inner.placement.started.get() {
+            self.inner.placement.chosen.set(true);
+        }
+        self.restore_view(view.into());
+    }
+
+    pub(crate) fn restore_view(&self, view: StageViewPatch) {
         self.cancel_animation();
         let merged = merge_settings(&self.inner.base.borrow(), &view.settings);
         *self.inner.base.borrow_mut() = merged;

@@ -609,6 +609,12 @@ fn takes_sync_and_the_name_prefix_as_given_and_none_when_they_are_left_out() {
             "scope": null,
             "sync": null,
             "annotationNamePrefix": null,
+            "openUri": null,
+            "saveFile": null,
+            "pickFile": null,
+            "alert": null,
+            "printer": null,
+            "fetch": null,
             "accent": "#3858e9",
             "page": { "background": "#ffffff", "shadow": "0 6px 18px rgb(0 0 0 / 0.18)" },
         })

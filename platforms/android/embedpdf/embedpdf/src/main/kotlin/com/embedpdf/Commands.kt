@@ -641,8 +641,8 @@ public suspend fun PdfViewer.commands(): CommandsCapability = CommandsCapability
 /**
  * The clipboard and file parts of the standard commands
  * (`ViewerConfig.standardCommands`). Read when a command runs; with `null`, a
- * copy fails with `invalid-input` and a save saves nothing. Ignored after the
- * viewer shut down.
+ * copy fails with `invalid-input`, and `document:download` and `snapshot:save`
+ * with `unsupported`. Ignored after the viewer shut down.
  */
 public fun PdfViewer.setCommandsPlatform(platform: StandardCommandsPlatform?) {
     if (isReleased) return

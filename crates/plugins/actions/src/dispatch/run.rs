@@ -21,16 +21,16 @@ use serde_json::{Value, json};
 
 use crate::ActionsCapability;
 use crate::contract::{
-    ActionContext, ActionDiagnostic, ActionDiagnosticCode, ActionDispatchResult,
-    ActionExecutorResult, ActionNodeResult, ActionNodeStatus, ActionPolicyDecision,
-    ActionResultStatus, UriOptions,
+    ActionDiagnostic, ActionDiagnosticCode, ActionDispatchResult, ActionExecutorResult,
+    ActionNodeResult, ActionNodeStatus, ActionPolicyDecision, ActionResultStatus, UriOptions,
 };
-use crate::external_uri::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
 use crate::host_contract::{
     AnnotCommitEntry, AnnotCommitResultEntry, AnnotCommitStatus, FormCommitStatus,
+    HostActionContext, StartedBy,
 };
 use crate::services::policy::{DOCUMENT_TYPES, Decision, is_print_verb};
 use crate::services::ports::ExecutorKind;
+use crate::services::ui::UriOutcome;
 use crate::services::{Diagnose, DiagnosticPlace, get, node_type, same_number, str_of, truthy};
 use crate::submit::intent::intent_of_payload;
 
@@ -43,6 +43,7 @@ impl ActionsCapability {
     async fn interpret_hide(
         self,
         node: Value,
+        started_by: StartedBy,
         diagnose: Diagnose,
     ) -> Result<(ActionNodeStatus, Option<String>), Error> {
         let hide = get(&node, "hide").and_then(Value::as_bool).unwrap_or(false);
@@ -107,7 +108,7 @@ impl ActionsCapability {
                 .into_iter()
                 .map(|r| json!({ "kind": "setDisplay", "ref": r, "display": display }))
                 .collect();
-            let result = sink(effects)?.await?;
+            let result = sink(effects, &started_by)?.await?;
             if result.status == FormCommitStatus::Failed {
                 let detail = result.error.unwrap_or_else(|| "failed".into());
                 diagnose(ActionDiagnostic::new(
@@ -153,18 +154,21 @@ impl ActionsCapability {
         }
     }
 
-    /// `executor(node, ctx)` as the promise `await` sees; `Err` is a
-    /// synchronous throw.
+    /// `executor(node, ctx, diagnose)` as the promise `await` sees; `Err` is a
+    /// synchronous throw. Only the built-in executor takes `diagnose`: what
+    /// the rules stop its script from is in the result of the run.
     fn invoke_executor(
         &self,
         executor: &ExecutorKind,
         node: &Value,
-        ctx: &ActionContext,
+        ctx: &HostActionContext,
+        diagnose: Diagnose,
     ) -> Result<Promise<ActionExecutorResult>, Error> {
         match executor {
             ExecutorKind::Registered(run) => run(node, ctx),
             ExecutorKind::Script => {
-                Ok(Promise::spawn(self.clone().script_executor(node.clone(), ctx.clone())))
+                let run = self.clone().script_executor(node.clone(), ctx.clone(), diagnose);
+                Ok(Promise::spawn(run))
             }
         }
     }
@@ -173,7 +177,7 @@ impl ActionsCapability {
     pub(crate) async fn run(
         self,
         tree: Value,
-        action_ctx: ActionContext,
+        action_ctx: HostActionContext,
         signal: Option<AbortSignal>,
     ) -> Result<ActionDispatchResult, Error> {
         let diagnostics: Rc<RefCell<Vec<ActionDiagnostic>>> = Rc::default();
@@ -270,7 +274,7 @@ enum Deferred {
 /// document-failure latch.
 struct Walk {
     this: ActionsCapability,
-    ctx: ActionContext,
+    ctx: HostActionContext,
     /// A `diagnose` for the action a diagnostic concerns.
     diagnose_for: Rc<dyn Fn(Option<String>) -> Diagnose>,
     signal: Option<AbortSignal>,
@@ -329,7 +333,8 @@ impl Walk {
 
     /// `try { settle(result, await executor(node, ctx)) } catch ...`.
     async fn execute_with(&self, index: usize, executor: Rc<ExecutorKind>, node: &Value) {
-        let outcome = match self.this.invoke_executor(&executor, node, &self.ctx) {
+        let diagnose = self.diagnose_node(index);
+        let outcome = match self.this.invoke_executor(&executor, node, &self.ctx, diagnose) {
             Ok(promise) => promise.await,
             Err(error) => Err(error),
         };
@@ -389,8 +394,10 @@ impl Walk {
                 self.set(index, ActionNodeStatus::Skipped, None);
                 return Ok(());
             }
+            let asks = self.ctx.clone().into();
             let (status, detail) =
-                rt::returned(self.this.clone().interpret_hide(node, diagnose.clone())).await?;
+                rt::returned(self.this.clone().interpret_hide(node, asks, diagnose.clone()))
+                    .await?;
             self.set(index, status, detail);
             if status == ActionNodeStatus::Failed {
                 self.document_failed.set(true);
@@ -493,35 +500,28 @@ impl Walk {
                 self.set(index, status, detail);
             }
             Deferred::External(node) if node_type(&node) == "uri" => {
-                let adapter = self.this.0.ports.ui_adapter.borrow().clone();
-                let Some(adapter) = adapter else {
-                    self.set(index, ActionNodeStatus::NoExecutor, None);
-                    diagnose(ActionDiagnostic::new(
-                        ActionDiagnosticCode::NoAdapter,
-                        "uri: no UI adapter installed",
-                    ));
-                    return Ok(());
+                let options = UriOptions {
+                    is_map: get(&node, "isMap").and_then(Value::as_bool).unwrap_or(false),
+                    origin: self.ctx.origin,
                 };
-                // The TypeScript's default adapter filters the scheme; Rust has
-                // no default adapter, so no adapter ever sees an unsafe URI.
-                let Some(uri) =
-                    sanitize_external_uri(str_of(&node, "uri"), &DEFAULT_ALLOWED_URI_SCHEMES)
-                else {
-                    self.set(index, ActionNodeStatus::Blocked, Some("scheme not allowed".into()));
-                    diagnose(ActionDiagnostic::new(
-                        ActionDiagnosticCode::Blocked,
-                        "uri: scheme not allowed",
-                    ));
-                    return Ok(());
-                };
-                (adapter.open_uri)(
-                    uri,
-                    &UriOptions {
-                        is_map: get(&node, "isMap").and_then(Value::as_bool).unwrap_or(false),
-                        origin: self.ctx.origin,
-                    },
-                )?;
-                self.set(index, ActionNodeStatus::Executed, None);
+                match self.this.0.ui.open_uri(str_of(&node, "uri"), &options)? {
+                    UriOutcome::Opened => self.set(index, ActionNodeStatus::Executed, None),
+                    UriOutcome::Refused => {
+                        let why = "this address must not open";
+                        self.set(index, ActionNodeStatus::Blocked, Some(why.into()));
+                        diagnose(ActionDiagnostic::new(
+                            ActionDiagnosticCode::Blocked,
+                            format!("uri: {why}"),
+                        ));
+                    }
+                    UriOutcome::Nobody => {
+                        self.set(index, ActionNodeStatus::NoExecutor, None);
+                        diagnose(ActionDiagnostic::new(
+                            ActionDiagnosticCode::NoAdapter,
+                            "uri: nobody opens it",
+                        ));
+                    }
+                }
             }
             Deferred::External(_) => {
                 // The Print verb: will-print, the adapter once, did-print.

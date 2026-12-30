@@ -36,9 +36,9 @@ pub struct OperationOptions {
     pub signal: Option<AbortSignal>,
 }
 
-/// What activation did. `Destination`, `Named` and a `Uri` with no
-/// framework to open it are handed to the caller to perform. `None` is in
-/// the TypeScript union and never produced.
+/// What activation did. `Destination`, `Named` and a `Uri` that neither the
+/// viewer's `open_uri` nor a framework is there to open are handed to the
+/// caller to perform. `None` is in the TypeScript union and never produced.
 #[derive(Clone)]
 pub enum LinkActivation {
     Revealed,

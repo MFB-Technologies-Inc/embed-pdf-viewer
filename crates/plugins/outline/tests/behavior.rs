@@ -10,8 +10,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use epdf_kernel::kernel::{OpenOptions, OpenSource};
+use epdf_kernel::platform::{
+    AppContext, HostPlatform, OpenUri, PickFileRequest, PickedFile, SaveFile, Unwaited,
+};
 use epdf_kernel::signal::AbortSignal;
-use epdf_kernel::{Error, Kernel, KernelOptions, Promise, rt};
+use epdf_kernel::{AppFunctionName, AppFunctions, Error, Kernel, KernelOptions, Promise, rt};
+use epdf_plugin_actions::{DEFAULT_ALLOWED_URI_SCHEMES, sanitize_external_uri};
 use epdf_plugin_outline::*;
 use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
 use plugin_conformance::scenario::install_case_entropy;
@@ -93,7 +97,7 @@ fn read() -> Value {
 }
 
 struct Rig {
-    _kernel: Kernel,
+    kernel: Kernel,
     fake: Rc<FakeEngine>,
     outline: OutlineCapability,
     _entropy: plugin_conformance::scenario::CaseEntropy,
@@ -102,6 +106,10 @@ struct Rig {
 impl Rig {
     fn with(responses: Vec<Value>, allows: Value, numbers: Value) -> Rig {
         rt::reset();
+        Rig::over(responses, allows, numbers, KernelOptions::default())
+    }
+
+    fn over(responses: Vec<Value>, allows: Value, numbers: Value, options: KernelOptions) -> Rig {
         let entropy = install_case_entropy();
         let fake = FakeEngine::new(json!({ "documents": { "a": {
             "pages": [],
@@ -109,12 +117,8 @@ impl Rig {
             "objectNumbers": numbers,
             "responses": responses,
         } } }));
-        let kernel = Kernel::new(
-            Rc::new(AsEngine(fake.clone())),
-            vec![outline_plugin()],
-            KernelOptions::default(),
-        )
-        .expect("kernel");
+        let kernel = Kernel::new(Rc::new(AsEngine(fake.clone())), vec![outline_plugin()], options)
+            .expect("kernel");
         kernel.start();
         rt::run_until_stalled();
         kernel.documents().open(
@@ -123,7 +127,7 @@ impl Rig {
         );
         rt::run_until_stalled();
         let outline = kernel.capability(&OUTLINE, Some("a")).expect("outline");
-        Rig { _kernel: kernel, fake, outline, _entropy: entropy }
+        Rig { kernel, fake, outline, _entropy: entropy }
     }
 
     fn new(responses: Vec<Value>) -> Rig {
@@ -473,4 +477,73 @@ fn outline_list_printed_once_per_change() {
     for (text, bytes) in after.iter().zip(expected(o)) {
         assert_eq!(&**text, bytes);
     }
+}
+
+/// An address the app opened, and the document it came from.
+type Opened = (String, Option<String>);
+
+/// A host that lets the default schemes open, and opens nothing itself here.
+struct Host;
+
+impl HostPlatform for Host {
+    fn address_of(&self, uri: &str) -> Option<String> {
+        sanitize_external_uri(uri, &DEFAULT_ALLOWED_URI_SCHEMES)
+    }
+    fn open_uri(&self, address: &str) -> Option<Unwaited> {
+        panic!("the host opens {address}")
+    }
+    fn save_file(&self) -> Option<SaveFile> {
+        None
+    }
+    fn pick_file(&self, _: PickFileRequest) -> Option<Promise<Option<PickedFile>>> {
+        None
+    }
+    fn alert(&self, _: &str, _: Option<&str>) -> Option<Unwaited> {
+        None
+    }
+}
+
+// ts: packages/plugin/outline/test/controller.test.ts:127
+#[test]
+fn opens_a_website_the_apps_way_without_the_link_plugin() {
+    rt::reset();
+    let opened: Rc<RefCell<Vec<Opened>>> = Rc::default();
+    let log = opened.clone();
+    let open_uri: OpenUri = Rc::new(move |address, context: &AppContext| {
+        log.borrow_mut().push((address.to_owned(), context.document_id.clone()));
+        Ok(None)
+    });
+    let options = KernelOptions {
+        platform: Some(Rc::new(Host)),
+        app_functions: AppFunctions { open_uri: Some(open_uri), ..AppFunctions::default() },
+        ..KernelOptions::default()
+    };
+    let to = |n, uri: &str| {
+        let mut item = item(n, None, "site");
+        item["target"] = json!({ "kind": "uri", "uri": uri });
+        item
+    };
+    let script = to(13, "javascript:alert(1)");
+    let items = [to(12, "www.example.com"), script.clone()];
+    let responses =
+        vec![json!({ "path": "outline.get", "value": { "items": items, "incomplete": false } })];
+    let rig = Rig::over(responses, json!("*"), json!([]), options);
+    settled(&rig.outline.ensure_loaded(none())).expect("settled").expect("loaded");
+
+    let follow = |n| {
+        let followed = rig.outline.activate(&r(n)).expect("an item");
+        followed.to_json_with(|_| unreachable!("no action"))
+    };
+    let site = json!({ "status": "uri", "uri": "www.example.com" });
+    assert_eq!(follow(12), site);
+    assert_eq!(opened.take(), [("https://www.example.com".to_owned(), Some("a".to_owned()))]);
+
+    // An address that must not open is reported, as the link plugin does.
+    let reported = json!({ "status": "reported", "target": script["target"] });
+    assert_eq!(follow(13), reported);
+
+    // Without the setting the address is the caller's.
+    rig.kernel.set_app_function(AppFunctionName::OpenUri, None);
+    assert_eq!(follow(12), site);
+    assert!(opened.borrow().is_empty());
 }

@@ -525,7 +525,8 @@ extension PDFViewer {
 
   /// The clipboard and file parts of the standard commands
   /// (`ViewerConfig.standardCommands`). Read when a command runs; with
-  /// `nil`, a copy fails with `invalid-input` and a save saves nothing.
+  /// `nil`, a copy fails with `invalid-input`, and `document:download` and
+  /// `snapshot:save` with `unsupported`.
   public func setCommandsPlatform(_ platform: (any StandardCommandsPlatform)?) {
     host.setCommandsPlatform(platform: platform)
   }

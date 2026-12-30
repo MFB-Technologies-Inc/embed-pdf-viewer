@@ -174,9 +174,16 @@ impl Drop for Inner {
 #[derive(Clone)]
 pub struct ScriptHost(Rc<Inner>);
 
+type MapWorld = Rc<dyn Fn(ScriptWorldInput) -> ScriptWorldInput>;
+type MapOutput = Rc<dyn Fn(ScriptOutput) -> ScriptOutput>;
+
 /// What a transaction body drives.
 #[derive(Clone)]
-pub struct ScriptTransaction(Rc<Inner>);
+pub struct ScriptTransaction {
+    inner: Rc<Inner>,
+    world: Option<MapWorld>,
+    boot_output: Option<MapOutput>,
+}
 
 fn ensure_sandbox(inner: &Rc<Inner>) -> Promise<Rc<dyn ScriptSandbox>> {
     let existing = inner.sandbox.borrow().clone();
@@ -284,6 +291,24 @@ async fn run_now(
 }
 
 impl ScriptTransaction {
+    /// This transaction with every world its body gives passed through `map`.
+    pub fn with_world(self, map: impl Fn(ScriptWorldInput) -> ScriptWorldInput + 'static) -> Self {
+        ScriptTransaction { world: Some(Rc::new(map)), ..self }
+    }
+
+    /// This transaction with what the start-up scripts give passed through
+    /// `map`.
+    pub fn with_boot_output(self, map: impl Fn(ScriptOutput) -> ScriptOutput + 'static) -> Self {
+        ScriptTransaction { boot_output: Some(Rc::new(map)), ..self }
+    }
+
+    fn world(&self, world: ScriptWorldInput) -> ScriptWorldInput {
+        match &self.world {
+            Some(map) => map(world),
+            None => world,
+        }
+    }
+
     /// Run the name-tree boot if this realm has not run it; the boot output
     /// comes back exactly once, `None` thereafter.
     pub fn boot(
@@ -291,8 +316,8 @@ impl ScriptTransaction {
         world: ScriptWorldInput,
         budget: Option<ScriptBudget>,
     ) -> Promise<Option<ScriptOutput>> {
-        let inner = self.0.clone();
-        Promise::spawn(async move {
+        let (inner, world) = (self.inner.clone(), self.world(world));
+        let boot = Promise::spawn(async move {
             let pending = inner.pending_boot.borrow_mut().take();
             if let Some(output) = pending {
                 return Ok(Some(output));
@@ -303,7 +328,9 @@ impl ScriptTransaction {
             let boot = Promise::spawn(boot_now(inner, world, budget));
             rt::tick().await;
             boot.await
-        })
+        });
+        let Some(map) = self.boot_output.clone() else { return boot };
+        Promise::spawn(async move { Ok(boot.await?.map(|output| map(output))) })
     }
 
     /// One deterministic run against the shared realm. Auto-boots
@@ -314,7 +341,7 @@ impl ScriptTransaction {
         world: ScriptWorldInput,
         budget: Option<ScriptBudget>,
     ) -> Promise<ScriptOutput> {
-        Promise::spawn(run_now(self.0.clone(), program.to_string(), world, budget))
+        Promise::spawn(run_now(self.inner.clone(), program.to_string(), self.world(world), budget))
     }
 }
 
@@ -344,7 +371,7 @@ impl ScriptHost {
         if self.0.disposed.get() {
             return Promise::rejected(Error::new("script host is disposed"));
         }
-        let txn = ScriptTransaction(self.0.clone());
+        let txn = ScriptTransaction { inner: self.0.clone(), world: None, boot_output: None };
         self.0.in_flight.set(self.0.in_flight.get() + 1);
         let result = self.0.queue.run(move || body(txn));
         let weak = Rc::downgrade(&self.0);

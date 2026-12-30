@@ -30,6 +30,8 @@ use crate::host_contract::{PageStateReport, ScriptRealmTarget};
 use crate::lifecycle::page_lifecycle::LastEmitted;
 use crate::scripting::environment::ScriptRealmFactory;
 use crate::services::ports::Ports;
+use crate::services::shown_page::ShownPage;
+use crate::services::ui::ActionUi;
 use crate::services::{DocumentPrint, Events};
 use crate::settings::IdentityTable;
 
@@ -46,9 +48,13 @@ pub(crate) struct Inner {
     pub(crate) environment: JavaScriptConfig,
     // ── services ──
     pub(crate) events: Events,
-    pub(crate) ports: Ports,
+    pub(crate) ports: Rc<Ports>,
+    /// Who opens an address, shows a message or moves the view: the app's
+    /// adapter, or the viewer.
+    pub(crate) ui: ActionUi,
     /// The one serial queue every dispatch, verb and open sequence rides.
     pub(crate) queue: SerialQueue,
+    pub(crate) shown_page: ShownPage,
     /// The JS nodes run in the current queue operation.
     pub(crate) script_nodes: Cell<f64>,
     /// The one memoized catalog-actions read; a rejected read is evicted.
@@ -63,6 +69,8 @@ pub(crate) struct Inner {
     /// What this document's realms are minted for: its own and each scratch realm.
     pub(crate) own: Option<ScriptRealmTarget>,
     pub(crate) script_host: Option<ScriptHost>,
+    /// Whether what the start-up scripts change and ask for still counts.
+    pub(crate) start_up_counts: Cell<bool>,
     // ── dispatch/triggers ──
     pub(crate) lifecycle_reads: RefCell<LifecycleReads>,
     // ── lifecycle/page-lifecycle ──
@@ -72,12 +80,13 @@ pub(crate) struct Inner {
     pub(crate) cascade_rounds: Cell<f64>,
     // ── lifecycle/open-sequence ──
     pub(crate) open_fired: Cell<bool>,
-    pub(crate) saw_user_activity: Cell<bool>,
+    pub(crate) saw_someone: Cell<bool>,
 }
 
 /// `ActionsCapability` and `ActionsHostCapability`: one runtime object. The
 /// host members (`register_*_commit_sink`, `register_form_reader`,
-/// `register_submit_resolver`, `script_realm`,
+/// `register_form_focus`, `register_page_navigator`,
+/// `register_submit_resolver`, `register_submit_announcer`, `script_realm`,
 /// `create_detached_script_realm`, `surface_script_*`,
 /// `report_page_state`) are for sibling plugins, not applications. Cheap to
 /// clone; clones are the same instance.
@@ -193,6 +202,7 @@ pub(crate) fn create_actions_controller(
     let settings = cx.settings()?;
     table.watch(&settings.store);
     let events = Events::new(&cx);
+    let ports = Rc::new(Ports::default());
     let environment = config.javascript.clone().unwrap_or_default();
     let queue = cx.serial_queue("actions");
     // `javascript.enabled`, as it is when the document opens, decides
@@ -212,8 +222,10 @@ pub(crate) fn create_actions_controller(
             table,
             environment,
             events,
-            ports: Ports::default(),
+            ui: ActionUi::new(cx.clone(), ports.clone()),
+            ports,
             queue,
+            shown_page: ShownPage::default(),
             script_nodes: Cell::new(0.0),
             catalog: RefCell::new(None),
             document_print: DocumentPrint::new(&cx),
@@ -221,13 +233,14 @@ pub(crate) fn create_actions_controller(
             realms,
             own,
             script_host,
+            start_up_counts: Cell::new(true),
             lifecycle_reads: RefCell::new(LifecycleReads::default()),
             barrier_open: Cell::new(false),
             buffered_report: RefCell::new(None),
             last_emitted: RefCell::new(LastEmitted::default()),
             cascade_rounds: Cell::new(0.0),
             open_fired: Cell::new(false),
-            saw_user_activity: Cell::new(false),
+            saw_someone: Cell::new(false),
         }
     });
     let this = ActionsCapability(inner);
@@ -260,15 +273,22 @@ impl ActionsCapability {
         }));
         self.0.cx.listen(unsubscribe);
         // Fires the open sequence at once for 'headless', releases the page
-        // barrier for 'off', and waits for an adapter or user activity for
-        // 'auto'.
+        // barrier for 'off', and waits for a sign of someone for 'auto'.
         self.arm_open_sequence();
         // The document's save actions (/WS, /DS) run around every download
-        // of its file, so what WillSave changes is in the bytes.
+        // of its file, so what WillSave changes is in the bytes. A save's
+        // DidSave waits until the file is saved.
         let weak = self.weak();
-        self.0.cx.around_download(Rc::new(move |read| {
+        self.0.cx.around_download(Rc::new(move |read, saving| {
             let Some(this) = ActionsCapability::upgrade(&weak) else { return Ok(read()) };
+            if saving {
+                return Ok(this.read_for_save(read));
+            }
             Ok(this.run_document_verb(DocumentVerb::Save, move || Ok(read()), None))
+        }))?;
+        let weak = self.weak();
+        self.0.cx.after_save(Rc::new(move || {
+            Ok(ActionsCapability::upgrade(&weak).map(|this| this.did_save()))
         }))?;
         // Its print actions (/WP, /DP) run around every print, so what
         // WillPrint changes is on the paper: the kernel prepares a print

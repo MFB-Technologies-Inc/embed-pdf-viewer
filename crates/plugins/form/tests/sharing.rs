@@ -207,13 +207,7 @@ fn kernel_configured(
         } else {
             vec![interaction_plugin(InteractionConfig::default()), form_plugin(config)]
         },
-        KernelOptions {
-            report: None,
-            on_dispatch: None,
-            release_closed_sessions: false,
-            printer: None,
-            fetch: None,
-        },
+        KernelOptions { release_closed_sessions: false, ..KernelOptions::default() },
     )
     .expect("the kernel");
     let _ = kernel.start();

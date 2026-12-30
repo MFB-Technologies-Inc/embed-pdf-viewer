@@ -7,7 +7,7 @@
 //! spelling (`objectNumber`).
 //!
 //! Not exported: the actions plugin's seams (`resetFormAction`,
-//! `resolveSubmitDataset`, `commitScriptFormEffects`),
+//! `resolveSubmitDataset`, `commitScriptFormEffects`, `focusForScript`),
 //! which the plugin wires itself, and the painter reads (`getWidgetPainting`,
 //! `getTextEditorLayout`, `listShownWidgets`), which a native layer reaches
 //! once a host types the scene. Removed with the TypeScript: `setText`,
@@ -24,6 +24,7 @@ use epdf_ffi::{
 };
 use epdf_kernel::error::{code, plugin_error};
 use epdf_kernel::{Error, Unsubscribe};
+use epdf_plugin_actions::ffi::ports::{FormSubmissionEntry, submission_entries};
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Map, Value, json};
@@ -1938,6 +1939,48 @@ pub trait FormEventListener: Send + Sync {
     fn on_end(&self);
 }
 
+/// The form as a submit button, an action or a script of the document submitted it. Nothing was
+/// sent yet.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FormSubmission {
+    /// The fields and their values.
+    pub entries: Vec<FormSubmissionEntry>,
+    /// Where the document asks to send them. Absent when it names no address. The PDF's author wrote
+    /// it: check it before you send anything there.
+    pub url: Option<String>,
+    /// The HTTP method: `post` or `get`.
+    pub method: String,
+    /// The format: `html`, `fdf`, `xfdf` or `pdf`.
+    pub format: String,
+}
+
+impl FormSubmission {
+    fn from_json(event: &Value) -> Result<Self, Error> {
+        let text = |key: &str| event.get(key).and_then(Value::as_str).map(str::to_string);
+        let named = |key: &str| {
+            text(key).ok_or_else(|| invalid_state(format!("[form] a submit without its {key}")))
+        };
+        let entries: Vec<_> = decode_ref(event.get("entries").unwrap_or(&Value::Null))?;
+        Ok(FormSubmission {
+            entries: submission_entries(&entries)?,
+            url: text("url"),
+            method: named("method")?,
+            format: named("format")?,
+        })
+    }
+}
+
+/// Receives the submits of one document's form. Called on the viewer's thread: return quickly.
+#[uniffi::export(with_foreign)]
+pub trait FormSubmitListener: Send + Sync {
+    /// The form was submitted, and its values are in. This listener is only told: a submit handler
+    /// or the document's home may take the same submit after it, and may fail. The `submit-form`
+    /// rule of the actions policy decides which submits arrive.
+    fn on_submitted(&self, submission: FormSubmission);
+    /// The document closed: no submit follows.
+    fn on_end(&self);
+}
+
 // ── the handle ───────────────────────────────────────────────────────────────
 
 /// The form plugin for one open document: read, fill in and design fields. Calls fail with
@@ -2029,7 +2072,9 @@ impl FormHandle {
             .await
     }
     /// Send a widget's pointer or focus event to the actions plugin, which runs the widget's
-    /// actions for it.
+    /// actions for it. When the cursor goes from one widget to another, send the `Blur` of the
+    /// first before the `Focus` of the second, and wait for each call: a `Focus` ends what the
+    /// plugin remembers about who moved the cursor, so a `Blur` after it counts as the user's.
     pub async fn notify_widget_event(
         &self,
         field: FormFieldRef,
@@ -2870,8 +2915,29 @@ impl FormHandle {
         self.cap.call(|c| Ok(open(c)?.can_write_scripts())).await
     }
 
+    /// Listens to the submits of this document's form until you cancel the returned subscription or
+    /// the document closes. While someone listens, a submit counts as taken; with nobody listening
+    /// and no submit handler of the actions plugin, it is reported as one that nobody took.
+    pub fn subscribe_submits(&self, listener: Arc<dyn FormSubmitListener>) -> Arc<Subscription> {
+        let (subscription, slot) = Subscription::pending(self.post.clone());
+        self.cap.fire(move |c| {
+            let ending = listener.clone();
+            slot.fill_until_end(
+                c.lifetime(),
+                || {
+                    c.on_submitted(move |event| {
+                        listener.on_submitted(FormSubmission::from_json(event)?);
+                        Ok(())
+                    })
+                },
+                move || ending.on_end(),
+            );
+        });
+        subscription
+    }
+
     /// Listens to this document's form events until you cancel the returned subscription or the
-    /// document closes.
+    /// document closes. Submits come through `subscribe_submits`.
     pub fn subscribe(&self, listener: Arc<dyn FormEventListener>) -> Arc<Subscription> {
         let (subscription, slot) = Subscription::pending(self.post.clone());
         self.cap.fire(move |c| {

@@ -901,8 +901,9 @@ pub struct ActionsConfig {
     /// Trigger-family gates, default all on.
     #[uniffi(default = None)]
     pub triggers: Option<TriggerGates>,
-    /// When the document-open sequence fires. Default `auto`: when a UI
-    /// adapter installs or on the first user dispatch.
+    /// When the document-open sequence fires. Default `auto`: when the stage
+    /// first shows a page of the document, when a UI adapter installs or on
+    /// the first user dispatch, whichever comes first.
     #[uniffi(default = None)]
     pub open_sequence: Option<OpenSequence>,
     /// PDF JavaScript. `None` leaves scripting off; `enabled` without an

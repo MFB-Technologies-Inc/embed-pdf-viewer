@@ -6,12 +6,13 @@
 
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
-use epdf_plugin_actions::ActionOrigin;
+use epdf_plugin_actions::StartedBy;
 use serde_json::{Value, json};
 
 use crate::contract::{FormCommitResult, FormCommitStatus};
 use crate::field_selection::resolve_field_selection;
 use crate::model::{field_by_ref, fields_with_changed_values};
+use crate::services::scripting::the_user;
 use crate::value::{get, str_of};
 use crate::write::fill::{FillOutcome, FillRequest, FillScripts};
 
@@ -31,7 +32,7 @@ impl crate::controller::Core {
         !matches!(str_of(field, "kind"), Some("pushbutton" | "signature")) && self.may_fill(field)
     }
 
-    /// `resetSelection(targets, exclude, origin, options)`: `None` when it
+    /// `resetSelection(targets, exclude, startedBy, options)`: `None` when it
     /// selects nothing; a refused reset rejects. `exclude` is the value as
     /// given; `resolveFieldSelection`'s `exclude ? ... : ...` reads it as
     /// JavaScript does.
@@ -39,7 +40,7 @@ impl crate::controller::Core {
         &self,
         targets: Option<Vec<Value>>,
         exclude: Value,
-        origin: ActionOrigin,
+        started_by: StartedBy,
         signal: Option<AbortSignal>,
     ) -> Promise<Option<FillOutcome>> {
         let me = self.rc();
@@ -64,7 +65,7 @@ impl crate::controller::Core {
                 label: Some(json!({ "key": "form.reset", "count": refs.len() })),
                 ops: vec![json!({ "type": "forms.reset", "fields": refs })],
                 scripts: Some(FillScripts::Recalculate),
-                origin,
+                started_by,
             };
             // `return fill(...)` from an async function: adopted.
             Ok(Some(crate::promise::adopt(me.fill(request, signal)).await?))
@@ -89,7 +90,7 @@ impl crate::controller::Core {
             }
             let targets = refs.map(|refs| refs.iter().map(target_of).collect());
             let outcome =
-                me.reset_selection(targets, Value::Bool(false), ActionOrigin::User, signal).await?;
+                me.reset_selection(targets, Value::Bool(false), the_user(), signal).await?;
             let fields = match outcome {
                 Some(outcome) => fields_with_changed_values(&outcome.before, &outcome.after),
                 None => Vec::new(),
@@ -98,19 +99,19 @@ impl crate::controller::Core {
         })
     }
 
-    /// `resetFormAction(fields, exclude, origin)`: a ResetForm action.
+    /// `resetFormAction(fields, exclude, actionContext)`: a ResetForm action.
     /// `exclude` is the action node's member as it is (`node.exclude`).
+    /// `started_by` is what ran the action: what the calculations it causes
+    /// ask for counts for it.
     pub fn reset_form_action(
         &self,
         targets: Option<Vec<Value>>,
         exclude: Value,
-        origin: Option<ActionOrigin>,
+        started_by: StartedBy,
     ) -> Promise<FormCommitResult> {
         let me = self.rc();
         Promise::spawn(async move {
-            let outcome = me
-                .reset_selection(targets, exclude, origin.unwrap_or(ActionOrigin::User), None)
-                .await?;
+            let outcome = me.reset_selection(targets, exclude, started_by, None).await?;
             let Some(outcome) = outcome else {
                 return Ok(FormCommitResult::bare(FormCommitStatus::Unchanged, false));
             };

@@ -35,7 +35,8 @@ package and are stale; not re-run since 172f5369d.
 `get_current_destination`, `zoom_to`, `update_settings`, `on_page_changed`, ...). The TypeScript
 types the same object twice, as `StageCapability` and the wider `StageHostCapability`; Rust has one
 type, and the host-only members (`set_viewport_size`, `begin_gesture`, `fling`, `zoom_around`,
-`get_scroll_metrics`, `provide_initial_view`, `refit`, `get_lens_id`, ...) sit on it with the rest.
+`get_scroll_metrics`, `provide_initial_view`, `refit`, `get_lens_id`, `reveal_for`,
+`may_move_view`, `is_in_view`, ...) sit on it with the rest.
 A second lens is `StagePluginOptions { id, token, .. }`, as `stagePlugin({id, token})` is.
 `list_visible_pages()` returns an `Rc<Vec<VisiblePage>>` that stays the same `Rc` until a memo input
 moves, so a layer that compared it with `Object.is` can use `Rc::ptr_eq`.

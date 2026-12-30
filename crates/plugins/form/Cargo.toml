@@ -24,7 +24,7 @@ harness = [
   "epdf-plugin-i18n/harness",
 ]
 # The uniffi exports (`ffi` module), for `epdf-viewer-host`.
-uniffi = ["dep:uniffi", "dep:epdf-ffi"]
+uniffi = ["dep:uniffi", "dep:epdf-ffi", "epdf-plugin-actions/uniffi"]
 
 [dependencies]
 epdf-kernel = { path = "../../epdf-kernel" }
@@ -75,6 +75,10 @@ required-features = ["harness"]
 
 [[test]]
 name = "sharing"
+required-features = ["harness"]
+
+[[test]]
+name = "script_origin"
 required-features = ["harness"]
 
 [[test]]

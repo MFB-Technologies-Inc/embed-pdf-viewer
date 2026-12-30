@@ -22,9 +22,13 @@ use crate::{
         shared_field_for_widget, widget_row_of,
     },
     read::fields::{is_empty_in, widget_object_of},
-    services::cursor::CursorMove,
+    services::{
+        cursor::{CursorEntry, CursorMove},
+        scripting::the_user,
+    },
     value::str_of,
 };
+use epdf_plugin_actions::{FormFocusRules, StartedBy};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -147,12 +151,42 @@ impl Core {
     /// control the cursor: the box `widget` names, else the field's first
     /// stop whose control takes the cursor.
     pub fn focus(&self, reference: &Value, options: Option<&Value>) -> bool {
+        self.go_to_field(reference, options, the_user(), None)
+    }
+
+    /// `focusForScript(ref, startedBy, rules)`: a script's
+    /// `field.setFocus()`. As [`focus`](Self::focus), for what started the
+    /// script: the cursor stays where it is when that may not move it, or
+    /// when `rules` keep the view from a field that isn't in it.
+    pub fn focus_for_script(
+        &self,
+        reference: &Value,
+        started_by: &StartedBy,
+        rules: &FormFocusRules,
+    ) -> bool {
+        self.go_to_field(reference, None, started_by.clone(), Some(rules))
+    }
+
+    /// `goToField(ref, options, startedBy, rules)`: put the cursor in a
+    /// field, for the user or for a script.
+    fn go_to_field(
+        &self,
+        reference: &Value,
+        options: Option<&Value>,
+        started_by: StartedBy,
+        rules: Option<&FormFocusRules>,
+    ) -> bool {
         let index = self.view();
         let Some(field) = shared_field_by_ref(&index, reference).filter(|f| self.takes_input(f))
         else {
             return false;
         };
-        let select = options.and_then(|o| o["select"].as_bool()).unwrap_or(false);
+        let entry = CursorEntry {
+            select: options.and_then(|o| o["select"].as_bool()).unwrap_or(false),
+            started_by,
+            may_move_view: rules.map(|rules| rules.may_move_view.clone()),
+            onward: None,
+        };
         let order = self.focus_order();
         if let Some(widget) = options.and_then(|o| o.get("widget")).filter(|w| !w.is_null()) {
             let n = widget_object_of(widget);
@@ -163,12 +197,12 @@ impl Core {
                 .rows
                 .iter()
                 .find(|r| widget_object_of(&r["ref"]) == n)
-                .is_some_and(|row| self.go_to(row, select, None) == CursorMove::Taken);
+                .is_some_and(|row| self.go_to(row, &entry) == CursorMove::Taken);
         }
         // The field's first stop that takes the cursor.
         for stop in order.stops.iter().filter(|s| Rc::ptr_eq(&s.field, field)) {
             let row = self.box_at_stop(&order.rows, stop, false);
-            let moved = self.go_to(&row, select, None);
+            let moved = self.go_to(&row, &entry);
             if moved != CursorMove::Declined {
                 return moved == CursorMove::Taken;
             }
@@ -246,7 +280,13 @@ impl Core {
             });
             // Tab selects a text box's text, so typing replaces it.
             let row = self.box_at_stop(&order.rows, stop, backward);
-            let moved = self.go_to(&row, true, Some(onward));
+            let entry = CursorEntry {
+                select: true,
+                started_by: the_user(),
+                may_move_view: None,
+                onward: Some(onward),
+            };
+            let moved = self.go_to(&row, &entry);
             if moved != CursorMove::Declined {
                 return moved == CursorMove::Taken;
             }
@@ -312,7 +352,13 @@ impl Core {
             return false;
         }
         let next = &buttons[(here + if backward { buttons.len() - 1 } else { 1 }) % buttons.len()];
-        if self.go_to(next, false, None) != CursorMove::Taken {
+        let entry = CursorEntry {
+            select: false,
+            started_by: the_user(),
+            may_move_view: None,
+            onward: None,
+        };
+        if self.go_to(next, &entry) != CursorMove::Taken {
             return false;
         }
         if let Some(button) = radio_button(field, widget_object_of(&next["ref"])) {

@@ -155,7 +155,9 @@ fn named_print_probe_requires_print_permission() {
 fn the_policy_reads_and_patches() {
     let (_thread, actions) = handle();
     let policy = block_on(actions.policy()).unwrap();
-    assert_eq!(policy.uri.user, ActionPolicyDecision::Adapter);
+    assert_eq!(policy.uri.user, ActionPolicyDecision::Allow);
+    assert_eq!(policy.alert.user, ActionPolicyDecision::Allow);
+    assert_eq!(policy.alert.lifecycle, ActionPolicyDecision::Report);
     assert_eq!(policy.uri.hover, ActionPolicyDecision::Report);
     let patch = ActionPolicyPatch {
         uri: Some(PartialActionPolicyRow {

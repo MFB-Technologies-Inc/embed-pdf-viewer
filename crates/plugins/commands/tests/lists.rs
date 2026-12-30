@@ -5,6 +5,7 @@
 use std::any::Any;
 use std::rc::Rc;
 
+use epdf_kernel::bytes::Bytes;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{AnyPlugin, AnyToken, Error, undefined};
 use epdf_plugin_annotation::harness::Annotation;
@@ -14,12 +15,12 @@ use epdf_plugin_history::harness::History;
 use epdf_plugin_i18n::harness::I18n;
 use epdf_plugin_interaction::harness::Interaction;
 use epdf_plugin_render::PageImage;
-use epdf_plugin_render::commands::RenderCommandsPlatform;
+use epdf_plugin_render::commands::{RenderCommandsPlatform, SaveSnapshot};
 use epdf_plugin_render::harness::Render;
 use epdf_plugin_selection::SelectionCapability;
 use epdf_plugin_selection::commands::SelectionCommandsPlatform;
 use epdf_plugin_selection::harness::Selection;
-use plugin_conformance::{Harness, HarnessPlugin, Outcome, Registry, assert_suite, not_ported};
+use plugin_conformance::{Harness, HarnessPlugin, Outcome, Registry, assert_suite};
 use serde_json::{Value, json};
 
 /// The host's part of the lists: each call logged, as the generator's
@@ -39,6 +40,13 @@ impl SelectionCommandsPlatform for Logged {
     }
 }
 
+fn save_logged(h: &Harness) -> SaveSnapshot {
+    let h = h.clone();
+    Rc::new(move |_, name, content_type| {
+        h.log("saveFile", vec![json!(name), json!(content_type)]);
+    })
+}
+
 impl RenderCommandsPlatform for Logged {
     fn copy_image(&self, _image: Promise<PageImage>) -> Promise<Value> {
         self.0.log("copyImage", Vec::new());
@@ -50,8 +58,22 @@ impl RenderCommandsPlatform for Logged {
         Promise::resolved(Value::Null)
     }
 
-    fn save_file(&self, _bytes: Value, file_name: String, content_type: String) {
-        self.0.log("saveFile", vec![json!(file_name), json!(content_type)]);
+    fn save_file(&self) -> Option<SaveSnapshot> {
+        Some(save_logged(&self.0))
+    }
+}
+
+/// `render-viewer`: the generator's platform with no `saveFile`, so the
+/// viewer saves the picture.
+struct Viewers(Logged);
+
+impl RenderCommandsPlatform for Viewers {
+    fn copy_image(&self, image: Promise<PageImage>) -> Promise<Value> {
+        self.0.copy_image(image)
+    }
+    /// Its `blob()` has the three bytes `png`.
+    fn image_bytes(&self, _image: PageImage) -> Promise<Value> {
+        Promise::resolved(Bytes(b"png".to_vec()).to_json())
     }
 }
 
@@ -94,15 +116,11 @@ fn items<D: Into<CommandItem>>(list: Vec<D>) -> Vec<CommandItem> {
 fn list(name: &str, h: &Harness) -> Option<Vec<CommandItem>> {
     let platform = Rc::new(Logged(h.clone()));
     Some(match name {
-        "document" => items(create_document_commands(platform)),
-        "document-viewer" => {
-            panic!(
-                "{}",
-                not_ported("CU-K4", "create_document_commands without a save_file").message
-            )
-        }
+        "document" => items(create_document_commands(Some(platform))),
+        "document-viewer" => items(create_document_commands(None)),
         "render-viewer" => {
-            panic!("{}", not_ported("CU-P4", "create_render_commands without a save_file").message)
+            let platform = Rc::new(Viewers(Logged(h.clone())));
+            items(epdf_plugin_render::commands::create_render_commands(platform))
         }
         "history" => items(epdf_plugin_history::commands::create_history_commands()),
         "interaction" => epdf_plugin_interaction::commands::create_interaction_commands(),
@@ -127,6 +145,40 @@ fn the_command_lists_match_the_typescript() {
     assert_suite("plugins/commands/lists.json", &registry, &functions());
 }
 
+/// The case of the lists' vectors with this name.
+fn case(name: &str) -> Value {
+    let suite = plugin_conformance::load("plugins/commands/lists.json");
+    let cases = suite["cases"].as_array().expect("cases");
+    cases.iter().find(|case| case["name"] == name).unwrap_or_else(|| panic!("no {name}")).clone()
+}
+
+/// Every call a run made to a scripted function, in order.
+fn callbacks(run: &plugin_conformance::scenario::Run) -> Vec<&Value> {
+    run.trace.iter().flat_map(|entry| entry["callbacks"].as_array().into_iter().flatten()).collect()
+}
+
+/// The viewer has a way to save here too: the steps are the
+/// `snapshot-save-the-viewers-way` case's.
+// ts: packages/plugin/render/test/commands.test.ts:84
+#[test]
+fn saves_with_the_lists_own_save_file_when_it_was_made_with_one() {
+    let lists = |name: &str, h: &Harness| {
+        let list = |platform| epdf_plugin_render::commands::create_render_commands(platform);
+        (name == "render-viewer").then(|| items(list(Rc::new(Logged(h.clone())))))
+    };
+    let registry =
+        Registry::new().with(CommandLists(Rc::new(lists))).with(Interaction).with(SnapshotRender);
+    let run =
+        plugin_conformance::scenario::run_case(&case("snapshot-save-the-viewers-way"), &registry);
+    let saves: Vec<&Value> = callbacks(&run)
+        .into_iter()
+        .filter(|call| call["fn"].as_str().is_some_and(|name| name.ends_with("saveFile")))
+        .collect();
+    assert_eq!(saves.len(), 1, "{saves:?}");
+    assert_eq!(saves[0]["fn"], "saveFile");
+    assert_eq!(saves[0]["args"][1], "image/png");
+}
+
 /// The render platform whose `image_bytes` rejects: a picture that can't be
 /// encoded, as a `blob()` that rejects upstream.
 struct Unencodable(Harness);
@@ -140,8 +192,8 @@ impl RenderCommandsPlatform for Unencodable {
         Promise::rejected(Error::new("the picture could not be encoded"))
     }
 
-    fn save_file(&self, _bytes: Value, file_name: String, content_type: String) {
-        self.0.log("saveFile", vec![json!(file_name), json!(content_type)]);
+    fn save_file(&self) -> Option<SaveSnapshot> {
+        Some(save_logged(&self.0))
     }
 }
 
@@ -151,12 +203,6 @@ impl RenderCommandsPlatform for Unencodable {
 /// `snapshot-commands` case's.
 #[test]
 fn a_picture_that_cannot_be_encoded_fails_snapshot_save_before_anything_is_saved() {
-    let suite = plugin_conformance::load("plugins/commands/lists.json");
-    let case = suite["cases"]
-        .as_array()
-        .and_then(|cases| cases.iter().find(|case| case["name"] == "snapshot-commands"))
-        .expect("the snapshot-commands case")
-        .clone();
     let registry = Registry::new()
         .with(CommandLists(Rc::new(|name: &str, h: &Harness| {
             (name == "render").then(|| {
@@ -167,13 +213,9 @@ fn a_picture_that_cannot_be_encoded_fails_snapshot_save_before_anything_is_saved
         })))
         .with(Interaction)
         .with(SnapshotRender);
-    let run = plugin_conformance::scenario::run_case(&case, &registry);
+    let run = plugin_conformance::scenario::run_case(&case("snapshot-commands"), &registry);
 
-    let callbacks: Vec<&Value> = run
-        .trace
-        .iter()
-        .flat_map(|entry| entry["callbacks"].as_array().into_iter().flatten())
-        .collect();
+    let callbacks = callbacks(&run);
     assert!(callbacks.iter().all(|call| call["fn"] != "saveFile"), "{callbacks:?}");
     // Step 7 executes `snapshot:save`; the settle after it rejects that promise.
     let promise = run.trace[7]["outcome"]["promise"].clone();

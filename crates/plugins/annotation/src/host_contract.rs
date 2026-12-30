@@ -149,9 +149,13 @@ pub trait Behavior {
     fn engaged(&self, annotation: &Object) -> bool;
 }
 
-/// `FilePickerProvider`: given a click's request, the file to place, or
-/// `None` to cancel. The request and the file are JSON (`FilePromptRequest`,
-/// `AttachmentFileSource`).
+/// `FilePickerProvider`: one document's own way to get the file of a
+/// click-then-pick tool, in place of the viewer's `pick_file`. Given a
+/// click's request, the file to place, or `None` to cancel. The request and
+/// the file are JSON (`FilePromptRequest`, `AttachmentFileSource`); bytes the
+/// host keeps (`{"$host": n}`) go back to it once the plugin has read or
+/// dropped them. The TypeScript deprecates it for `pickFile`, and removes it
+/// in 4.0.
 pub type FilePickerProvider = Rc<dyn Fn(Value) -> Promise<Option<Value>>>;
 
 /// `StampPreviewProvider`: the stamp at a device pixel width, or none

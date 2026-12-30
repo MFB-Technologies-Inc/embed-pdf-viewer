@@ -1,9 +1,12 @@
 #![cfg(feature = "uniffi")]
 
+mod support;
+
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use epdf_ffi::{HostError, HostFailure, KernelThread, ViewerError};
+use epdf_kernel::KernelOptions;
 use epdf_kernel::rt::Promise;
 use epdf_plugin_actions::ffi::ports::{
     ActionAlertOptions, ActionExecutor, ActionExecutorCompletion, ActionSubmitHandler,
@@ -11,7 +14,7 @@ use epdf_plugin_actions::ffi::ports::{
     DocumentVerbCompletion, DocumentVerbOperation, FormSubmissionValue,
 };
 use epdf_plugin_actions::ffi::{
-    ActionContext, ActionSource, ActionsHandle, PdfActionNode, PdfActionTree,
+    ActionContext, ActionDispatchResult, ActionSource, ActionsHandle, PdfActionNode, PdfActionTree,
 };
 use epdf_plugin_actions::{
     ACTIONS, ActionNodeStatus, ActionOrigin, ActionTriggerEvent, ActionUiContext, ActionsConfig,
@@ -20,6 +23,7 @@ use epdf_plugin_actions::{
 use futures::executor::block_on;
 use plugin_conformance::test_kernel::{DOCUMENT, Reply, TestKernel, TestSpec};
 use serde_json::{Value, json};
+use support::Platform;
 
 // named, page, spec, quiet, handle, user, tree: copied from tests/ffi.rs
 
@@ -75,8 +79,13 @@ fn quiet() -> ActionsConfig {
 }
 
 fn handle() -> (KernelThread<TestKernel>, Arc<ActionsHandle>) {
-    let thread =
-        KernelThread::spawn(|_| TestKernel::open(vec![actions_plugin(quiet())], spec())).unwrap();
+    let thread = KernelThread::spawn(|_| {
+        // A native host: it says what may open, and opens and shows nothing itself.
+        let options =
+            KernelOptions { platform: Some(Rc::new(Platform::default())), ..Default::default() };
+        TestKernel::open_with(vec![actions_plugin(quiet())], spec(), options)
+    })
+    .unwrap();
     let post = thread.post();
     let handle =
         block_on(thread.call(move |k| ActionsHandle::new(k.capability(&ACTIONS).unwrap(), post)))
@@ -201,19 +210,54 @@ fn uri(uri: &str) -> Arc<PdfActionTree> {
 fn only_allowed_schemes_reach_the_swift_handler() {
     let (_thread, actions) = handle();
     let ui = Arc::new(Ui::default());
-    let _registration = block_on(
-        actions.set_ui_adapter(Some(ui.clone()), ActionUiSupport { alert: true, goto_page: true }),
-    )
-    .unwrap();
+    let _registration = block_on(actions.set_ui_adapter(Some(ui.clone()), FULL)).unwrap();
     let mut statuses = Vec::new();
-    for target in ["javascript:alert(1)", "file:///etc/passwd", " https://a.test/ "] {
+    for target in ["javascript:alert(1)", "file:///etc/passwd", "/account", " www.a.test/ "] {
         statuses.push(block_on(actions.execute(uri(target), user())).unwrap().nodes[0].status);
     }
-    assert_eq!(*ui.opened.lock().unwrap(), ["https://a.test/"]);
+    assert_eq!(*ui.opened.lock().unwrap(), ["https://www.a.test/"]);
     assert_eq!(
         statuses,
-        [ActionNodeStatus::Blocked, ActionNodeStatus::Blocked, ActionNodeStatus::Executed]
+        [
+            ActionNodeStatus::Blocked,
+            ActionNodeStatus::Blocked,
+            ActionNodeStatus::Blocked,
+            ActionNodeStatus::Executed
+        ]
     );
+}
+
+const FULL: ActionUiSupport = ActionUiSupport { alert: true, goto_page: true };
+
+/// The newest handler runs, and unregistering it gives the one before back.
+#[test]
+fn an_unregistered_swift_handler_gives_way_to_the_one_before() {
+    let (thread, actions) = handle();
+    let (first, second) = (Arc::new(Ui::default()), Arc::new(Ui::default()));
+    let _before = block_on(actions.set_ui_adapter(Some(first.clone()), FULL)).unwrap();
+    let registration = block_on(actions.set_ui_adapter(Some(second.clone()), FULL)).unwrap();
+    block_on(actions.execute(uri("https://a.test/1"), user())).unwrap();
+    registration.unregister();
+    block_on(thread.call(|_| ())).unwrap();
+    block_on(actions.execute(uri("https://a.test/2"), user())).unwrap();
+    assert_eq!(*second.opened.lock().unwrap(), ["https://a.test/1"]);
+    assert_eq!(*first.opened.lock().unwrap(), ["https://a.test/2"]);
+}
+
+#[test]
+fn without_a_swift_handler_nobody_opens_a_website_and_the_node_says_so() {
+    let (_thread, actions) = handle();
+    let node = |result: ActionDispatchResult| result.nodes[0].clone();
+    let before = node(block_on(actions.execute(uri("https://a.test/"), user())).unwrap());
+    let ui = Arc::new(Ui::default());
+    let _ui = block_on(actions.set_ui_adapter(Some(ui.clone()), FULL)).unwrap();
+    let _none = block_on(actions.set_ui_adapter(None, FULL)).unwrap();
+    let after = node(block_on(actions.execute(uri("https://a.test/"), user())).unwrap());
+    assert_eq!(
+        [before.status, after.status],
+        [ActionNodeStatus::NoExecutor, ActionNodeStatus::NoExecutor]
+    );
+    assert!(ui.opened.lock().unwrap().is_empty());
 }
 
 struct Submit(Mutex<Vec<ActionSubmitRequest>>, bool);

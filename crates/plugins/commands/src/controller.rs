@@ -9,11 +9,14 @@
 //! are a map outside state; every change to it calls `ctx.notify()` so
 //! readers read again.
 //!
-//! The TypeScript's `memo` and `memoByKey` reads are ported as caches that
-//! hold their inputs and compare them as the TypeScript's `Object.is` does:
-//! an `Rc` by `Rc::ptr_eq` (the cache keeps it alive, so its address is
-//! never reused), a string or a boolean by value. None is bounded, as none
-//! is in the TypeScript.
+//! The TypeScript's `memo` and `sharedByKey` reads are ported as caches that
+//! compare their inputs as the TypeScript's `Object.is` does: an `Rc` by its
+//! address (the cache holds it, or a `Weak` to it, so its address is never
+//! reused), a string or a boolean by value. What a document's reads answered
+//! is kept only while the document is open: a capability a derivation looked
+//! up belongs to the document's plugins, and a registered command's functions
+//! may capture anything. For any other id an answer lives as long as somebody
+//! holds it.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -86,31 +89,14 @@ fn derive_accent(f: Option<&AccentDerivation>, c: &CommandCtx) -> Option<IconAcc
     f.and_then(|f| f(c).ok().flatten())
 }
 
-fn same_entry(a: &Option<Rc<RegisteredCommand>>, b: &Option<Rc<RegisteredCommand>>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => Rc::ptr_eq(a, b),
-        _ => false,
-    }
-}
-
-fn same_resolved(a: &Option<Rc<ResolvedCommand>>, b: &Option<Rc<ResolvedCommand>>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => Rc::ptr_eq(a, b),
-        _ => false,
-    }
-}
-
 /// `Answers`: what one command's derivations answer for a document, as
-/// values a memo can compare: the entry, the translate function and its
+/// values a memo can compare: the translate function and its
 /// label's `labelParams` (as JSON, so equal values compare equal), the
 /// accent colors, the enabled/active/visible flags, and the keys of the
 /// sentences that say why it's disabled: the scope doesn't allow it (when it
 /// shows disabled for that), or a lock holds its setting. The label and the
 /// sentences are translated from these, only when one of them changes.
 struct Answers {
-    entry: Option<Rc<RegisteredCommand>>,
     translate: Translate,
     /// `JSON.stringify(labelParams)`, with the params it was made from.
     label_params: Option<(String, epdf_plugin_i18n::Params)>,
@@ -123,22 +109,97 @@ struct Answers {
     locked_key: Option<String>,
 }
 
-/// A map by document key (`""` is the active document), then by command
-/// id, so a lookup borrows both.
-type ByDocument<V> = HashMap<String, HashMap<String, V>>;
-
-fn held<'a, V>(map: &'a ByDocument<V>, document_key: &str, id: &str) -> Option<&'a V> {
-    map.get(document_key)?.get(id)
+/// A map by document: `None` is the active one, and an empty string is an id
+/// as any other. A lookup borrows the id.
+struct ByDocument<V> {
+    active: V,
+    named: HashMap<String, V>,
 }
 
-fn hold<V>(map: &mut ByDocument<V>, document_key: &str, id: &str, value: V) {
-    match map.get_mut(document_key) {
-        Some(by_id) => {
-            by_id.insert(id.to_string(), value);
+impl<V: Default> Default for ByDocument<V> {
+    fn default() -> Self {
+        ByDocument { active: V::default(), named: HashMap::new() }
+    }
+}
+
+impl<V> ByDocument<V> {
+    fn get(&self, document_id: Option<&str>) -> Option<&V> {
+        match document_id {
+            None => Some(&self.active),
+            Some(id) => self.named.get(id),
         }
-        None => {
-            map.insert(document_key.to_string(), HashMap::from([(id.to_string(), value)]));
+    }
+
+    fn get_mut(&mut self, document_id: Option<&str>) -> Option<&mut V> {
+        match document_id {
+            None => Some(&mut self.active),
+            Some(id) => self.named.get_mut(id),
         }
+    }
+}
+
+/// A value its readers share while one of them holds it, as a `WeakRef`
+/// does, and that is kept here too while its document is open.
+struct Held<T> {
+    shared: Weak<T>,
+    kept: Option<Rc<T>>,
+}
+
+impl<T> Held<T> {
+    fn new(value: &Rc<T>, keep: bool) -> Self {
+        Held { shared: Rc::downgrade(value), kept: keep.then(|| value.clone()) }
+    }
+
+    fn get(&self) -> Option<Rc<T>> {
+        self.shared.upgrade()
+    }
+
+    fn is_held(&self) -> bool {
+        self.shared.strong_count() > 0
+    }
+}
+
+/// One command as a document shows it.
+struct CommandReads {
+    /// What it was read from. Weak, so a removed command goes with whatever
+    /// its functions captured.
+    entry: Weak<RegisteredCommand>,
+    /// `answersById`: its answers, asked at most once per store change.
+    asked: u64,
+    answers: Answers,
+    /// Built again only when the answers changed.
+    resolved: Held<ResolvedCommand>,
+    /// `resolved` as JSON text.
+    #[cfg(feature = "harness")]
+    text: Option<Rc<str>>,
+}
+
+/// What was read for one document.
+#[derive(Default)]
+struct DocumentReads {
+    /// The context the derivations read, the same until the store changes.
+    /// It holds the capabilities they looked up, so it goes when the document
+    /// closes.
+    context: Option<(u64, Held<CommandCtx>)>,
+    commands: HashMap<String, CommandReads>,
+    ids: Option<(IdsInputs, Held<Vec<String>>)>,
+    list: Option<Held<Vec<Rc<ResolvedCommand>>>>,
+}
+
+impl DocumentReads {
+    /// Whether anything it answered is still held.
+    fn is_held(&self) -> bool {
+        self.ids.as_ref().is_some_and(|(_, ids)| ids.is_held())
+            || self.list.as_ref().is_some_and(Held::is_held)
+            || self.commands.values().any(|command| command.resolved.is_held())
+    }
+
+    /// Keep nothing: from here on an answer lives while somebody holds it.
+    fn let_go(&mut self) {
+        self.context = None;
+        self.list.iter_mut().for_each(|list| list.kept = None);
+        self.ids.iter_mut().for_each(|(_, ids)| ids.kept = None);
+        self.commands.values_mut().for_each(|command| command.resolved.kept = None);
     }
 }
 
@@ -159,27 +220,10 @@ fn same_translate(a: &Translate, b: &Translate) -> bool {
 }
 
 impl Answers {
-    /// `NOT_REGISTERED`.
-    fn not_registered() -> Self {
-        Answers {
-            entry: None,
-            translate: None,
-            label_params: None,
-            accent_primary: None,
-            accent_secondary: None,
-            enabled: false,
-            active: false,
-            visible: false,
-            not_allowed_key: None,
-            locked_key: None,
-        }
-    }
-
-    /// `sameInputs`: the entry and the translate function by identity, the
+    /// `sameInputs`, for one entry: the translate function by identity, the
     /// rest by value.
     fn same(&self, other: &Answers) -> bool {
-        same_entry(&self.entry, &other.entry)
-            && same_translate(&self.translate, &other.translate)
+        same_translate(&self.translate, &other.translate)
             && self.label_params.as_ref().map(|(json, _)| json)
                 == other.label_params.as_ref().map(|(json, _)| json)
             && self.accent_primary == other.accent_primary
@@ -192,9 +236,8 @@ impl Answers {
     }
 
     /// The memo's compute: the resolved command, label and sentences
-    /// translated, or `None` for no entry.
-    fn resolved(&self) -> Option<Rc<ResolvedCommand>> {
-        let entry = self.entry.as_ref()?;
+    /// translated.
+    fn resolved(&self, entry: &RegisteredCommand) -> Rc<ResolvedCommand> {
         let def = &entry.def;
         let params = self.label_params.as_ref().map(|(_, params)| params);
         let label = label_of(def, params, &self.translate);
@@ -209,7 +252,7 @@ impl Answers {
                 Some(IconAccent { primary: primary.clone(), secondary: secondary.clone() })
             }
         };
-        Some(Rc::new(ResolvedCommand {
+        Rc::new(ResolvedCommand {
             id: def.id.clone(),
             label,
             icon: def.icon.clone(),
@@ -222,35 +265,44 @@ impl Answers {
             visible: self.visible,
             categories: def.categories.clone().unwrap_or_default(),
             disabled_reason,
-        }))
+        })
     }
 }
 
-/// `idsByDocument`'s inputs: the defined commands, the configured ones and
-/// each family's names, all by identity.
+/// Which commands are defined: how often one was added or removed while the
+/// app runs, and the configured ones, by identity.
+#[derive(Clone)]
+struct DefinedInputs {
+    registered_version: u64,
+    configured: Weak<ConfiguredCommands>,
+}
+
+impl DefinedInputs {
+    fn same(&self, other: &DefinedInputs) -> bool {
+        self.registered_version == other.registered_version
+            && Weak::ptr_eq(&self.configured, &other.configured)
+    }
+}
+
+/// `idsByDocument`'s inputs: the defined commands, and each family's names
+/// by identity.
 struct IdsInputs {
-    defined: Defined,
-    configured: Rc<ConfiguredCommands>,
+    defined: DefinedInputs,
     names: Vec<Rc<Vec<String>>>,
 }
 
 impl IdsInputs {
     fn same(&self, other: &IdsInputs) -> bool {
-        Rc::ptr_eq(&self.defined, &other.defined)
-            && Rc::ptr_eq(&self.configured, &other.configured)
+        self.defined.same(&other.defined)
             && self.names.len() == other.names.len()
             && self.names.iter().zip(&other.names).all(|(a, b)| Rc::ptr_eq(a, b))
     }
 }
 
-type Defined = Rc<Vec<Rc<RegisteredCommand>>>;
 type ConfiguredMemo = (Rc<Vec<CommandItem>>, Rc<ConfiguredCommands>);
-type DefinedMemo = (u64, Rc<ConfiguredCommands>, Defined);
-type FamilyMemo = (Rc<CommandFamily>, Vec<(String, Rc<RegisteredCommand>)>);
-type ResolvedMemo = (Rc<Answers>, Option<Rc<ResolvedCommand>>);
-type IdsMemo = (IdsInputs, Rc<Vec<String>>);
-type ListMemo = (Vec<Option<Rc<ResolvedCommand>>>, Rc<Vec<Rc<ResolvedCommand>>>);
-type ShortcutsMemo = (Defined, Rc<Vec<ShortcutBinding>>);
+type DefinedMemo = (DefinedInputs, Vec<Weak<RegisteredCommand>>);
+type FamilyMemo = (Weak<CommandFamily>, Vec<(String, Rc<RegisteredCommand>)>);
+type ShortcutsMemo = (DefinedInputs, Rc<Vec<ShortcutBinding>>);
 
 struct Inner {
     cx: CommandsContext,
@@ -268,24 +320,11 @@ struct Inner {
     configured: RefCell<Option<ConfiguredMemo>>,
     defined: RefCell<Option<DefinedMemo>>,
     /// A family's command for one name, made once so it keeps its
-    /// identity. The TypeScript's `WeakMap` lets a family's entries go with
-    /// the family; these stay for the controller's life.
+    /// identity. It goes with the family, as the TypeScript's `WeakMap` has
+    /// it.
     family_commands: RefCell<Vec<FamilyMemo>>,
-    /// `contextByDocument`: the context a document's derivations read, the
-    /// same until the store changes, by document key.
-    contexts: RefCell<HashMap<String, (u64, CommandCtx)>>,
-    /// Each document's `answersById`: a command's answers, asked at most
-    /// once per store change.
-    answers: RefCell<ByDocument<(u64, Rc<Answers>)>>,
-    /// Each document's resolved commands, built again only when their
-    /// answers changed.
-    resolved: RefCell<ByDocument<ResolvedMemo>>,
-    /// Each document's resolved commands as JSON text, printed again only
-    /// when the resolved command is a new one.
-    #[cfg(feature = "harness")]
-    texts: RefCell<ByDocument<plugin_conformance::TextMemo<ResolvedCommand>>>,
-    ids: RefCell<HashMap<String, IdsMemo>>,
-    lists: RefCell<HashMap<String, ListMemo>>,
+    /// What was read for each document.
+    reads: RefCell<ByDocument<DocumentReads>>,
     shortcuts: RefCell<Option<ShortcutsMemo>>,
     /// `NO_NAMES`.
     no_names: Rc<Vec<String>>,
@@ -388,6 +427,18 @@ impl CommandsCapability {
         self.inner.table.retained()
     }
 
+    /// How many documents, open or not, something is kept for.
+    #[doc(hidden)]
+    pub fn retained_documents(&self) -> usize {
+        self.inner.reads.borrow().named.len()
+    }
+
+    /// How many families' commands are kept.
+    #[doc(hidden)]
+    pub fn retained_families(&self) -> usize {
+        self.inner.family_commands.borrow().len()
+    }
+
     /// `resetSettings()`: back to what the app registered.
     pub fn reset_settings(&self) {
         self.inner.settings.store.reset_settings();
@@ -442,7 +493,26 @@ impl CommandsCapability {
     fn registered_changed(&self) {
         let inner = &self.inner;
         inner.registered_version.set(inner.registered_version.get() + 1);
+        self.let_removed_commands_go();
         inner.cx.notify();
+    }
+
+    /// Forget what was read of commands that are gone, and the commands of
+    /// families that are.
+    fn let_removed_commands_go(&self) {
+        let families = {
+            let mut families = self.inner.family_commands.borrow_mut();
+            let (kept, gone) =
+                families.drain(..).partition(|(family, _)| family.strong_count() > 0);
+            *families = kept;
+            let gone: Vec<FamilyMemo> = gone;
+            gone
+        };
+        drop(families);
+        let reads = &mut *self.inner.reads.borrow_mut();
+        for reads in std::iter::once(&mut reads.active).chain(reads.named.values_mut()) {
+            reads.commands.retain(|_, command| command.entry.strong_count() > 0);
+        }
     }
 
     /// `configured`: the commands the settings define, rebuilt when the
@@ -456,14 +526,16 @@ impl CommandsCapability {
             return Ok(configured.clone());
         }
         let configured = Rc::new(configured_commands(&items)?);
-        *self.inner.configured.borrow_mut() = Some((items, configured.clone()));
+        let replaced = self.inner.configured.borrow_mut().replace((items, configured.clone()));
+        drop(replaced);
+        self.let_removed_commands_go();
         Ok(configured)
     }
 
     /// `familyCommand`: a family's command for one name, made once.
     fn family_command(&self, family: &Rc<CommandFamily>, name: &str) -> Rc<RegisteredCommand> {
         let cached = self.inner.family_commands.borrow().iter().find_map(|(f, by_name)| {
-            Rc::ptr_eq(f, family)
+            std::ptr::eq(f.as_ptr(), Rc::as_ptr(family))
                 .then(|| by_name.iter().find(|(n, _)| n == name).map(|(_, e)| e.clone()))
                 .flatten()
         });
@@ -479,12 +551,12 @@ impl CommandsCapability {
             parsed: Vec::new(),
         });
         let mut families = self.inner.family_commands.borrow_mut();
-        match families.iter_mut().find(|(f, _)| Rc::ptr_eq(f, family)) {
+        match families.iter_mut().find(|(f, _)| std::ptr::eq(f.as_ptr(), Rc::as_ptr(family))) {
             Some((_, by_name)) => match by_name.iter_mut().find(|(n, _)| n == name) {
                 Some(slot) => slot.1 = entry.clone(),
                 None => by_name.push((name.to_string(), entry.clone())),
             },
-            None => families.push((family.clone(), vec![(name.to_string(), entry.clone())])),
+            None => families.push((Rc::downgrade(family), vec![(name.to_string(), entry.clone())])),
         }
         entry
     }
@@ -504,15 +576,19 @@ impl CommandsCapability {
     }
 
     /// `definedCommands`: every command with its own definition (not a
-    /// family's), each id once, the settings' first.
-    fn defined_commands(&self) -> Result<Defined, Error> {
-        let version = self.inner.registered_version.get();
+    /// family's), each id once, the settings' first. The memo holds them
+    /// weakly: the registry and the settings are what keeps a command.
+    fn defined_commands(&self) -> Result<(DefinedInputs, Vec<Rc<RegisteredCommand>>), Error> {
         let configured = self.configured()?;
-        if let Some((held_version, held, defined)) = &*self.inner.defined.borrow()
-            && *held_version == version
-            && Rc::ptr_eq(held, &configured)
+        let inputs = DefinedInputs {
+            registered_version: self.inner.registered_version.get(),
+            configured: Rc::downgrade(&configured),
+        };
+        if let Some((held, defined)) = &*self.inner.defined.borrow()
+            && held.same(&inputs)
+            && let Some(defined) = defined.iter().map(Weak::upgrade).collect()
         {
-            return Ok(defined.clone());
+            return Ok((inputs, defined));
         }
         let mut entries = CommandRegistry::new();
         for entry in configured.commands.values() {
@@ -521,9 +597,10 @@ impl CommandsCapability {
         for entry in self.inner.registered.borrow().values() {
             entries.set(entry.def.id.clone(), entry.clone());
         }
-        let defined = Rc::new(entries.values().cloned().collect::<Vec<_>>());
-        *self.inner.defined.borrow_mut() = Some((version, configured, defined.clone()));
-        Ok(defined)
+        let defined = entries.values().cloned().collect::<Vec<_>>();
+        *self.inner.defined.borrow_mut() =
+            Some((inputs.clone(), defined.iter().map(Rc::downgrade).collect()));
+        Ok((inputs, defined))
     }
 
     /// `namesOf`: a family's names, none when it throws.
@@ -531,21 +608,74 @@ impl CommandsCapability {
         (family.names)(context).unwrap_or_else(|_| self.inner.no_names.clone())
     }
 
-    /// `contextByDocument`: the context a document's derivations read
-    /// (`""` is the active document), the same until the store changes. It
-    /// keeps the capabilities it finds, which stay the same objects until
-    /// then.
-    fn context_by_document(&self, document_key: &str) -> Result<CommandCtx, Error> {
-        let count = self.inner.cx.store_change_count();
-        if let Some((held, context)) = self.inner.contexts.borrow().get(document_key)
-            && *held == count
-        {
-            return Ok(context.clone());
+    /// Whether what is read for a document is kept while nobody holds it: for
+    /// the active one and for one that is open.
+    fn keeps(&self, document_id: Option<&str>) -> bool {
+        document_id.is_none_or(|id| {
+            self.inner.cx.plugin_context().core().order.iter().any(|open| open == id)
+        })
+    }
+
+    /// `write` what was read for a document. Asking about an id nobody asked
+    /// about before forgets the ids that aren't open and nobody holds an
+    /// answer for.
+    fn write_reads<R>(
+        &self,
+        document_id: Option<&str>,
+        write: impl FnOnce(&mut DocumentReads) -> R,
+    ) -> R {
+        let new = self.inner.reads.borrow().get(document_id).is_none();
+        if let Some(id) = document_id.filter(|_| new) {
+            let order = self.inner.cx.plugin_context().core().order.clone();
+            let reads = &mut *self.inner.reads.borrow_mut();
+            reads.named.retain(|id, reads| order.contains(id) || reads.is_held());
+            reads.named.insert(id.to_string(), DocumentReads::default());
         }
-        let target = (!document_key.is_empty()).then_some(document_key);
-        let context =
-            CommandCtx { found: Some(Rc::default()), ..self.command_context(target, None, None)? };
-        self.inner.contexts.borrow_mut().insert(document_key.to_string(), (count, context.clone()));
+        let mut reads = self.inner.reads.borrow_mut();
+        write(reads.get_mut(document_id).expect("just there"))
+    }
+
+    /// A document closed, or its id became another one: nothing here keeps
+    /// what its plugins gave the commands.
+    fn forget_document(&self, document_id: &str) {
+        // Dropped once the maps are free again: a capability that goes may
+        // take code along that reads commands.
+        let _gone = {
+            let reads = &mut *self.inner.reads.borrow_mut();
+            let active = reads.active.context.take();
+            let mut named = reads.named.remove(document_id);
+            let context = named.as_mut().and_then(|named| named.context.take());
+            if let Some(mut named) = named {
+                named.let_go();
+                if named.is_held() {
+                    reads.named.insert(document_id.to_string(), named);
+                }
+            }
+            (active, context)
+        };
+    }
+
+    /// `contextByDocument`: the context a document's derivations read
+    /// (`None` is the active one), the same until the store changes. It
+    /// keeps the capabilities it finds, which stay the same objects until
+    /// then. A caller that asks several commands holds it meanwhile: for a
+    /// document that isn't open nothing else does.
+    fn context_by_document(&self, document_id: Option<&str>) -> Result<Rc<CommandCtx>, Error> {
+        let count = self.inner.cx.store_change_count();
+        if let Some((held, context)) =
+            self.inner.reads.borrow().get(document_id).and_then(|reads| reads.context.as_ref())
+            && *held == count
+            && let Some(context) = context.get()
+        {
+            return Ok(context);
+        }
+        let context = Rc::new(CommandCtx {
+            found: Some(Rc::default()),
+            ..self.command_context(document_id, None, None)?
+        });
+        let held = Held::new(&context, self.keeps(document_id));
+        let replaced = self.write_reads(document_id, |reads| reads.context.replace((count, held)));
+        drop(replaced);
         Ok(context)
     }
 
@@ -593,8 +723,7 @@ impl CommandsCapability {
     }
 
     /// `answersOf`: what a command's derivations answer for a document now.
-    fn answers_of(&self, entry: &Rc<RegisteredCommand>, context: &CommandCtx) -> Answers {
-        let def = &entry.def;
+    fn answers_of(&self, def: &CommandDef, context: &CommandCtx) -> Answers {
         let Availability { enabled, visible, not_allowed_key, locked_key } =
             self.availability_of(def, context);
         let label_params = label_params_of(def, context)
@@ -607,7 +736,6 @@ impl CommandsCapability {
             None => (None, None),
         };
         Answers {
-            entry: Some(entry.clone()),
             translate,
             label_params,
             accent_primary,
@@ -620,62 +748,80 @@ impl CommandsCapability {
         }
     }
 
-    /// `answersById` for one document: a command's answers, asked at most
-    /// once per store change however many readers ask.
-    fn answers_by_id(&self, document_key: &str, id: &str) -> Result<Rc<Answers>, Error> {
-        let count = self.inner.cx.store_change_count();
-        if let Some((asked, answers)) = held(&self.inner.answers.borrow(), document_key, id)
-            && *asked == count
-        {
-            return Ok(answers.clone());
-        }
-        let answers = Rc::new(match self.entry_of(id)? {
-            Some(entry) => self.answers_of(&entry, &self.context_by_document(document_key)?),
-            None => Answers::not_registered(),
-        });
-        hold(&mut self.inner.answers.borrow_mut(), document_key, id, (count, answers.clone()));
-        Ok(answers)
-    }
-
-    /// `documentResolution(documentKey)(id)`: one document's command as
-    /// buttons show it (`""` is the active document). Its resolved object is
-    /// built again, label and sentences translated, only when one of its
-    /// answers changed.
+    /// `documentResolution(documentId)(id)`: one document's command as
+    /// buttons show it (`None` is the active one). Its answers are asked at
+    /// most once per store change however many readers ask, and its resolved
+    /// object is built again, label and sentences translated, only when one
+    /// of them changed.
     fn resolve_in(
         &self,
-        document_key: &str,
+        document_id: Option<&str>,
         id: &str,
     ) -> Result<Option<Rc<ResolvedCommand>>, Error> {
-        let answers = self.answers_by_id(document_key, id)?;
-        if let Some((from, resolved)) = held(&self.inner.resolved.borrow(), document_key, id)
-            && (Rc::ptr_eq(from, &answers) || from.same(&answers))
+        let count = self.inner.cx.store_change_count();
+        if let Some(command) =
+            self.inner.reads.borrow().get(document_id).and_then(|reads| reads.commands.get(id))
+            && command.asked == count
+            && command.entry.strong_count() > 0
+            && let Some(resolved) = command.resolved.get()
         {
-            return Ok(resolved.clone());
+            return Ok(Some(resolved));
         }
-        let resolved = answers.resolved();
-        hold(&mut self.inner.resolved.borrow_mut(), document_key, id, (answers, resolved.clone()));
-        Ok(resolved)
+        let Some(entry) = self.entry_of(id)? else { return Ok(None) };
+        let answers = self.answers_of(&entry.def, &*self.context_by_document(document_id)?);
+        let from = Rc::downgrade(&entry);
+        let same = self
+            .inner
+            .reads
+            .borrow()
+            .get(document_id)
+            .and_then(|reads| reads.commands.get(id))
+            .filter(|held| Weak::ptr_eq(&held.entry, &from) && held.answers.same(&answers))
+            .and_then(|held| held.resolved.get());
+        let keep = self.keeps(document_id);
+        if let Some(resolved) = same {
+            self.write_reads(document_id, |reads| {
+                if let Some(command) = reads.commands.get_mut(id) {
+                    command.asked = count;
+                    command.resolved = Held::new(&resolved, keep);
+                }
+            });
+            return Ok(Some(resolved));
+        }
+        let resolved = answers.resolved(&entry);
+        let command = CommandReads {
+            entry: from,
+            asked: count,
+            answers,
+            resolved: Held::new(&resolved, keep),
+            #[cfg(feature = "harness")]
+            text: None,
+        };
+        self.write_reads(document_id, |reads| reads.commands.insert(id.to_string(), command));
+        Ok(Some(resolved))
     }
 
-    /// `idsByDocument`: every command's id for a document (`""` is the
+    /// `idsByDocument`: every command's id for a document (`None` is the
     /// active one): the defined ones in the order they were added, then
     /// each family's names that no defined command took.
-    fn ids_by_document(&self, document_key: &str) -> Result<Rc<Vec<String>>, Error> {
+    fn ids_by_document(&self, document_id: Option<&str>) -> Result<Rc<Vec<String>>, Error> {
         let configured = self.configured()?;
-        let context = self.context_by_document(document_key)?;
+        let context = self.context_by_document(document_id)?;
+        let (defined_inputs, defined) = self.defined_commands()?;
         let inputs = IdsInputs {
-            defined: self.defined_commands()?,
+            defined: defined_inputs,
             names: configured.families.iter().map(|f| self.names_of(f, &context)).collect(),
-            configured,
         };
-        if let Some((held, ids)) = self.inner.ids.borrow().get(document_key)
+        if let Some((held, ids)) =
+            self.inner.reads.borrow().get(document_id).and_then(|reads| reads.ids.as_ref())
             && held.same(&inputs)
+            && let Some(ids) = ids.get()
         {
-            return Ok(ids.clone());
+            return Ok(ids);
         }
-        let mut ids: Vec<String> = inputs.defined.iter().map(|e| e.def.id.clone()).collect();
+        let mut ids: Vec<String> = defined.iter().map(|e| e.def.id.clone()).collect();
         let mut taken: std::collections::HashSet<String> = ids.iter().cloned().collect();
-        for (family, names) in inputs.configured.families.iter().zip(&inputs.names) {
+        for (family, names) in configured.families.iter().zip(&inputs.names) {
             for name in names.iter() {
                 let id = format!("{}{name}", family.prefix);
                 if taken.insert(id.clone()) {
@@ -684,7 +830,8 @@ impl CommandsCapability {
             }
         }
         let ids = Rc::new(ids);
-        self.inner.ids.borrow_mut().insert(document_key.to_string(), (inputs, ids.clone()));
+        let held = Held::new(&ids, self.keeps(document_id));
+        self.write_reads(document_id, |reads| reads.ids = Some((inputs, held)));
         Ok(ids)
     }
 
@@ -692,21 +839,32 @@ impl CommandsCapability {
     /// same `Rc` while every one of them is.
     fn commands_by_document(
         &self,
-        document_key: &str,
+        document_id: Option<&str>,
     ) -> Result<Rc<Vec<Rc<ResolvedCommand>>>, Error> {
-        let ids = self.ids_by_document(document_key)?;
-        let resolved = ids
-            .iter()
-            .map(|id| self.resolve_in(document_key, id))
-            .collect::<Result<Vec<_>, Error>>()?;
-        if let Some((held, list)) = self.inner.lists.borrow().get(document_key)
-            && held.len() == resolved.len()
-            && held.iter().zip(&resolved).all(|(a, b)| same_resolved(a, b))
-        {
-            return Ok(list.clone());
+        self.configured()?;
+        // One context for the whole walk, so the commands share what they
+        // look up.
+        let _context = self.context_by_document(document_id)?;
+        let ids = self.ids_by_document(document_id)?;
+        let mut commands = Vec::with_capacity(ids.len());
+        for id in ids.iter() {
+            commands.extend(self.resolve_in(document_id, id)?);
         }
-        let list = Rc::new(resolved.iter().flatten().cloned().collect::<Vec<_>>());
-        self.inner.lists.borrow_mut().insert(document_key.to_string(), (resolved, list.clone()));
+        if let Some(list) = self
+            .inner
+            .reads
+            .borrow()
+            .get(document_id)
+            .and_then(|reads| reads.list.as_ref())
+            .and_then(Held::get)
+            && list.len() == commands.len()
+            && list.iter().zip(&commands).all(|(a, b)| Rc::ptr_eq(a, b))
+        {
+            return Ok(list);
+        }
+        let list = Rc::new(commands);
+        let held = Held::new(&list, self.keeps(document_id));
+        self.write_reads(document_id, |reads| reads.list = Some(held));
         Ok(list)
     }
 
@@ -786,21 +944,20 @@ impl CommandsCapability {
     /// `listCommandIds`: every command's id for the active document, in the
     /// order they were added. The same `Rc` until one changes.
     pub fn list_command_ids(&self) -> Result<Rc<Vec<String>>, Error> {
-        self.ids_by_document("")
+        self.ids_by_document(None)
     }
 
     // ── what a button shows ──
 
     /// `resolveCommand`: a command as a button shows it, or `None` for an
     /// unknown id. The same `Rc` while nothing about it changed. Its
-    /// derivations are asked at most once per store change; an empty
-    /// document id is the active document.
+    /// derivations are asked at most once per store change.
     pub fn resolve_command(
         &self,
         id: &str,
         document_id: Option<&str>,
     ) -> Result<Option<Rc<ResolvedCommand>>, Error> {
-        self.resolve_in(self.target(document_id).unwrap_or(""), id)
+        self.resolve_in(self.target(document_id), id)
     }
 
     /// [`resolve_command`](Self::resolve_command) as JSON text, `null` for
@@ -812,16 +969,15 @@ impl CommandsCapability {
         id: &str,
         document_id: Option<&str>,
     ) -> Result<Rc<str>, Error> {
-        let document_key = self.target(document_id).unwrap_or("");
-        let Some(resolved) = self.resolve_in(document_key, id)? else { return Ok("null".into()) };
-        let texts = &mut *self.inner.texts.borrow_mut();
-        if let Some(memo) = held(texts, document_key, id) {
-            return Ok(memo.get_or_print(&resolved));
-        }
-        let memo = plugin_conformance::TextMemo::default();
-        let text = memo.get_or_print(&resolved);
-        hold(texts, document_key, id, memo);
-        Ok(text)
+        let document_id = self.target(document_id);
+        let Some(resolved) = self.resolve_in(document_id, id)? else { return Ok("null".into()) };
+        Ok(self.write_reads(document_id, |reads| {
+            let print = || plugin_conformance::TextMemo::default().get_or_print(&resolved);
+            match reads.commands.get_mut(id) {
+                Some(command) => command.text.get_or_insert_with(print).clone(),
+                None => print(),
+            }
+        }))
     }
 
     /// `listCommands`: every command, resolved, in the order they were
@@ -832,7 +988,7 @@ impl CommandsCapability {
         &self,
         document_id: Option<&str>,
     ) -> Result<Rc<Vec<Rc<ResolvedCommand>>>, Error> {
-        self.commands_by_document(self.target(document_id).unwrap_or(""))
+        self.commands_by_document(self.target(document_id))
     }
 
     /// `searchCommands`: the visible commands whose lowercased label
@@ -859,9 +1015,9 @@ impl CommandsCapability {
     /// `listShortcuts`: every shortcut with its command. The same `Rc`
     /// until the commands change.
     pub fn list_shortcuts(&self) -> Result<Rc<Vec<ShortcutBinding>>, Error> {
-        let defined = self.defined_commands()?;
+        let (inputs, defined) = self.defined_commands()?;
         if let Some((held, list)) = &*self.inner.shortcuts.borrow()
-            && Rc::ptr_eq(held, &defined)
+            && held.same(&inputs)
         {
             return Ok(list.clone());
         }
@@ -876,7 +1032,7 @@ impl CommandsCapability {
                 })
                 .collect::<Vec<_>>(),
         );
-        *self.inner.shortcuts.borrow_mut() = Some((defined, list.clone()));
+        *self.inner.shortcuts.borrow_mut() = Some((inputs, list.clone()));
         Ok(list)
     }
 
@@ -944,10 +1100,8 @@ impl CommandsCapability {
             // Asked at this moment, not as of the last store change: a run
             // goes by what the command answers now, also when something
             // outside the viewer changed it since.
-            let now = this.availability_of(
-                &entry.def,
-                &this.context_by_document(document_id.as_deref().unwrap_or(""))?,
-            );
+            let now = this
+                .availability_of(&entry.def, &*this.context_by_document(document_id.as_deref())?);
             if !now.visible {
                 return Ok(ExecuteResult::Rejected { reason: RejectReason::Hidden });
             }
@@ -992,7 +1146,7 @@ impl CommandsCapability {
     /// derivations answer now.
     pub fn can_execute(&self, id: &str, document_id: Option<&str>) -> Result<bool, Error> {
         let Some(entry) = self.entry_of(id)? else { return Ok(false) };
-        let context = self.context_by_document(self.target(document_id).unwrap_or(""))?;
+        let context = self.context_by_document(self.target(document_id))?;
         let now = self.availability_of(&entry.def, &context);
         Ok(now.enabled && now.visible)
     }
@@ -1005,7 +1159,7 @@ impl CommandsCapability {
         document_id: Option<&str>,
     ) -> Result<Option<CommandRefusal>, Error> {
         let Some(entry) = self.entry_of(id)? else { return Ok(None) };
-        let context = self.context_by_document(self.target(document_id).unwrap_or(""))?;
+        let context = self.context_by_document(self.target(document_id))?;
         Ok(refusal_of(&entry.def, &context, &self.current_settings()))
     }
 
@@ -1043,7 +1197,7 @@ impl CommandsCapability {
         let platform = ShortcutOptions { is_mac: options.is_mac };
         let mut waiting = None;
         let mut refused = None;
-        for entry in self.defined_commands()?.iter() {
+        for entry in self.defined_commands()?.1.iter() {
             let def = &entry.def;
             if options.in_text_field && def.shortcut_in_text_fields != Some(true) {
                 continue;
@@ -1051,7 +1205,7 @@ impl CommandsCapability {
             if !entry.parsed.iter().any(|shortcut| match_shortcut(shortcut, stroke, platform)) {
                 continue;
             }
-            let context = self.context_by_document("")?;
+            let context = self.context_by_document(None)?;
             let refusal = refusal_of(def, &context, &self.current_settings());
             let visible = derive(def.visible.as_ref(), &context, true);
             let Some(refusal) = refusal else {
@@ -1086,6 +1240,8 @@ impl CommandsCapability {
 
 /// `createCommandsController(ctx)`: reads the settings through the
 /// registration's table and returns the api; the plugin has no `connect`.
+/// Rust only: it hears a document close, to let go of what it read there,
+/// which the TypeScript leaves to the garbage collector.
 pub fn create_commands_controller(
     cx: CommandsContext,
     table: Rc<CommandTable>,
@@ -1093,9 +1249,10 @@ pub fn create_commands_controller(
     let settings = cx.settings()?;
     let executed = cx.event_source();
     let execution_failed = cx.event_source();
-    Ok(CommandsCapability {
+    let documents = cx.plugin_context().get(&DOCUMENTS)?;
+    let commands = CommandsCapability {
         inner: Rc::new(Inner {
-            cx,
+            cx: cx.clone(),
             settings,
             table,
             decoded: RefCell::new(None),
@@ -1104,18 +1261,30 @@ pub fn create_commands_controller(
             configured: RefCell::new(None),
             defined: RefCell::new(None),
             family_commands: RefCell::new(Vec::new()),
-            contexts: RefCell::new(HashMap::new()),
-            answers: RefCell::new(HashMap::new()),
-            resolved: RefCell::new(HashMap::new()),
-            #[cfg(feature = "harness")]
-            texts: RefCell::new(HashMap::new()),
-            ids: RefCell::new(HashMap::new()),
-            lists: RefCell::new(HashMap::new()),
+            reads: RefCell::default(),
             shortcuts: RefCell::new(None),
             no_names: Rc::new(Vec::new()),
             executed,
             execution_failed,
         }),
         scope: None,
-    })
+    };
+    let weak = commands.downgrade();
+    let forget = move |document_id: &str| {
+        if let Some(commands) = weak.upgrade() {
+            commands.forget_document(document_id);
+        }
+    };
+    if let Some(events) = documents.events() {
+        let closed = forget.clone();
+        cx.listen(events.closed.on(move |event| {
+            closed(event["documentId"].as_str().unwrap_or_default());
+            Ok(())
+        }));
+    }
+    cx.listen(documents.on_id_changed().on(move |event| {
+        forget(&event.previous_document_id);
+        Ok(())
+    }));
+    Ok(commands)
 }

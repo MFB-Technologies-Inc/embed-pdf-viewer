@@ -196,8 +196,8 @@ impl AnnotationHandle {
             .await
     }
 
-    /// Install the host's file picker, or `None` to remove it. Without one,
-    /// a tool that prompts for a file declines the click.
+    /// Install this document's file picker, or `None` to remove it. Without
+    /// one, a tool that prompts for a file declines the click.
     pub async fn set_file_picker(
         &self,
         picker: Option<Arc<dyn super::AnnotationFilePicker>>,
@@ -205,10 +205,16 @@ impl AnnotationHandle {
         let post = self.post.clone();
         self.cap
             .call(move |c| {
-                let provider = picker.map(|p| super::picker::provider(p, post));
+                let c = open(c)?;
                 // The remover is dropped: the slot is last-write-wins, and
                 // `None` clears it.
-                let _ = open(c)?.set_file_picker_provider(provider);
+                match picker {
+                    Some(picker) => {
+                        let provider = super::picker::provider(picker, post);
+                        let _ = c.set_file_picker_provider(Some(provider));
+                    }
+                    None => c.clear_file_picker_provider(),
+                }
                 Ok(())
             })
             .await

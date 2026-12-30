@@ -9,14 +9,15 @@ use epdf_kernel::geometry::PageRef;
 use epdf_kernel::rt::Promise;
 use epdf_kernel::signal::AbortSignal;
 use epdf_plugin_actions::{
-    ActionOrigin, ActionResultStatus, ActionSource, ActionTrigger, ActionsCapability, HoverEvents,
-    HoverPump, HoverTarget, PdfAnnotationEventKind, create_hover_pump,
+    ActionResultStatus, ActionSource, ActionTrigger, ActionsCapability, DispatchOptions,
+    HoverEvents, HoverPump, HoverTarget, PdfAnnotationEventKind, create_hover_pump,
 };
 use serde_json::Value;
 
 use crate::contract::{FormCommitResult, FormCommitStatus, WidgetActivationResult};
 use crate::model::{field_for_widget, widget_row_of};
 use crate::read::fields::widget_object_of;
+use crate::services::scripting::the_user;
 use crate::value::{get, str_of, truthy};
 use crate::write::fill::{FillRequest, FillScripts};
 
@@ -70,7 +71,7 @@ impl crate::controller::Core {
                 label: None,
                 ops: Vec::new(),
                 scripts: Some(FillScripts::Activate { field, action }),
-                origin: ActionOrigin::User,
+                started_by: the_user(),
             };
             Ok(me.fill(request, signal).await?.result)
         })
@@ -143,13 +144,13 @@ impl crate::controller::Core {
         annotation: &Value,
         event: PdfAnnotationEventKind,
     ) -> Result<(), Error> {
-        if event == PdfAnnotationEventKind::Focus || event == PdfAnnotationEventKind::Blur {
-            self.note_widget_focus(
-                if event == PdfAnnotationEventKind::Focus { "focus" } else { "blur" },
-                field,
-                annotation,
-            );
-        }
+        // The control says that it took or lost the cursor. The cursor
+        // service knows who moved it.
+        let started_by = match event {
+            PdfAnnotationEventKind::Focus => self.note_widget_focus(field, annotation),
+            PdfAnnotationEventKind::Blur => self.note_widget_blur(annotation),
+            _ => the_user(),
+        };
         let Some(actions) = self.actions() else { return Ok(()) };
         let page = page_of_ref(annotation)?;
         let source = widget_source(field, annotation, page);
@@ -179,14 +180,14 @@ impl crate::controller::Core {
                 // Fire-and-forget: dispatch never rejects, and results
                 // surface through the actions events.
                 actions
-                    .dispatch(
+                    .dispatch_with(
                         ActionTrigger::Annotation {
                             event,
                             annotation: annotation.clone(),
                             page,
                             source: Some(source),
                         },
-                        None,
+                        DispatchOptions { started_by: Some(started_by), ..Default::default() },
                     )
                     .ignore();
             }

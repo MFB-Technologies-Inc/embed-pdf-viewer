@@ -197,7 +197,8 @@ async fn check(
         ))));
     };
     let field_ref = get(&target, "ref").cloned().unwrap_or(Value::Null);
-    let fields = script_fields_from_snapshot(&snapshot)?;
+    let meta = (inner.document)();
+    let fields = script_fields_from_snapshot(&snapshot, pages_of(meta.as_ref()))?;
     let Some(held) = field_index(&fields, &field_ref) else {
         return Ok(failed(script_error(format!(
             "Form field '{}' has no script view",
@@ -236,7 +237,6 @@ async fn check(
         passes.push((validate, e));
     }
 
-    let meta = (inner.document)();
     // Each field's check has the time one write has.
     let mut pass = Pass {
         txn,
@@ -323,8 +323,10 @@ impl FormScriptingController {
                 return Ok(());
             }
             let budget = this.0.budget.clone().unwrap_or(DEFAULT_SCRIPT_BUDGET);
+            let document = this.0.document.clone();
             let body: TransactionBody = Box::new(move |txn| {
-                let fields = script_fields_from_snapshot(&form)?;
+                let meta = document();
+                let fields = script_fields_from_snapshot(&form, pages_of(meta.as_ref()))?;
                 let world = ScriptWorldInput {
                     fields,
                     annots: None,
@@ -468,6 +470,11 @@ impl Pass {
     }
 }
 
+/// The document's pages, which give each field its page numbers.
+fn pages_of(meta: Option<&DocumentMeta>) -> Option<&Value> {
+    meta.map(|meta| &*meta.pages)
+}
+
 fn failed_now(error: ScriptExecutionError) -> FormScriptResult {
     FormScriptResult {
         status: ScriptStatus::Failed,
@@ -525,7 +532,8 @@ async fn run(
     // The scripts know the field by its own ref, whichever ref asked for it.
     let field_ref = get(&target, "ref").cloned().unwrap_or(Value::Null);
 
-    let original = script_fields_from_snapshot(&snapshot)?;
+    let meta = (inner.document)();
+    let original = script_fields_from_snapshot(&snapshot, pages_of(meta.as_ref()))?;
     let mut overlay = Overlay {
         fields: original.clone(),
         original,
@@ -548,7 +556,6 @@ async fn run(
         }
     }
 
-    let meta = (inner.document)();
     let mut pass = Pass {
         txn: txn.clone(),
         page_number: page_number_for(meta.as_ref(), &target),

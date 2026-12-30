@@ -16,6 +16,7 @@ pub mod fake_engine;
 pub mod harness;
 /// Moved to the kernel, which prints actions and state with it.
 pub use epdf_kernel::js;
+mod platform;
 pub mod probe;
 pub mod receipt;
 pub mod scenario;
