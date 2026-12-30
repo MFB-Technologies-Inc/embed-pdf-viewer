@@ -605,9 +605,9 @@ public class PdfViewer(
      *
      * @param document the document to save. It needs `doc.download`.
      * @param mode how to write the file, as for [save].
-     * @throws PdfException with [PdfException.Code.UNSUPPORTED] when nobody saves files, the error of
-     *   your app when it couldn't store the file, or [PdfException.Code.PERMISSION_DENIED] as [save]
-     *   does.
+     * @throws PdfException with [PdfException.Code.UNSUPPORTED] when nobody saves files, an error with
+     *   your app's message when it couldn't store the file, with the code [ViewerFileSaver.saveFile]
+     *   describes, or [PdfException.Code.PERMISSION_DENIED] as [save] does.
      * @sample com.embedpdf.samples.saveThroughTheApp
      */
     public suspend fun saveDocument(document: DocumentInfo, mode: SaveMode = SaveMode.INCREMENTAL): SaveOutcome =
