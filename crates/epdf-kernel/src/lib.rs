@@ -41,6 +41,7 @@ pub mod platform;
 pub mod plugin;
 pub mod print;
 pub mod rt;
+pub mod save;
 pub mod scope;
 pub mod serial_queue;
 mod setting_handles;

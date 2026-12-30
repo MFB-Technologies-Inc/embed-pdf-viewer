@@ -9,6 +9,7 @@ use epdf_kernel::fetch::{FetchResponse, FetchedBytes, HostFetch};
 use epdf_kernel::kernel::{InitialDocument, OpenSource};
 use epdf_kernel::print::PrintOptions;
 use epdf_kernel::rt::{self, Promise};
+use epdf_kernel::save::SaveOptions;
 use epdf_kernel::signal::AbortSignal;
 use epdf_kernel::types::*;
 use epdf_kernel::{
@@ -19,10 +20,11 @@ use serde_json::{Value, json};
 
 use crate::fake_engine::FakeEngine;
 use crate::harness::{
-    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, not_ported,
-    with_call_signal,
+    Answer, Callback, Harness, HarnessPlugin, Outcome, TextMemo, aborted_signal, with_call_signal,
 };
-use crate::platform::{PlatformAdapter, ScriptedPlatform, registered_settings, settings_change};
+use crate::platform::{
+    PlatformAdapter, ScriptedPlatform, registered_settings, save_file, settings_change,
+};
 use crate::scrub;
 
 /// The adapters a run may use. Plugin crates add theirs.
@@ -267,7 +269,27 @@ impl HarnessPlugin for DocumentsAdapter {
                     docs.download_with_signal(str_arg(&args, 0), mode.cloned(), Some(signal))
                 }))
             }
-            "save" => Outcome::Threw(not_ported("CU-K4", "documents.save()")),
+            "save" => {
+                let given = arg(&args, 1);
+                let member =
+                    |name: &str| given.and_then(|o| o.get(name)).filter(|m| !is_undefined(m));
+                let options = SaveOptions {
+                    mode: member("mode").cloned(),
+                    signal: h.call_signal(given),
+                    save_file: member("saveFile").map(|spec| save_file(h.callback(spec))),
+                };
+                let id = str_arg(&args, 0);
+                // A live host fires a signal of its own through the promise. A case names the
+                // signal a later step fires.
+                let saving = if h.is_live() {
+                    with_call_signal(given, |signal| {
+                        docs.save(id, SaveOptions { signal: Some(signal), ..options })
+                    })
+                } else {
+                    docs.save(id, options)
+                };
+                Outcome::Promise(saving.convert(|end| Ok(json!({ "status": end.as_str() }))))
+            }
             "downloadLayer" => Outcome::Promise(with_call_signal(arg(&args, 1), |signal| {
                 docs.download_layer_with_signal(str_arg(&args, 0), Some(signal))
             })),

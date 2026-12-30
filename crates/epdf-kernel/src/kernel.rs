@@ -24,13 +24,17 @@ use crate::action::{Action, CoreAction};
 use crate::app_functions::{
     AppFunction, AppFunctionName, AppFunctions, FunctionHandles, ViewerFunctions, printer_now,
 };
+use crate::cancellable::cancellable;
 use crate::engine::{DocumentHandle, Engine, EngineCall};
 use crate::error::{Error, to_plugin_error};
 use crate::event_hook::EventHookSource;
 use crate::fetch::{HostFetch, fetch_url_source, is_url_source};
 use crate::geometry::PageRef;
 use crate::plan::{PluginPlan, plan_plugins};
-use crate::platform::{HostPlatform, PLATFORM, PlatformCapability};
+use crate::platform::{
+    HostPlatform, PLATFORM, PlatformCapability, SaveFile, SaveFileContext, SaveFileKind,
+    SaveOutcome, SavedFile, hand_over,
+};
 use crate::plugin::{
     AnyPlugin, ConnectFn, ControllerContext, EffectContext, PluginContext, PluginDef, Services,
     SessionView, slice_key,
@@ -40,6 +44,9 @@ use crate::print::{
     PrintQuality, PrintSheet, StageOptions, StagedPrint,
 };
 use crate::rt::{self, Promise};
+use crate::save::{
+    HandOver, MadeFiles, SaveFollowUp, SaveOptions, pdf_name_of, run_save_follow_ups,
+};
 use crate::scope::{Scope, cancelled, is_cancelled};
 use crate::shared_by_key::SharedByKey;
 use crate::signal::AbortSignal;
@@ -245,6 +252,8 @@ fn collect_hosts(value: &Value, out: &mut Vec<Value>) {
 type Recorded = (OpenSource, OpenOptions, Option<Rc<HostHold>>);
 
 struct Session {
+    /// `handingOver`: the save whose file is with who saves it, until that ended.
+    handing_over: RefCell<Option<Rc<HandOver>>>,
     change_count: Cell<u64>,
     /// Engine events the document had since it came up, of any type.
     engine_events: Cell<u64>,
@@ -253,6 +262,7 @@ struct Session {
     unlocks: Rc<Cell<u64>>,
     settle_flushes: Rc<RefCell<Vec<crate::settle::SettleFlush>>>,
     download_wraps: Rc<RefCell<Vec<crate::settle::DownloadWrap>>>,
+    save_follow_ups: Rc<RefCell<Vec<SaveFollowUp>>>,
     print_wraps: Rc<RefCell<Vec<crate::settle::PrintWrap>>>,
     /// `changesSeen`: changes the document had since it opened, on any
     /// engine; a prepared print that saw fewer is prepared again.
@@ -312,10 +322,13 @@ impl SessionView for Session {
         })
     }
     fn around_download(&self, wrap: crate::settle::DownloadWrap) -> Unsubscribe {
-        register_wrap(&self.download_wraps, wrap)
+        register(&self.download_wraps, wrap)
+    }
+    fn after_save(&self, run: SaveFollowUp) -> Unsubscribe {
+        register(&self.save_follow_ups, run)
     }
     fn around_print(&self, wrap: crate::settle::PrintWrap) -> Unsubscribe {
-        register_wrap(&self.print_wraps, wrap)
+        register(&self.print_wraps, wrap)
     }
 
     fn changes(&self) -> crate::changes::DocumentChanges {
@@ -357,18 +370,15 @@ impl SessionView for Session {
     }
 }
 
-/// Push `wrap` and return what removes it again (the first equal one).
-fn register_wrap<T: 'static>(
-    wraps: &Rc<RefCell<Vec<crate::settle::Wrap<T>>>>,
-    wrap: crate::settle::Wrap<T>,
-) -> Unsubscribe {
-    wraps.borrow_mut().push(wrap.clone());
-    let weak = Rc::downgrade(wraps);
+/// Push `run` and return what removes it again (the first equal one).
+fn register<F: ?Sized + 'static>(runs: &Rc<RefCell<Vec<Rc<F>>>>, run: Rc<F>) -> Unsubscribe {
+    runs.borrow_mut().push(run.clone());
+    let weak = Rc::downgrade(runs);
     Unsubscribe::new(move || {
-        if let Some(wraps) = weak.upgrade() {
-            let index = wraps.borrow().iter().position(|w| Rc::ptr_eq(w, &wrap));
+        if let Some(runs) = weak.upgrade() {
+            let index = runs.borrow().iter().position(|r| Rc::ptr_eq(r, &run));
             if let Some(index) = index {
-                wraps.borrow_mut().remove(index);
+                runs.borrow_mut().remove(index);
             }
         }
     })
@@ -464,6 +474,10 @@ struct Inner {
     workspace_scope: Scope,
     events: LifecycleEvents,
     sessions: RefCell<Sessions>,
+    /// `lastSaves`: the last save of each document id that began, settled once it ended. The next
+    /// one waits for it. Kept by id, since an upload goes on when its document closes, and the
+    /// app may store the one that opens under the same id in the same place.
+    last_saves: RefCell<std::collections::HashMap<String, Promise<()>>>,
     instance_counter: Cell<u64>,
     status: Cell<KernelStatus>,
     start_promise: RefCell<Option<Promise<()>>>,
@@ -676,11 +690,13 @@ impl Inner {
             let page_view = crate::page_view::PageView::new(changes.clone(), self.report.clone());
             Session {
                 page_view,
+                handing_over: RefCell::default(),
                 change_count: Cell::new(0),
                 engine_events: Cell::new(0),
                 unlocks: Rc::default(),
                 settle_flushes: Rc::default(),
                 download_wraps: Rc::default(),
+                save_follow_ups: Rc::default(),
                 print_wraps: Rc::default(),
                 changes_seen: Cell::new(0),
                 burst: RefCell::new(None),
@@ -1311,6 +1327,68 @@ impl Inner {
             .emit(&serde_json::json!({"documentId":id,"hasUnsavedChanges":dirty}));
     }
 
+    /// `readySession(documentId, verb)`, with its handle: refused `not-ready` without an open
+    /// document.
+    fn ready_session(
+        &self,
+        id: Option<&str>,
+        verb: &str,
+    ) -> Result<(Rc<Session>, Rc<dyn DocumentHandle>), Error> {
+        self.session_of(id)
+            .filter(|s| matches!(s.phase.get(), Phase::Bringup | Phase::Ready))
+            .and_then(|session| session.handle().map(|handle| (session, handle)))
+            .ok_or_else(|| no_open_document(verb))
+    }
+
+    /// `readFile`: read the document's file, with everything the user sees. Let it settle (what
+    /// its plugins held back is sent and answered), then read it inside every `around_download`
+    /// wrap (the document's own save actions). The change count is the one the bytes have: while
+    /// it's still the document's, nothing changed since.
+    async fn read_file(
+        self: Rc<Self>,
+        session: Rc<Session>,
+        signal: Option<AbortSignal>,
+        verb: &'static str,
+        read: impl Fn() -> EngineCall<Value> + 'static,
+        saving: bool,
+        made: MadeFiles,
+    ) -> Result<(Value, Option<u64>), Error> {
+        self.settle_session(&session, signal.as_ref()).await?;
+        // Keep the captured instance, never resolve the active tab again.
+        if !self.has_id(&session) || !matches!(session.phase.get(), Phase::Bringup | Phase::Ready) {
+            return Err(no_open_document(verb));
+        }
+        let changes_read = Rc::new(Cell::new(None));
+        let (read_session, stamp) = (session.clone(), changes_read.clone());
+        let read: crate::settle::DownloadRead = Rc::new(move || {
+            if signal.as_ref().is_some_and(AbortSignal::aborted) {
+                return Promise::rejected(crate::error::plugin_error(
+                    "operation-cancelled",
+                    "documents",
+                    "operation cancelled",
+                    None,
+                    None,
+                ));
+            }
+            stamp.set(Some(read_session.change_count.get()));
+            // Only the caller cancels a read that runs: closing the document lets it end, and
+            // its late answer changes nothing.
+            cancellable("documents", signal.clone(), made.making(read()))
+        });
+        let wraps = session.download_wraps.borrow().clone();
+        let bytes = crate::settle::read_wrapped(wraps, read, saving).await?;
+        Ok((bytes, changes_read.get()))
+    }
+
+    /// `downloadFile`: read the document's file for whoever asked for its bytes, refused without
+    /// `doc.download`. A read that saw every change the document had clears `hasUnsavedChanges`;
+    /// a change during the read, or after it (a did-save script), keeps it.
+    ///
+    /// An app may read the file again inside its `save_file`, to store only its layer, and
+    /// nothing tells that read from one elsewhere. So every read during a save is part of it:
+    /// whether its changes are saved, and the document's did-save action, wait for the end of the
+    /// save. Taking one that isn't for part of it says "unsaved" a while longer; the other way
+    /// around, changes whose upload fails would count as saved.
     fn download_file(
         &self,
         id: Option<&str>,
@@ -1319,34 +1397,12 @@ impl Inner {
         signal: Option<AbortSignal>,
     ) -> Promise<Value> {
         let verb = if layer { "downloadLayer" } else { "download" };
-        let not_ready = move || {
-            crate::error::plugin_error(
-                "not-ready",
-                "documents",
-                format!("no open document to {verb}"),
-                None,
-                None,
-            )
+        let (session, handle) = match self.ready_session(id, verb) {
+            Ok(ready) => ready,
+            Err(error) => return Promise::rejected(error),
         };
-        let Some(session) =
-            self.session_of(id).filter(|s| matches!(s.phase.get(), Phase::Bringup | Phase::Ready))
-        else {
-            return Promise::rejected(not_ready());
-        };
-        let Some(handle) = session.handle() else {
-            return Promise::rejected(not_ready());
-        };
-        if !handle.security().allows("doc.download") {
-            return Promise::rejected(
-                crate::error::plugin_error(
-                    "permission-denied",
-                    "documents",
-                    format!("documents.{verb} requires doc.download"),
-                    None,
-                    None,
-                )
-                .with("permission", "doc.download"),
-            );
+        if let Err(error) = may_download(&handle, verb) {
+            return Promise::rejected(error);
         }
         if layer && (!handle.is_local() || !handle.has("downloadLayer")) {
             return Promise::rejected(crate::error::plugin_error(
@@ -1358,50 +1414,143 @@ impl Inner {
             ));
         }
         let this = self.this.upgrade().expect("kernel");
-        let settled = self.settle_session(&session, signal.as_ref());
         document_errors(Promise::spawn(async move {
-            settled.await?;
-            // Keep the captured instance, never resolve the active tab again.
-            if !this.has_id(&session)
-                || !matches!(session.phase.get(), Phase::Bringup | Phase::Ready)
-            {
-                return Err(not_ready());
-            }
-            let read_at = Rc::new(Cell::new(None));
-            let read_session = session.clone();
-            let read_signal = signal.clone();
-            let stamp = read_at.clone();
-            let read: crate::settle::DownloadRead = Rc::new(move || {
-                if read_signal.as_ref().is_some_and(AbortSignal::aborted) {
-                    return Promise::rejected(crate::error::plugin_error(
-                        "operation-cancelled",
-                        "documents",
-                        "operation cancelled",
-                        None,
-                        None,
-                    ));
-                }
-                stamp.set(Some(read_session.change_count.get()));
-                let task = if layer {
+            let save = session.handing_over.borrow().clone();
+            let made = MadeFiles::default();
+            let read = move || {
+                if layer {
                     handle.call("downloadLayer", None, vec![])
                 } else {
-                    let options = mode
-                        .clone()
-                        .map(|mode| serde_json::json!({"mode":mode}))
-                        .unwrap_or_else(crate::undefined);
-                    handle.call("download", None, vec![options])
-                };
-                // Only the caller cancels a read that runs: closing the
-                // document lets it end, and its late answer changes nothing.
-                crate::cancellable::cancellable("documents", read_signal.clone(), task)
-            });
-            let wraps = session.download_wraps.borrow().clone();
-            let bytes = crate::settle::run_wrapped(wraps, read).await?;
-            if read_at.get() == Some(session.change_count.get()) {
-                this.set_unsaved_changes(&session, false);
+                    read_pdf(&handle, &mode)
+                }
+            };
+            let reading = this.clone().read_file(
+                session.clone(),
+                signal,
+                verb,
+                read,
+                save.is_some(),
+                made.clone(),
+            );
+            let (bytes, changes_read) =
+                rt::returned(reading).await.inspect_err(|_| made.give_back())?;
+            match save.filter(|save| !save.worked.get()) {
+                Some(save) => save.changes_read.set(save.changes_read.get().max(changes_read)),
+                None if changes_read == Some(session.change_count.get()) => {
+                    this.set_unsaved_changes(&session, false);
+                }
+                None => {}
             }
             Ok(bytes)
         }))
+    }
+
+    /// `saveDocument`: read the document's file, give it to who saves it, and only once that
+    /// worked run what follows a save (the document's did-save action) and clear
+    /// `hasUnsavedChanges`. The hand-over is outside every `around_download` wrap: an upload
+    /// takes its time, and the document's links and buttons wait for whatever runs in one.
+    ///
+    /// One save of a document id at a time, also when the document closed and opened again in
+    /// between: an older file never lands on a newer one. Until the file is handed over, the
+    /// signal and closing the document stop the save; after that it is the saver's, and runs to
+    /// its end.
+    fn save_document(&self, id: Option<&str>, options: SaveOptions) -> Promise<SaveOutcome> {
+        let SaveOptions { mode, signal, save_file } = options;
+        let (session, handle) = match self.ready_session(id, "save") {
+            Ok(ready) => ready,
+            Err(error) => return Promise::rejected(error),
+        };
+        if let Err(error) = may_download(&handle, "save") {
+            return Promise::rejected(error);
+        }
+        let this = self.this.upgrade().expect("kernel");
+        // Who saves it, asked again once the file is there: the app may have changed its own.
+        let platform = self.platform.clone();
+        let saver = move || save_file.clone().map_or_else(|| platform.saver(), Ok);
+        if let Err(error) = saver() {
+            return Promise::rejected(error);
+        }
+        let (before, ended) = self.take_save_turn(&session.id());
+        document_errors(Promise::spawn(async move {
+            let saved = async {
+                until_stopped(&signal, &session, before).await?;
+                let made = MadeFiles::default();
+                let reading = Promise::spawn(this.clone().read_file(
+                    session.clone(),
+                    signal.clone(),
+                    "save",
+                    move || read_pdf(&handle, &mode),
+                    true,
+                    made.clone(),
+                ));
+                let read = until_stopped(&signal, &session, reading).await;
+                let ready = read.and_then(|read| Ok((read, saver()?)));
+                let ((bytes, changes_read), save_it) = ready.inspect_err(|_| made.give_back())?;
+                drop(made);
+                this.hand_file_over(&session, bytes, changes_read, save_it).await
+            }
+            .await;
+            ended.resolve(());
+            saved
+        }))
+    }
+
+    /// The part of [`save_document`](Self::save_document) nothing stops: from the hand-over on,
+    /// the file is the saver's.
+    async fn hand_file_over(
+        &self,
+        session: &Rc<Session>,
+        bytes: Value,
+        changes_read: Option<u64>,
+        save_it: SaveFile,
+    ) -> Result<SaveOutcome, Error> {
+        let file = SavedFile {
+            name: pdf_name_of(session.name.borrow().as_deref()),
+            content_type: "application/pdf".into(),
+            bytes,
+        };
+        let context =
+            SaveFileContext { document_id: Some(session.id()), kind: SaveFileKind::DOCUMENT };
+        let save =
+            Rc::new(HandOver { changes_read: Cell::new(changes_read), worked: Cell::new(false) });
+        *session.handing_over.borrow_mut() = Some(save.clone());
+        let result = hand_over(&save_it, file, &context).await;
+        save.worked.set(result == Ok(SaveOutcome::Saved));
+        *session.handing_over.borrow_mut() = None;
+        if save.worked.get() && !session.cancel.aborted() {
+            let follow_ups = session.save_follow_ups.borrow().clone();
+            let (lifetime, report) = (session.cancel.clone(), self.report.clone());
+            rt::returned(run_save_follow_ups(follow_ups, lifetime, report)).await;
+            if save.changes_read.get() == Some(session.change_count.get()) {
+                self.set_unsaved_changes(session, false);
+            }
+        }
+        result
+    }
+
+    /// Line up a save of document `id`: what it waits for, and what says it ended. The next one
+    /// waits for both, so one that is stopped while it waits doesn't let the next one pass.
+    fn take_save_turn(&self, id: &str) -> (Promise<()>, rt::Resolver<()>) {
+        let before =
+            self.last_saves.borrow().get(id).cloned().unwrap_or_else(|| Promise::resolved(()));
+        let (this_save, ended) = Promise::<()>::pending();
+        let earlier = before.clone();
+        let last = Promise::spawn(async move {
+            earlier.reaction().await?;
+            rt::tick().await;
+            this_save.reaction().await
+        });
+        self.last_saves.borrow_mut().insert(id.to_owned(), last.clone());
+        let (this, id) = (self.this.clone(), id.to_owned());
+        rt::spawn(async move {
+            let _ = last.reaction().await;
+            let Some(this) = this.upgrade() else { return };
+            let mut saves = this.last_saves.borrow_mut();
+            if saves.get(&id).is_some_and(|newest| newest.same(&last)) {
+                saves.remove(&id);
+            }
+        });
+        (before, ended)
     }
 
     /// `settle(session.settleFlushes, [signal, session.signal], report)`:
@@ -1574,9 +1723,10 @@ impl Inner {
                 PrintQuality::Pdf => match stage_pdf_copy(&job, &printer).await {
                     Ok(staged) => staged,
                     // A printer can turn the PDF copy down: the same pages
-                    // print as pictures.
+                    // print as pictures. Not when the user cancelled.
                     Err(error) => {
-                        if job.options.signal.as_ref().is_some_and(AbortSignal::aborted) {
+                        let signal = job.options.signal.as_ref();
+                        if signal.is_some_and(AbortSignal::aborted) || is_cancel(&error) {
                             return Err(error);
                         }
                         let PrintQuality::Images { dpi } = PRINT_HIGH else { unreachable!() };
@@ -1705,13 +1855,13 @@ impl Inner {
                                 ));
                             }
                             let staged = restage.current.borrow().staged.clone();
-                            if let Err(error) = staged.print().await {
+                            if let Err(error) = rt::returned(open_dialog(staged)).await {
                                 if restage.current.borrow().quality != PrintQuality::Pdf {
                                     return Err(error);
                                 }
                                 restage.run(PRINT_HIGH, signal).await?;
                                 let staged = restage.current.borrow().staged.clone();
-                                staged.print().await?;
+                                rt::returned(open_dialog(staged)).await?;
                             }
                             Ok(())
                         })
@@ -2833,6 +2983,7 @@ impl Kernel {
             workspace_scope,
             events,
             sessions: RefCell::new(Sessions::default()),
+            last_saves: RefCell::default(),
             instance_counter: Cell::new(0),
             status: Cell::new(KernelStatus::Created),
             start_promise: RefCell::new(None),
@@ -3312,6 +3463,53 @@ impl Restage {
     }
 }
 
+fn no_open_document(verb: &str) -> Error {
+    let message = format!("no open document to {verb}");
+    crate::error::plugin_error("not-ready", "documents", message, None, None)
+}
+
+/// Whether the user may take the document's file: refused without `doc.download`.
+fn may_download(handle: &Rc<dyn DocumentHandle>, verb: &str) -> Result<(), Error> {
+    if handle.security().allows("doc.download") {
+        return Ok(());
+    }
+    let message = format!("documents.{verb} requires doc.download");
+    Err(crate::error::plugin_error("permission-denied", "documents", message, None, None)
+        .with("permission", "doc.download"))
+}
+
+/// `readPdf(mode)`: the PDF as the engine writes it, with every change.
+fn read_pdf(handle: &Rc<dyn DocumentHandle>, mode: &Option<Value>) -> EngineCall<Value> {
+    let options =
+        mode.as_ref().map_or_else(crate::undefined, |mode| serde_json::json!({ "mode": mode }));
+    handle.call("download", None, vec![options])
+}
+
+/// `untilStopped(task)` of a save: `task`, given up when the caller cancels or the document
+/// closes.
+fn until_stopped<T: Clone + 'static>(
+    signal: &Option<AbortSignal>,
+    session: &Session,
+    task: Promise<T>,
+) -> Promise<T> {
+    let while_open = cancellable("documents", Some(session.cancel.clone()), task);
+    cancellable("documents", signal.clone(), while_open)
+}
+
+/// `isCancel`: whether `error` says that the user, or the caller's signal, cancelled.
+fn is_cancel(error: &Error) -> bool {
+    crate::error::plugin_code_of(error) == "operation-cancelled"
+}
+
+/// `openDialog`: open the printer's dialog with what it staged. A user who closes the dialog ends
+/// the print, whether the printer says so (an `AbortError`) or, as a browser, can't tell.
+async fn open_dialog(staged: Rc<dyn StagedPrint>) -> Result<(), Error> {
+    match staged.print().await {
+        Err(error) if !is_cancel(&error) => Err(error),
+        _ => Ok(()),
+    }
+}
+
 fn document_errors<T: Clone + 'static>(task: Promise<T>) -> Promise<T> {
     let (out, resolver) = Promise::pending();
     task.on_settle(move |result| {
@@ -3600,7 +3798,10 @@ impl Documents {
         inner.reorder(next);
     }
 
-    /// Download after deferred plugin work and held changes have settled.
+    /// `download(id?, options)`: the document's file with every change, once deferred plugin work
+    /// and held changes have settled, read inside every `around_download` wrap. Afterwards
+    /// `hasUnsavedChanges` is false, unless something changed meanwhile. During a
+    /// [`save`](Self::save) of the document that waits for its end, as the read is part of it.
     pub fn download(&self, id: Option<&str>, mode: Option<Value>) -> Promise<Value> {
         self.download_with_signal(id, mode, None)
     }
@@ -3625,6 +3826,30 @@ impl Documents {
     ) -> Promise<Value> {
         match self.inner() {
             Ok(inner) => inner.download_file(self.scoped(id), None, true, signal),
+            Err(e) => Promise::rejected(to_plugin_error("documents", &e)),
+        }
+    }
+
+    /// `save(id?, options)`: make the PDF with every change, as [`download`](Self::download) does,
+    /// and give it to the app's `save_file`, or to the host's. This is what the
+    /// `document:download` command does.
+    ///
+    /// Resolves [`SaveOutcome::Saved`] once the file is stored, or once the host has it where a
+    /// host can't say more. Then the document's own did-save action runs, and
+    /// `hasUnsavedChanges` is false, unless something changed since the file was made. Resolves
+    /// [`SaveOutcome::Cancelled`] when `save_file` rejects with an `AbortError`, and rejects when
+    /// it fails: the changes are still unsaved then.
+    ///
+    /// One save of a document runs at a time, also when it closed and opened again meanwhile with
+    /// the same id: a second one waits, and then saves the newest changes. So a `save_file` never
+    /// waits for a `save()` of the same document. It may read the document again: a read during a
+    /// save is part of it, wherever it's called, and what it read counts as saved once this save
+    /// worked. The signal stops a save until `save_file` has the file; from then on it goes on,
+    /// also when the document closes. Rejects as `download` does, and `unsupported` when nobody
+    /// saves files.
+    pub fn save(&self, id: Option<&str>, options: SaveOptions) -> Promise<SaveOutcome> {
+        match self.inner() {
+            Ok(inner) => inner.save_document(self.scoped(id), options),
             Err(e) => Promise::rejected(to_plugin_error("documents", &e)),
         }
     }

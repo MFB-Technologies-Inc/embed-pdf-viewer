@@ -94,13 +94,8 @@ fn items<D: Into<CommandItem>>(list: Vec<D>) -> Vec<CommandItem> {
 fn list(name: &str, h: &Harness) -> Option<Vec<CommandItem>> {
     let platform = Rc::new(Logged(h.clone()));
     Some(match name {
-        "document" => items(create_document_commands(platform)),
-        "document-viewer" => {
-            panic!(
-                "{}",
-                not_ported("CU-K4", "create_document_commands without a save_file").message
-            )
-        }
+        "document" => items(create_document_commands(Some(platform))),
+        "document-viewer" => items(create_document_commands(None)),
         "render-viewer" => {
             panic!("{}", not_ported("CU-P4", "create_render_commands without a save_file").message)
         }

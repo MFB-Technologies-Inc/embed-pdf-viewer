@@ -17,7 +17,7 @@ use epdf_kernel::types::PluginScope;
 use epdf_kernel::{AnyPlugin, AnyToken, DOCUMENTS, Error, PLATFORM};
 use serde_json::{Value, json};
 
-use crate::harness::{Harness, HarnessPlugin, Outcome, not_ported};
+use crate::harness::{Harness, HarnessPlugin, Outcome};
 
 /// How a probe's init or teardown finishes.
 fn finish(step: Option<&Value>, h: &Harness) -> Result<Option<Promise<()>>, Error> {
@@ -48,11 +48,6 @@ fn str_arg(args: &[Value], i: usize) -> String {
 pub struct Probe;
 
 fn build(config: &Value, h: &Harness) -> Result<AnyPlugin, Error> {
-    for member in ["aroundDownload", "afterSave"] {
-        if config.get(member).is_some() {
-            return Err(not_ported("CU-K4", &format!("the probe's {member}")));
-        }
-    }
     let config = config.clone();
     let name = config["id"].as_str().unwrap_or_default().to_string();
     let token = config
@@ -255,6 +250,25 @@ fn create_api(
     );
     if let Some(error) = config.get("createThrows") {
         return Err(Error::from_spec(error));
+    }
+    if config.get("aroundDownload").is_some() {
+        let (h, name) = (h.clone(), name.to_string());
+        cx.around_download(Rc::new(move |read, saving| {
+            let (h, name) = (h.clone(), name.clone());
+            Ok(Promise::spawn(async move {
+                h.log(&format!("{name}.before"), vec![json!(saving)]);
+                let bytes = read().await?;
+                h.log(&format!("{name}.read"), Vec::new());
+                Ok(bytes)
+            }))
+        }))?;
+    }
+    if let Some(step) = config.get("afterSave").cloned() {
+        let (h, name) = (h.clone(), name.to_string());
+        cx.after_save(Rc::new(move || {
+            h.log(&format!("{name}.saved"), Vec::new());
+            finish(Some(&step), &h)
+        }))?;
     }
     let source = cx.event_source::<Value>();
     let api = Rc::new(ProbeController {

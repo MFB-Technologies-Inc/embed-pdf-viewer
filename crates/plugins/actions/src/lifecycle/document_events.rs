@@ -10,7 +10,9 @@ use std::rc::Rc;
 
 use epdf_kernel::Error;
 use epdf_kernel::rt::{self, Promise};
+use epdf_kernel::settle::DownloadRead;
 use epdf_kernel::signal::AbortSignal;
+use serde_json::Value;
 
 use crate::ActionsCapability;
 use crate::contract::{
@@ -180,6 +182,43 @@ impl ActionsCapability {
         outcome
     }
 
+    /// One queue operation of a save, with one script budget for all it runs.
+    fn in_save_turn<T: Clone + 'static, F: Future<Output = Result<T, Error>> + 'static>(
+        &self,
+        body: impl FnOnce(ActionsCapability, Diagnose) -> F + 'static,
+    ) -> Promise<T> {
+        let this = self.clone();
+        self.enqueue(
+            move || {
+                this.0.script_nodes.set(0.0);
+                let diagnose = this.reporter(DiagnosticPlace::source(ActionSource::Document));
+                Ok(Promise::spawn(body(this, diagnose)))
+            },
+            None,
+        )
+    }
+
+    /// The first of the two halves of a save (`documents.save()`), each a queue operation of its
+    /// own: the will-save tree with the read, so what it changes is in the bytes. What saves the
+    /// file runs between the two, outside the queue: the document's links and buttons work while
+    /// a large file uploads, and the app may read the document again.
+    pub(crate) fn read_for_save(&self, read: DownloadRead) -> Promise<Value> {
+        self.in_save_turn(move |this, diagnose| async move {
+            rt::returned(this.run_doc_event_tree_safe(DocumentTriggerEvent::WillSave, diagnose))
+                .await;
+            adopt(read()).await
+        })
+    }
+
+    /// The second half of a save: the did-save tree, once the file is saved.
+    pub(crate) fn did_save(&self) -> Promise<()> {
+        self.in_save_turn(|this, diagnose| async move {
+            rt::returned(this.run_doc_event_tree_safe(DocumentTriggerEvent::DidSave, diagnose))
+                .await;
+            Ok(())
+        })
+    }
+
     /// Run one embedder-owned document verb as one serialized operation:
     /// the open-ordering guard, the before-event tree, `operation()`, the
     /// after-event tree. A before-event failure never cancels the operation;
@@ -252,8 +291,10 @@ mod tests {
     use std::rc::Rc;
 
     use epdf_kernel::kernel::{OpenOptions, OpenSource};
+    use epdf_kernel::platform::{SaveFile, SaveOutcome};
     use epdf_kernel::rt::{self, Promise};
-    use epdf_kernel::{Kernel, KernelOptions};
+    use epdf_kernel::save::SaveOptions;
+    use epdf_kernel::{AppFunctions, Documents, Kernel, KernelOptions};
     use plugin_conformance::fake_engine::{AsEngine, FakeEngine};
     use serde_json::json;
 
@@ -265,12 +306,10 @@ mod tests {
     use crate::{ActionsCapability, actions_plugin};
 
     fn opened() -> (Kernel, ActionsCapability) {
-        opened_with(None)
+        opened_with(KernelOptions::default())
     }
 
-    fn opened_with(
-        printer: Option<Rc<dyn epdf_kernel::print::HostPrinter>>,
-    ) -> (Kernel, ActionsCapability) {
+    fn opened_with(options: KernelOptions) -> (Kernel, ActionsCapability) {
         rt::reset();
         let fake = FakeEngine::new(json!({
             "documents": { "a": {
@@ -279,16 +318,12 @@ mod tests {
                 "responses": [{
                     "path": "actions.get",
                     "value": { "nameTreeScripts": [], "openAction": null, "openDestination": null },
-                }],
+                }, { "path": "download", "value": { "$bytes": "AQI=" } }],
             } }
         }));
         let config = ActionsConfig { open_sequence: Some(OpenSequence::Off), ..Default::default() };
-        let kernel = Kernel::new(
-            Rc::new(AsEngine(fake)),
-            vec![actions_plugin(config)],
-            KernelOptions { printer, ..KernelOptions::default() },
-        )
-        .expect("kernel");
+        let kernel = Kernel::new(Rc::new(AsEngine(fake)), vec![actions_plugin(config)], options)
+            .expect("kernel");
         kernel.start();
         rt::run_until_stalled();
         kernel.documents().open(
@@ -321,6 +356,35 @@ mod tests {
 
     fn messages(diagnostics: &[ActionDiagnostic]) -> Vec<&str> {
         diagnostics.iter().map(|d| d.message.as_str()).collect()
+    }
+
+    /// The app's save function reads the document again and waits for it, with the actions
+    /// plugin's queue around both reads.
+    #[test]
+    fn a_download_inside_save_file_returns() {
+        let documents: Rc<RefCell<Option<Documents>>> = Rc::default();
+        let read: Rc<RefCell<Vec<serde_json::Value>>> = Rc::default();
+        let (given, log) = (documents.clone(), read.clone());
+        let save_file: SaveFile = Rc::new(move |file, context| {
+            let (documents, log) = (given.borrow().clone().unwrap(), log.clone());
+            let id = context.document_id.clone();
+            Promise::spawn(async move {
+                let again = documents.download(id.as_deref(), None).await?;
+                log.borrow_mut().extend([file.bytes, again]);
+                Ok(())
+            })
+        });
+        let (kernel, _actions) = opened_with(KernelOptions {
+            app_functions: AppFunctions { save_file: Some(save_file), ..Default::default() },
+            ..KernelOptions::default()
+        });
+        *documents.borrow_mut() = Some(kernel.documents());
+
+        let saving = kernel.documents().save(Some("a"), SaveOptions::default());
+        rt::run_until_stalled();
+        assert_eq!(saving.peek().expect("the save returns"), Ok(SaveOutcome::Saved));
+        let bytes = json!({ "$bytes": "AQI=" });
+        assert_eq!(*read.borrow(), [bytes.clone(), bytes]);
     }
 
     #[test]
@@ -403,7 +467,10 @@ mod tests {
         let log: Rc<RefCell<Vec<String>>> = Rc::default();
         let latch: Rc<RefCell<Option<ActionsCapability>>> = Rc::default();
         let printer = Printer { log: log.clone(), latch: latch.clone(), refuse };
-        let (kernel, actions) = opened_with(Some(Rc::new(printer)));
+        let (kernel, actions) = opened_with(KernelOptions {
+            printer: Some(Rc::new(printer)),
+            ..KernelOptions::default()
+        });
         *latch.borrow_mut() = Some(actions.clone());
         (kernel, actions, log)
     }

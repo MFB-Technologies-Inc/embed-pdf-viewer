@@ -68,7 +68,10 @@ impl Session {
             .annotation_name_prefix
             .map(|prefix| serde_json::json!({ "annotationNamePrefix": prefix }));
         let reporter = delegate.clone();
+        let platform =
+            crate::commands::NativePlatform::new(commands_platform.clone(), post.clone());
         let options = KernelOptions {
+            platform: Some(Rc::new(platform)),
             fetch: fetcher.map(|foreign| {
                 Rc::new(crate::fetch::NativeFetch { foreign, post: post.clone() })
                     as Rc<dyn epdf_kernel::fetch::HostFetch>

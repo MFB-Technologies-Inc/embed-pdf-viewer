@@ -264,11 +264,19 @@ impl ActionsCapability {
         // 'auto'.
         self.arm_open_sequence();
         // The document's save actions (/WS, /DS) run around every download
-        // of its file, so what WillSave changes is in the bytes.
+        // of its file, so what WillSave changes is in the bytes. A save's
+        // DidSave waits until the file is saved.
         let weak = self.weak();
-        self.0.cx.around_download(Rc::new(move |read| {
+        self.0.cx.around_download(Rc::new(move |read, saving| {
             let Some(this) = ActionsCapability::upgrade(&weak) else { return Ok(read()) };
+            if saving {
+                return Ok(this.read_for_save(read));
+            }
             Ok(this.run_document_verb(DocumentVerb::Save, move || Ok(read()), None))
+        }))?;
+        let weak = self.weak();
+        self.0.cx.after_save(Rc::new(move || {
+            Ok(ActionsCapability::upgrade(&weak).map(|this| this.did_save()))
         }))?;
         // Its print actions (/WP, /DP) run around every print, so what
         // WillPrint changes is on the paper: the kernel prepares a print

@@ -679,7 +679,7 @@ fn download_flushes_report_failures_and_wraps_preserve_post_read_mutations() {
     for (before, after, mutate) in [("before1", "after1", true), ("before2", "after2", false)] {
         let log = log.clone();
         let document = document.clone();
-        ctx.around_download(Rc::new(move |read| {
+        ctx.around_download(Rc::new(move |read, _| {
             log.borrow_mut().push(before);
             let log = log.clone();
             let document = document.clone();

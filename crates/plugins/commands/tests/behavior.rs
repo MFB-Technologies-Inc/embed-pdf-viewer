@@ -852,7 +852,7 @@ fn a_document_is_downloaded_and_printed_only_while_it_is_open() {
     let commands = kernel.capability(&COMMANDS, None).unwrap();
     commands
         .register_commands(
-            create_document_commands(Rc::new(NoDocuments)).into_iter().map(Rc::new),
+            create_document_commands(Some(Rc::new(NoDocuments))).into_iter().map(Rc::new),
             RegisterCommandOptions::default(),
         )
         .unwrap();
@@ -902,9 +902,47 @@ fn has_nothing_to_download_or_print_without_the_documents() {
     let context = context.borrow().clone().expect("the run's context");
     assert_eq!(context.document_id(), None);
     assert!(context.try_get(&DOCUMENTS).is_none());
-    for command in create_document_commands(Rc::new(NoDocuments)) {
+    for command in create_document_commands(Some(Rc::new(NoDocuments))) {
         assert!(!command.enabled.unwrap()(&context).unwrap(), "{}", command.id);
     }
+}
+
+/// What a list's own platform was given.
+#[derive(Default)]
+struct Downloads(RefCell<Vec<(Value, String, String)>>);
+impl DocumentCommandsPlatform for Downloads {
+    fn save_file(&self, bytes: Value, file_name: String, content_type: String) {
+        self.0.borrow_mut().push((bytes, file_name, content_type));
+    }
+}
+
+// ts: packages/core/main/test/commands.test.ts:46
+#[test]
+fn saves_with_the_lists_own_save_file_when_it_was_made_with_one() {
+    let bytes = json!({ "$bytes": "AQI=" });
+    let mut contract = document(json!("*"));
+    contract["responses"] = json!([{ "path": "download", "value": bytes }]);
+    let rig = rig_with(None, Vec::new(), json!({ "a": contract }));
+    rig.open("a");
+    rig.kernel.documents().rename("a", "contract");
+    let platform = Rc::new(Downloads::default());
+    let register = |platform: Option<Rc<dyn DocumentCommandsPlatform>>| {
+        let list = create_document_commands(platform).into_iter().map(Rc::new);
+        rig.commands.register_commands(list, RegisterCommandOptions::default()).unwrap()
+    };
+    let download = || settle(&rig.commands.execute("document:download", ExecuteOptions::default()));
+
+    let remove = register(Some(platform.clone()));
+    assert_eq!(download().unwrap(), ExecuteResult::Executed);
+    let given = (bytes, "contract.pdf".to_owned(), "application/pdf".to_owned());
+    assert_eq!(platform.0.take(), [given]);
+
+    // Without one, the viewer's way saves: here nobody.
+    remove();
+    register(None);
+    let refused = download();
+    assert!(format!("{refused:?}").contains("nobody saves files"), "{refused:?}");
+    assert!(platform.0.borrow().is_empty());
 }
 
 #[test]

@@ -180,18 +180,30 @@ struct Printer {
     fail_pdf_print: bool,
     /// `stagePdf` aborts the job's signal, then rejects with its reason.
     abort_in_pdf: bool,
+    /// The user closes the printer's dialog, which rejects with an `AbortError`: the one it opens
+    /// to print, or one it opens while it gets the PDF ready.
+    closed: Option<Dialog>,
     staged: Cell<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Dialog {
+    Print,
+    Stage,
 }
 
 struct Staged {
     log: Log,
     name: String,
     fail: bool,
+    closed: bool,
 }
 impl StagedPrint for Staged {
     fn print(&self) -> Promise<()> {
         self.log.borrow_mut().push(format!("print {}", self.name));
-        if self.fail {
+        if self.closed {
+            Promise::rejected(Error::named("AbortError", "The user closed it."))
+        } else if self.fail {
             Promise::rejected(Error::new("the printer refused the PDF"))
         } else {
             Promise::resolved(())
@@ -216,9 +228,9 @@ impl HostPrinter for Printer {
         let sizes: Vec<String> =
             sheets.iter().map(|s| format!("{}x{} {}", s.width_pt, s.height_pt, s.image)).collect();
         self.log.borrow_mut().push(format!("stage {name} {} [{}]", options.name, sizes.join(", ")));
-        Promise::resolved(
-            Rc::new(Staged { log: self.log.clone(), name, fail: false }) as Rc<dyn StagedPrint>
-        )
+        let closed = self.closed == Some(Dialog::Print);
+        Promise::resolved(Rc::new(Staged { log: self.log.clone(), name, fail: false, closed })
+            as Rc<dyn StagedPrint>)
     }
     fn prints_pdf(&self) -> bool {
         self.pdf
@@ -230,6 +242,9 @@ impl HostPrinter for Printer {
             signal.abort_value(Error::abort(Some(json!("stop"))), json!("stop"));
             return Promise::rejected(Error::abort(Some(json!("stop"))));
         }
+        if self.closed == Some(Dialog::Stage) {
+            return Promise::rejected(Error::named("AbortError", "The user closed it."));
+        }
         if self.refuse_pdf {
             self.log.borrow_mut().push("stagePdf refused".into());
             return Promise::rejected(Error::new("no PDF viewer"));
@@ -237,10 +252,12 @@ impl HostPrinter for Printer {
         self.staged.set(self.staged.get() + 1);
         let name = format!("pdf#{}", self.staged.get());
         self.log.borrow_mut().push(format!("stagePdf {name} {} {pdf}", options.name));
-        Promise::resolved(
-            Rc::new(Staged { log: self.log.clone(), name, fail: self.fail_pdf_print })
-                as Rc<dyn StagedPrint>,
-        )
+        Promise::resolved(Rc::new(Staged {
+            log: self.log.clone(),
+            name,
+            fail: self.fail_pdf_print,
+            closed: self.closed == Some(Dialog::Print),
+        }) as Rc<dyn StagedPrint>)
     }
 }
 
@@ -252,6 +269,7 @@ fn printer(log: &Log) -> Printer {
         refuse_pdf: false,
         fail_pdf_print: false,
         abort_in_pdf: false,
+        closed: None,
         staged: Cell::new(0),
     }
 }
@@ -556,6 +574,33 @@ fn a_refused_pdf_copy_prints_as_pictures() {
     assert!(log[3].starts_with("stage sheets#2"), "{log:?}");
     assert_eq!(&log[4..], ["dispose pdf#1", "print sheets#2"]);
     assert_eq!(prepared.quality(), PRINT_HIGH);
+}
+
+// ts: packages/core/main/test/print.test.ts:383
+#[test]
+fn ends_when_the_user_closes_the_printers_dialog_and_prints_no_pictures_instead() {
+    let log: Log = Rc::default();
+    let closing = |dialog| Printer { pdf: true, closed: Some(dialog), ..printer(&log) };
+    let rig = rig(&log, Some(closing(Dialog::Print)), vec![]);
+    rig.permissions.borrow_mut().extend(["doc.print.high", "doc.download"]);
+    open(&rig.kernel, "doc");
+    let documents = rig.kernel.documents();
+    run(documents.print(None, PrintOptions::default())).unwrap();
+    assert_eq!(take(&log)[2..], ["print pdf#1", "dispose pdf#1"]);
+
+    // One that asks the user while it gets ready: there is no print then.
+    set_printer(&rig.kernel, Some(Rc::new(closing(Dialog::Stage))));
+    let error = run(documents.prepare_print(None, PrintOptions::default())).unwrap_err();
+    assert_eq!(code(&error), "operation-cancelled");
+    let lines = take(&log);
+    assert!(!lines.iter().any(|l| l.contains(":render ") || l.starts_with("stage ")), "{lines:?}");
+
+    // Pictures end the same way.
+    rig.permissions.borrow_mut().retain(|permission| *permission != "doc.print.high");
+    set_printer(&rig.kernel, Some(Rc::new(closing(Dialog::Print))));
+    run(documents.print(None, PrintOptions::default())).unwrap();
+    let lines = take(&log);
+    assert_eq!(lines[lines.len() - 2..], ["print sheets#1", "dispose sheets#1"]);
 }
 
 #[test]

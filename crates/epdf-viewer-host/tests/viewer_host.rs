@@ -3661,6 +3661,41 @@ fn document_download_hands_the_platform_the_file() {
     assert!(saved[0].1.ends_with(".pdf"), "{}", saved[0].1);
 }
 
+/// What the command hands over is what `save` answers, under the document's name, and the host's
+/// table is empty again.
+#[test]
+fn document_download_gives_the_platform_set_last_what_save_answers() {
+    let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);
+    let platform = Arc::new(CommandsPlatform::default());
+    host.set_commands_platform(Some(platform.clone()));
+    let doc = open_signing(&host, "unsigned_sigfield.pdf");
+    block_on(host.rename_document(doc.clone(), "Contract".into())).unwrap();
+    let commands = block_on(host.commands()).unwrap();
+    let download =
+        || block_on(commands.execute("document:download".into(), Some(doc.clone()), None)).unwrap();
+
+    assert_eq!(download(), CommandExecuteResult::Executed);
+    let expected =
+        block_on(host.save(doc.clone(), SaveMode::Incremental, CancelToken::new())).unwrap();
+    {
+        let saved = platform.saved.lock().unwrap();
+        let (bytes, name, content_type) = &saved[0];
+        assert!(*bytes == expected, "the bytes `save` answers");
+        assert_eq!((name.as_str(), content_type.as_str()), ("Contract.pdf", "application/pdf"));
+    }
+    assert_eq!(block_on(host.host_table_entries()).unwrap(), 0);
+
+    // Another platform gets the next one, and with none the command runs and saves nothing.
+    let next = Arc::new(CommandsPlatform::default());
+    host.set_commands_platform(Some(next.clone()));
+    assert_eq!(download(), CommandExecuteResult::Executed);
+    host.set_commands_platform(None);
+    assert_eq!(download(), CommandExecuteResult::Executed);
+    assert_eq!(platform.saved.lock().unwrap().len(), 1);
+    assert_eq!(next.saved.lock().unwrap().len(), 1);
+    assert_eq!(block_on(host.host_table_entries()).unwrap(), 0);
+}
+
 #[test]
 fn document_download_is_off_once_its_document_has_closed() {
     let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);

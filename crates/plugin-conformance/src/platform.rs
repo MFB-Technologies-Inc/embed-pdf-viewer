@@ -129,6 +129,14 @@ impl HostPlatform for ScriptedPlatform {
 
 // ── the app's functions ───────────────────────────────────────────────────────
 
+/// A `saveFile` that a callback scripts.
+pub(crate) fn save_file(callback: Callback) -> SaveFile {
+    Rc::new(move |file, context| {
+        let context = json!({ "documentId": context.document_id, "kind": context.kind.as_str() });
+        answered(callback.call(vec![file_to_json(&file), context])).convert(|_| Ok(()))
+    })
+}
+
 /// The function a setting's `$fn` scripts.
 fn app_function(name: &str, callback: Callback, h: &Harness) -> Option<AppFunction> {
     Some(match name {
@@ -139,14 +147,7 @@ fn app_function(name: &str, callback: Callback, h: &Harness) -> Option<AppFuncti
             });
             AppFunction::OpenUri(open_uri)
         }
-        "saveFile" => {
-            let save_file: SaveFile = Rc::new(move |file, context| {
-                let context =
-                    json!({ "documentId": context.document_id, "kind": context.kind.as_str() });
-                answered(callback.call(vec![file_to_json(&file), context])).convert(|_| Ok(()))
-            });
-            AppFunction::SaveFile(save_file)
-        }
+        "saveFile" => AppFunction::SaveFile(save_file(callback)),
         "pickFile" => {
             let pick_file: PickFile =
                 Rc::new(move |request| picked(callback.call(vec![request_to_json(&request)])));

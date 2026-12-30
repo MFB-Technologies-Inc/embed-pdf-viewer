@@ -9,7 +9,10 @@ pub type WrappedRun<T> = Rc<dyn Fn() -> Promise<T>>;
 /// and returns its promise (`DownloadWrap`, `PrintWrap` in `context.ts`).
 pub type Wrap<T> = Rc<dyn Fn(WrappedRun<T>) -> Result<Promise<T>, Error>>;
 pub type DownloadRead = WrappedRun<serde_json::Value>;
-pub type DownloadWrap = Wrap<serde_json::Value>;
+/// `DownloadWrap`: what runs around each read of the document's file. The flag is upstream's
+/// `saving`: the file still has to be saved once it is read, so what belongs after that goes in
+/// [`PluginContext::after_save`](crate::plugin::PluginContext::after_save).
+pub type DownloadWrap = Rc<dyn Fn(DownloadRead, bool) -> Result<Promise<serde_json::Value>, Error>>;
 /// `PrintWrap`: what runs around each print of the document.
 pub type PrintRun = WrappedRun<()>;
 pub type PrintWrap = Wrap<()>;
@@ -104,6 +107,20 @@ pub fn run_wrapped<T: Clone + 'static>(wraps: Vec<Wrap<T>>, read: WrappedRun<T>)
         });
     }
     run()
+}
+
+/// `readWrapped`: `read` inside every download wrap, for a save (`saving`) or as the whole of a
+/// download.
+pub fn read_wrapped(
+    wraps: Vec<DownloadWrap>,
+    read: DownloadRead,
+    saving: bool,
+) -> Promise<serde_json::Value> {
+    let wraps = wraps
+        .into_iter()
+        .map(|wrap| -> Wrap<serde_json::Value> { Rc::new(move |read| wrap(read, saving)) })
+        .collect();
+    run_wrapped(wraps, read)
 }
 
 #[cfg(test)]

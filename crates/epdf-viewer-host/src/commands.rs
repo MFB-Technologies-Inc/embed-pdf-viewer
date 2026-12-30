@@ -11,9 +11,12 @@ use std::sync::{Arc, Mutex};
 use epdf_ffi::{ForeignSettle, HostFailure, KernelPost};
 use epdf_kernel::bytes::Bytes;
 use epdf_kernel::error::{code, plugin_error};
+use epdf_kernel::platform::{
+    HostPlatform, PickFileRequest, PickedFile, SaveFile, SavedFile, Unwaited,
+};
 use epdf_kernel::rt::Promise;
 use epdf_kernel::{Error, undefined};
-use epdf_plugin_commands::{CommandItem, DocumentCommandsPlatform, create_document_commands};
+use epdf_plugin_commands::{CommandItem, create_document_commands};
 use epdf_plugin_render::PageImage;
 use epdf_plugin_render::commands::{RenderCommandsPlatform, create_render_commands};
 use epdf_plugin_selection::SelectionCapability;
@@ -97,13 +100,18 @@ impl StandardCommandCompletion {
 /// The platform a host has set.
 pub type StandardCommandsSlot = Arc<Mutex<Option<Arc<dyn StandardCommandsPlatform>>>>;
 
-/// The owners' platform traits over the host's slot.
-struct NativePlatform {
+/// The owners' platform traits, and the kernel's, over the host's slot.
+#[derive(Clone)]
+pub(crate) struct NativePlatform {
     slot: StandardCommandsSlot,
     post: KernelPost,
 }
 
 impl NativePlatform {
+    pub(crate) fn new(slot: StandardCommandsSlot, post: KernelPost) -> Self {
+        NativePlatform { slot, post }
+    }
+
     fn platform(&self) -> Result<Arc<dyn StandardCommandsPlatform>, Error> {
         self.slot.lock().unwrap().clone().ok_or_else(|| {
             plugin_error(
@@ -151,16 +159,37 @@ impl NativePlatform {
     }
 }
 
-impl DocumentCommandsPlatform for NativePlatform {
-    fn save_file(&self, bytes: Value, file_name: String, content_type: String) {
-        self.save(bytes, file_name, content_type);
+/// What the viewer does outside itself, as far as a native app can be asked today: it saves files.
+/// Links, a file to pick and a document's message still go their own ways, so the kernel has
+/// nobody for them here.
+impl HostPlatform for NativePlatform {
+    fn address_of(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn open_uri(&self, _: &str) -> Option<Unwaited> {
+        None
+    }
+    /// The app's platform at the time of the save. `save_file` returns at once and tells nothing
+    /// back, so every save counts as done, also the one without a platform, which saves nothing.
+    fn save_file(&self) -> Option<SaveFile> {
+        let this = self.clone();
+        Some(Rc::new(move |SavedFile { name, content_type, bytes }, _| {
+            this.save(bytes, name, content_type);
+            Promise::resolved(())
+        }))
+    }
+    fn pick_file(&self, _: PickFileRequest) -> Option<Promise<Option<PickedFile>>> {
+        None
+    }
+    fn alert(&self, _: &str, _: Option<&str>) -> Option<Unwaited> {
+        None
     }
 }
 
 impl SelectionCommandsPlatform for NativePlatform {
     fn copy_selection(&self, selection: &SelectionCapability) -> Promise<Value> {
         let read = selection.read_text(Default::default());
-        let this = NativePlatform { slot: self.slot.clone(), post: self.post.clone() };
+        let this = self.clone();
         Promise::spawn(async move {
             let text = read.await?;
             this.copy(|platform, completion| platform.copy_text(text, completion)).await
@@ -170,7 +199,7 @@ impl SelectionCommandsPlatform for NativePlatform {
 
 impl RenderCommandsPlatform for NativePlatform {
     fn copy_image(&self, image: Promise<PageImage>) -> Promise<Value> {
-        let this = NativePlatform { slot: self.slot.clone(), post: self.post.clone() };
+        let this = self.clone();
         Promise::spawn(async move {
             let png = encode_png(&image.await?)?;
             this.copy(|platform, completion| platform.copy_image(png, completion)).await
@@ -236,7 +265,7 @@ pub fn standard_commands(
     slot: StandardCommandsSlot,
     post: KernelPost,
 ) -> Vec<CommandItem> {
-    let platform = Rc::new(NativePlatform { slot, post });
+    let platform = Rc::new(NativePlatform::new(slot, post));
     let mut out: Vec<CommandItem> = Vec::new();
     for list in StandardCommandList::ALL.into_iter().filter(|l| lists.contains(l)) {
         match list {
@@ -266,7 +295,7 @@ pub fn standard_commands(
                 out.extend(create_render_commands(platform.clone()).into_iter().map(Into::into))
             }
             StandardCommandList::Document => {
-                out.extend(create_document_commands(platform.clone()).into_iter().map(Into::into))
+                out.extend(create_document_commands(None).into_iter().map(Into::into))
             }
         }
     }

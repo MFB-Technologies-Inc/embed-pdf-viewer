@@ -187,7 +187,11 @@ pub type Unwaited = Result<Option<Promise<()>>, Error>;
 pub type OpenUri = Rc<dyn Fn(&str, &AppContext) -> Unwaited>;
 
 /// `SaveFile`: saves a file the viewer made. Rejects with an `AbortError` when the user cancelled;
-/// any other error is a save that failed.
+/// any other error is a save that failed. The file is its own from the call on, so it hands a
+/// host's bytes back whichever way it ends.
+///
+/// A save of the document waits for it, and so does the next save of the same document. So it may
+/// read the document again, but never waits for a `save()` of it.
 pub type SaveFile = Rc<dyn Fn(SavedFile, &SaveFileContext) -> Promise<()>>;
 
 /// `PickFile`: asks the user for a file the viewer needs, and answers it, or none when the user
