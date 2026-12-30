@@ -28,3 +28,25 @@ has to port that test with them.
 document had the id, taking it for the newer one's. Now the id can be taken while the old close runs, and
 the newer document connects only after it, so the entry is always the old one's. The native API lets
 nobody choose a document's id, so today only the unit test reaches this.
+
+### CU-K2-D1: what's shared is the `Rc` that `capability_any` gives
+
+Upstream gives the same view of a document's scope while anyone holds it. In Rust that object is the
+`Rc<dyn Any>` from `Kernel::capability_any` and its siblings. The typed lookups (`Kernel::capability`, `ctx.get`)
+return a clone of the value inside and drop the `Rc`, so the next lookup builds the view again. Both views we
+have, `Documents` and `CommandsCapability`, are handles with no state of their own, so nothing tells the two
+apart. The cost: three small allocations per typed lookup, and a plugin's `in_scope` view can't keep state.
+Both are noted in the code.
+
+### CU-K2-D2: a freed key goes when the next object is made
+
+`shared-by-key.ts` drops a key with a `FinalizationRegistry`. An `Rc` tells nobody when it goes, so `SharedByKey`
+in `crates/epdf-kernel/src/shared_by_key.rs` removes the freed keys each time it makes an object. The cost: up
+to one round of dead keys stays until then, and making an object walks the map.
+`shared-by-key.test.ts:27`, which refuses an object as a key, is a TypeScript type test and has no Rust side.
+
+### CU-K2-D3: the commands plugin still keeps what it showed for a closed document
+
+#1331 also makes the commands plugin let go of a closed document's results, and of a removed command. The three
+tests for that are on CU-P4's list in `reports/CU-V.md`, so the change is CU-P4's. This task only made an empty
+string an id there. The cost until CU-P4: one set of results stays per id somebody asked about.
