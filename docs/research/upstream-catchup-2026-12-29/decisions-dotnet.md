@@ -15,10 +15,16 @@ with the next event. The cost: an app on an older package misses the event, and 
 is needed, so NativeAOT stays supported. An object with none of the four throws `ArgumentException`: it would do nothing,
 without an error. The save and the pick return a `Task`, so an app never holds Rust's completion.
 
-### CU-NET-D3: a cancelled task is the user's cancel, except a timeout
+### CU-NET-D3: the user's cancel of a save is returned, and everything thrown fails it
 
-`OperationCanceledException` from a save or a pick answers "cancelled". `HttpClient` reports its timeout as one too, with a
-`TimeoutException` inside. That upload failed, so it answers as a failure.
+`SaveFileAsync` returns `Task<SaveOutcome>`. An `OperationCanceledException` looks the same whether the user cancelled or a
+time limit of the app's ran out, so an exception can't mean a cancel without hiding a failed upload. Rust reads the code
+`operation-cancelled` as a cancel. The adapter therefore gives a cancellation, and a `PdfException` with that code, the
+code `operation-failed` and keeps the message. A value that is no `SaveOutcome` fails the save too. The cost: an app that
+throws for a cancelled dialog shows its user an error until it returns `Cancelled`.
+
+A pick keeps its rule: `null` and `OperationCanceledException` both mean that the user picked nothing, except `HttpClient`'s
+timeout, which fails the pick. `IStandardCommandsPlatform.SaveFile` returns nothing, so it can't report a cancel.
 
 ### CU-NET-D4: the wrapper logs what an opener or an alerter throws
 
