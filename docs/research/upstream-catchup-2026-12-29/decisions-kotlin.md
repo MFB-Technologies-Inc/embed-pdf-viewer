@@ -19,8 +19,9 @@ returns holds up every later save of that document, and the wrapper can't end it
 
 ### CU-KT-D3: only a returned `CANCELLED` is the user's cancel of a save
 
-Everything `saveFile` throws fails the save. Rust reads the code `operation-cancelled` as a cancel, so a `CancellationException`, a
-`withTimeout` that ran out and a `PdfException` with that code cross as `operation-failed` with their own message. Otherwise
+Everything `saveFile` throws fails the save. Rust reads the code `operation-cancelled` as a cancel, the engine's `Aborted` too, and the
+name `AbortError` under a code it doesn't know. So only the kernel's other eight codes cross, from a `PdfException` that has one. A
+`CancellationException`, a `withTimeout` that ran out and any other code cross as `operation-failed` with their own message. Otherwise
 a save whose scope ended would look like a choice, and the app would show no error. The cost: an app that already throws
 for a cancel in its picker has to return one here. `pickFile` keeps the exception as a cancel, except for the timeout.
 
@@ -35,7 +36,7 @@ cross to Kotlin. The guide says so.
 ### CU-KT-D5: new arguments have defaults, not overloads
 
 `sign`, `finish`, `setSigner` and `setCommandsPlatform` got one more argument each. Source that calls them compiles unchanged.
-The cost: code compiled against the last release has to be compiled again, because the JVM signatures changed. The generated
+The cost: code compiled against the last release has to be compiled again when it calls `sign` or `finish`, whose JVM signatures changed. The generated
 records and enums change in the same release, so keeping the old signatures would have saved nobody the rebuild.
 
 Kotlin's defaults don't reach Java. `setSigner` and `setCommandsPlatform` are plain functions and have `@JvmOverloads`, so Java can

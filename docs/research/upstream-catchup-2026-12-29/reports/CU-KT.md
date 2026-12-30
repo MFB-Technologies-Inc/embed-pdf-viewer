@@ -28,8 +28,8 @@ The guides and samples say what `reports/CU-ID.md` lists for Android. `permissio
 - A `when` over `DocumentEvent` or `LinkActivation` that has no `else` needs the new case.
 - `SignatureSignInput.field` and `SignaturePrepareInput.field` are nullable when read back.
 - Code that builds `SignaturePrepared` or `SignatureVerdict` itself has new members to fill in.
-- `sign`, `finish`, `setSigner` and `setCommandsPlatform` have one more argument with a default. Source compiles unchanged. Code
-  compiled against the last release has to be compiled again.
+- `sign`, `finish`, `setSigner` and `setCommandsPlatform` have one more argument with a default. Source compiles unchanged. The JVM
+  signatures of `sign` and `finish` changed, so code compiled against the last release that calls them has to be compiled again.
 - Java callers of `sign` and `finish` have to pass the new argument, `null` for no claims, because Kotlin's defaults don't reach
   Java. `setSigner` and `setCommandsPlatform` have overloads without it.
 - A `StandardCommandsPlatform` that throws fails its command. It used to end the viewer.

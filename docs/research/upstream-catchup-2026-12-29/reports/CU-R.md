@@ -2,8 +2,8 @@
 
 `R1229` = `50b3b31dedba443f698248e308c6040ebb5bbc55` ("Merge embedpdf/runtime 66a4f21c7 into
 research/multi-platform-rust-core"), parents `e7735d392` and `66a4f21c7`. It is on branch
-`catchup/2026-12-29-runtime` in the container clone `/workspaces/runtime` and, by bundle, in the Mac
-runtime repo (`~/repos/embed-pdf-runtime`). Nothing was pushed.
+`catchup/2026-12-29-runtime` in the container clone `/workspaces/runtime` and, by bundle, in the
+runtime clone that the Apple slices are built from. Nothing was pushed.
 
 The six slices of the brief build and link, and each one's export difference from `e7735d392` is
 `EPDFForm_CreateMergedField` added and nothing removed. Four more slices were built: android-arm64,

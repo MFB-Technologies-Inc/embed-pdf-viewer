@@ -477,7 +477,7 @@ had. Their ports are in `crates/epdf-engine/src/features/signature/analysis/test
 | `core/acrojs`, `plugins/form-scripting`, `form-purposes`, `stamp-placement` | `fields[].pages` | `89896f3c0d` in #1324 |
 | `plugins/form-scripting`, `commit-through-the-shared-realm` | 12 callbacks to 11: the start-up script's message `boot nag` is left out | `61eba3ce46`, `9a2f93c60e` in #1324 |
 | `plugins/form-scripting`, `reset-recalculates` | the input carries a whole context (#1317); the lifecycle print reaches the adapter | #1317, and D-1 for the print |
-| `plugins/form-actions`, `form-fill` | the input carries a whole context | #1324 |
+| `plugins/form-actions`, `form-fill` | the input carries a whole context | #1317 |
 | `plugins/annotation-api`, `annotation-tools` | files are picked through the platform | #1329 |
 | `plugins/commands/plugin` | an empty string is an id | #1327, #1331 |
 | `plugins/link`, `plugins/outline` | the input has a platform; the address is checked | #1302, #1307 |

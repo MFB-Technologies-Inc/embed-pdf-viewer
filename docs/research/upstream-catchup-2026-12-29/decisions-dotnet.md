@@ -11,7 +11,7 @@ with the next event. The cost: an app on an older package misses the event, and 
 ### CU-NET-D2: a platform is one marker interface and four parts
 
 `SetPlatform` takes an `IViewerPlatform`, and the adapter asks with `is` which of `IViewerUriOpener`, `IViewerFileSaver`,
-`IViewerFilePicker` and `IViewerAlerter` the object has. An app can't claim a part that it didn't write, and no reflection
+`IViewerFilePicker` and `IViewerAlertPresenter` the object has. An app can't claim a part that it didn't write, and no reflection
 is needed, so NativeAOT stays supported. An object with none of the four throws `ArgumentException`: it would do nothing,
 without an error. The save and the pick return a `Task`, so an app never holds Rust's completion.
 
@@ -19,7 +19,8 @@ without an error. The save and the pick return a `Task`, so an app never holds R
 
 `SaveFileAsync` returns `Task<SaveOutcome>`. An `OperationCanceledException` looks the same whether the user cancelled or a
 time limit of the app's ran out, so an exception can't mean a cancel without hiding a failed upload. Rust reads the code
-`operation-cancelled` as a cancel. The adapter therefore gives a cancellation, and a `PdfException` with that code, the
+`operation-cancelled` as a cancel, the engine's `Aborted` too, and the name `AbortError` under a code it doesn't
+know. The adapter therefore passes on only the kernel's other eight codes, from a `PdfException` that has one. Everything else gets the
 code `operation-failed` and keeps the message. A value that is no `SaveOutcome` fails the save too. The cost: an app that
 throws for a cancelled dialog shows its user an error until it returns `Cancelled`.
 
@@ -50,8 +51,8 @@ behaves as before.
 
 ### CU-NET-D8: a control starts its blur before the next focus, and doesn't wait in between
 
-Rust's comment on `notify_widget_event` says to wait for each call. A text box can't, because its toolkit raises the next
-box's focus event right after. Calls started from one thread reach the kernel in order, which is enough: the blur's
+A text box can't wait for the blur's call, because its toolkit raises the next box's focus event right after. Calls started
+from one thread reach the kernel in order, which is enough, and Rust's comment on `notify_widget_event` says so now: the blur's
 script sees the written value and has the right origin. `ABlurToldBeforeTheNextFocusCountsForWhatMovedTheCursor` in
 `ScriptOriginTests.cs` holds it, with the other order as its opposite.
 
