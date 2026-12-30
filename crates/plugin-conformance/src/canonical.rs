@@ -223,6 +223,12 @@ fn diff_at(path: &str, expected: &Value, actual: &Value, ordered: bool) -> Optio
     diff_members(path, expected, actual, ordered, ordered)
 }
 
+/// Whether `path` is one of an op's `resources`, the bytes an engine write
+/// carries (`….ops[0].resources.file`).
+fn is_resource(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(owner, _)| owner.ends_with(".resources"))
+}
+
 /// `ordered` compares this object's member order; `nested` is the flag every
 /// value below it gets.
 fn diff_members(
@@ -253,6 +259,15 @@ fn diff_members(
                 ));
             }
             None
+        }
+        // A resource of an engine write: the TypeScript hands the engine a
+        // picked `File` whole, the Rust plugins hand it the file's bytes. The
+        // engine reads nothing else of it, and its name and type go in the
+        // op's own members, which are compared as they are.
+        (Value::Object(a), Value::Object(b))
+            if a.contains_key("$file") && b.contains_key("$bytes") && is_resource(path) =>
+        {
+            diff_at(&format!("{path}.$file.bytes"), &a["$file"]["bytes"], actual, nested)
         }
         (Value::Object(a), Value::Object(b)) => {
             for (key, x) in a {
@@ -338,6 +353,20 @@ mod tests {
             diff_members("$", &a, &c, true, true).as_deref(),
             Some("$: member order: expected [x, y], got [y, x]")
         );
+    }
+
+    /// Only the bytes of a file count where an op carries them, and there alone.
+    #[test]
+    fn a_file_is_its_bytes_among_an_ops_resources() {
+        let file = json!({ "$file": { "name": "a", "type": "b", "bytes": { "$bytes": "AQ" } } });
+        let of = |value: &serde_json::Value| json!({ "ops": [{ "resources": { "file": value } }] });
+        let compare = |a, b| diff_members("$", &a, &b, false, true);
+        assert_eq!(compare(of(&file), of(&json!({ "$bytes": "AQ" }))), None);
+        assert_eq!(compare(of(&file), of(&file)), None);
+        assert!(compare(of(&file), of(&json!({ "$bytes": "Ag" }))).is_some());
+        assert!(compare(of(&file), of(&json!({ "$host": 1 }))).is_some());
+        let argument = json!({ "args": [file] });
+        assert!(compare(argument, json!({ "args": [{ "$bytes": "AQ" }] })).is_some());
     }
 
     /// How every `MO-` ledger entry is applied: an allowed path skips the
