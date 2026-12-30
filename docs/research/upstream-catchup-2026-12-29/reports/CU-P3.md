@@ -1,8 +1,7 @@
 # CU-P3: who asked for what a form's scripts do
 
-Every fill, reset, focus move and calculation of the form plugin now carries what started it, a `StartedBy`. A message,
-a print, a submit or a page a script asks for on the way counts for that. An app's `alert` or `print` is the user's
-only when `origin` and `phase` are both `User`, and that now holds on every form path.
+Every fill, reset and cursor move of the form plugin now carries its cause, a `StartedBy`, as upstream does. A message,
+a print, a submit or a page that its scripts ask for counts for that cause.
 
 The task owned 36 red cases and `reset-recalculates`. `form-asks` (32), `form-actions` (13), `form-fill` (31) and
 `form-scripting` (46) replay in full, and so do the other form files. `CU-P3-D1` to `CU-P3-D3` in `decisions-kernel.md`
@@ -35,14 +34,16 @@ stand-in for the Stage. The four new cases of `submit-form.integration.test.ts` 
 
 The same file holds what no vector looks at: undo and redo of a script's write, a script's write the engine refuses,
 a calculation that writes its own source, a form that changed while the scripts started, a value typed while a script's
-write waits, and a document nobody may fill in.
+write waits, a fill whose second half is refused, a document closed while its script engine loads, and a document nobody
+may fill in.
 
 ## What a native app sees change
 
 - `alert` and `print` get the origin that caused a calculation, a format script or a focus script. It was always
   `User`. A document that opens, a page that shows or a pointer that passes no longer prints or submits through a
   calculation under the default policy, and an opening document shows no message that way either.
-- After a refused value the calculations no longer show their message, submit or print a second time.
+- When the engine refuses a value after its scripts ran, the calculations run again without showing their message,
+  submitting or printing a second time. For a value that was sent before its scripts ran, they can still ask twice.
 - `FormHandle.subscribe_submits` is new. While someone listens, a submit counts as taken: a submit with no handler
   ends `executed`, where it was `blocked` with `no-submit-sink`.
 - A script's `setFocus()` follows the `goto` rule and may be refused, with a `ui-effect-suppressed` diagnostic. Under
@@ -52,7 +53,8 @@ write waits, and a document nobody may fill in.
 
 ## Open
 
-The wrappers for Swift, Kotlin and C# get `subscribe_submits` in CU-H, and the bindings need generating again.
+The wrappers for Swift, Kotlin and C# get `subscribe_submits` in CU-H, which also checks that they tell a blur
+before the next focus (`CU-P3-D3`). The bindings need generating again.
 
 A calculation that prints makes one value two steps of the history when the host has a printer. The print sends what
 the form still holds before the calculated values join it. Upstream sends it at the same point, so we keep it.

@@ -235,10 +235,16 @@ The plan says it fires once the submission worked. Upstream announces it as soon
 app's submit handler or the document's home gets them, and we do the same. The cost: a listener hears about a submit
 that the handler then fails.
 
-### CU-P3-D3: a control that says it took the cursor and never did keeps its cause
+### CU-P3-D3: the cursor's cause follows what the controls say, in the order they say it
 
 The cursor service remembers who put the cursor in a box until the control's focus arrives, as upstream does. A native
 control that answers `true` from `focus` and never sends its focus event leaves that cause behind, and the next blur of
 another box then counts for it. After a script asked, that makes a user's blur the script's: it can lose a message or a
-submit. The other way round needs the app itself to have asked. An app avoids it by answering `false` when nothing took
+submit. An app avoids it by answering `false` when nothing took
 the cursor.
+
+The order counts too. A focus clears the remembered cause, so the blur of the box the cursor left must be told before
+the focus of the next one. A blur told after it counts as the user's, also when a script moved the cursor. Browsers keep
+that order and upstream relies on it; native controls need not. We keep upstream's rule and state the order in the
+comment on `FormHandle::notify_widget_event`. The cost: each native wrapper has to put the two in order itself, and
+nothing in Rust notices when one doesn't. CU-H checks the wrappers.
