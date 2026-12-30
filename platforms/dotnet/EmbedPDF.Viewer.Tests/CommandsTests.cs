@@ -494,7 +494,7 @@ public sealed class StandardCommandsTests
     }
 
     [Fact]
-    public async Task WithoutAPlatformASaveSavesNothing()
+    public async Task WithoutAPlatformADownloadIsRefused()
     {
         await using var viewer = await PdfViewer.CreateAsync(Options);
         var platform = new RecordingPlatform();
@@ -502,7 +502,8 @@ public sealed class StandardCommandsTests
         viewer.SetCommandsPlatform(null);
         var document = await viewer.OpenAsync(Fixture.Data("report"));
         using var commands = await viewer.GetCommandsAsync();
-        _ = await commands.ExecuteAsync("document:download", document);
+        var error = await Assert.ThrowsAsync<PdfException>(() => commands.ExecuteAsync("document:download", document));
+        Assert.Equal(PdfErrorCode.Unsupported, error.Code);
         Assert.Empty(platform.Saved);
     }
 

@@ -32,8 +32,8 @@ Name the lists you want, and pass your `platform` to the viewer:
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/CommandsAndPanels.cs#standard-commands)]
 
 > [!IMPORTANT]
-> Without `SetCommandsPlatform`, a copy throws `invalid-input`, but `document:download` and
-> `snapshot:save` report that they ran and save nothing. What your `SaveFile` throws is logged and
+> Without `SetCommandsPlatform`, a copy throws `invalid-input` and `document:download` throws
+> `unsupported`, but `snapshot:save` reports that it ran and saves nothing. What your `SaveFile` throws is logged and
 > dropped, so report a failed save yourself.
 
 `SaveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from

@@ -386,7 +386,8 @@ public sealed partial class PdfViewer
     /// The clipboard and file parts of the standard commands
     /// (<see cref="PdfViewerOptions.StandardCommands"/>), read when a command
     /// runs. With <see langword="null"/>, a copy fails with
-    /// <see cref="PdfErrorCode.InvalidInput"/> and a save saves nothing.
+    /// <see cref="PdfErrorCode.InvalidInput"/>, <c>document:download</c> with
+    /// <see cref="PdfErrorCode.Unsupported"/>, and <c>snapshot:save</c> saves nothing.
     /// Throws <see cref="PdfErrorCode.InstanceClosed"/> after disposal. The
     /// viewer holds the platform until it is replaced or the viewer is
     /// disposed, so one that captures the viewer or a capability keeps an

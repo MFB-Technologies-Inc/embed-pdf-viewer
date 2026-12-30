@@ -770,7 +770,8 @@ impl ViewerHost {
 
     /// The clipboard and file parts of the standard commands
     /// (`ViewerConfig.standard_commands`). Read when a command runs; with
-    /// `None`, a copy fails with `invalid-input` and a save saves nothing.
+    /// `None`, a copy fails with `invalid-input`, `document:download` with
+    /// `unsupported`, and `snapshot:save` saves nothing.
     pub fn set_commands_platform(&self, platform: Option<Arc<dyn StandardCommandsPlatform>>) {
         *self.commands_platform.lock().unwrap() = platform;
     }
@@ -797,6 +798,17 @@ impl ViewerHost {
     #[doc(hidden)]
     pub async fn host_table_entries(&self) -> Result<usize, ViewerError> {
         self.call(|_| Ok(HostTable::len())).await
+    }
+
+    /// The document's `hasUnsavedChanges`, which no wrapper reads yet: a test's view of what a
+    /// save did. Not exported.
+    #[doc(hidden)]
+    pub async fn has_unsaved_changes(&self, document_id: String) -> Result<bool, ViewerError> {
+        self.call(move |s| {
+            let document = s.kernel.documents().get(&document_id);
+            Ok(document.is_some_and(|document| document.has_unsaved_changes))
+        })
+        .await
     }
 
     /// Upgrades while the engine's client thread is alive: a test's view of

@@ -3665,14 +3665,29 @@ fn document_download_hands_the_platform_the_file() {
 /// table is empty again.
 #[test]
 fn document_download_gives_the_platform_set_last_what_save_answers() {
-    let host = standard_commands_host(vec![epdf_viewer_host::StandardCommandList::Document]);
+    let config = ViewerConfig {
+        metadata: true,
+        commands: true,
+        standard_commands: Some(vec![epdf_viewer_host::StandardCommandList::Document]),
+        ..ViewerConfig::default()
+    };
+    let host = ViewerHost::new(config, Arc::new(Delegate)).unwrap();
+    block_on(host.start()).unwrap();
     let platform = Arc::new(CommandsPlatform::default());
     host.set_commands_platform(Some(platform.clone()));
     let doc = open_signing(&host, "unsigned_sigfield.pdf");
     block_on(host.rename_document(doc.clone(), "Contract".into())).unwrap();
     let commands = block_on(host.commands()).unwrap();
-    let download =
-        || block_on(commands.execute("document:download".into(), Some(doc.clone()), None)).unwrap();
+    let execute =
+        || block_on(commands.execute("document:download".into(), Some(doc.clone()), None));
+    let download = || execute().unwrap();
+    let unsaved = || block_on(host.has_unsaved_changes(doc.clone())).unwrap();
+    let metadata = block_on(host.metadata(doc.clone())).unwrap();
+    let change = |title: &str| {
+        let patch = MetadataPatch { title: Some(title.into()), ..Default::default() };
+        block_on(metadata.update(patch, CancelToken::new())).unwrap();
+        assert!(unsaved());
+    };
 
     assert_eq!(download(), CommandExecuteResult::Executed);
     let expected =
@@ -3685,12 +3700,22 @@ fn document_download_gives_the_platform_set_last_what_save_answers() {
     }
     assert_eq!(block_on(host.host_table_entries()).unwrap(), 0);
 
-    // Another platform gets the next one, and with none the command runs and saves nothing.
+    // Another platform gets the next one.
     let next = Arc::new(CommandsPlatform::default());
     host.set_commands_platform(Some(next.clone()));
+    change("First");
     assert_eq!(download(), CommandExecuteResult::Executed);
+    assert!(!unsaved());
+
+    // With none nobody saves files, so the command fails and the change stays unsaved. It still
+    // shows as enabled, as upstream: only the document and the permissions decide that.
     host.set_commands_platform(None);
-    assert_eq!(download(), CommandExecuteResult::Executed);
+    change("Second");
+    let can = block_on(commands.can_execute("document:download".into(), Some(doc.clone())));
+    assert!(can.unwrap());
+    let error = execute().unwrap_err();
+    assert_eq!(kernel_code(&error), Some("unsupported"), "{error:?}");
+    assert!(unsaved());
     assert_eq!(platform.saved.lock().unwrap().len(), 1);
     assert_eq!(next.saved.lock().unwrap().len(), 1);
     assert_eq!(block_on(host.host_table_entries()).unwrap(), 0);

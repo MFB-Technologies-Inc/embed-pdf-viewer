@@ -144,18 +144,14 @@ impl NativePlatform {
         send(&*platform, completion);
         promise
     }
+}
 
-    /// The bytes as the kernel hands them: the download's `$hostBytes`,
-    /// taken out of the table, or `$bytes`. Without a platform nothing is
-    /// saved, as a browser without a download path saves nothing.
-    fn save(&self, bytes: Value, file_name: String, content_type: String) {
-        let bytes = match bytes.get("$hostBytes").and_then(Value::as_u64) {
-            Some(id) => HostTable::take(id),
-            None => Bytes::from_json(&bytes).map(|b| b.0),
-        };
-        if let (Some(bytes), Ok(platform)) = (bytes, self.platform()) {
-            platform.save_file(bytes, file_name, content_type);
-        }
+/// The bytes as the kernel hands them: the download's `$hostBytes`, taken
+/// out of the table, or `$bytes`. None when the table doesn't hold them.
+fn file_bytes(bytes: &Value) -> Option<Vec<u8>> {
+    match bytes.get("$hostBytes").and_then(Value::as_u64) {
+        Some(id) => HostTable::take(id),
+        None => Bytes::from_json(bytes).map(|b| b.0),
     }
 }
 
@@ -169,12 +165,21 @@ impl HostPlatform for NativePlatform {
     fn open_uri(&self, _: &str) -> Option<Unwaited> {
         None
     }
-    /// The app's platform at the time of the save. `save_file` returns at once and tells nothing
-    /// back, so every save counts as done, also the one without a platform, which saves nothing.
+    /// The app's platform now, or none while the app set none, and the save is refused. The app's
+    /// `save_file` returns at once and tells nothing back, so a file it got counts as saved.
     fn save_file(&self) -> Option<SaveFile> {
-        let this = self.clone();
+        let platform = self.platform().ok()?;
         Some(Rc::new(move |SavedFile { name, content_type, bytes }, _| {
-            this.save(bytes, name, content_type);
+            let Some(bytes) = file_bytes(&bytes) else {
+                return Promise::rejected(plugin_error(
+                    code::OPERATION_FAILED,
+                    "platform",
+                    "the host no longer holds the file's bytes",
+                    None,
+                    None,
+                ));
+            };
+            platform.save_file(bytes, name, content_type);
             Promise::resolved(())
         }))
     }
@@ -213,8 +218,11 @@ impl RenderCommandsPlatform for NativePlatform {
         }
     }
 
+    /// `snapshot:save`. Without a platform nothing is saved.
     fn save_file(&self, bytes: Value, file_name: String, content_type: String) {
-        self.save(bytes, file_name, content_type);
+        if let (Some(bytes), Ok(platform)) = (file_bytes(&bytes), self.platform()) {
+            platform.save_file(bytes, file_name, content_type);
+        }
     }
 }
 
@@ -300,4 +308,53 @@ pub fn standard_commands(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use epdf_ffi::KernelThread;
+    use epdf_kernel::platform::{SaveFileContext, SaveFileKind};
+    use epdf_kernel::rt;
+    use serde_json::json;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct App(Mutex<Vec<Vec<u8>>>);
+    impl StandardCommandsPlatform for App {
+        fn save_file(&self, bytes: Vec<u8>, _: String, _: String) {
+            self.0.lock().unwrap().push(bytes);
+        }
+        fn copy_text(&self, _: String, _: Arc<StandardCommandCompletion>) {}
+        fn copy_image(&self, _: Vec<u8>, _: Arc<StandardCommandCompletion>) {}
+    }
+
+    /// A file whose bytes the host no longer holds is a save that failed, not one that worked.
+    #[test]
+    fn a_file_without_its_bytes_is_not_saved() {
+        rt::reset();
+        let thread = KernelThread::spawn(|_| Ok(())).unwrap();
+        let app = Arc::new(App::default());
+        let slot: StandardCommandsSlot = Arc::new(Mutex::new(Some(app.clone())));
+        let save_file = HostPlatform::save_file(&NativePlatform::new(slot, thread.post()))
+            .expect("a platform is set");
+        let context =
+            SaveFileContext { document_id: Some("a".into()), kind: SaveFileKind::DOCUMENT };
+        let save = |id| {
+            let file = SavedFile {
+                name: "a.pdf".into(),
+                content_type: "application/pdf".into(),
+                bytes: json!({ "$hostBytes": id }),
+            };
+            let saving = save_file(file, &context);
+            rt::run_until_stalled();
+            saving.peek().expect("it settles")
+        };
+
+        let held = HostTable::put(vec![1, 2]);
+        assert_eq!(save(held), Ok(()));
+        let error = save(held).unwrap_err();
+        assert_eq!(error.code(), Some(code::OPERATION_FAILED));
+        assert_eq!(*app.0.lock().unwrap(), [vec![1, 2]]);
+    }
 }

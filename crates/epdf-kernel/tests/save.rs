@@ -394,6 +394,29 @@ fn a_save_file_may_read_save_another_document_and_close_its_own() {
     assert_eq!(take(&log), ["a", "b", "closed a"]);
 }
 
+/// The file has the document as it was when the engine began to write it.
+#[test]
+fn a_change_while_the_file_is_made_stays_unsaved() {
+    let log = Log::default();
+    let rig = boot(Some(answering(&log, Promise::resolved(()))), vec![]);
+    let doc = rig.engine.doc("a");
+    let unsaved = || rig.kernel.documents().get("a").unwrap().has_unsaved_changes;
+    doc.edit();
+    let (answer, made) = Promise::pending();
+    doc.answers.borrow_mut().push_back(answer);
+    let saving = rig.kernel.documents().save(Some("a"), SaveOptions::default());
+    rt::run_until_stalled();
+    assert_eq!(doc.reads.get(), 1, "the engine writes the file");
+
+    doc.edit();
+    made.resolve(json!({ "$host": 1 }));
+    assert_eq!(run(saving), Ok(SaveOutcome::Saved));
+    assert!(unsaved(), "the change came after the read began");
+
+    run(rig.kernel.documents().save(Some("a"), SaveOptions::default())).unwrap();
+    assert!(!unsaved());
+}
+
 #[test]
 fn a_save_in_a_documents_scope_is_of_that_document() {
     let log = Log::default();

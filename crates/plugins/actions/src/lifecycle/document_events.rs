@@ -292,6 +292,7 @@ mod tests {
 
     use epdf_kernel::kernel::{OpenOptions, OpenSource};
     use epdf_kernel::platform::{SaveFile, SaveOutcome};
+    use epdf_kernel::print::PrintOptions;
     use epdf_kernel::rt::{self, Promise};
     use epdf_kernel::save::SaveOptions;
     use epdf_kernel::{AppFunctions, Documents, Kernel, KernelOptions};
@@ -385,6 +386,39 @@ mod tests {
         assert_eq!(saving.peek().expect("the save returns"), Ok(SaveOutcome::Saved));
         let bytes = json!({ "$bytes": "AQI=" });
         assert_eq!(*read.borrow(), [bytes.clone(), bytes]);
+    }
+
+    /// Nor does a print of the same document wait for the save that waits for it.
+    #[test]
+    fn a_print_inside_save_file_returns() {
+        let documents: Rc<RefCell<Option<Documents>>> = Rc::default();
+        let log: Rc<RefCell<Vec<String>>> = Rc::default();
+        let (given, said) = (documents.clone(), log.clone());
+        let save_file: SaveFile = Rc::new(move |_, context| {
+            let printing = given
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .print(context.document_id.as_deref(), PrintOptions::default());
+            let said = said.clone();
+            Promise::spawn(async move {
+                printing.await?;
+                said.borrow_mut().push("printed".into());
+                Ok(())
+            })
+        });
+        let printer = Printer { log: log.clone(), latch: Rc::default(), refuse: false };
+        let (kernel, _actions) = opened_with(KernelOptions {
+            printer: Some(Rc::new(printer)),
+            app_functions: AppFunctions { save_file: Some(save_file), ..Default::default() },
+            ..KernelOptions::default()
+        });
+        *documents.borrow_mut() = Some(kernel.documents());
+
+        let saving = kernel.documents().save(Some("a"), SaveOptions::default());
+        rt::run_until_stalled();
+        assert_eq!(saving.peek().expect("the save returns"), Ok(SaveOutcome::Saved));
+        assert_eq!(log.borrow().last().map(String::as_str), Some("printed"), "{:?}", log.borrow());
     }
 
     #[test]

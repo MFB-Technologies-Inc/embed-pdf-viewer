@@ -47,8 +47,8 @@ no document, or one that's still loading, locked or failed, it can still show. L
 menus by its id.
 
 > Important: Without ``PDFViewer/setCommandsPlatform(_:)``, a copy throws
-> ``PDFError/Code/invalidInput``, but `document:download` and `snapshot:save` report `.executed` and
-> save nothing.
+> ``PDFError/Code/invalidInput`` and `document:download` throws ``PDFError/Code/unsupported``, but
+> `snapshot:save` reports `.executed` and saves nothing.
 
 > Warning: `document:download` and `snapshot:save` both arrive at `saveFile(bytes:fileName:contentType:)`, and
 > no argument names the command or the document's ID. The `fileName` is the document's name, ending in `.pdf`, or
