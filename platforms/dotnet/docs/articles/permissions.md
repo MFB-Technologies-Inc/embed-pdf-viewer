@@ -176,8 +176,8 @@ to be `legal`. To cover several groups, add one entry for each.
 a form field to a group needs `fields:set-group` the same way, next to `doc.forms.modify`.
 
 > [!IMPORTANT]
-> `:self` matches nothing without an `Identity`. The document opens without an error, and every
-> check answers `false`.
+> `:self` needs an `Identity`. Without one, opening a document throws a `PdfException` with the code
+> `invalid-input`.
 
 Somebody else's annotation can still be selected, read and answered. The tools just don't move,
 resize or erase it. So ask about the annotation, not the permission, before you show an edit

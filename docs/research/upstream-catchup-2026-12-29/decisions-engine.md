@@ -72,7 +72,9 @@ engine clean if one turns up. The test has to make up an answer to get there.
 with `InvalidArg` (`packages/engine/main/src/scope/buildHandleScopeContext.ts`). The native engine
 opened the document and then refused each annotation write. `opening.test.ts:341` depends on the
 refusal, so we ported it. The cost: an app with that mistake in its settings can no longer open a
-document.
+document. The three permissions guides said such a document opens, and now name the error
+(`invalid-input`, which is what the wrappers make of `InvalidArg`). The Swift snippet
+`Concepts/ExplainARefusedEdit` opened with such a scope and no identity. It has one now.
 
 ### CU-E3-D5: opening the same id again is tested with a second engine
 
