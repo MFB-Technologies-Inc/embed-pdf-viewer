@@ -293,6 +293,29 @@ public static class OpeningAndSaving
     }
     #endregion
 
+    #region upload-platform
+    /// <summary>Stores the document on your server, and gives up after <paramref name="limit"/>.</summary>
+    public sealed class UploadPlatform(Func<ViewerFile, CancellationToken, Task> upload, TimeSpan limit) : IViewerFileSaver
+    {
+        public async Task SaveFileAsync(ViewerFile file, SaveFileContext context)
+        {
+            if (context.Kind is not SaveFileKind.Document) throw new NotSupportedException("Only the document goes to the server.");
+            var stop = new CancellationTokenSource();
+            try
+            {
+                // Throws a TimeoutException, so the save fails. A CancellationTokenSource with a delay would throw
+                // an OperationCanceledException, which says that the user canceled.
+                await upload(file, stop.Token).WaitAsync(limit);
+            }
+            catch (TimeoutException)
+            {
+                stop.Cancel();
+                throw;
+            }
+        }
+    }
+    #endregion
+
     public static async Task SaveThroughPlatform(PdfViewer viewer, DocumentInfo document, AppPlatform platform, Action<string> showError)
     {
         #region save-document
@@ -503,6 +526,25 @@ public static class OpeningAndSaving
 
                 // A shape that's still being drawn isn't in the file, so that's still unsaved.
                 if (!await IsDrawingAsync()) Update(() => saved = covered);
+            }
+            finally
+            {
+                saving.Release();
+            }
+        }
+
+        /// <summary>Saves through your viewer platform. False when the user canceled, which leaves the changes unsaved.</summary>
+        public async Task<bool> SaveDocumentAsync()
+        {
+            await saving.WaitAsync();
+            try
+            {
+                // As above: what comes while your dialog is open isn't in the file.
+                int covered;
+                lock (gate) covered = changes;
+                if (await viewer.SaveDocumentAsync(document) is not SaveOutcome.Saved) return false;
+                if (!await IsDrawingAsync()) Update(() => saved = covered);
+                return true;
             }
             finally
             {

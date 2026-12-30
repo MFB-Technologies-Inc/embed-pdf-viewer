@@ -168,9 +168,20 @@ size. That suits a company seal, or a certification you put on a file before you
 
 [!code-csharp[](../../samples/EmbedPDF.Docs.Samples/SignatureWorkflows.cs#invisible-seal)]
 
-It takes the `doc.sign` permission, and a `Mark` fails with `operation-failed`, because there's nowhere to draw
-it. When you [sign in two steps](#sign-with-a-key-held-elsewhere), `Field` of the
+It takes the `doc.sign` permission, and a `Mark` fails with `operation-failed`, because there's nowhere
+to draw it. When you [sign in two steps](#sign-with-a-key-held-elsewhere), `Field` of the
 <xref:EmbedPDF.SignaturePrepared> names the field that was made.
+
+A document that others signed or certified before takes such a signature too, except after:
+
+- A lock on `All` fields. Signing fails with `operation-failed`.
+- A lock with `Exclude` that doesn't name the new field, `Signature1` or the next free number. The same.
+- A certification at level 1, after which nobody may sign: `permission-denied`.
+
+For a seal that has to follow a lock, [create its field](#prepare-a-signature-field) before the first
+signature, with a rectangle of zero width and height, and name it in `Exclude`. That takes
+`doc.forms.modify`. Give the field a [group](#several-signers-in-order) of its own: `FinishAsync` [can
+pick it](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/212) for anyone who may sign it.
 
 ### State facts beside the key
 

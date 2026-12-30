@@ -259,15 +259,32 @@ safely](actions.md#open-web-links-safely), and `showMessage` a message box:
 fails the save, <xref:System.OperationCanceledException> means that the user canceled, and after
 either the changes stay unsaved. The `document:download`
 [command](commands-and-panels.md#install-the-standard-commands) saves the same way. With no platform
-that saves files, the call throws `unsupported`. Nothing tells you whether changes are unsaved, so if
-you show that, [count the edits](#know-when-theres-something-to-save) as before.
+that saves files, the call throws `unsupported`.
+
+Nothing tells you whether changes are unsaved. If you show that, [count the
+edits](#know-when-theres-something-to-save) and save with `SaveDocumentAsync` of the `UnsavedChanges`
+sample there, which calls this one and knows what the file covers. It doesn't hear of a save by the
+`document:download` command, so `HasChanges` stays `true` after one: your user is asked once too often,
+and nothing is lost. To keep the two in step, [replace that
+command](commands-and-panels.md#replace-a-standard-command) with one that calls the sample.
 
 > [!IMPORTANT]
 > Saves of one document take turns, and the next one waits for as long as yours takes. Cancelling the
 > call or closing the document doesn't end that wait. So always end the task, with a time limit on an
 > upload, and never save the same document from inside `SaveFileAsync`.
+>
+> When your time limit ends an upload, throw a <xref:System.TimeoutException>. A
+> `CancellationTokenSource` with a delay throws an `OperationCanceledException` instead, which reads as
+> the user's cancel: the save ends as `Cancelled`, and nobody hears that the file wasn't stored.
+> `HttpClient`'s own `Timeout` counts as a failure already.
 
-Every member runs in the background, so go to your UI thread for a dialog. The fourth part,
+`WaitAsync` with a limit throws the right one. `upload` sends the file to your server. It can still
+arrive there after the limit, so let a second attempt replace the first:
+
+[!code-csharp[](../../samples/EmbedPDF.Docs.Samples/OpeningAndSaving.cs#upload-platform)]
+
+Every member runs in the background, so go to your UI thread for a dialog. Await the save there too: a
+UI thread that blocks on `.Result` can't show the dialog the save waits for, so neither ends. The fourth part,
 <xref:EmbedPDF.IViewerFilePicker>, asks for a file for the tools that place one. An
 <xref:EmbedPDF.IAnnotationFilePicker> goes first for its document.
 

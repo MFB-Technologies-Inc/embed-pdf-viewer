@@ -48,7 +48,8 @@ An app that needs no dialog can store files in `SaveFile` instead: call `SetComm
 `savesFiles: false`. The viewer calls it on its own thread and waits. Returning says that the file is
 stored, and an exception fails the command and leaves the document unsaved. So write the file before
 you return, and never hand the bytes to another task there: a failure after that is lost, and the
-document counts as saved. `contentType` is `application/pdf` for the document and `image/png` for a
+document counts as saved. It has no way to say that the user canceled, so a dialog belongs in the viewer platform.
+`contentType` is `application/pdf` for the document and `image/png` for a
 snapshot.
 
 `Mod` in a shortcut is Command on a Mac and Ctrl elsewhere. The platform column says which member of
