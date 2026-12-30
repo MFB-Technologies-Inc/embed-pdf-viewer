@@ -48,14 +48,15 @@ A short label such as "Question" goes in the `subject` of `common`. To move a no
 
 ## Threads
 
-Each ``AnnotationCommentThread`` has a `root`, its `replies` from oldest to newest, a `status` and
-`markedBy`. The root and the replies are ``AnnotationComment`` values: a ref, an author, the text and
+Each ``AnnotationCommentThread`` has a `root`, its `replies` from oldest to newest, a `status`,
+`markedBy` and `groupedParts`, the comments of the annotations grouped with one in the thread. The root, the replies and
+the parts are ``AnnotationComment`` values: a ref, an author, the text and
 when it last changed, as an ISO 8601 string.
 
 ``AnnotationThreadsCapability/threads()`` returns all of them, page by page and from the top of each page down. Every
 annotation starts a thread, with or without text. Only links, popups, form fields and kinds the engine
-can't read don't. So a list of comments has to filter: keep a thread when its root has `contents` or it
-has replies.
+can't read don't. So a list of comments has to filter: keep a thread when its root or a grouped part has
+`contents`, or it has replies.
 
 ``AnnotationThreadsCapability/thread(_:)`` takes a root, any reply, or the note behind a verdict or a check mark, which
 makes it the call for a
@@ -67,8 +68,9 @@ annotation answers directly, read ``AnnotationInfo/inReplyTo`` in ``AnnotationCa
 A thread has no page or position. ``AnnotationCapability/get(_:)`` on `root.annotationRef` gives both.
 
 Two shapes grouped as one are parts of one annotation, not replies. They make a single thread, and
-`replies` never lists the second part. Text written on that part is only in its `contents`, from
-``AnnotationCapability/list(_:)``, so read those too when no comment may be missed. To group a part with another
+`replies` never lists the second part. What is written on it is in the thread's
+`groupedParts`, so read those too when no comment may be missed. Other PDF apps show only the comment, author and date
+of the annotation the others in the group point at. To group a part with another
 annotation as you create it, set `reply` in its `common` to `AnnotationReply(to: main, type: .group)`. For what the
 user has selected, call ``AnnotationSelectionCapability/group()``, but leave replies out of the selection: they would
 become parts too, and drop out of their thread.

@@ -78,8 +78,8 @@ On a ready document, a drag pans, a pinch zooms around the point where it starte
   two fingers zoom but don't scroll. To let people scroll while they draw, offer the `pan` tool beside
   the pen. The reader draws no handles, but a finger can still drag one from up
   to 24 points away, twice the reach that `hitSize` sets.
-- With `.forms`, a tap on a field's box goes to the field, unless a tool other than the default
-  is active.
+- With `.forms`, a tap on a field's box goes to the field, unless the active tool doesn't fill
+  forms, such as a pen.
 
 > Note: Long-press selection costs the pan two things. With `.selection` a pan begins only once
 > the finger has moved more than 10 points, so the first 10 points of a drag don't scroll; the
@@ -244,7 +244,7 @@ The page image paints the fields. The layer draws only the viewer's highlighting
 A box takes a tap over at least 44 points each way where there's room, centred on it, but never
 more than halfway to its neighbour and never past the page's edge. The 44 points are the minimum of
 Apple's Human Interface Guidelines. The cost is that a touch up to 15.5 points outside a small box
-lands on the box instead of the page under it. While a tool other than the default is active, the
+lands on the box instead of the page under it. While the active tool doesn't fill forms, the
 layer passes every touch on.
 
 `PDFReaderView` keeps a tap in one of those areas off the page. If you lay a ``FormLayer`` over your

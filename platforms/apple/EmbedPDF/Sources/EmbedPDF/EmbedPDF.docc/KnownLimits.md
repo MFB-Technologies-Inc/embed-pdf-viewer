@@ -21,7 +21,6 @@ Each row names the article with the details, and the workaround when there is on
 | Marking a page for redaction leaves the margins the PDF crops off, with what's in them | Share pictures of the pages: <doc:Redaction> |
 | Marking search matches can miss some when another search starts meanwhile | Don't let the user search until ``RedactionCapability/markMatches(_:on:)`` returns: <doc:Redaction> |
 | Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
-| Applying redactions doesn't check the person's permissions | Ask ``RedactionCapability/canApply()`` first: <doc:Redaction> |
 | Copied pages show the layers their PDF hides | Look through the result: <doc:Pages> |
 | Most links from page to page break in copied pages | Test the links in the result: <doc:Pages> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to, and an extract or an insert can bring along pictures, drawings and words from pages you left out | Share pictures of the pages you keep: <doc:Pages> |
@@ -52,7 +51,6 @@ The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 | Limit | What to do instead |
 |---|---|
 | Separate calls can't be joined into one undo step | <doc:UndoAndRedo> |
-| Listing thousands of annotations takes seconds | List the pages you show, or read an export: <doc:Annotations> |
 | No check that a value is unchanged before a write, and no operation id for a safe retry. The form import takes an `opId`, but only to name it in its events | Read again before you write: <doc:UndoAndRedo> |
 | Metadata edits, a form repair and applied redactions can't be undone | <doc:UndoAndRedo> |
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
@@ -65,14 +63,10 @@ The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 
 `FormLayer`'s controls can't be replaced, and only its text boxes take the cursor. Some field settings
 go in as JSON only, and there's no helper that turns a `Date` into a field's text: <doc:BuildingForms>.
-A form on screen doesn't follow every settings change by itself, and changes to a field's box send no event:
+Changes to a field's box send no event:
 <doc:FormsAndSignatures>.
 In a checkbox field with several boxes, a tap on "No" checks "Yes", and moving values turns a checked "No" into
 "Yes". Use a radio group: <doc:FormData>. Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
-
-> Important: With JavaScript on, a write that runs more than one script fails with
-> ``PDFError/Code/operationFailed``, and so do checking and finishing a form with a filled-in date or time field.
-> <doc:FormsAndSignatures> has the details.
 
 The package has no signature pad, no test certificate authority and no standalone document timestamp. It
 doesn't read the EU or Adobe trusted lists on the device, and iOS can't list the system's root

@@ -339,7 +339,7 @@ field's `format` and `keystroke` scripts, and undo brings them back. A patch tha
 one of those two scripts in `actions` throws ``PDFError/Code/invalidInput``.
 
 A format needs no script permission. <doc:FormsAndSignatures> shows how to turn a `Date` into a
-field's text, and what goes wrong with date and time fields while JavaScript is on.
+field's text.
 
 ## The look of a box
 
@@ -458,11 +458,6 @@ end, so a total that was made before the tax it adds comes out one step behind. 
 ``FormCapability/reorderCalculations(_:to:)`` with `[tax.fieldRef]` and
 `.before(field: total.fieldRef)`. A field without a calculation isn't in the order, and naming one throws
 ``PDFError/Code/notFound``. One leaves the order when you remove its `calculate` script or delete it.
-
-> Important: Keep to one script per write for now. A second calculated field, or a `format` script
-> on the total, makes every write that triggers both fail with `operation-failed`. A `keystroke`
-> script fails even by itself, since it runs twice. So does a price with a `format` script as soon as a total adds it up.
-> <doc:FormsAndSignatures> has the details.
 
 A calculated value proves nothing to a server. Another app can skip the script and save any total, so work it
 out again from the fields it adds up.

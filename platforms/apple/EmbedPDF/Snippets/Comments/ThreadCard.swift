@@ -57,10 +57,12 @@ struct ReaderWithThreadCard: View {
 
 private struct ThreadCard: View {
   let thread: AnnotationCommentThread
+  /// What is written on the other annotations of a group. Most have no text.
+  private var parts: [AnnotationComment] { thread.groupedParts.filter { $0.contents?.isEmpty == false } }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      ForEach([thread.root] + thread.replies, id: \.annotationRef) { comment in
+      ForEach([thread.root] + parts + thread.replies, id: \.annotationRef) { comment in
         VStack(alignment: .leading) {
           Text(comment.author ?? "No name").font(.caption)
           Text(comment.contents ?? "No text")
