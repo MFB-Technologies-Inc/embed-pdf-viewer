@@ -36,8 +36,32 @@ await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
 ```
 
 There's no separate read-only switch: a scope without the permissions that write is one. For a
-viewer that fills in forms and changes nothing else, add `doc.forms.fill`, and `doc.download` if the
-person may save the result.
+viewer that fills in forms and changes nothing else, add `doc.forms.fill`, and `doc.download` if
+the person may save the result. Tell people why the tools are missing. Here `showLabel` shows a
+text beside the document:
+
+```csharp
+// The permissions behind the tools your app has.
+DocumentPermission[] edits =
+[
+    DocumentPermission.AnnotationsCreate,
+    DocumentPermission.FormsFill,
+    DocumentPermission.Sign,
+    DocumentPermission.PagesAssemble,
+    DocumentPermission.OutlineModify,
+    DocumentPermission.AttachmentsModify,
+    DocumentPermission.MetadataModify,
+];
+var canEdit = false;
+foreach (var edit in edits) canEdit |= await viewer.AllowsAsync(edit, document);
+if (!canEdit) showLabel("View only");
+```
+
+These checks ask about every field, so they're `false` too for somebody who may fill in [one group's
+fields](/docs/native/dotnet/articles/permissions#let-each-signer-fill-in-their-own-fields). Ask about each field there.
+
+Build and test your app with the scope your users get. Without one, a viewer allows nearly
+everything, and a check you forgot doesn't show.
 
 A scope is fixed once the viewer exists, and every document it opens gets the same one.
 [OpenDocumentOptions](/docs/native/dotnet/reference/embedpdf-viewer#api-2ce25297433dfa1374a7d517) has no scope of its own. If two documents need different rights,
@@ -132,9 +156,13 @@ Marking a redaction, placing a stamp and drawing a measurement each make an anno
 the right to create one. [DocumentPermission](/docs/native/dotnet/reference/embedpdf-viewer#api-79dfffe3b150b16c3e6a92dd) has a constant for each name in the table.
 
 No other permission includes `doc.annotate.import`, `doc.forms.import`, `doc.forms.script` or
-`doc.sign.certify`. A list has to name them, or be `["*"]`. Give the first one with care: it lets the
-holder add annotations in someone else's name. The right to put an annotation or a field in another
-group isn't included either: see `set-group` [below](/docs/native/dotnet/articles/permissions#let-people-change-only-their-own-annotations).
+`doc.sign.certify`. A list has to name them, or be `["*"]`. Give the first one with care: it lets
+the holder add annotations in someone else's name. And give `doc.forms.script` only to people you
+would let write code for your users: a script or a submit button in a field works for everyone who
+opens the file later. It can change what they type, and in another PDF app it can send their
+answers to any address. The default scope, `null`, has it. The right to put an annotation or a
+field in another group isn't included either: see `set-group`
+[below](/docs/native/dotnet/articles/permissions#let-people-change-only-their-own-annotations).
 
 ### Applying redactions isn't checked
 
@@ -150,8 +178,13 @@ group isn't included either: see `set-group` [below](/docs/native/dotnet/article
 [Identity](/docs/native/dotnet/reference/embedpdf-viewer#api-3131d97e49901dd48c4081c6) names the person every document opens as. Its
 [DisplayName](/docs/native/dotnet/reference/embedpdf-viewer#api-318d1d7d719f905b9a0dbdea) becomes the author of the annotations they make, its
 [UserId](/docs/native/dotnet/reference/embedpdf-viewer#api-f3e71209a64997698cff28dc) is what "their own" is checked against, and its
-[GroupId](/docs/native/dotnet/reference/embedpdf-viewer#api-1d34bcf58c1374e7d9c23df2) is the group their annotations go in. Like the scope, it's fixed
-for the viewer's lifetime.
+[GroupId](/docs/native/dotnet/reference/embedpdf-viewer#api-1d34bcf58c1374e7d9c23df2) is the group their annotations go in. Like the scope, it's
+fixed for the viewer's lifetime. No call gives either one back, so keep the values you passed if
+your interface shows them.
+
+A form field doesn't take the person's group: a new one is in none. Name its group in
+`CreateAsync`, or call `FormCapability.SetDesignGroupAsync` before people place fields with [the
+tools](/docs/native/dotnet/articles/designing-forms#say-who-fills-in-what).
 
 The type's name comes from [sync](/docs/native/dotnet/articles/sync), but you don't need sync to use it. A saved file keeps the
 user id on each annotation, so a person's annotations are still theirs the next time you open the
@@ -207,7 +240,9 @@ a form field to a group needs `fields:set-group` the same way, next to `doc.form
 > `:self` matches nothing without an `Identity`. The document opens without an error, and every
 > check answers `false`.
 
-Ask about the annotation, not the permission, before you show an edit control:
+Somebody else's annotation can still be selected, read and answered. The tools just don't move,
+resize or erase it. So ask about the annotation, not the permission, before you show an edit
+control:
 
 ```csharp
 // One answer per annotation: the scope, the identity and the annotation's lock together.
@@ -252,10 +287,13 @@ await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
 The form is `fields:<action>:<which>`, where the action is `fill`, `sign`, `set-group` or `*`, and
 which is `all` or `group=<id>`. `fields:fill` replaces `doc.forms.fill`, and `fields:sign` replaces
 `doc.sign`. With `group=<id>`, a field in no group is refused, and one assigned to anyone is
-allowed. Any `fields:`
-entry lets the person read the whole form: groups limit what they change, never what they see. They
-don't narrow design either, so leave `doc.forms.modify` and `pdf.permissions` out of a signer's
-scope.
+allowed. Any `fields:` entry lets the person read the whole form: groups limit what they change,
+never what they see. They don't narrow design either, so leave `doc.forms.modify` and
+`pdf.permissions` out of a signer's scope.
+
+No call lists the groups a person may fill in, sign or assign. Ask `FormCapability.CanFillAsync`
+and `SignatureCapability.CanSignAsync` about a field, and `FormCapability.CanSetGroupAsync` about a
+group.
 
 ## Check before you act
 

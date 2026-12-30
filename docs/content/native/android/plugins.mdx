@@ -40,6 +40,32 @@ Use named arguments for `config` when you already have the settings you want to 
 val config = ViewerConfig(render = RenderConfig(), search = SearchConfig(), history = true)
 ```
 
+This reader sets several things at once. Its config has pages side by side, and the two colors follow when a document is ready, because `SearchConfig` has no colors and
+a tool's color goes into the config only as JSON:
+
+```kotlin
+/** Keep it in a ViewModel, as in the quick start. */
+fun twoPageReader(scope: CoroutineScope) = PdfReaderModel(
+    features = PdfReaderModel.Feature.entries.toSet() - PdfReaderModel.Feature.FORMS,
+    configure = {
+        it.stage(StageConfig(settings = StageSettingsPatch(spread = StageSpreadMode.ODD, zoom = ZoomSpecMode(ZoomMode.FIT_WIDTH))))
+            .history()
+    },
+    actionScope = scope,
+)
+
+/** Call it from a `LaunchedEffect` keyed by the ready session. */
+suspend fun setColors(session: PdfReaderModel.Session) {
+    session.viewer.search(session.document).updateSettings(
+        SearchSettingsPatch(highlight = SearchHighlightPatch(color = "#c4b5fd", activeColor = "#7c3aed")),
+    )
+    session.viewer.annotations(session.document).tools.updateDefaults(
+        HighlightAnnotationPatch(color = AnnotationColor("#a7f3d0")),
+        ToolId.HIGHLIGHT,
+    )
+}
+```
+
 ## Reach a capability
 
 In a suspend function, pass your started `viewer` and open `document`. When a plugin is absent
@@ -215,9 +241,21 @@ class AppCommandsPlatform(
         }
     }
 
-    // Only snapshot:copy calls this, from the RENDER list. An image needs a content provider to copy.
+    // Only snapshot:copy calls this, from the RENDER list.
     override fun copyImage(png: ByteArray, completion: StandardCommandCompletion) {
-        completion.fail(UnsupportedOperationException("this app doesn't copy images"))
+        thread(name = "copy") {
+            try {
+                val file = File(context.cacheDir, "shared/snapshot.png")
+                file.parentFile?.mkdirs()
+                file.writeBytes(png)
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "Snapshot", uri))
+                completion.finish()
+            } catch (e: Throwable) {
+                completion.fail(e)
+            }
+        }
     }
 }
 ```
@@ -225,9 +263,13 @@ class AppCommandsPlatform(
 `saveFile` gets the document as a PDF from `document:download`, and a picture of part of a page from
 `snapshot:save`. Look at `contentType` before you store the bytes as the document: it's
 `application/pdf` for the first and `image/png` for the second. Nothing says which document they came
-from, so with several open, save from your own code with `viewer.save(document)` instead. `saveFile` also
+from, so with several open, save from your own code with `viewer.save(document)` instead. The `fileName` is the document's name with `.pdf` added when it's missing, or
+`document.pdf` without a name. A snapshot's is the name without `.pdf` and the page number, such as `Report p2.png`. `saveFile` also
 can't report a failure. The command counts as done once it returns, so tell the user yourself when your
 write fails.
+
+`copyImage` shares the picture through the `FileProvider` from [Share or print a copy](/docs/native/android/opening-and-saving#share-or-print-a-copy), since the clipboard holds an address and not the
+picture.
 
 Name the lists you want beside `commands()`, and pass your `platform` to the viewer.
 
@@ -257,16 +299,37 @@ viewer.setCommandsPlatform(platform)
 | `STAGE`       | `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page`, `page:next`, `page:previous`, `page:first`, `page:last`, `view:rotate-clockwise`, `view:rotate-counterclockwise`. The Compose readers [don't turn the pictures of the pages](/docs/native/android/viewing#turn-the-view) |
 | `INTERACTION` | `tool:pointer`, `tool:pan`, `tool:zoom`, and `tool:<id>` for every other registered tool                                                                                                                                                                                           |
 | `SELECTION`   | `selection:copy`                                                                                                                                                                                                                                                                   |
-| `ANNOTATION`  | `annotation:delete`                                                                                                                                                                                                                                                                |
+| `ANNOTATION`  | `annotation:delete`, and `annotation:disarm-stamp`, which puts away a stamp that waits to be placed                                                                                                                                                                                |
 | `HISTORY`     | `history:undo`, `history:redo`                                                                                                                                                                                                                                                     |
 | `RENDER`      | `tool:snapshot`, `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                                                                                                                                                                                                |
 | `DOCUMENT`    | `document:download`, `document:print`                                                                                                                                                                                                                                              |
+
+Each is enabled only when it can do something: copy with a selection, `annotation:delete` with a selection the user may delete, undo and redo with a step to take, the
+snapshot commands with a snapshot, and the page commands and zoom in or out with another page or step in that direction. Fit
+and rotate need only an open document.
 
 A list doesn't install its plugin. Without the plugin its commands are there, but disabled or
 hidden. `document:print` never prints, because printing isn't implemented. For an open document
 it's hidden by default, and shows disabled when the `notAllowed` command setting is `DISABLE`. With
 no document, or one that's still loading, locked or failed, it can still show, and running it on
 such a document throws `not-ready`. Leave it out of your menus by its id.
+
+These come with a shortcut, once your app [passes its key presses on](/docs/native/android/commands-and-tools#run-commands-from-a-hardware-keyboard).
+`Mod` is Ctrl:
+
+| Command                                                 | Shortcut                                                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `zoom:in`                                               | `Mod+=`, `Mod+NumpadAdd`                                                                                                               |
+| `zoom:out`                                              | `Mod+-`, `Mod+NumpadSubtract`                                                                                                          |
+| `page:next`, `page:previous`, `page:first`, `page:last` | `ArrowRight`, `ArrowLeft`, `Home`, `End`                                                                                               |
+| `tool:pointer`, `tool:pan`, `tool:zoom`                 | `V`, `H`, `Z`                                                                                                                          |
+| `selection:copy`, `snapshot:copy`                       | `Mod+C`                                                                                                                                |
+| `annotation:delete`                                     | `Delete`, `Backspace`                                                                                                                  |
+| `annotation:disarm-stamp`, `snapshot:clear`             | `Escape`                                                                                                                               |
+| `history:undo`                                          | `Mod+Z`                                                                                                                                |
+| `history:redo`                                          | `Mod+Shift+Z`, `Mod+Y`                                                                                                                 |
+| `document:download`                                     | `Mod+S`                                                                                                                                |
+| `document:print`                                        | `Mod+P`. It never prints, so [replace it](/docs/native/android/commands-and-tools#replace-a-built-in-command) with a command that does |
 
 To add commands, show them in a toolbar or turn some off, see
 [Add commands, panels and tools](/docs/native/android/commands-and-tools).
@@ -349,6 +412,33 @@ To ask about one document, call `viewer.actions(document).isScriptingEnabled()`.
 JavaScript was off as the document opened, or when the sandbox isn't available, so you can tell the user
 that totals won't be calculated. `true` doesn't promise that a script works: with `enabled = true` and no
 `engine` it's `true` too, and every script fails.
+
+This changes one field of an order form and reads the total its script calculates. With `isScriptingOn` the total follows, and without it the old one stays. The form has one calculated field and no scripts on `quantity`, for the reason below:
+
+```kotlin
+suspend fun totalFor(context: Context, form: ByteArray, quantity: String, isScriptingOn: Boolean): FormValueInput? =
+    JavaScriptSandboxEngineFactory(context).use { scripts ->
+        val config = ViewerConfigBuilder()
+            .interaction()
+            .annotation()
+            .form(FormConfig())
+            .actions(ActionsConfig(javascript = ActionsJavaScriptConfig(enabled = isScriptingOn, engine = scripts)))
+        PdfViewer(config).use { viewer ->
+            viewer.start()
+            val document = viewer.open(form, name = "order.pdf")
+            val capability = viewer.form(document)
+            capability.refresh() // reads the fields and waits
+            val fields = capability.fields()
+            capability.setValue(FormValueInputValue(quantity), fields.first { it.name == "quantity" }.fieldRef)
+            val total = capability.value(fields.first { it.name == "total" }.fieldRef)
+            viewer.destroy()
+            total
+        }
+    }
+```
+
+`updateSettings(ActionsSettingsPatch(javascript = ActionsJavaScriptSettingsPatch(enabled = true)))` on the actions capability turns scripts on later, and `false` off. It counts only for
+documents opened afterwards.
 
 > Important: In this version, a change that runs more than one field script fails with
 > `operation-failed` and the message `ScriptBudget.maxExecutionMs must be a positive safe integer`,

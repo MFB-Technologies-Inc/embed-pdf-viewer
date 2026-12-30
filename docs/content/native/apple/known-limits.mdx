@@ -18,6 +18,7 @@ Each row names the article with the details, and the workaround when there is on
 | A render is pixels on opaque white, with no image encoder                                                                                                                                      | Encode the `CGImage` with ImageIO: [Rendering](/docs/native/apple/rendering)                                                                                                                                            |
 | No server engine                                                                                                                                                                               | The engine runs on the device only: [Security](/docs/native/apple/security)                                                                                                                                             |
 | No call adds, changes or removes a password                                                                                                                                                    | None: [Opening and saving documents](/docs/native/apple/opening-and-saving)                                                                                                                                             |
+| A thumbnail's long side is always 512 pixels                                                                                                                                                   | Render the page at the scale you want: [Rendering](/docs/native/apple/rendering)                                                                                                                                        |
 | A signed document refuses a `.rewrite` save                                                                                                                                                    | Extract the pages: [Pages](/docs/native/apple/pages)                                                                                                                                                                    |
 | A redacted document can still hold some of what was removed, also after a rewrite                                                                                                              | Delete the annotations and replies under the marks before you apply, then share an extracted copy: [Redaction](/docs/native/apple/redaction)                                                                            |
 | In some files, redacted words, pictures or drawings stay where the page no longer shows them, also in an extracted copy                                                                        | Share pictures of the pages: [Redaction](/docs/native/apple/redaction)                                                                                                                                                  |
@@ -43,7 +44,8 @@ device. [Text boxes and callouts](/docs/native/apple/free-text) has the names yo
 Page labels, page boxes, tab order and named pages aren't exposed, and nothing converts to the PDF's own
 bottom-up coordinates ([Concepts](/docs/native/apple/concepts)). A document has one stage, so it can't show in two independent
 views. The reader has no scrollbars, no dark pages and no lock for a view setting: [Viewing pages](/docs/native/apple/viewing-pages) and
-[Theming](/docs/native/apple/theming) say what you can change.
+[Theming](/docs/native/apple/theming) say what you can change. It always draws the annotations the user may see, and it can't hand
+its page pictures to a drawing layer of yours: [Rendering](/docs/native/apple/rendering) has the calls to draw pages yourself.
 
 The zoom tool does nothing until you add a handler for it: [Viewing pages](/docs/native/apple/viewing-pages).
 
@@ -51,17 +53,17 @@ The zoom tool does nothing until you add a handler for it: [Viewing pages](/docs
 
 ## Editing
 
-| Limit                                                                                   | What to do instead                                                                                            |
-| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Separate calls can't be joined into one undo step                                       | [Undo and redo](/docs/native/apple/undo-and-redo)                                                             |
-| Listing thousands of annotations takes seconds                                          | List the pages you show, or read an export: [Annotations](/docs/native/apple/annotations)                     |
-| No check that a value is unchanged before a write, and no operation id for a safe retry | Read again before you write: [Undo and redo](/docs/native/apple/undo-and-redo)                                |
-| Metadata edits, a form repair and applied redactions can't be undone                    | [Undo and redo](/docs/native/apple/undo-and-redo)                                                             |
-| An attached file's bytes and a placed stamp's picture can't be replaced                 | Delete it and add another: [Annotations](/docs/native/apple/annotations), [Stamps](/docs/native/apple/stamps) |
-| No way to draw an annotation yourself in place of the engine                            | Lay a view over the page: [Viewing pages](/docs/native/apple/viewing-pages)                                   |
-| No standard stamps in the package                                                       | Import a library: [Stamps](/docs/native/apple/stamps)                                                         |
-| No call writes a total the way a scale does                                             | Add up the values and write the text yourself: [Measurements](/docs/native/apple/measurements)                |
-| Clearing a scale can put wrong values on measurements                                   | Undo the scale instead: [Measurements](/docs/native/apple/measurements)                                       |
+| Limit                                                                                                                                                       | What to do instead                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Separate calls can't be joined into one undo step                                                                                                           | [Undo and redo](/docs/native/apple/undo-and-redo)                                                             |
+| Listing thousands of annotations takes seconds                                                                                                              | List the pages you show, or read an export: [Annotations](/docs/native/apple/annotations)                     |
+| No check that a value is unchanged before a write, and no operation id for a safe retry. The form import takes an `opId`, but only to name it in its events | Read again before you write: [Undo and redo](/docs/native/apple/undo-and-redo)                                |
+| Metadata edits, a form repair and applied redactions can't be undone                                                                                        | [Undo and redo](/docs/native/apple/undo-and-redo)                                                             |
+| An attached file's bytes and a placed stamp's picture can't be replaced                                                                                     | Delete it and add another: [Annotations](/docs/native/apple/annotations), [Stamps](/docs/native/apple/stamps) |
+| No way to draw an annotation yourself in place of the engine                                                                                                | Lay a view over the page: [Viewing pages](/docs/native/apple/viewing-pages)                                   |
+| No standard stamps in the package                                                                                                                           | Import a library: [Stamps](/docs/native/apple/stamps)                                                         |
+| No call writes a total the way a scale does                                                                                                                 | Add up the values and write the text yourself: [Measurements](/docs/native/apple/measurements)                |
+| Clearing a scale can put wrong values on measurements                                                                                                       | Undo the scale instead: [Measurements](/docs/native/apple/measurements)                                       |
 
 ## Forms and signing
 
@@ -99,6 +101,10 @@ panels for comments, styles, stamps, signatures or page organizing. The articles
 each. Only `HistoryControls` and `AttachmentPanel` bind keys: [Commands](/docs/native/apple/commands).
 
 VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
+
+The viewer's setup takes no commands of your own, and no colors or fillable fields for forms. Register the commands, and
+call [`FormCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-35500bb0657afb3a07b01991), once the viewer or document is open: [Commands](/docs/native/apple/commands) and
+[Forms](/docs/native/apple/forms-and-signatures).
 
 You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
 add behavior: [Concepts](/docs/native/apple/concepts).

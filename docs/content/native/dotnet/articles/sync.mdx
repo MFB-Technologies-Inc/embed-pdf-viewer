@@ -70,6 +70,11 @@ await Task.WhenAll(loops);
 The code runs until you cancel `stop`, or until `send` fails or a change can't be applied. After
 the document closes, the next change that comes in throws.
 
+The stream carries this device's own edits, an undo and a redo included, and never one that arrived
+through `ApplyAsync`. So copies don't send each other's edits back, and you need no filter for
+that. An edit is in the stream before its own call returns, and one made just before the close can
+still be read afterwards.
+
 A newer version of the packages can write a format this one doesn't read. `ParseChange`,
 `ParseAnswer` and `ParseSnapshot` then throw `invalid-input` before anything is applied. Don't skip
 the message, or this copy misses an edit for good. Keep your place in the stream, stop applying, log
@@ -108,18 +113,34 @@ refused the same way.
 `ApplyAsync` and `ApplySnapshotAsync` return a [SyncApplyResult](/docs/native/dotnet/reference/embedpdf-viewer#api-275ac6a7a2716c61b486a617) that puts each
 record in one list:
 
-| List         | What happened                                                                                                         |
-| ------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `Applied`    | It's in the document now.                                                                                             |
-| `Superseded` | This copy already had it, or something newer.                                                                         |
-| `Waiting`    | It needs an annotation that hasn't arrived, such as the note a reply belongs to. It shows by itself once that does.   |
-| `KeptAside`  | Server order only: a local edit of the same annotation still waits for its answer.                                    |
-| `Dropped`    | It was left out, with a [SyncDropReason](/docs/native/dotnet/reference/embedpdf-viewer#api-d5e30a4cccec814d2e11d151). |
+| List         | What happened                                                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `Applied`    | It's in the document now.                                                                                                                |
+| `Superseded` | This copy already had it, or something newer.                                                                                            |
+| `Waiting`    | It needs an annotation that hasn't arrived, such as the note a reply belongs to. It shows by itself once that does.                      |
+| `KeptAside`  | Server order only: a local edit of the same annotation still waits for its answer. The engine uses this row by itself once that arrives. |
+| `Dropped`    | It was left out, with a [SyncDropReason](/docs/native/dotnet/reference/embedpdf-viewer#api-d5e30a4cccec814d2e11d151).                    |
 
 Of the drop reasons, only `WaitingFull` is worth sending again: the records waiting have reached
 [their limit](/docs/native/dotnet/articles/sync#size-limits). Read every entry before you do, because the same result can hold a
-refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with [name
-prefixes](/docs/native/dotnet/articles/sync#check-whose-change-it-is) it can be one that somebody else sent in an earlier call.
+refusal that a second attempt won't repeat. An entry doesn't say who sent its record, and with
+[name prefixes](/docs/native/dotnet/articles/sync#check-whose-change-it-is) it can be one that somebody else sent in an earlier
+call. For a log or a database, make a text of the key yourself, because [SyncKey](/docs/native/dotnet/reference/embedpdf-viewer#api-f261861cd563be0d22c7f786) has
+none. This one works for a deleted annotation too:
+
+```csharp
+public static string KeyText(SyncKey key) => key switch
+{
+    // The name goes last, because it can hold any character.
+    SyncKey.Named named => $"{named.Page.PageObjectNumber}/name/{named.Name}",
+    SyncKey.Base { AnnotationRef: AnnotationRef.ObjectNumber file } =>
+        $"{file.Page.PageObjectNumber}/object/{file.AnnotObjectNumber}",
+    SyncKey.Base { AnnotationRef: AnnotationRef.Index inline } =>
+        $"{inline.Page.PageObjectNumber}/index/{inline.Value}",
+    _ => throw new ArgumentException("an unknown kind of key", nameof(key)),
+};
+```
+
 `PermissionDenied` and `ProtectedDocument` come only from an apply [with an
 author](/docs/native/dotnet/articles/sync#check-whose-change-it-is). The others mean the record itself is wrong. Two changes are lost
 without a place in these lists: an edited link arrives without its script, and deleting an
@@ -127,7 +148,26 @@ annotation of a kind the engine doesn't model isn't sent at all.
 
 An applied change keeps no undo step, so a user's undo never takes back somebody else's edit. It
 does arrive on [ObserveEvents](/docs/native/dotnet/reference/embedpdf-viewer#api-6d1c32c7008b0474a5947b96) like any other, and the event
-doesn't say that it came from another copy.
+doesn't say that it came from another copy. Your own edit raises its event once, when you make it.
+In server order, an answer that accepts it as sent raises none, and one that refuses or corrects it
+does. To tell the user that somebody else changed a comment, use the result. Here `text` is a
+change your server already checked:
+
+```csharp
+var sync = viewer.GetClientSync(document);
+using var annotations = await viewer.GetAnnotationAsync(document);
+var result = await sync.ApplyAsync(DocumentSync.ParseChange(text));
+foreach (var record in result.Applied)
+{
+    if (record.Deleted || record.Key is null) continue;
+    if (await sync.RefOfAsync(record.Key) is not { } annotationRef) continue;
+    if (await annotations.GetAsync(annotationRef) is not { } annotation) continue;
+
+    // The user id of whoever made it or changed it last.
+    var editor = (string?)JsonNode.Parse(annotation.FieldsJson)?["modifiedBy"];
+    Console.WriteLine($"{annotation.Subtype} by {annotation.Author}, last changed by {editor}");
+}
+```
 
 ### Bring a late copy up to date
 
@@ -153,6 +193,13 @@ save a user's work: store it, and apply it after the same file opens again. Keep
 a separate file beside the original: when somebody edited a malformed annotation, such as a highlight
 without an area, the whole snapshot fails later with `invalid-input`. For a transport with a smaller
 limit than [the viewer's own](/docs/native/dotnet/articles/sync#size-limits), cut the text up yourself.
+
+The snapshot can come from your server too, which doesn't need to open the PDF for that. It keeps
+one row for each record's `Key`, deletions included, and replaces a row when the new record's JSON
+has a higher `rev.n`, or the same `n` and a `rev.session` that sorts later. It stores the
+`Resources` by their id as well. For a copy that joins, build a [SyncSnapshot](/docs/native/dotnet/reference/embedpdf-viewer#api-458b6f33f43c5e11719990b7) of the
+file's `Base`, all the rows and exactly the files they name: one too many or too few is refused
+with `invalid-input`.
 
 ### Check whose change it is
 
@@ -193,7 +240,8 @@ that may never arrive.
 With prefixes, an early change waits, and its sender's rights are checked when the annotation
 arrives. If they fall short, the call that brought the annotation lists the early change in
 `Dropped`, even when that call is a snapshot applied without an author. A snapshot doesn't hold
-changes that wait this way, so keep the ones you received and apply them again after you load one.
+changes that wait this way, unlike a reply that waits for its note, so keep the ones you received
+and apply them again after you load one.
 
 ## Let a server order the edits
 
@@ -217,17 +265,52 @@ await foreach (var _ in await sync.ObservePendingAsync(stop))
 }
 ```
 
-If `submit` throws, the loop ends and the submission keeps waiting. Run it again when the
-connection is back: a retry sends the same id and the same change, even after later edits. Run one
-loop per document at a time.
+If `submit`, `ParseAnswer` or `AnswerAsync` throws, the loop ends and the submission keeps waiting.
+Run it again when the connection is back: a retry sends the same id and the same change, even after
+later edits. Run one loop per document at a time. Before you close the document, cancel `stop` and
+wait for the loop to end.
 
 Your server answers with a [SyncAnswer](/docs/native/dotnet/reference/embedpdf-viewer#api-05ab6288bba17ce9a82c0fda) for that id. It decides every key in the
-submission exactly once: the row it now holds goes in `Records`, and a key it has no row for goes in
-`None`. To accept an edit, answer with its record under [a revision of your
+submission exactly once: the row it now holds goes in `Records`, and a key it has no row for goes
+in `None`. To accept an edit, answer with its record under [a revision of your
 own](/docs/native/dotnet/articles/sync#what-your-server-has-to-do). To refuse it, answer with the row you already had, and the
-annotation goes back to that. Rows from other people's edits arrive through
-[ApplyAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-4d36f8c099233f6fef0ec55a), which has no author because the server's rows are
-the record. `SnapshotAsync` holds the rows the server confirmed, without the edits that still wait.
+annotation goes back to that. When the key is in `None`, a new annotation disappears from the
+user's page, and one that came with the file goes back to how the file has it, also after a
+deletion.
+
+That sends one person's edits. This loop, beside it, receives what the server accepted from
+everyone. The server sends accepted rows as snapshot text, with every file they name. `loadAll`
+returns all the rows it has for this file, and `follow` the ones it accepted after a position, in
+order. Both are your transport:
+
+```csharp
+var sync = viewer.GetServerSync(document);
+var start = await loadAll();
+await sync.ApplySnapshotAsync(DocumentSync.ParseSnapshot(start.Text), cancellationToken: stop);
+
+var position = start.Position;
+while (!stop.IsCancellationRequested)
+{
+    try
+    {
+        await foreach (var rows in follow(position, stop))
+        {
+            await sync.ApplySnapshotAsync(DocumentSync.ParseSnapshot(rows.Text), cancellationToken: stop);
+            position = rows.Position; // only now: rows that failed to apply are read again
+        }
+    }
+    catch (IOException error)
+    {
+        Console.WriteLine($"the connection broke: {error.Message}");
+    }
+    await Task.Delay(TimeSpan.FromSeconds(2), stop);
+}
+```
+
+A copy that joins late catches up the same way. Move your position on only after the apply has
+returned, or a crash in between loses rows for good. The apply has no author because the server's
+rows are the record. `SnapshotAsync` holds the rows the server confirmed, without the edits that
+still wait.
 
 While submissions wait, a page edit, a redaction or a signing throws `pending-submissions`. Closing
 the document doesn't wait for them. Without storage, they're gone when it closes. With 1,000 of them
@@ -238,19 +321,40 @@ waiting, or 50 MiB with their files and images, the next edit throws `pending-fu
 The server is yours to write, and the .NET packages have no helper that decides a submission for it.
 Upstream's JavaScript package has one, `reconcileSyncChange` from `@embedpdf/engine-core/validation`,
 which reads and writes the same text without opening the PDF. We recommend it, though it costs you a
-Node service. [Upstream's server guide](https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server) shows a whole handler around it. In any language, handle each
-submission in one transaction, one at a time per document:
+Node service. [Upstream's server guide](https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server) shows a whole handler around it.
+
+In any language, the server needs some facts about the file before the first edit. Collect them
+when you add the document, by opening it once with `Sync = OpenSync.Server`:
+
+* its `Base`, from `SnapshotAsync`, and its pages, from `GetPagesAsync`;
+* for each annotation in the file, its key from `KeyOfAsync`, its `author`, `userId`, `createdBy`
+  and `groupId` from `FieldsJson`, and for a reply or a popup the key of the annotation it belongs
+  to;
+* what its signatures forbid, from [GetProtectionAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-60e3104e796a6202e04da4ed);
+* the PDF's own permissions. No call lists them, but a viewer with the scope `["pdf.permissions"]`
+  [answers `AllowsAsync` by them](/docs/native/dotnet/articles/permissions#the-pdfs-own-restrictions).
+
+It judges the first submission by that `Base`, with no rows and no files. For a later one, it's
+enough to load the rows of the keys in the change, and of the annotations they link to before and
+after the edit. Nothing limits how many annotations a document collects, so if you want a limit,
+check it where you store the rows.
+
+Handle each submission in one transaction, one at a time per document:
 
 1. Take the sender from their login, never from the records, also on a retry.
 2. Look the `SubmissionId` up under the document and its `Base`. If the same person sent the same text
    before, return the answer you saved. Refuse the id with any other text or sender.
-3. Refuse a change whose `Base` isn't the file you hold, or that names a page the file doesn't have.
-4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow the
-   change? Judge an edit or a deletion by the owner in the row you hold, or in the file, never by the
-   one in the record you were sent. Refuse a record that puts an annotation, new or old, in a group
-   this person may not set, or takes its group away. Their own group is always allowed. Refuse a reply
-   whose parent you don't know, and decide linked records, such as a note and its popup, together.
-   The viewers apply your rows without asking.
+3. Refuse a change whose `Base` isn't the file you hold, or that names a page the file doesn't
+   have. Report that, and a change that can never be valid, such as a reply to itself or a file
+   that doesn't match its id, as an error, not as an answer.
+4. Decide each record: do this person's scope, the PDF's own permissions and its signatures allow
+   the change? Judge an edit or a deletion by the owner in the row you hold, or in the file, never
+   by the one in the record you were sent. Refuse a record that puts an annotation, new or old, in
+   a group this person may not set, or takes its group away. Their own group is always allowed.
+   Refuse a reply whose parent you don't know, and a new annotation whose name doesn't start with
+   the sender's [prefix](/docs/native/dotnet/articles/sync#check-whose-change-it-is) if you give people one. Decide linked records,
+   such as a note and its popup, together. The rest of a submission can still be accepted when one
+   record isn't. The viewers apply your rows without asking.
 5. Number what you accept. In the record's JSON, set `rev.n` to one more than in the row it replaces,
    or to 1 for a new one, and leave `rev.session` alone. Then write who it belongs to. A record with
    `data` takes `importedBy` as `null`, `modifiedBy` as the sender's user id, and for a new annotation
@@ -261,8 +365,14 @@ submission in one transaction, one at a time per document:
    of `data`, with exactly `author`, `userId`, `createdBy` and `groupId`: copy it from the same place,
    or fill in the sender when you know no such annotation. An edit that brings a deleted annotation
    back finds its owner there. Change nothing else, and store rows by their `Key`, deletions included.
-6. Save the rows and the answer together. Send the accepted rows to the other copies after that, with
-   the files they name.
+6. Save the rows and the answer together. Send the accepted rows to the other copies after that,
+   with the files they name. The answer's `Resources` may leave out files the submission carried,
+   but an older row you answer with needs all of its own. Keep the answer for as long as a device
+   can still send that submission again: with an `ISyncStorage`, that can be weeks.
+
+A [SyncAnswer](/docs/native/dotnet/reference/embedpdf-viewer#api-05ab6288bba17ce9a82c0fda) has no place for a reason, so send one beside it when the user should
+see why an edit was refused. `reconcileSyncChange` names five: `permission-denied`,
+`protected-document`, `name-prefix`, `missing-parent` and `linked-refusal`.
 
 Upstream keeps [JSON examples](https://github.com/embedpdf/embed-pdf-viewer/tree/main/packages/engine/core/fixtures/sync) of submissions with their expected results, for testing a server in
 another language.
@@ -274,10 +384,12 @@ another language.
 
 ### Keep unanswered edits across restarts
 
-Pass an [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) of your own to the open. The open restores what's stored before
-it returns, and from then on each edit finishes only once it's stored. Here `bytes` is the PDF,
-`userId` and `displayName` the signed-in user and `storage` your storage. The caller owns the viewer
-this returns.
+Pass an [ISyncStorage](/docs/native/dotnet/reference/embedpdf-viewer#api-eff5856d02902bf3e6cc3821) of your own to the open. The open restores what's stored
+before it returns, and from then on each edit finishes only once it's stored. Here `bytes` is the
+PDF, `userId` and `displayName` the signed-in user and `storage` your storage. The caller owns the
+viewer this returns. The open reads the whole slot into memory, and holds up calls on the viewer's
+other documents while it restores. If those have to stay responsive, open this one in a second
+viewer.
 
 ```csharp
 public static async Task<PdfViewer> OpenWithStorage(byte[] bytes, string userId, string displayName, ISyncStorage storage)
@@ -331,11 +443,14 @@ user, and returns `null` when another writer holds it, which fails the open with
   block in it. Refuse a commit that comes after it.
 
 > \[!IMPORTANT]
-> What you store can be sensitive: the text of comments, attached files and pictures, and the content
-> of a deleted annotation until the server has confirmed the deletion. Replies that went with it can
-> stay longer. Keep each slot where only its
-> user can read it. It can also hold the only copy of edits nobody else has, so don't delete it when
-> the person signs out or loses access. Ask them first, and close the document before you do.
+> What you store can be sensitive: the text of comments, attached files and pictures, and the
+> content of a deleted annotation until the server has confirmed the deletion. Replies that went
+> with it can stay longer. Keep each slot where only its user can read it. It can also hold the
+> only copy of edits nobody else has, so don't delete it when the person signs out or loses access.
+> Ask them first, and close the document before you do. Then compare the slot's `Generation` with
+> the one you asked about, and keep the slot if it changed: a newer edit was stored since. The slot
+> of an unsigned file stays behind once the file is signed, so delete it yourself when nothing in
+> it is waiting.
 
 Within a list, an entry with a value replaces the one with its key in place, or goes last when the
 key is new. An entry with `null` removes it. Keep every list in that order, because it decides which
@@ -411,9 +526,18 @@ await foreach (var _ in await recovery.ObserveFailuresAsync(stop))
 ```
 
 A waiting edit gets one retry. If it fails or comes too late, the state is `Reopen`: close the
-document and open it again. Before you close it, `DownloadCopyAsync` returns the file with the edits
-that weren't stored, as a separate PDF. It needs `doc.download`, and `CanDownloadCopy` says whether
-there is a copy to get.
+document and open it again. Until you close it, `RetryAsync` can still store the refused edit while
+`CanRetry` is `true`, so the next open has it.
+
+Offer the user a copy before you close. The storage holds only annotations, so everything else that
+isn't saved, such as form values and metadata, is gone after the reopen, whatever failed.
+`DownloadCopyAsync` returns the file with all of that, and the edits that weren't stored, as a
+separate PDF. It needs `doc.download`, and `CanDownloadCopy` says whether there is a copy to get.
+One that takes longer than `WorkerTimeout` throws `recovery-copy-timeout`.
+
+An edit that itself runs past `WorkerTimeout` throws `recovery-required` too, and the state becomes
+`Reopen`. The change may be in the document all the same, so open it again and look before the user
+repeats it.
 
 A commit your storage answers with `Stale` can't be retried, so it refuses the edit at once and the
 failure stream stays silent. There's no copy either: `DownloadCopyAsync` throws `no-recovery-copy`.
@@ -571,17 +695,25 @@ that isn't stored until you save the document and open the new file.
 | `KeyOfAsync`, `RefOfAsync`                                                                     | `doc.annotate.read`                             |
 
 `doc.annotate.modify` includes `doc.annotate.read`. Without them the calls throw
-`permission-denied`, so a viewer that may only read can't take in changes. These are the permissions
-of the viewer that applies. An author's scope is checked on top of them.
+`permission-denied`, so a viewer that may only read can't take in changes.
+
+In server order a person needs all four to edit. An open with an `ISyncStorage` throws
+`permission-denied` without them, and for a document whose certification forbids annotations. So a
+scope that lets people change [only their own
+annotations](/docs/native/dotnet/articles/permissions#let-people-change-only-their-own-annotations) with
+`annotations:...:self` entries can't use server order: the server enforces that rule instead.
+
+These are the permissions of the viewer that applies. An author's scope is checked on top of them.
 [Permissions](/docs/native/dotnet/articles/permissions) explains scopes.
 
 ## Size limits
 
 One change, one snapshot text and one answer each hold at most 10,000 records, 2,000 files and
 images, 16 MiB of record JSON and 50 MiB in all. `StringifySnapshot` throws `invalid-input` past
-them, which is why the snapshot example splits first. `SplitSnapshot` itself throws only when a
-single record with its bytes doesn't fit. The same four numbers limit the records of one author that
-wait for an annotation they need.
+them, which is why the snapshot example splits first. The text holds stamp drawings and attached
+files as base64, so a single attachment can make it many megabytes. `SplitSnapshot` itself throws
+only when a single record with its bytes doesn't fit. The same four numbers limit the records of
+one author that wait for an annotation they need.
 
 An apply can also throw `sync-too-complex`, when one author's records pass those limits and refusing
 one forces it to decide the others again, more than eight times over. Nothing of that change is

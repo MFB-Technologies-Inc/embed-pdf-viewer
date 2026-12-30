@@ -7,6 +7,13 @@ title: "Annotations"
 Read, create and change annotations with typed drafts and patches: text markup, shapes, notes, links
 and attached files.
 
+An annotation is a standard PDF mark on top of the page's own content. Acrobat and other PDF apps show it and can
+edit it, and changing or deleting one leaves the page under it alone. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) writes annotations,
+comments and stamps into the PDF. They're kept nowhere else, unless you sync or export them.
+
+The engine draws each annotation and stores that picture, its appearance, in the PDF, so other apps show the same. What
+another app drew stays as it is until you change how the annotation looks. From then on the engine draws it.
+
 Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 ```swift
@@ -37,19 +44,19 @@ The annotation plugin needs interaction. Reach it with [`PDFViewer/annotations(f
 
 ## Kinds
 
-| Kind                                      | What it draws                        | Draft                                                                                                                                                                                                                                                                                                                                                                                                 | Tool                                              |
-| ----------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Highlight, underline, squiggly, strikeout | A mark on text                       | [`HighlightAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-df97991bce0d054ffb9fcc7e), [`UnderlineAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-d69514d119aea093ca52bd61), [`SquigglyAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-cb51fe556ef5c1895589efe9), [`StrikeoutAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-8abb4cab6ac5eac159dbf47d) | `highlight`, `underline`, `squiggly`, `strikeout` |
-| Square, circle                            | A rectangle or an ellipse in its box | [`SquareAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-eaceb02544291f3f4912c06f), [`CircleAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-312e95a30f835cbd167b02e9)                                                                                                                                                                                                          | `square`, `circle`                                |
-| Line, polyline, polygon                   | Straight strokes between points      | [`LineAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-ef8a1dcf5f19b265de7699d2), [`PolylineAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-988ac912a2ff340481224b12), [`PolygonAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-def4f48c208373568e9e89f3)                                                                                                          | `line`, `polyline`, `polygon`                     |
-| Ink                                       | Pen strokes                          | [`InkAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-7647db6fedced3744717945c)                                                                                                                                                                                                                                                                                                            | `ink`, `inkHighlight`                             |
-| Free text                                 | Typed text, or a callout with a line | [`FreeTextAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-b96a0d8d964364fbcce12a56): [Text boxes and callouts](/docs/native/apple/free-text)                                                                                                                                                                                                                                              | `freeText`, `freeTextCallout`                     |
-| Note                                      | A comment behind an icon             | [`NoteAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-cfa5045f4a72c505c0f5b1b5): [Comments and reviews](/docs/native/apple/comments)                                                                                                                                                                                                                                                      | `note`                                            |
-| Caret                                     | A mark where text should go          | [`CaretAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-aa48c649281d50187edc9eba)                                                                                                                                                                                                                                                                                                          | `insertText`, `replaceText`                       |
-| Link                                      | Nothing: an area that goes somewhere | [`LinkAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-7c515a4c310f1c947ffb95de)                                                                                                                                                                                                                                                                                                           | `link`                                            |
-| Stamp                                     | A picture or a PDF page              | None: [Stamps](/docs/native/apple/stamps)                                                                                                                                                                                                                                                                                                                                                             | `stamp`                                           |
-| File attachment                           | An icon that holds a file            | None: see Attach a file, below                                                                                                                                                                                                                                                                                                                                                                        | `attachment`                                      |
-| Redaction                                 | A region to remove                   | [`RedactionAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-3f0bb2481532727a1635c57a): [Redaction](/docs/native/apple/redaction)                                                                                                                                                                                                                                                           | `redact`                                          |
+| Kind                                      | What it draws                                                               | Draft                                                                                                                                                                                                                                                                                                                                                                                                 | Tool                                              |
+| ----------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Highlight, underline, squiggly, strikeout | A color over text, a straight or a wavy line under it, or a line through it | [`HighlightAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-df97991bce0d054ffb9fcc7e), [`UnderlineAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-d69514d119aea093ca52bd61), [`SquigglyAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-cb51fe556ef5c1895589efe9), [`StrikeoutAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-8abb4cab6ac5eac159dbf47d) | `highlight`, `underline`, `squiggly`, `strikeout` |
+| Square, circle                            | A rectangle or an ellipse in its box                                        | [`SquareAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-eaceb02544291f3f4912c06f), [`CircleAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-312e95a30f835cbd167b02e9)                                                                                                                                                                                                          | `square`, `circle`                                |
+| Line, polyline, polygon                   | Straight strokes between points                                             | [`LineAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-ef8a1dcf5f19b265de7699d2), [`PolylineAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-988ac912a2ff340481224b12), [`PolygonAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-def4f48c208373568e9e89f3)                                                                                                          | `line`, `polyline`, `polygon`                     |
+| Ink                                       | Pen strokes                                                                 | [`InkAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-7647db6fedced3744717945c)                                                                                                                                                                                                                                                                                                            | `ink`, `inkHighlight`                             |
+| Free text                                 | Typed text, or a callout with a line                                        | [`FreeTextAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-b96a0d8d964364fbcce12a56): [Text boxes and callouts](/docs/native/apple/free-text)                                                                                                                                                                                                                                              | `freeText`, `freeTextCallout`                     |
+| Note                                      | A comment behind an icon                                                    | [`NoteAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-cfa5045f4a72c505c0f5b1b5): [Comments and reviews](/docs/native/apple/comments)                                                                                                                                                                                                                                                      | `note`                                            |
+| Caret                                     | A mark where text should go                                                 | [`CaretAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-aa48c649281d50187edc9eba)                                                                                                                                                                                                                                                                                                          | `insertText`, `replaceText`                       |
+| Link                                      | Nothing: an area that goes somewhere                                        | [`LinkAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-7c515a4c310f1c947ffb95de)                                                                                                                                                                                                                                                                                                           | `link`                                            |
+| Stamp                                     | A picture or a PDF page                                                     | None: [Stamps](/docs/native/apple/stamps)                                                                                                                                                                                                                                                                                                                                                             | `stamp`                                           |
+| File attachment                           | An icon that holds a file                                                   | None: see Attach a file, below                                                                                                                                                                                                                                                                                                                                                                        | `attachment`                                      |
+| Redaction                                 | A region to remove                                                          | [`RedactionAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-3f0bb2481532727a1635c57a): [Redaction](/docs/native/apple/redaction)                                                                                                                                                                                                                                                           | `redact`                                          |
 
 The tools are [`ToolID`](/docs/native/apple/reference/embedpdf#api-3a5aafbe7e4ff830a537c798) values, written with hyphens in JSON (`free-text`), and [Annotation tools and editing](/docs/native/apple/annotation-tools) says what a
 tap or a drag does with each. A measurement is a line, polyline or polygon with a scale and a dimension
@@ -82,7 +89,78 @@ nothing and doesn't throw. A list can hold more than what your users drew:
 
 Form fields aren't in it. Their widgets belong to the form plugin: [Forms](/docs/native/apple/forms-and-signatures).
 
-[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) re-reads every annotation from the engine and waits for it.
+A document's annotations load by themselves when it opens, and later changes arrive on their own. Until they're in,
+a list is empty: [`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510) waits for them.
+[`AnnotationCapability/status()`](/docs/native/apple/reference/embedpdf#api-dc0d0984f36a311b1e54b79a) tells without waiting: `idle`, `loading`, `ready`, `forbidden` when the user may not
+read annotations, or `error`. [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) re-reads every annotation from the engine and waits
+for it.
+
+[`AnnotationCapability/hitTest(at:on:)`](/docs/native/apple/reference/embedpdf#api-69515477817c13a498f2c432) takes a point in page space and returns the topmost annotation there, or `nil`.
+The handles of the selected one count as part of it. A shape without a fill answers only on its line, and hidden and
+read-only annotations never do.
+
+A list of your own reads again after each event, and jumps to a row with [`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5). The
+same loop tells the user about an edit that wasn't saved:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct AnnotationList: View {
+  let session: PDFReaderModel.Session
+  @State private var rows: [AnnotationInfo] = []
+  @State private var failure: String?
+
+  var body: some View {
+    List(rows) { info in
+      Button { Task { await show(info) } } label: {
+        VStack(alignment: .leading) {
+          Text(info.contents ?? info.subtype.rawValue)
+          Text(info.author ?? "Unknown").font(.caption)
+        }
+      }
+    }
+    .navigationTitle("\(rows.count) annotations")
+    .alert("Your change wasn't saved", isPresented: .constant(failure != nil)) {
+      Button("OK") { failure = nil }
+    } message: {
+      Text(failure ?? "")
+    }
+    .task(id: session.document.id) { await follow() }
+  }
+
+  private func follow() async {
+    guard let annotations = try? await session.viewer.annotations(for: session.document) else { return }
+    let events = annotations.events
+    try? await annotations.whenSynced()
+    await read(annotations)
+    for await event in events {
+      switch event {
+      case .created, .updated, .deleted, .reordered, .resynced: await read(annotations)
+      case let .writeFailed(_, error): failure = error.message
+      default: break
+      }
+    }
+  }
+
+  private func read(_ annotations: AnnotationCapability) async {
+    let all = (try? await annotations.list()) ?? []
+    // Replies and verdicts belong to a thread, and popups to the annotation they show.
+    rows = all.filter { $0.inReplyTo == nil && $0.subtype != .popup }
+  }
+
+  private func show(_ info: AnnotationInfo) async {
+    do {
+      let stage = try await session.viewer.stage(for: session.document)
+      try await stage.reveal(info.page, options: StageRevealOptions(rect: info.rect))
+      try await session.viewer.annotations(for: session.document).selection.select([info.annotationRef])
+    } catch {
+      print("Couldn't show it:", error)
+    }
+  }
+}
+```
 
 ## Create and edit
 
@@ -99,8 +177,10 @@ fill in what the draft leaves out from that tool's defaults, and `select: true` 
 The typed layer leaves out popup and widget. The JSON field bag,
 [`AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)`](/docs/native/apple/reference/embedpdf#api-80439dc27d5b9d8265c1363e), still takes those.
 
-Three members repeat across the drafts and patches:
+Four members repeat across the drafts and patches:
 
+* `contents` is the comment that PDF apps show for the annotation. On a text box it's the text itself, and on a
+  measurement the label, which the engine writes. `.null` clears it.
 * `common` is an [`AnnotationCommonFields`](/docs/native/apple/reference/embedpdf#api-fceec61d168b674b1d2f24a9): the name, subject, flags, reply and group every kind
   shares.
 * `richText` is an [`AnnotationRichText`](/docs/native/apple/reference/embedpdf#api-9770469c6da0524b9f257363) of styled runs, on every kind but link and widget.
@@ -124,12 +204,12 @@ appearance, and it draws neither.
 
 [`AnnotationCommonFields`](/docs/native/apple/reference/embedpdf#api-fceec61d168b674b1d2f24a9) goes in a draft's or a patch's `common`:
 
-| Member    | What it is                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `nm`      | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft; in a patch it's ignored. |
-| `subject` | A short label                                                                                                           |
-| `reply`   | The annotation this one answers, or is grouped with. Both have to be on one page.                                       |
-| The flags | See Flags, below                                                                                                        |
+| Member    | What it is                                                                                                                                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nm`      | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
+| `subject` | A short label that PDF apps show with the comment. `.null` clears it.                                                                                                                                                                                                                                                              |
+| `reply`   | The annotation this one answers, or is grouped with. Both have to be on one page.                                                                                                                                                                                                                                                  |
+| The flags | See Flags, below                                                                                                                                                                                                                                                                                                                   |
 
 The page can't change. To put an annotation on another page, duplicate it there and delete the first.
 
@@ -174,7 +254,18 @@ print(try await annotations.get(square) == nil ? "deleted" : "still there")
 try await viewer.destroy()
 ```
 
-A member that can be empty is a [`Nullable`](/docs/native/apple/reference/embedpdf#api-bf544b2a4441c713c572d28d): `.null` clears it, and `nil`, or leaving it out, keeps it.
+A member that can be empty is a [`Nullable`](/docs/native/apple/reference/embedpdf#api-bf544b2a4441c713c572d28d): `.null` clears it, and `nil`, or leaving it out, keeps it. A member you set
+is replaced whole. Send all the points, dashes, line endings or rich text, not only what changed.
+
+You can also change one key of [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356) and send all of it back. What reads the same is left alone, and
+what only the engine writes, such as `ref`, `author` and the dates, is ignored:
+
+```swift
+var fields = try JSONSerialization.jsonObject(with: Data(info.fieldsJSON.utf8)) as? [String: Any] ?? [:]
+fields["opacity"] = 0.5
+let json = String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+try await annotations.update(info.annotationRef, json)
+```
 
 A drawn annotation moves by what it's drawn from: `box`, the points, or a mark's `quadPoints`. Notes,
 links, attachments and redactions move by `rect`. For the drawn kinds [`AnnotationInfo/rect`](/docs/native/apple/reference/embedpdf#api-fc8d6982e82e57d65b334a64) is worked
@@ -189,7 +280,9 @@ try await annotations.update(
   #"{"rect":{"x":\#(rect.x + 40),"y":\#(rect.y),"width":\#(rect.width),"height":\#(rect.height)}}"#)
 ```
 
-A `rect` of another size stretches the drawing. One beside a new `box`, or another size on a drawing
+A `rect` of another size stretches the drawing. The line and its endings keep their size, so the `rect` you read afterwards
+can differ a little from the one you sent. The `rect` as you read it changes nothing. One beside a new `box`, one without
+a width or a height, or another size on a drawing
 turned by anything but a quarter turn, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 No call works out the `box` or the points that put an annotation at a rectangle of your choice. To place a
@@ -209,14 +302,17 @@ the kind alone.
 
 A mark that becomes a highlight keeps its `normal` blend mode, so it paints over the text. Send
 `"blendMode":"multiply"` too. Any other change of kind throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), with the
-kinds it can become in the message. So does a strikeout that belongs to a replacement, until you clear
-its `intent`, in an update of its own: the message says "in the same change", and that throws again.
+kinds it can become in the message. For those, create a new annotation from the old one's fields and delete the old one.
+A strikeout that belongs to a replacement throws too, until you clear
+its `intent`, in an update of its own: the message says "in the same change", and that throws again. That makes two steps
+to undo. The caret and the group stay, so delete the caret as well when the suggestion should go. Ungroup first, or the mark
+goes with it.
 
 ### Order
 
 [`AnnotationCapability/reorder(_:to:)`](/docs/native/apple/reference/embedpdf#api-e13ee295a5e7681ba17c8544) restacks annotations of one page. In [`AnnotationPosition`](/docs/native/apple/reference/embedpdf#api-1ad9ab6556e44cd6fb122df8),
 `.start` is the back and `.end` is the front; `.before(annotation:)` and `.after(annotation:)` go next to
-another. Form fields always draw above annotations.
+another. Several refs move together and end up in the order you pass them. Form fields always draw above annotations.
 
 ### Copy
 
@@ -224,9 +320,22 @@ another. Form fields always draw above annotations.
 another page, or both. All the copies are one step to undo. A copy has the original's look, text, flags,
 file and link, but its own ref and name, you as its author, and today's dates.
 
-Replies and verdicts don't come along, unless you name them. A member of a group copied alone stands
-alone. `droppedJson` in the [`AnnotationDuplicateResult`](/docs/native/apple/reference/embedpdf#api-c69fb24b9cc5f98ee70e7556) lists what the engine had to leave out, as
-`"[]"` when that's nothing. An annotation from another app that the engine
+Without an `offset` in [`AnnotationDuplicateOptions`](/docs/native/apple/reference/embedpdf#api-3b67c6f557aa72a772783e4a), a copy lies exactly on its original, where nobody sees it. The
+offset is in page points. On another page, a copy keeps its distance from the page's top left corner. `select: true`
+selects the copies.
+
+Ask [`AnnotationCapability/canDuplicate(_:)`](/docs/native/apple/reference/embedpdf#api-91f57d982de2ea78b6f63588) before you offer a Duplicate button. It's `false` for an empty list, when the
+user may not create annotations, and when one of them is locked or of a kind that can't be copied. `duplicate` itself
+does copy a locked one, and the copy is locked too.
+
+The `annotations` of the [`AnnotationDuplicateResult`](/docs/native/apple/reference/embedpdf#api-c69fb24b9cc5f98ee70e7556) are in the order you named the originals, and a ref named twice is
+copied twice.
+
+Replies and verdicts don't come along, unless you name them. Copied with what they belong to, they point at the copy, so a
+whole group makes a group of its own. A member of a group copied alone stands
+alone. `droppedJson` lists what the engine had to leave out, as
+`"[]"` when that's nothing: a kind it doesn't know, a popup without its annotation, or one field, such as a link's action
+it can't create or a map's scale. [Importing annotations](/docs/native/apple/importing-annotations) has the reasons. An annotation from another app that the engine
 can't make again, such as a text box in Calibri or a stamp without a picture, makes the whole call throw
 [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) instead; [Importing annotations](/docs/native/apple/importing-annotations) lists the usual ones. A single file over 50 MB can't be copied, and neither can more than 10,000
 annotations or 50 MB in one call.
@@ -234,6 +343,11 @@ annotations or 50 MB in one call.
 [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies what's selected, 10 points down and to the
 right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
 PDF, export them: [Importing annotations](/docs/native/apple/importing-annotations).
+
+Creating from the `fieldsJSON` of an annotation isn't a copy. Its `nm` comes along, which the page already has, so the call
+throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), as it does for a kind or a value the engine can't write. A form field's box isn't copied by `duplicate` either: it throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) in design mode and [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) outside it. Use
+[`FormCapability/duplicateWidgets(_:options:)`](/docs/native/apple/reference/embedpdf#api-7866ff6c9465164f6401842d), or `duplicate(offset:)` on a selection made in design mode.
 
 ### Delete
 
@@ -264,11 +378,18 @@ everything selected the same change, comes closest.
 | `dashArray`     | Lengths of line and gap for `.dashed`     | `[3, 3]`                                                                                                   |
 | `blendMode`     | How the color mixes with the page         | `.multiply` for a highlight, else `.normal`                                                                |
 
-An [`AnnotationColor`](/docs/native/apple/reference/embedpdf#api-7f8c5b18b73f1f4791319fe7) is `#rrggbb` and never holds transparency; that's what `opacity` is for.
+A dashed line takes both members, such as `borderStyle: .dashed, dashArray: [6, 3]`. With `dashArray` alone the line stays
+solid, and keeps the pattern for when you make it `.dashed`. A pattern needs at least one length and none below 0, or
+the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Don't set it to `.null` on a dashed line: the engine then draws 3 on and 3
+off, but Acrobat draws a solid line.
+
+An [`AnnotationColor`](/docs/native/apple/reference/embedpdf#api-7f8c5b18b73f1f4791319fe7) is `#rrggbb` and never holds transparency; that's what `opacity` is for. A highlight with
+`blendMode: .normal` paints over the text, so give it an `opacity` of about 0.4 to keep the text readable.
 
 ## Mark text
 
-A mark takes one [`Quad`](/docs/native/apple/reference/embedpdf#api-57db3c38ddadf5e5d0842af9) for each line it covers. A search match has them ready:
+A mark takes one [`Quad`](/docs/native/apple/reference/embedpdf#api-57db3c38ddadf5e5d0842af9) for each line it covers, and at least one, or the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A
+search match has them ready:
 
 ```swift
 let viewer = try PDFViewer(
@@ -295,7 +416,8 @@ try await viewer.destroy()
 ```
 
 Pass the quads as you get them. Their corners are named as the text stands, so `upperLeft` is the start
-of the letters' top edge even in turned text. A mark over three lines is one annotation with three quads.
+of the letters' top edge even in turned text. Other apps store the corners in other orders, and the engine sorts them as it
+reads. A mark over three lines is one annotation with three quads.
 To move it to other text, patch `quadPoints`, which replaces them all.
 
 For the text the user has selected, one call does it:
@@ -310,8 +432,26 @@ list when nothing is selected. It skips pages whose text isn't loaded, without a
 `selectAll()`. With dozens of pages, the returned list can leave out some of the new annotations, so read
 [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) to find them all. It needs the selection plugin.
 
+`tool:` takes a text-marking tool of your own too. The call clears the text selection; `clear: false` keeps it.
+
 A mark stores where the text is, not what it says. If you want the words later, put them in `contents`
-when you create it. PDF apps then show them as the mark's comment.
+when you create it. PDF apps then show them as the mark's comment. For that, create the marks yourself from the selection's
+quads:
+
+```swift
+let selection = try await viewer.selection(for: document)
+try await selection.ensureLoaded(page)
+try await selection.selectPage(page)
+
+// Read the words first: `createFromSelection(tool:)` would clear the selection.
+let words = try await selection.readText()
+for page in try await selection.selectedPages() {
+  _ = try await annotations.create(
+    HighlightAnnotationDraft(
+      quadPoints: try await selection.segments(on: page).map(\.quad), contents: .value(words)),
+    on: page, tool: .highlight)
+}
+```
 
 ### Suggest an edit
 
@@ -327,6 +467,30 @@ if let caret = try await annotations.drafts.createFromSelection(tool: .replaceTe
 ```
 
 The caret carries the replies, and deleting it deletes the strikeout.
+
+Without a selection, create the parts yourself. The caret's `intent` and the strikeout's `intent` and `reply` are
+what make PDF apps treat the two as one suggestion:
+
+```swift
+// An insertion: a caret a few points wide, between two letters at the bottom of the line.
+_ = try await annotations.create(
+  CaretAnnotationDraft(box: Rect(x: 208, y: 82, width: 8, height: 8), contents: "not "), on: page)
+
+// A replacement: a caret with the new text at the end of the old text, and the old text struck out.
+// `oldText` is the quad of those words, from a search match for example.
+let end = oldText.lowerRight
+let caret = try await annotations.create(
+  CaretAnnotationDraft(
+    box: Rect(x: end.x - 4, y: end.y - 8, width: 8, height: 8), intent: .value(.replace),
+    contents: "invoice"),
+  on: page)
+var partOfCaret = AnnotationCommonFields()
+partOfCaret.reply = .value(AnnotationReply(to: caret, type: .group))
+_ = try await annotations.create(
+  StrikeoutAnnotationDraft(
+    quadPoints: [oldText], intent: .value(.strikeoutTextEdit), common: partOfCaret),
+  on: page)
+```
 
 ## Shapes, lines and ink
 
@@ -364,6 +528,10 @@ try await viewer.destroy()
 
 A polyline needs two points and a polygon three. A polygon closes itself.
 
+The line of a square or circle is drawn inside its `box`, so a thicker one doesn't make the shape bigger. Ink is drawn as a
+smooth curve along its points, with round ends, and a stroke of one point as a dot. It needs a `strokeWidth` above 0 and at
+least one stroke, none of them empty, and it has no `interiorColor`. Anything else throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
 | [`AnnotationLineEnding`](/docs/native/apple/reference/embedpdf#api-3c343d2e9e25e64d44df6902) | What's drawn                                              |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | `.noEnding`                                                                                  | Nothing                                                   |
@@ -372,12 +540,18 @@ A polyline needs two points and a polygon three. A polygon closes itself.
 | `.square`, `.circle`, `.diamond`                                                             | That shape                                                |
 | `.butt`, `.slash`                                                                            | A short line across the end, straight or slanted          |
 
-Closed endings fill with the line's `interiorColor`. Endings grow with `strokeWidth`.
+The closed ones, which are the two closed arrows, the square, the circle and the diamond, fill with the line's
+`interiorColor`, and are outlines without one. Endings grow with `strokeWidth`: each side of an arrowhead is 9 times as long.
+`lineEndings` left out means none at either end. The intent `.lineArrow` only labels a line as an arrow for other apps, and
+draws nothing.
 
-* No line: `color: .null` draws the fill alone. `strokeWidth: 0` isn't the same, because a line or
-  polyline can still draw as a hairline.
+* No line: `color: .null` draws the fill alone. The fill stops where the middle of the line would be, and the line comes
+  back at the same `strokeWidth` when you set a color. Ink without a color draws nothing. `strokeWidth: 0` isn't the same,
+  because a line or
+  polyline can still draw as a hairline. A shape from another app whose file gives no color reads `nil`.
 * Cloudy: `cloudyIntensity`, usually 1 or 2, on a square, circle or polygon. The bumps stick out past
-  `box`, and `rect` makes room for them.
+  `box`, and `rect` makes room for them. They're always solid, so a dash pattern does nothing here. A polygon's
+  `.polygonCloud` intent is a label and draws none.
 * Turned: `rotation`, in degrees clockwise about the middle. Give the box or the points as they are
   before the turn, and move a turned shape by those too. `.null` straightens it. See Turned shapes, below.
 * Highlighter: ink with `intent: .value(.inkHighlight)`, a wide `strokeWidth`, a light color and
@@ -385,6 +559,11 @@ Closed endings fill with the line's `interiorColor`. Endings grow with `strokeWi
 
 A shape from another app can read `beveled` or `inset` as its border style. It draws solid, and you can't
 set either one.
+
+For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a cloud
+is `/BE` with `/RD`. The turn, and the box before it, are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
+angles do. A suggestion is `/IRT` with `/RT /Group`, `/IT /Replace` on the caret and `/IT /StrikeOutTextEdit` on the
+strikeout.
 
 ### Turned shapes
 
@@ -400,6 +579,9 @@ let turned = try await annotations.create(
 That works for a `rotation` of 0, 90, 180 or 270. Any other angle throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and asks
 for the `box`. When you send both, the `rect` is ignored. A stamp can't be created this way: place it, then set
 its `rotation` ([Stamps](/docs/native/apple/stamps)).
+
+When another app moves a turned line, polyline, polygon or ink drawing, its points read as drawn from then on, and its
+`rotation` as `nil`.
 
 The points of a turned line, polyline, polygon or ink drawing read back as they were before the turn, and no
 call gives them as the page shows them. To get those, turn each point clockwise by `rotation` about the middle of
@@ -441,6 +623,102 @@ yellow paperclip, and an icon from another app that isn't one of the four reads 
 
 You can't replace the bytes of an attached file. Attach the new file and delete the old annotation. The
 file's name can't be empty, and `rawModifiedAt` is `nil` for a file attached here.
+
+The `name` is the only thing an [`AnnotationAttachmentFile`](/docs/native/apple/reference/embedpdf#api-dbcb173a20c9df47eb970484) needs besides the bytes. `mimeType` and `description`, which PDF
+apps show beside the file, are optional, and the type is never guessed. [`AnnotationInfo/fileAttachment`](/docs/native/apple/reference/embedpdf#api-a63acb72196dc460409c0085) has the `file` with
+its `sizeBytes`, its `md5` and its `rawCreatedAt`, which is when you attached it. A copy of the annotation keeps the file's
+name, type, description and dates, and is drawn with the engine's own icon even where another app drew the original's.
+
+The name, type and description can change, but only as JSON. Send all you want to keep, because a key you leave out is
+removed, and without `name` the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc):
+
+```swift
+try await annotations.update(
+  attached, #"{"file":{"name":"totals-may.csv","mimeType":"text/csv","description":"May"}}"#)
+```
+
+These buttons attach a file the user picks, and save an attached one:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Puts the picked file at `point` on `page`.
+struct AttachButton: View {
+  let session: PDFReaderModel.Session
+  let page: PageRef
+  let point: Point
+  @State private var isPicking = false
+
+  var body: some View {
+    Button("Attach a File") { isPicking = true }
+      .fileImporter(isPresented: $isPicking, allowedContentTypes: [.data]) { result in
+        guard case let .success(url) = result else { return }
+        Task {
+          do { try await attach(url) } catch { print("Couldn't attach it:", error) }
+        }
+      }
+  }
+
+  private func attach(_ url: URL) async throws {
+    let isScoped = url.startAccessingSecurityScopedResource()
+    defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+    let file = AnnotationAttachmentFile(
+      bytes: try Data(contentsOf: url), name: url.lastPathComponent,
+      mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType)
+    _ = try await session.viewer.annotations(for: session.document).drafts
+      .createAttachment(file, at: point, on: page)
+  }
+}
+
+/// Saves the file of `attachment`, such as the one in `selected()`.
+struct SaveAttachmentButton: View {
+  let session: PDFReaderModel.Session
+  let attachment: AnnotationInfo
+  @State private var file: ExportedFile?
+  @State private var isExporting = false
+
+  var body: some View {
+    Button("Save the File") { Task { await read() } }
+      .disabled(attachment.fileAttachment?.file == nil)
+      .fileExporter(isPresented: $isExporting, document: file, contentType: .data, defaultFilename: name) { result in
+        if case let .failure(error) = result { print("Couldn't save it:", error) }
+        file = nil
+      }
+  }
+
+  /// The PDF wrote the name, so only its last part is used.
+  private var name: String {
+    ((attachment.fileAttachment?.file?.name ?? "") as NSString).lastPathComponent
+  }
+
+  private func read() async {
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      file = ExportedFile(data: try await annotations.drafts.readAttachment(attachment.annotationRef))
+      isExporting = true
+    } catch {
+      print("Couldn't read it:", error)
+    }
+  }
+}
+
+struct ExportedFile: FileDocument {
+  static let readableContentTypes = [UTType.data]
+  var data: Data
+
+  init(data: Data) { self.data = data }
+  init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+  func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+    FileWrapper(regularFileWithContents: data)
+  }
+}
+```
+
+The name comes from the PDF, so the sample keeps only its last part. [Attachments and metadata](/docs/native/apple/attachments-and-metadata) says what else it
+can hold.
 
 [`AttachmentCapability`](/docs/native/apple/reference/embedpdf#api-0ec829e12fcfc5ce13d935a4) lists these files together with the ones attached to the document as a whole. The
 `home` of each tells you which it is: [Attachments and metadata](/docs/native/apple/attachments-and-metadata).
@@ -598,12 +876,18 @@ page's visible box with y pointing down. A link to a page the document doesn't h
 | `.fitV(page:x:)`, `.fitBv(page:x:)`                                                     | The page's height, from `x`                                                |
 | `.fitR(page:x:y:width:height:)`                                                         | That rectangle                                                             |
 
+`zoom` is a factor: 1 is 100% and 2 is 200%. A link to a place the PDF only names reads as `.goto` with that place's page
+and position. When the PDF doesn't have the name, the link reads as one that does nothing, or `linkTarget` throws as for a
+script, below, depending on how the file stores it.
+
 Other apps can fit `.fitB`, `.fitBh` and `.fitBv` to the box around the page's content.
 
 `.named` runs `.nextPage`, `.previousPage`, `.firstPage` or `.lastPage`. A new link has no border.
+You can't create other kinds, or other named actions such as `Print` or `GoBack`. A link that has one keeps it when you save.
 
 Change a link annotation with a [`LinkAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-03ec5155e5eb81f11d5215bb), where `target: .null` leaves a link that does
-nothing. Any other annotation can carry a link of its own, a stamp that opens a website for example:
+nothing. [`LinkAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-7c515a4c310f1c947ffb95de) always needs a target, so create such a link with any and clear it. Any other annotation can
+carry a link of its own, a stamp that opens a website for example:
 [`AnnotationThreadsCapability/setLink(_:on:)-(AnnotationLinkTarget,_)`](/docs/native/apple/reference/embedpdf#api-7ed08c9150b38877e1f07117) writes it and
 [`AnnotationThreadsCapability/clearLink(_:)`](/docs/native/apple/reference/embedpdf#api-efddaeaeef0eb81de15177a7) removes it. Neither does anything on a link annotation.
 [`AnnotationThreadsCapability/linkTarget(_:)`](/docs/native/apple/reference/embedpdf#api-7aa135090f90765ffbc61510) reads both sorts. Reach the
@@ -615,7 +899,7 @@ A link that runs a script, opens another file or starts an app stays in the PDF 
 one, and `linkTarget` throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15) for it. [`AnnotationThreadsCapability/link(_:)`](/docs/native/apple/reference/embedpdf#api-1e2b8f1962b4050c09c0ab64) reads
 it as JSON, such as `{"kind":"goto-remote","file":"other.pdf"}`. For a script that's only
 `{"kind":"javascript"}`, without its text. Moving the annotation keeps what it
-does; a new `target` replaces it. [Links and actions](/docs/native/apple/links-and-actions) covers what happens when a user taps a link, and why a tap on a shape
+does; a new `target` replaces all of it, with any further steps the PDF had after the first. [Links and actions](/docs/native/apple/links-and-actions) covers what happens when a user taps a link, and why a tap on a shape
 that carries one selects the shape.
 
 ## Text boxes and comments
@@ -697,6 +981,58 @@ A `PDFReaderModel` with `.tools`, one of its default features, installs the inte
 annotation plugins, and its ready session's `tools` is a `ToolModel` over them. Give it to
 `EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; [Getting started](/docs/native/apple/getting-started)
 shows one above the reader.
+
+| [`AnnotationEvent`](/docs/native/apple/reference/embedpdf#api-4bc937b542267caeb8a72ee8) | What it carries                                                                                                                                     |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.created`, `.updated`                                                                  | the annotation after the change, as [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2) returns it |
+| `.deleted`                                                                              | the page and the refs: the annotation's own first, then its replies and popup                                                                       |
+| `.reordered`                                                                            | the page and all its annotations in the new order, from back to front                                                                               |
+| `.resynced`                                                                             | the pages that were read again, or `all`, so you can list only those                                                                                |
+
+This list of what happened is built from the first three:
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct ActivityList: View {
+  let annotations: AnnotationCapability
+  @State private var entries: [String] = []
+
+  var body: some View {
+    List(entries.indices, id: \.self) { Text(entries[$0]) }
+      .task { await follow() }
+  }
+
+  private func follow() async {
+    // `.deleted` names refs only, so remember what each one was.
+    var known: [AnnotationRef: String] = [:]
+    let events = annotations.events
+    try? await annotations.whenSynced()
+    for info in (try? await annotations.list()) ?? [] { known[info.annotationRef] = title(of: info) }
+
+    for await event in events {
+      switch event {
+      case let .created(event):
+        let title = title(of: event.annotationInfo)
+        known[event.annotationInfo.annotationRef] = title
+        entries.append("Added: \(title)")
+      case let .updated(event):
+        entries.append("Changed: \(title(of: event.annotationInfo))")
+      case let .deleted(event):
+        // The deleted annotation comes first, then the replies and the popup that went with it.
+        guard let ref = event.refs.first else { continue }
+        entries.append("Deleted: \(known[ref] ?? "an annotation")")
+      default: break
+      }
+    }
+  }
+
+  private func title(of info: AnnotationInfo) -> String {
+    "\(info.subtype.rawValue) by \(info.author ?? "someone")"
+  }
+}
+```
 
 For a list or an inspector of your own, use the [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) itself. Read the rows with
 [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), read them again after `.created`, `.updated`, `.deleted`,

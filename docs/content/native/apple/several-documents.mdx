@@ -133,20 +133,23 @@ struct TabbedReader: View {
 }
 ```
 
-| To                                         | Call                                                                                                                                                                                                |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| list the tabs, in order, with their status | [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f)                                                                                                       |
-| read or change the active one              | [`PDFViewer/activeDocument()`](/docs/native/apple/reference/embedpdf#api-9226344ae69d251fd9eaef39), [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659) |
-| change a tab's name, not the PDF's title   | [`PDFViewer/rename(_:to:)`](/docs/native/apple/reference/embedpdf#api-4d022f9d1537ab1ddda7694e)                                                                                                     |
-| drag a tab to another place                | [`PDFViewer/move(_:to:)`](/docs/native/apple/reference/embedpdf#api-9570c1c4f65b04c06f438c35)                                                                                                       |
-| exchange two tabs                          | [`PDFViewer/swap(_:_:)`](/docs/native/apple/reference/embedpdf#api-eb71a182299fb3ee0b33494a)                                                                                                        |
-| set the whole order                        | [`PDFViewer/setDocumentOrder(_:)`](/docs/native/apple/reference/embedpdf#api-5ea6cc400cb6a2c8e3997aa3), with every open document's id                                                               |
+| To                                         | Call                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| list the tabs, in order, with their status | [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f)                                                                                                                                            |
+| read or change the active one              | [`PDFViewer/activeDocument()`](/docs/native/apple/reference/embedpdf#api-9226344ae69d251fd9eaef39), [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659)                                      |
+| change a tab's name, not the PDF's title   | [`PDFViewer/rename(_:to:)`](/docs/native/apple/reference/embedpdf#api-4d022f9d1537ab1ddda7694e)                                                                                                                                          |
+| drag a tab to another place                | [`PDFViewer/move(_:to:)`](/docs/native/apple/reference/embedpdf#api-9570c1c4f65b04c06f438c35)                                                                                                                                            |
+| exchange two tabs                          | [`PDFViewer/swap(_:_:)`](/docs/native/apple/reference/embedpdf#api-eb71a182299fb3ee0b33494a)                                                                                                                                             |
+| read or set the whole order                | [`PDFViewer/documentOrder()`](/docs/native/apple/reference/embedpdf#api-7d7d0de4ce99504baa0d505f), [`PDFViewer/setDocumentOrder(_:)`](/docs/native/apple/reference/embedpdf#api-5ea6cc400cb6a2c8e3997aa3), with every open document's id |
+| count the tabs, or check one, in any state | [`PDFViewer/documentCount()`](/docs/native/apple/reference/embedpdf#api-3e8f43a7df469f2723d2ea14), [`PDFViewer/hasDocument(id:)`](/docs/native/apple/reference/embedpdf#api-013fef3dc9ee5741610a3d4a)                                    |
 
 Being active changes nothing about a document. It's the one you mean when a call takes an optional
-document and you pass `nil`. The accessor of a per-document plugin takes the document, so you can work on
+document and you pass `nil`. With nothing open, [`PDFViewer/activeDocument()`](/docs/native/apple/reference/embedpdf#api-9226344ae69d251fd9eaef39) is `nil`, [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) is empty, and such a call has nothing to
+act on. The accessor of a per-document plugin takes the document, so you can work on
 one in the background.
 
-[`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers `.activeChanged`, `.opened` and `.closed`. For renames and
+[`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) delivers `.activeChanged`, `.opened` and `.closed`. `.activeChanged` has only the new document's id, so remember the last one
+yourself if you need it. For renames and
 reorders, read again on [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308), as the snippet does.
 `EmbedPDFModels`' `ViewerModel` is the short version: the active document and how many are open.
 
@@ -198,17 +201,103 @@ try await viewer.destroy()
 [`ViewManagerCapability`](/docs/native/apple/reference/embedpdf#api-dc78743f407bebd2281b04f4) keeps the arrangement and draws nothing. In your view, give each entry of
 [`ViewManagerCapability/panes()`](/docs/native/apple/reference/embedpdf#api-a66d23c9914d7badf5d1ee6d) a reader of its own, over its `activeDocumentId`, and read the panes
 again when [`ViewManagerCapability/events`](/docs/native/apple/reference/embedpdf#api-9ddab6effd14a62ca6c58e36) delivers something. A switch of the tab a pane shows has no
-event, so follow [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308) for that one.
+event, so follow [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308) for that one. This view does all three, with a row of tabs above
+each pane:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import Observation
+import SwiftUI
+
+/// The viewer needs the render, stage and view manager plugins.
+@MainActor
+@Observable
+final class PanesModel {
+  private(set) var panes: [PaneInfo] = []
+  private(set) var documents: [String: DocumentInfo] = [:]
+  /// One for each document a pane shows, by the document's id.
+  private(set) var readers: [String: StageReaderModel] = [:]
+  @ObservationIgnored let viewer: PDFViewer
+
+  init(viewer: PDFViewer) { self.viewer = viewer }
+
+  func observe() async {
+    // Also covers a switch of tab, which has no event.
+    let revisions = viewer.observeStateRevisions()
+    try? await refresh()
+    for await _ in revisions { try? await refresh() }
+  }
+
+  func show(_ tab: DocumentInfo, in pane: PaneInfo) async {
+    let manager = try? await viewer.viewManager()
+    try? await manager?.setActiveDocument(tab, in: pane.id)
+    try? await manager?.setFocusedPane(pane.id)
+    // Calls that take no document go to the active one, which panes don't change.
+    try? await viewer.setActive(tab)
+  }
+
+  private func refresh() async throws {
+    let open = try await viewer.documents()
+    let current = try await viewer.viewManager().panes()
+    let shown = Set(current.compactMap(\.activeDocumentId))
+    var next = readers.filter { shown.contains($0.key) }
+    for document in open where shown.contains(document.id) && document.status == .ready {
+      guard next[document.id] == nil else { continue }
+      next[document.id] = StageReaderModel(
+        stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+    }
+    // A scroll is a revision too, so assign only what changed.
+    let byID = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
+    if documents != byID { documents = byID }
+    if readers.keys != next.keys { readers = next }
+    if panes != current { panes = current }
+  }
+}
+
+struct PanesView: View {
+  let model: PanesModel
+
+  var body: some View {
+    HStack(spacing: 1) {
+      ForEach(model.panes, id: \.id) { pane in
+        VStack(spacing: 0) {
+          HStack {
+            ForEach(pane.documentIds.compactMap { model.documents[$0] }, id: \.id) { tab in
+              Button(tab.name ?? "Untitled") { Task { await model.show(tab, in: pane) } }
+                .fontWeight(tab.id == pane.activeDocumentId ? .bold : .regular)
+            }
+          }
+          if let id = pane.activeDocumentId, let reader = model.readers[id] {
+            StageReaderView(model: reader).id(ObjectIdentifier(reader))
+          } else {
+            Color.clear
+          }
+        }
+      }
+    }
+    .task { await model.observe() }
+  }
+}
+```
 
 * [`ViewManagerCapability/splitPane(showing:from:)`](/docs/native/apple/reference/embedpdf#api-6d70eeaa78853f61da5e5397) moves a document into a new pane beside another.
 * [`ViewManagerCapability/createPane(documents:)`](/docs/native/apple/reference/embedpdf#api-dc70be6e22961a2b26492c67) makes a pane, empty or with documents moved in.
 * [`ViewManagerCapability/moveDocument(_:from:to:at:)`](/docs/native/apple/reference/embedpdf#api-1ccb3a21b809bd80079f51cb) drags a tab to another pane, which then shows it.
 * [`ViewManagerCapability/removePane(_:movingDocumentsTo:)`](/docs/native/apple/reference/embedpdf#api-ee70680ab2ec5ef5aa994828) closes a pane and keeps its documents open
-  in another.
+  in another: the one you name, or else the focused pane, or the last one left when you close the focused pane.
+* [`ViewManagerCapability/addDocument(_:to:at:)`](/docs/native/apple/reference/embedpdf#api-f470afc13e1ad8be6169107b) puts an open document in a pane, out of the one it was in.
+* [`ViewManagerCapability/removeDocument(_:from:)`](/docs/native/apple/reference/embedpdf#api-28f7c10d641d607b47737831) takes a tab out of its pane. The document stays open, in no pane, until the
+  next open or close puts it in the focused one.
+* [`ViewManagerCapability/moveDocument(_:within:to:)`](/docs/native/apple/reference/embedpdf#api-13ec930f72ca461e2dd4de4b) and [`ViewManagerCapability/movePane(_:to:)`](/docs/native/apple/reference/embedpdf#api-a3044ed52bce6062708cb336) change the order of a pane's tabs, and
+  of the panes.
 
 A document is in one pane at a time, so this doesn't show one document twice. The first document you
 open makes the first pane. A new one lands in the focused pane, which
-[`ViewManagerCapability/setFocusedPane(_:)`](/docs/native/apple/reference/embedpdf#api-79e5b92640f8b6bb45682ba0) picks.
+[`ViewManagerCapability/setFocusedPane(_:)`](/docs/native/apple/reference/embedpdf#api-79e5b92640f8b6bb45682ba0) picks and [`ViewManagerCapability/focusedPaneId()`](/docs/native/apple/reference/embedpdf#api-184ebee4ed877fb4c1fc8804) names. Pass `nil` to leave none focused.
+
+The events are `.paneCreated`, `.paneRemoved`, `.focusChanged` and `.documentMoved`. The last has the document and the panes it left and
+entered, either of them `nil`. An open sends a few, the first ones with the tab's temporary id.
 
 > Important: Panes and the active document don't follow each other. A pane goes on showing the tab it
 > showed when you open another into it, `activate: true` or not, and [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659) doesn't

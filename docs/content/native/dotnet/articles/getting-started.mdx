@@ -86,6 +86,37 @@ throws a [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2
 one document, including each plugin's accessor. The accessor returns a capability, such as
 [SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d), that you dispose when you're done with it.
 
+### Change it and save a copy
+
+This finds the first `invoice`, highlights it and writes a new file. Put it below the two lines at the
+top of `Program.cs`, in place of the rest:
+
+```csharp
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    Search = new SearchConfig(),
+    Interaction = true, // Annotation needs it
+    Annotation = "",
+});
+var document = await viewer.OpenFileAsync(path);
+
+using var search = await viewer.GetSearchAsync(document);
+await search.SearchAsync(new SearchQuery("invoice"));
+
+if (await search.GetActiveHitAsync() is { } hit)
+{
+    // One quad for each line the match covers.
+    using var annotations = await viewer.GetAnnotationAsync(document);
+    await annotations.CreateAsync(
+        new HighlightAnnotationDraft([.. hit.Segments.Select(segment => segment.Quad)]), hit.Page);
+
+    await File.WriteAllBytesAsync("marked.pdf", await viewer.SaveAsync(document));
+}
+```
+
+The file you opened stays as it was. [Opening and saving](/docs/native/dotnet/articles/opening-and-saving#save) has the two kinds
+of save, and how to replace a file safely.
+
 ## 3. Draw the page
 
 `rendered` is the page the previous step rendered. Its image is a [PixelBuffer](/docs/native/dotnet/reference/embedpdf-viewer#api-8444cf4344d76c07fee16ffd):
@@ -266,6 +297,26 @@ dotnet run --project EmbedPDF.Sample.Console -p:EmbedPdfVersion=0.0.0-dotnet.12 
 ```
 
 Each step prints a line that starts with `PASS`.
+
+## Test your code
+
+A test uses the viewer as your app does, with no window. The test project gets the native library with
+`EmbedPDF`, from a reference of its own or through your app's project. Create a viewer in each test with
+`await using` and `PdfViewer.CreateAsync`, and open a small PDF from bytes. Each viewer has an engine of
+its own, so tests can run side by side.
+
+## Change something
+
+| To change                                 | Go to                                                                                                                                                           |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your views' colors and theme              | [Theme your views](/docs/native/dotnet/articles/commands-and-panels#theme-your-views)                                                                           |
+| The layout, the spacing or the zoom       | [Viewing](/docs/native/dotnet/articles/viewing#layout)                                                                                                          |
+| The color of search hits or selected text | [Settings](/docs/native/dotnet/articles/concepts#settings)                                                                                                      |
+| Which commands and tools a person has     | [Turn commands off](/docs/native/dotnet/articles/commands-and-panels#turn-commands-off), [permissions](/docs/native/dotnet/articles/permissions#choose-a-scope) |
+| A command, or one of your own             | [Add your own command](/docs/native/dotnet/articles/commands-and-panels#add-your-own-command)                                                                   |
+| A tool, or one of your own                | [Drawing tools](/docs/native/dotnet/articles/drawing-tools#change-what-a-tool-draws), [make a tool](/docs/native/dotnet/articles/drawing-tools#make-a-tool)     |
+| Your panels, dialogs and menus            | [Track open panels](/docs/native/dotnet/articles/commands-and-panels#track-open-panels)                                                                         |
+| The words and the language                | [Translate your interface](/docs/native/dotnet/articles/commands-and-panels#translate-your-interface)                                                           |
 
 ## Next steps
 

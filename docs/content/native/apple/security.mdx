@@ -21,12 +21,12 @@ the engine, so keep it up to date.
 By default there's one: the URL you pass to `open`. The rest exist only once you configure them. The
 two `URLSession` classes follow redirects, so a server can send a request on to another host.
 
-| Request                       | When                                   | Turned on by                                                                                                                         |
-| ----------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| GET of a document             | you call `open` with a remote URL      | the default [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)                        |
-| POST to a timestamp authority | you sign, with a timestamp             | `timestampAuthority` and [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba) |
-| POST to your revocation route | after you sign                         | `revocation`, trust anchors and the transport                                                                                        |
-| POST to your revocation route | you check signatures, on open included | `validationRevocation`, trust anchors and the transport                                                                              |
+| Request                                                    | When                                   | Turned on by                                                                                                                         |
+| ---------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| GET of a document                                          | you call `open` with a remote URL      | the default [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)                        |
+| POST of a hash, not the document, to a timestamp authority | you sign, with a timestamp             | `timestampAuthority` and [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba) |
+| POST to your revocation route                              | after you sign                         | `revocation`, trust anchors and the transport                                                                                        |
+| POST to your revocation route                              | you check signatures, on open included | `validationRevocation`, trust anchors and the transport                                                                              |
 
 Your own code covers the others. Annotation sync goes through the `connect` closure you write
 ([Syncing annotations](/docs/native/apple/syncing-annotations)), a Submit action through your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d), and a web link through

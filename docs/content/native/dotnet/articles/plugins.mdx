@@ -43,6 +43,53 @@ await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
 });
 ```
 
+Some settings go in the options, and the rest are changed through the plugin once the viewer runs. This
+sets up a reader with two pages side by side, colors of its own and a yellow highlighter. It installs
+no `Form` or `Redaction`, turns one command off and adds another. `approve` is your code:
+
+```csharp
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions
+{
+    Render = new RenderConfig(),
+    Stage = new StageConfig
+    {
+        Settings = new StageSettingsPatch { Spread = StageSpreadMode.Odd, Zoom = new ZoomSpec.Mode(ZoomMode.FitWidth) },
+    },
+    Interaction = true,
+    Selection = true,
+    Search = new SearchConfig(),
+    Annotation = "", // the default settings
+    Commands = true,
+});
+
+// A viewer-wide plugin needs no document.
+using var commands = await viewer.GetCommandsAsync();
+await commands.DisableCommandAsync("view:rotate-clockwise");
+await commands.RegisterAsync(new CommandDefinition("review:approve", "Approve")
+{
+    Handler = new CommandHandler(run: context => approve(context.DocumentId)),
+});
+
+// The others are reached through a document. These settings count for every document.
+var document = await viewer.OpenFileAsync(path);
+using var search = await viewer.GetSearchAsync(document);
+await search.UpdateSettingsAsync(new SearchSettingsPatch
+{
+    Highlight = new SearchHighlightPatch { Color = "#bbf7d0", ActiveColor = "#22c55e" },
+});
+
+using var selection = await viewer.GetSelectionAsync(document);
+await selection.UpdateSettingsAsync(new SelectionSettingsPatch { Color = "#c7d2fe" });
+
+using var annotations = await viewer.GetAnnotationAsync(document);
+using var tools = annotations.GetTools();
+await tools.UpdateDefaultsAsync(
+    new HighlightAnnotationPatch { Color = new AnnotationColor(255, 235, 59) },
+    ToolId.Highlight);
+```
+
+[Settings](/docs/native/dotnet/articles/concepts#settings) says what each plugin lets you change.
+
 Install only what you call. Asking for a plugin you left out throws
 [PdfException](/docs/native/dotnet/reference/embedpdf-viewer#api-a734a2a0c87d4ab0fa42c148) with `unsupported`, even for a document that's closed or still
 loading, so a capability you hold always has its plugin.
@@ -62,6 +109,49 @@ using var commands = await viewer.GetCommandsAsync();
 
 The capability is `IDisposable`. Disposing it releases its native handle and nothing else, so
 take one when you need it and dispose it when you're done.
+
+Every plugin follows the same pattern: take the capability, change its settings, listen, call it and
+read its state. This is all of it for `Search`:
+
+```csharp
+await using var viewer = await PdfViewer.CreateAsync(new PdfViewerOptions { Search = new SearchConfig() });
+var document = await viewer.OpenFileAsync(path);
+
+// The capability, and a setting.
+using var search = await viewer.GetSearchAsync(document);
+await search.UpdateSettingsAsync(new SearchSettingsPatch
+{
+    Highlight = new SearchHighlightPatch { Color = "#fde68a" },
+});
+
+// Subscribe before you call, so that no event is missed.
+using var stop = new CancellationTokenSource();
+var events = search.ObserveEvents(stop.Token);
+var listening = Task.Run(async () =>
+{
+    try
+    {
+        await foreach (var change in events)
+        {
+            if (change is SearchEvent.ProgressChanged progress)
+            {
+                Console.WriteLine($"{progress.PagesSearched} of {progress.PageCount} pages");
+            }
+        }
+    }
+    catch (OperationCanceledException)
+    {
+        // How the loop ends when you cancel its token.
+    }
+});
+
+// A call, and the state it leaves behind.
+await search.SearchAsync(new SearchQuery("invoice"));
+Console.WriteLine($"{await search.GetStatusAsync()}: {await search.GetHitCountAsync()} hits");
+
+stop.Cancel();
+await listening;
+```
 
 ## What each plugin gives you
 

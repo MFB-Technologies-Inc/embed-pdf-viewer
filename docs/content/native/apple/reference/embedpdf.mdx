@@ -9090,6 +9090,10 @@ var options: SyncStorageOptions { get }
 
 The options the document uses this storage with. The default is `SyncStorageOptions()`: an absent slot is fine, and the deadlines are the engine’s.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-daee5d4dcf6b06fbd2eaf2a5" />
 
 ## options
@@ -9099,6 +9103,10 @@ var options: SyncStorageOptions { get }
 ```
 
 The options the document uses this storage with. The default is `SyncStorageOptions()`: an absent slot is fine, and the deadlines are the engine’s.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-7ff5b2ff8ca93d5c4450b040" />
 
@@ -10598,6 +10606,8 @@ var displayCGSize: CGSize { get }
 
 * [Concepts](/docs/native/apple/concepts)
 
+* [Rendering](/docs/native/apple/rendering)
+
 <a id="api-64e2560e49ceb815e329deaa" />
 
 ## displayCGSize
@@ -10611,6 +10621,8 @@ var displayCGSize: CGSize { get }
 ### Mentioned in
 
 * [Concepts](/docs/native/apple/concepts)
+
+* [Rendering](/docs/native/apple/rendering)
 
 <a id="api-45f44d0670a8612c4f4b62c1" />
 
@@ -10834,6 +10846,10 @@ func toDisplay(_ rect: CGRect) -> CGRect
 
 [toDisplay(\_:)](/docs/native/apple/reference/embedpdf#api-b6cdaa9638ce42bc813de6a1) for a CoreGraphics rect.
 
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
+
 <a id="api-8fc9c35294fcfc961f3aa961" />
 
 ## toDisplay(\_:)
@@ -10843,6 +10859,10 @@ func toDisplay(_ rect: CGRect) -> CGRect
 ```
 
 [toDisplay(\_:)](/docs/native/apple/reference/embedpdf#api-470980e4a141fcd41fb74a59) for a CoreGraphics rect.
+
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
 
 <a id="api-9262c86c1dc6eb6d238bbe2b" />
 
@@ -10942,6 +10962,10 @@ struct Registration
 
 A registered tool, handler, command or locale. `unregister()` undoes it; dropping this without calling it leaves the registration in place.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Instance Methods
 
 * [unregister()](/docs/native/apple/reference/embedpdf#api-d2dab00dbd2a6e50746b60e0)
@@ -10971,6 +10995,10 @@ struct Registration
 ```
 
 A registered tool, handler, command or locale. `unregister()` undoes it; dropping this without calling it leaves the registration in place.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Instance Methods
 
@@ -11006,6 +11034,8 @@ Idempotent.
 
 * [Commands](/docs/native/apple/commands)
 
+* [Translations](/docs/native/apple/translations)
+
 <a id="api-1e1d770682f43f3e1fa9f9b2" />
 
 ## unregister()
@@ -11019,6 +11049,8 @@ Idempotent.
 ### Mentioned in
 
 * [Commands](/docs/native/apple/commands)
+
+* [Translations](/docs/native/apple/translations)
 
 <a id="api-24baab013f4a1ddbaaf388f0" />
 
@@ -11618,13 +11650,19 @@ Who a change is applied as, and who a viewer opens every document as ([identity(
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Permissions](/docs/native/apple/permissions)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
+
+* [Stamps](/docs/native/apple/stamps)
 
 <a id="api-90433a4e3a0c419a36009d92" />
 
@@ -11640,13 +11678,19 @@ Who a change is applied as, and who a viewer opens every document as ([identity(
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Permissions](/docs/native/apple/permissions)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
+
+* [Stamps](/docs/native/apple/stamps)
 
 <a id="api-902d4e57fcf4093ef1c22d2a" />
 
@@ -11774,6 +11818,10 @@ func downloadCopy() async throws(PDFError) -> Data
 
 The local file as a separate copy, unsaved fields and possibly unconfirmed edits included, after a storage failure left the document to reopen. It neither retries storage nor publishes the refused edit.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 > [noRecoveryCopy](/docs/native/apple/reference/embedpdf#api-1eeab91efc7fb725ab82df9c) when the status’s `canDownloadCopy` is `false`, or [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c) without `doc.download`.
@@ -11787,6 +11835,10 @@ func downloadCopy() async throws(PDFError) -> Data
 ```
 
 The local file as a separate copy, unsaved fields and possibly unconfirmed edits included, after a storage failure left the document to reopen. It neither retries storage nor publishes the refused edit.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -11840,9 +11892,9 @@ Where the storage stands now.
 
 ### Mentioned in
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
+
+* [Concepts](/docs/native/apple/concepts)
 
 ### Discussion
 
@@ -11860,9 +11912,9 @@ Where the storage stands now.
 
 ### Mentioned in
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
+
+* [Concepts](/docs/native/apple/concepts)
 
 ### Discussion
 
@@ -11926,6 +11978,10 @@ typealias SyncSnapshot = EmbedPDFBindings.SyncSnapshot
 
 Everything that differs from the file as opened, or records your app loaded from its own store.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Opening and saving
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
@@ -11967,6 +12023,10 @@ typealias SyncSnapshot = EmbedPDFBindings.SyncSnapshot
 ```
 
 Everything that differs from the file as opened, or records your app loaded from its own store.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Opening and saving
 
@@ -14110,6 +14170,8 @@ What placing a mark on a signature field does: seal it with the signer (`.sign`)
 
 * [Signatures](/docs/native/apple/signatures)
 
+* [Signing with several people](/docs/native/apple/signing-flow)
+
 <a id="api-7f1278fe5d68c56a4d46d70d" />
 
 ## SignatureMode
@@ -14123,6 +14185,8 @@ What placing a mark on a signature field does: seal it with the signer (`.sign`)
 ### Mentioned in
 
 * [Signatures](/docs/native/apple/signatures)
+
+* [Signing with several people](/docs/native/apple/signing-flow)
 
 <a id="api-446c836d2b70ed8c17c4ac1c" />
 
@@ -14301,6 +14365,8 @@ An annotation as the engine reads it, in Swift types: timestamps are `Date`, the
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Building forms](/docs/native/apple/building-forms)
 
 * [Measurements](/docs/native/apple/measurements)
 
@@ -14495,6 +14561,8 @@ An annotation as the engine reads it, in Swift types: timestamps are `Date`, the
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Building forms](/docs/native/apple/building-forms)
 
 * [Measurements](/docs/native/apple/measurements)
 
@@ -14878,6 +14946,8 @@ The engine’s record, every member, as the engine wrote it. The members `detail
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 <a id="api-f40203a5e3b2977a0b4fa356" />
 
 ## fieldsJSON
@@ -14895,6 +14965,8 @@ The engine’s record, every member, as the engine wrote it. The members `detail
 * [Concepts](/docs/native/apple/concepts)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 <a id="api-acd69da7dcb88476fa2b1fac" />
 
@@ -15838,6 +15910,10 @@ var fileAttachment: FileAttachment? { get }
 
 `details`’ file-attachment members, or `nil` for any other subtype.
 
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
+
 <a id="api-a63acb72196dc460409c0085" />
 
 ## fileAttachment
@@ -15847,6 +15923,10 @@ var fileAttachment: FileAttachment? { get }
 ```
 
 `details`’ file-attachment members, or `nil` for any other subtype.
+
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 <a id="api-88b6f164bdd5ef07ebc5813b" />
 
@@ -21066,6 +21146,10 @@ let inReplyTo: AnnotationRef?
 
 `reply.to`: the annotation this one answers.
 
+### Mentioned in
+
+* [Comments and reviews](/docs/native/apple/comments)
+
 <a id="api-100214f7bd49b5c2da231ad3" />
 
 ## inReplyTo
@@ -21075,6 +21159,10 @@ let inReplyTo: AnnotationRef?
 ```
 
 `reply.to`: the annotation this one answers.
+
+### Mentioned in
+
+* [Comments and reviews](/docs/native/apple/comments)
 
 <a id="api-9f15b5b10a4feef93fd2aad5" />
 
@@ -22034,6 +22122,10 @@ func canSetGroup(_ groupID: String) async throws(PDFError) -> Bool
 
 Whether the session may design the form and put a field in `groupID`.
 
+### Mentioned in
+
+* [Signing with several people](/docs/native/apple/signing-flow)
+
 <a id="api-6e7763af16bfe6fd58184d83" />
 
 ## canSetGroup(\_:)
@@ -22043,6 +22135,10 @@ func canSetGroup(_ groupID: String) async throws(PDFError) -> Bool
 ```
 
 Whether the session may design the form and put a field in `groupID`.
+
+### Mentioned in
+
+* [Signing with several people](/docs/native/apple/signing-flow)
 
 <a id="api-f162ca05ba4507f30adf6e7a" />
 
@@ -22054,6 +22150,10 @@ func designGroup() async throws(PDFError) -> String?
 
 The group fields placed with a tool go in, or `nil` for none, where it starts.
 
+### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
+
 <a id="api-088df368373fbbec23e1b676" />
 
 ## designGroup()
@@ -22063,6 +22163,10 @@ func designGroup() async throws(PDFError) -> String?
 ```
 
 The group fields placed with a tool go in, or `nil` for none, where it starts.
+
+### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
 
 <a id="api-b727ad1ee5f484edf197c1aa" />
 
@@ -22114,6 +22218,10 @@ The radio button the cursor is on now.
 
 `false` when `widget` isn’t a radio button that takes input, its group has fewer than two buttons, or the next button’s control didn’t take the cursor.
 
+### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 ### Discussion
 
 The buttons go round in Tab’s order. As a click does, it writes the button’s export value first, then runs the button’s action. The write and the action happen after this returns: their errors don’t reach you here.
@@ -22141,6 +22249,10 @@ The radio button the cursor is on now.
 ### Return Value
 
 `false` when `widget` isn’t a radio button that takes input, its group has fewer than two buttons, or the next button’s control didn’t take the cursor.
+
+### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 ### Discussion
 
@@ -22366,6 +22478,8 @@ The engine’s open FormWidgetPatch JSON payload.
 
 * [Building forms](/docs/native/apple/building-forms)
 
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-43477539a6a043d685ef9276" />
 
 ## updateWidget(\_:\_:)
@@ -22379,6 +22493,8 @@ The engine’s open FormWidgetPatch JSON payload.
 ### Mentioned in
 
 * [Building forms](/docs/native/apple/building-forms)
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-07ae0c10e002be6d93647481" />
 
@@ -22588,6 +22704,8 @@ Fields placed with a tool go into `groupID`; `nil` names none. Emits `.designGro
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Signing with several people](/docs/native/apple/signing-flow)
 
 <a id="api-15c0f77be355b1fb732b787a" />
@@ -22601,6 +22719,8 @@ func setDesignGroup(_ groupID: String?) async throws(PDFError)
 Fields placed with a tool go into `groupID`; `nil` names none. Emits `.designGroupChanged`. Throws `permission-denied` for a group the session may not put a field in.
 
 ### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
@@ -22620,6 +22740,8 @@ Merge the supplied fields. Clear flags remove nullable values; omission preserve
 
 * [Forms](/docs/native/apple/forms-and-signatures)
 
+* [Known limits](/docs/native/apple/known-limits)
+
 * [Theming](/docs/native/apple/theming)
 
 <a id="api-35500bb0657afb3a07b01991" />
@@ -22637,6 +22759,8 @@ Merge the supplied fields. Clear flags remove nullable values; omission preserve
 * [Concepts](/docs/native/apple/concepts)
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Known limits](/docs/native/apple/known-limits)
 
 * [Theming](/docs/native/apple/theming)
 
@@ -22656,6 +22780,8 @@ What `validate()` finds, and every value of yours one of its field’s own rules
 
 * [Moving form data](/docs/native/apple/form-data)
 
+* [Signing with several people](/docs/native/apple/signing-flow)
+
 <a id="api-7edb5bfa17fd7249a891a22c" />
 
 ## validateValues()
@@ -22671,6 +22797,8 @@ What `validate()` finds, and every value of yours one of its field’s own rules
 * [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Moving form data](/docs/native/apple/form-data)
+
+* [Signing with several people](/docs/native/apple/signing-flow)
 
 <a id="api-a443adeec2573bfe2432d7b2" />
 
@@ -22742,6 +22870,10 @@ func designAssignment() async throws(PDFError) -> FormFieldAssignment
 
 Who fields placed with a tool are for: `.unassigned` where it starts.
 
+### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
+
 <a id="api-3d6556642b8503f2553e76e7" />
 
 ## designAssignment()
@@ -22751,6 +22883,10 @@ func designAssignment() async throws(PDFError) -> FormFieldAssignment
 ```
 
 Who fields placed with a tool are for: `.unassigned` where it starts.
+
+### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
 
 <a id="api-7907ae7308d073ec1c2e177d" />
 
@@ -22763,6 +22899,10 @@ func duplicateWidgets(_ widgets: [AnnotationRef], options: FormDuplicateOptions 
 Copy widgets as a form designer’s Duplicate does, as one step to undo: a radio button’s copy joins its group, and any other widget’s copy is a new field. The result lists the new widgets in the order of `widgets`. `options` is read as `duplicate(_:options:)` reads it.
 
 ### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Annotations](/docs/native/apple/annotations)
 
 * [Building forms](/docs/native/apple/building-forms)
 
@@ -22781,6 +22921,10 @@ func duplicateWidgets(_ widgets: [AnnotationRef], options: FormDuplicateOptions 
 Copy widgets as a form designer’s Duplicate does, as one step to undo: a radio button’s copy joins its group, and any other widget’s copy is a new field. The result lists the new widgets in the order of `widgets`. `options` is read as `duplicate(_:options:)` reads it.
 
 ### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Annotations](/docs/native/apple/annotations)
 
 * [Building forms](/docs/native/apple/building-forms)
 
@@ -23010,6 +23154,10 @@ The field a widget belongs to, or `nil` for an annotation that’s no widget of 
 
 The widget annotation, as the annotation plugin or a [FormFillItem](/docs/native/apple/reference/embedpdf#api-2698de5f529bec47d1514668) names it.
 
+### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -23027,6 +23175,10 @@ The field a widget belongs to, or `nil` for an annotation that’s no widget of 
 ### widget
 
 The widget annotation, as the annotation plugin or a [FormFillItem](/docs/native/apple/reference/embedpdf#api-4817a5a1158737ac724ab4aa) names it.
+
+### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 ### Discussion
 
@@ -23090,6 +23242,8 @@ Reveal a fillable field and ask its mounted control for the cursor.
 
 * [Forms](/docs/native/apple/forms-and-signatures)
 
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-5bc9157a257323417cd51d65" />
 
 ## focus(\_:options:)
@@ -23103,6 +23257,8 @@ Reveal a fillable field and ask its mounted control for the cursor.
 ### Mentioned in
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-2e3622b8cf37fe7d1d762b30" />
 
@@ -23466,6 +23622,10 @@ func groups() async throws(PDFError) -> [FormGroup]
 
 The document’s groups: the ones `setGroups(_:)` named, in that order, then the other groups the form’s fields are in.
 
+### Mentioned in
+
+* [Signing with several people](/docs/native/apple/signing-flow)
+
 <a id="api-71b0289d8728fd79551dffaa" />
 
 ## groups()
@@ -23475,6 +23635,10 @@ func groups() async throws(PDFError) -> [FormGroup]
 ```
 
 The document’s groups: the ones `setGroups(_:)` named, in that order, then the other groups the form’s fields are in.
+
+### Mentioned in
+
+* [Signing with several people](/docs/native/apple/signing-flow)
 
 <a id="api-fe6933e70e7dca88d343298c" />
 
@@ -23734,6 +23898,10 @@ The page the point is on.
 
 The widget and its field, or `nil` when no widget is there or the document has no such page.
 
+### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -23760,6 +23928,10 @@ The page the point is on.
 
 The widget and its field, or `nil` when no widget is there or the document has no such page.
 
+### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -23782,6 +23954,8 @@ The widget annotation.
 
 * [Forms](/docs/native/apple/forms-and-signatures)
 
+* [Signatures](/docs/native/apple/signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -23803,6 +23977,8 @@ The widget annotation.
 ### Mentioned in
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Signatures](/docs/native/apple/signatures)
 
 ### Discussion
 
@@ -23884,6 +24060,8 @@ Whether the session has `doc.forms.read`. Without it the form is never read, and
 
 * [Permissions](/docs/native/apple/permissions)
 
+* [Signatures](/docs/native/apple/signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -23903,6 +24081,8 @@ Whether the session has `doc.forms.read`. Without it the form is never read, and
 * [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Permissions](/docs/native/apple/permissions)
+
+* [Signatures](/docs/native/apple/signatures)
 
 ### Discussion
 
@@ -23998,6 +24178,8 @@ Reads the whole form again from the engine, and returns once it’s read. The fo
 
 * [Forms](/docs/native/apple/forms-and-signatures)
 
+* [Moving form data](/docs/native/apple/form-data)
+
 * [Theming](/docs/native/apple/theming)
 
 * [Undo and redo](/docs/native/apple/undo-and-redo)
@@ -24019,6 +24201,8 @@ Reads the whole form again from the engine, and returns once it’s read. The fo
 ### Mentioned in
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Moving form data](/docs/native/apple/form-data)
 
 * [Theming](/docs/native/apple/theming)
 
@@ -24202,6 +24386,8 @@ The whole form at once, or `nil` before it’s first read and while the session 
 
 * [Forms](/docs/native/apple/forms-and-signatures)
 
+* [Moving form data](/docs/native/apple/form-data)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -24219,6 +24405,8 @@ The whole form at once, or `nil` before it’s first read and while the session 
 ### Mentioned in
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Moving form data](/docs/native/apple/form-data)
 
 ### Discussion
 
@@ -24241,6 +24429,10 @@ The required fields in page order, and the empty ones among them; see [FormValid
 ### Mentioned in
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Building forms](/docs/native/apple/building-forms)
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
@@ -24269,6 +24461,10 @@ The required fields in page order, and the empty ones among them; see [FormValid
 ### Mentioned in
 
 * [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Building forms](/docs/native/apple/building-forms)
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
@@ -24587,6 +24783,8 @@ What the form layer does now.
 
 * [Building forms](/docs/native/apple/building-forms)
 
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 <a id="api-bc62f3f51842c86c42844859" />
 
 ## layerMode()
@@ -24600,6 +24798,8 @@ What the form layer does now.
 ### Mentioned in
 
 * [Building forms](/docs/native/apple/building-forms)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 <a id="api-0dfd3183c73f715a742ca6d5" />
 
@@ -25139,6 +25339,10 @@ func hasKey(_ key: String) async throws(PDFError) -> Bool
 
 Returns whether the active or fallback locale has a translation for `key`.
 
+### Mentioned in
+
+* [Translations](/docs/native/apple/translations)
+
 <a id="api-7914cbb856e529948bb82fd8" />
 
 ## hasKey(\_:)
@@ -25148,6 +25352,10 @@ func hasKey(_ key: String) async throws(PDFError) -> Bool
 ```
 
 Returns whether the active or fallback locale has a translation for `key`.
+
+### Mentioned in
+
+* [Translations](/docs/native/apple/translations)
 
 <a id="api-f73c99c1d7bc51b5c7169eb2" />
 
@@ -25159,6 +25367,10 @@ func locale() async throws(PDFError) -> String
 
 Returns the active locale’s code, such as `en`.
 
+### Mentioned in
+
+* [Translations](/docs/native/apple/translations)
+
 <a id="api-0cba572bb23fe0f7b539d60c" />
 
 ## locale()
@@ -25168,6 +25380,10 @@ func locale() async throws(PDFError) -> String
 ```
 
 Returns the active locale’s code, such as `en`.
+
+### Mentioned in
+
+* [Translations](/docs/native/apple/translations)
 
 <a id="api-5c5596e2155e77b577c51a0a" />
 
@@ -25211,6 +25427,8 @@ Dropping the registration keeps the pack; `unregister()` removes it.
 
 * [Concepts](/docs/native/apple/concepts)
 
+* [Translations](/docs/native/apple/translations)
+
 <a id="api-71bec2653a54eaa2aaa31cc0" />
 
 ## register(\_:)
@@ -25224,6 +25442,8 @@ Dropping the registration keeps the pack; `unregister()` removes it.
 ### Mentioned in
 
 * [Concepts](/docs/native/apple/concepts)
+
+* [Translations](/docs/native/apple/translations)
 
 <a id="api-61fbf37c62ea63990635cae6" />
 
@@ -26023,6 +26243,10 @@ func link(_ id: String, on page: PageRef) async throws(PDFError) -> LinkItem?
 
 The link with this id on the page, or `nil` when the page has none with it or its links aren’t loaded yet.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -26036,6 +26260,10 @@ func link(_ id: String, on page: PageRef) async throws(PDFError) -> LinkItem?
 ```
 
 The link with this id on the page, or `nil` when the page has none with it or its links aren’t loaded yet.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -26199,6 +26427,10 @@ Where loading the page’s links stands. Always `"ready"` with the annotation pl
 
 `"idle"`, `"loading"`, `"ready"`, `"error"` or `"forbidden"`.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -26216,6 +26448,10 @@ Where loading the page’s links stands. Always `"ready"` with the annotation pl
 ### Return Value
 
 `"idle"`, `"loading"`, `"ready"`, `"error"` or `"forbidden"`.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -26255,6 +26491,8 @@ What activating a typed target would do, with no side effect.
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 <a id="api-4e2c619b7cbfab3d699db541" />
 
 ## resolve(\_:)
@@ -26268,6 +26506,8 @@ What activating a typed target would do, with no side effect.
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 <a id="api-f3068704fa64addd95f5e4f1" />
 
@@ -26307,6 +26547,10 @@ func activate(at point: Point, on page: PageRef) async throws(PDFError) -> LinkA
 
 `nil` when no link is under the point.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 <a id="api-b9148447244dc8193b82c3f9" />
 
 ## activate(at:on:)
@@ -26316,6 +26560,10 @@ func activate(at point: Point, on page: PageRef) async throws(PDFError) -> LinkA
 ```
 
 `nil` when no link is under the point.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 <a id="api-94b00f6ae125bea80fe265da" />
 
@@ -26367,6 +26615,10 @@ func activate(_ link: LinkItem) async throws(PDFError) -> LinkActivation
 
 Follows a link as a tap does, and fires `.activated` on [events](/docs/native/apple/reference/embedpdf#api-69d2d2bca1e68a7551845bb4).
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 A `goto` scrolls the stage when the viewer has one, and a link with an action tree runs it through the actions plugin when that’s installed. The link runs against its own page.
@@ -26382,6 +26634,10 @@ func activate(_ link: LinkItem) async throws(PDFError) -> LinkActivation
 ```
 
 Follows a link as a tap does, and fires `.activated` on [events](/docs/native/apple/reference/embedpdf#api-6f4f4848df4fde67e0e26294).
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -26435,6 +26691,10 @@ func isLoaded(_ page: PageRef) async throws(PDFError) -> Bool
 
 Whether the page’s links have been read and are current. Always `true` with the annotation plugin installed.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -26448,6 +26708,10 @@ func isLoaded(_ page: PageRef) async throws(PDFError) -> Bool
 ```
 
 Whether the page’s links have been read and are current. Always `true` with the annotation plugin installed.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -26629,9 +26893,9 @@ A PDF `/Measure` dictionary: the scale a viewport or a measurement annotation ca
 
 ### Mentioned in
 
-* [Annotations](/docs/native/apple/annotations)
-
 * [Measurements](/docs/native/apple/measurements)
+
+* [Annotations](/docs/native/apple/annotations)
 
 ### Discussion
 
@@ -26649,9 +26913,9 @@ A PDF `/Measure` dictionary: the scale a viewport or a measurement annotation ca
 
 ### Mentioned in
 
-* [Annotations](/docs/native/apple/annotations)
-
 * [Measurements](/docs/native/apple/measurements)
+
+* [Annotations](/docs/native/apple/annotations)
 
 ### Discussion
 
@@ -27737,9 +28001,9 @@ The UI a document’s actions reach: opening a website or an email address, prin
 
 ### Mentioned in
 
-* [Forms](/docs/native/apple/forms-and-signatures)
-
 * [Links and actions](/docs/native/apple/links-and-actions)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 ### Discussion
 
@@ -27759,9 +28023,9 @@ The UI a document’s actions reach: opening a website or an email address, prin
 
 ### Mentioned in
 
-* [Forms](/docs/native/apple/forms-and-signatures)
-
 * [Links and actions](/docs/native/apple/links-and-actions)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 ### Discussion
 
@@ -28751,6 +29015,10 @@ typealias AnnotationEvent = EmbedPDFBindings.AnnotationEvent
 
 What [events](/docs/native/apple/reference/embedpdf#api-9b0a8c61c9e34d5610c30f00) delivers.
 
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
+
 ### Discussion
 
 `.created`, `.updated` and `.deleted` are confirmed changes, whoever made them, and `.reordered` a page’s new drawing order. `.resynced` means the annotations were read again, on every page or on some. `.selectionChanged`, `.draftChanged`, `.editingChanged` and `.hoverChanged` follow the editing state, and `.threadChanged` a comment thread. `.writeFailed` is a change the user made that the engine refused; it’s already gone from the view when this arrives.
@@ -28764,6 +29032,10 @@ typealias AnnotationEvent = EmbedPDFBindings.AnnotationEvent
 ```
 
 What [events](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324) delivers.
+
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 ### Discussion
 
@@ -30203,6 +30475,8 @@ A place in a document, in page space: the page it goes to and a fit mode (`.xyz`
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Outline](/docs/native/apple/outline)
+
 ### Discussion
 
 Coordinates are points from the top-left of the visible box of the page it goes to, y down, not of the page the link sits on. A `nil` `x`, `y` or `zoom` keeps the viewer’s current value.
@@ -30220,6 +30494,8 @@ A place in a document, in page space: the page it goes to and a fit mode (`.xyz`
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Outline](/docs/native/apple/outline)
 
 ### Discussion
 
@@ -30651,6 +30927,10 @@ func isMenuOpen(_ id: String) async throws(PDFError) -> Bool
 
 Whether the menu is open.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -30664,6 +30944,10 @@ func isMenuOpen(_ id: String) async throws(PDFError) -> Bool
 ```
 
 Whether the menu is open.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 ### Discussion
 
@@ -30839,6 +31123,10 @@ func closeAllMenus() async throws(PDFError)
 
 Closes every menu, as a click outside or Escape does.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -30852,6 +31140,10 @@ func closeAllMenus() async throws(PDFError)
 ```
 
 Closes every menu, as a click outside or Escape does.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 ### Discussion
 
@@ -31215,6 +31507,10 @@ func openMenus() async throws(PDFError) -> [String]
 
 In opening order; the last is topmost.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 <a id="api-e13e419e6ed7ad9d8dc3bd0e" />
 
 ## openMenus()
@@ -31224,6 +31520,10 @@ func openMenus() async throws(PDFError) -> [String]
 ```
 
 In opening order; the last is topmost.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 <a id="api-56c02e8af2bcf27da31bb232" />
 
@@ -31807,6 +32107,10 @@ func canZoomOut() async throws(PDFError) -> Bool
 
 Whether the zoom is above `minZoom`, so `zoomOut()` moves.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -31820,6 +32124,10 @@ func canZoomOut() async throws(PDFError) -> Bool
 ```
 
 Whether the zoom is above `minZoom`, so `zoomOut()` moves.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -31835,6 +32143,10 @@ func endGesture() async throws(PDFError)
 
 Closes the bracket `beginGesture(elastic:)` opened. Without an open bracket it does nothing.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -31848,6 +32160,10 @@ func endGesture() async throws(PDFError)
 ```
 
 Closes the bracket `beginGesture(elastic:)` opened. Without an open bracket it does nothing.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -31863,6 +32179,10 @@ func stopMotion() async throws(PDFError)
 
 Stops a running glide or fling where it is.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -31876,6 +32196,10 @@ func stopMotion() async throws(PDFError)
 ```
 
 Stops a running glide or fling where it is.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -31955,6 +32279,10 @@ func currentPage() async throws(PDFError) -> PageRef?
 
 The current page, or `nil` before the document has pages.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -31968,6 +32296,10 @@ func currentPage() async throws(PDFError) -> PageRef?
 ```
 
 The current page, or `nil` before the document has pages.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32011,6 +32343,10 @@ func matchesRule(_ name: String) async throws(PDFError) -> Bool
 
 Whether the named responsive rule matches the viewport now.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32024,6 +32360,10 @@ func matchesRule(_ name: String) async throws(PDFError) -> Bool
 ```
 
 Whether the named responsive rule matches the viewport now.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32087,6 +32427,10 @@ func beginGesture(elastic: Bool = false) async throws(PDFError)
 
 Open a direct-manipulation bracket. `elastic` turns on rubber-band overscroll for it; leaving it out is `false`, as in the engine (`StageCapability::begin_gesture` in `crates/plugins/stage/src/camera/gestures.rs`).
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 <a id="api-d56aa2d74ccdd3354f8802fd" />
 
 ## beginGesture(elastic:)
@@ -32096,6 +32440,10 @@ func beginGesture(elastic: Bool = false) async throws(PDFError)
 ```
 
 Open a direct-manipulation bracket. `elastic` turns on rubber-band overscroll for it; leaving it out is `false`, as in the engine (`StageCapability::begin_gesture` in `crates/plugins/stage/src/camera/gestures.rs`).
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 <a id="api-d5d17d19efc2e88dcdcf6cb4" />
 
@@ -32347,6 +32695,10 @@ func viewRotation() async throws(PDFError) -> Double
 
 How the view is turned, in degrees clockwise: 0, 90, 180 or 270.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32360,6 +32712,10 @@ func viewRotation() async throws(PDFError) -> Double
 ```
 
 How the view is turned, in degrees clockwise: 0, 90, 180 or 270.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32375,6 +32731,10 @@ func viewportSize() async throws(PDFError) -> Size
 
 The viewport’s size in viewport points, as last reported with `setViewportSize(_:)`.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32388,6 +32748,10 @@ func viewportSize() async throws(PDFError) -> Size
 ```
 
 The viewport’s size in viewport points, as last reported with `setViewportSize(_:)`.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32403,6 +32767,10 @@ func visiblePages() async throws(PDFError) -> [StageVisiblePage]
 
 The pages on screen, each with where it sits and the part of it that shows.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32416,6 +32784,10 @@ func visiblePages() async throws(PDFError) -> [StageVisiblePage]
 ```
 
 The pages on screen, each with where it sits and the part of it that shows.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32579,6 +32951,10 @@ func isPageVisible(_ page: PageRef) async throws(PDFError) -> Bool
 
 Whether any part of the page is on screen. `false` for a page the document doesn’t have.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32592,6 +32968,10 @@ func isPageVisible(_ page: PageRef) async throws(PDFError) -> Bool
 ```
 
 Whether any part of the page is on screen. `false` for a page the document doesn’t have.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32679,6 +33059,10 @@ func applyViewState(_ view: StageViewState) async throws(PDFError)
 
 Restores a saved [StageViewState](/docs/native/apple/reference/embedpdf#api-fa55e181ba88075114173dd1): its settings, with the responsive rules applied on top, then its position.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32692,6 +33076,10 @@ func applyViewState(_ view: StageViewState) async throws(PDFError)
 ```
 
 Restores a saved [StageViewState](/docs/native/apple/reference/embedpdf#api-0e5f278dce73a7fdfa87de43): its settings, with the responsive rules applied on top, then its position.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32743,6 +33131,10 @@ func pageToViewport(_ page: PageRef, _ point: Point) async throws(PDFError) -> P
 
 Converts a page-space point to viewport points, or `nil` when the page isn’t laid out.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -32756,6 +33148,10 @@ func pageToViewport(_ page: PageRef, _ point: Point) async throws(PDFError) -> P
 ```
 
 Converts a page-space point to viewport points, or `nil` when the page isn’t laid out.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32807,6 +33203,10 @@ func viewportToPage(_ page: PageRef, _ point: Point) async throws(PDFError) -> P
 
 Converts a viewport point to a point on the page, in page space. The result isn’t clamped to the page.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 Returns `nil` when the page isn’t on screen or isn’t in the document.
@@ -32822,6 +33222,10 @@ func viewportToPage(_ page: PageRef, _ point: Point) async throws(PDFError) -> P
 ```
 
 Converts a viewport point to a point on the page, in page space. The result isn’t clamped to the page.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -32941,6 +33345,8 @@ Reports the viewport’s size, in viewport points.
 
 ### Mentioned in
 
+* [Getting started](/docs/native/apple/getting-started)
+
 * [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
@@ -32960,6 +33366,8 @@ func setViewportSize(_ size: Size) async throws(PDFError)
 Reports the viewport’s size, in viewport points.
 
 ### Mentioned in
+
+* [Getting started](/docs/native/apple/getting-started)
 
 * [Viewing pages](/docs/native/apple/viewing-pages)
 
@@ -33035,6 +33443,10 @@ func currentItemPages() async throws(PDFError) -> [PageInfo]
 
 The pages of the spread the current page is in, or the current page alone, at any zoom.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -33048,6 +33460,10 @@ func currentItemPages() async throws(PDFError) -> [PageInfo]
 ```
 
 The pages of the spread the current page is in, or the current page alone, at any zoom.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -33127,6 +33543,10 @@ func pageRectToViewport(_ page: PageRef, _ rect: Rect) async throws(PDFError) ->
 
 Converts a page-space box to its bounding box in viewport points, or `nil` when the page isn’t laid out.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -33140,6 +33560,10 @@ func pageRectToViewport(_ page: PageRef, _ rect: Rect) async throws(PDFError) ->
 ```
 
 Converts a page-space box to its bounding box in viewport points, or `nil` when the page isn’t laid out.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -33175,6 +33599,10 @@ func setResponsiveRules(_ rules: [StageResponsiveRule]) async throws(PDFError)
 
 Replaces the responsive rules and applies them again.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -33188,6 +33616,10 @@ func setResponsiveRules(_ rules: [StageResponsiveRule]) async throws(PDFError)
 ```
 
 Replaces the responsive rules and applies them again.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -33275,6 +33707,8 @@ The page under a viewport point, with the point on that page, or `nil` over the 
 
 * [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -33292,6 +33726,8 @@ The page under a viewport point, with the point on that page, or `nil` over the 
 ### Mentioned in
 
 * [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -33351,6 +33787,10 @@ func panBy(dx: Double, dy: Double)
 
 Moves the view by `dx` and `dy` viewport points.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 It returns at once and runs in order with the other calls. An error arrives on `PDFViewer.observeReportedErrors()`.
@@ -33364,6 +33804,10 @@ func panBy(dx: Double, dy: Double)
 ```
 
 Moves the view by `dx` and `dy` viewport points.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -33407,6 +33851,10 @@ func camera() async throws(PDFError) -> Camera
 
 The camera: the world point at the viewport’s top-left corner, and the zoom.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -33420,6 +33868,10 @@ func camera() async throws(PDFError) -> Camera
 ```
 
 The camera: the world point at the viewport’s top-left corner, and the zoom.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -33521,6 +33973,8 @@ Brings a page, or a spot on it, into view.
 
 ### Mentioned in
 
+* [Annotations](/docs/native/apple/annotations)
+
 * [Comments and reviews](/docs/native/apple/comments)
 
 * [Viewing pages](/docs/native/apple/viewing-pages)
@@ -33542,6 +33996,8 @@ func reveal(_ page: PageRef, options: StageRevealOptions? = nil) async throws(PD
 Brings a page, or a spot on it, into view.
 
 ### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 * [Comments and reviews](/docs/native/apple/comments)
 
@@ -33983,6 +34439,10 @@ func scrollBy(_ options: StageScrollToOptions)
 
 Scrolls by relative offsets, in viewport points.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 It returns at once and runs in order with the other calls. An error arrives on `PDFViewer.observeReportedErrors()`.
@@ -33996,6 +34456,10 @@ func scrollBy(_ options: StageScrollToOptions)
 ```
 
 Scrolls by relative offsets, in viewport points.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -34047,6 +34511,10 @@ func settings() async throws(PDFError) -> StageSettings
 
 The settings in effect, responsive rules included.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -34060,6 +34528,10 @@ func settings() async throws(PDFError) -> StageSettings
 ```
 
 The settings in effect, responsive rules included.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -34139,6 +34611,10 @@ func canZoomIn() async throws(PDFError) -> Bool
 
 Whether the zoom is below `maxZoom`, so `zoomIn()` moves.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -34152,6 +34628,10 @@ func canZoomIn() async throws(PDFError) -> Bool
 ```
 
 Whether the zoom is below `maxZoom`, so `zoomIn()` moves.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -34203,6 +34683,10 @@ func pageFrame(_ page: PageRef) async throws(PDFError) -> StageVisiblePage?
 
 Where a page is laid out, on screen or not, or `nil` before placement or for a page the document doesn’t have.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -34216,6 +34700,10 @@ func pageFrame(_ page: PageRef) async throws(PDFError) -> StageVisiblePage?
 ```
 
 Where a page is laid out, on screen or not, or `nil` before placement or for a page the document doesn’t have.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -34231,6 +34719,10 @@ func resetView() async throws(PDFError)
 
 Goes back to the first page, keeping the zoom intent.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -34244,6 +34736,10 @@ func resetView() async throws(PDFError)
 ```
 
 Goes back to the first page, keeping the zoom intent.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -34259,6 +34755,10 @@ func setCamera(_ camera: Camera)
 
 Moves the view to `camera` at once.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 It returns at once and runs in order with the other calls. An error arrives on `PDFViewer.observeReportedErrors()`.
@@ -34272,6 +34772,10 @@ func setCamera(_ camera: Camera)
 ```
 
 Moves the view to `camera` at once.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -34287,6 +34791,10 @@ func viewState() async throws(PDFError) -> StageViewState
 
 Every setting and the position, as one value to keep in memory and pass to [applyViewState(\_:)](/docs/native/apple/reference/embedpdf#api-124c9cbb1a3f29e0b56f493e). It isn’t `Codable`; see [StageViewState](/docs/native/apple/reference/embedpdf#api-fa55e181ba88075114173dd1) for what to write to disk.
 
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -34300,6 +34808,10 @@ func viewState() async throws(PDFError) -> StageViewState
 ```
 
 Every setting and the position, as one value to keep in memory and pass to [applyViewState(\_:)](/docs/native/apple/reference/embedpdf#api-4dcf462a485007d51731660d). It isn’t `Codable`; see [StageViewState](/docs/native/apple/reference/embedpdf#api-0e5f278dce73a7fdfa87de43) for what to write to disk.
+
+### Mentioned in
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -35383,6 +35895,10 @@ Assets in library order, and in each library in display order.
 
 Which library, kind or category to list; `nil` lists every asset.
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the viewer is destroyed.
@@ -35400,6 +35916,10 @@ Assets in library order, and in each library in display order.
 ### filter
 
 Which library, kind or category to list; `nil` lists every asset.
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 ### Discussion
 
@@ -35471,6 +35991,10 @@ func library(_ id: String) async throws(PDFError) -> StampLibrary?
 
 One library, or `nil` when none has that ID.
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the viewer is destroyed.
@@ -35484,6 +36008,10 @@ func library(_ id: String) async throws(PDFError) -> StampLibrary?
 ```
 
 One library, or `nil` when none has that ID.
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 ### Discussion
 
@@ -35611,6 +36139,10 @@ func canImport() async throws(PDFError) -> Bool
 
 Whether importing a library can work. It’s `true` until an import finds the asset engine isn’t a local one, and `true` again once the asset engine setting changes.
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the viewer is destroyed.
@@ -35624,6 +36156,10 @@ func canImport() async throws(PDFError) -> Bool
 ```
 
 Whether importing a library can work. It’s `true` until an import finds the asset engine isn’t a local one, and `true` again once the asset engine setting changes.
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 ### Discussion
 
@@ -37551,6 +38087,8 @@ The deployment’s render policy.
 
 * [Plugins](/docs/native/apple/plugins)
 
+* [Rendering](/docs/native/apple/rendering)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -37568,6 +38106,8 @@ The deployment’s render policy.
 ### Mentioned in
 
 * [Plugins](/docs/native/apple/plugins)
+
+* [Rendering](/docs/native/apple/rendering)
 
 ### Discussion
 
@@ -37603,6 +38143,10 @@ func clearSnapshot() async throws(PDFError)
 
 Lets the snapshot go. A capture still rendering is cancelled for every reader, and [snapshotChanges](/docs/native/apple/reference/embedpdf#api-bd637ffb4679be8754187988) delivers `nil`.
 
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -37616,6 +38160,10 @@ func clearSnapshot() async throws(PDFError)
 ```
 
 Lets the snapshot go. A capture still rendering is cancelled for every reader, and [snapshotChanges](/docs/native/apple/reference/embedpdf#api-d7c843262b71081592672d25) delivers `nil`.
+
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
 
 ### Discussion
 
@@ -37855,6 +38403,10 @@ func snapshot() async throws(PDFError) -> RenderSnapshot?
 
 Read the existing capture without starting a render.
 
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
+
 <a id="api-05a7bc00aee499d30d4cd776" />
 
 ## snapshot()
@@ -37864,6 +38416,10 @@ func snapshot() async throws(PDFError) -> RenderSnapshot?
 ```
 
 Read the existing capture without starting a render.
+
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
 
 <a id="api-ac18ec267962e01448e16fc7" />
 
@@ -38587,6 +39143,10 @@ func activeHitIndex() async throws(PDFError) -> Int?
 
 `nil` when no hit is active.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 <a id="api-8bc2041dc97b5337a766461e" />
 
 ## activeHitIndex()
@@ -38596,6 +39156,10 @@ func activeHitIndex() async throws(PDFError) -> Int?
 ```
 
 `nil` when no hit is active.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 <a id="api-85fe9bf0e29d8db3d98bdc6a" />
 
@@ -38703,6 +39267,10 @@ func clear() async throws(PDFError)
 
 Stop the scan and drop the session.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 <a id="api-8132cdd41260a8716fb96bce" />
 
 ## clear()
@@ -38712,6 +39280,10 @@ func clear() async throws(PDFError)
 ```
 
 Stop the scan and drop the session.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 <a id="api-19fc022999e6e82d00152cb9" />
 
@@ -38723,6 +39295,10 @@ func error() async throws(PDFError) -> PluginErrorInfo?
 
 The failure that ended the last search, if it failed.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 <a id="api-a3ae1fa12ba13656c2f96eda" />
 
 ## error()
@@ -38733,6 +39309,10 @@ func error() async throws(PDFError) -> PluginErrorInfo?
 
 The failure that ended the last search, if it failed.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 <a id="api-0d69f04782949b9838a239e3" />
 
 ## query()
@@ -38742,6 +39322,10 @@ func query() async throws(PDFError) -> SearchQuery?
 ```
 
 The session’s query, or `nil` when there’s no session.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -38757,6 +39341,10 @@ func query() async throws(PDFError) -> SearchQuery?
 
 The session’s query, or `nil` when there’s no session.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -38771,6 +39359,10 @@ func cancel() async throws(PDFError)
 
 Stop the scan and keep the hits found so far.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 <a id="api-bc8c52edc8aa082329ec1fd2" />
 
 ## cancel()
@@ -38780,6 +39372,10 @@ func cancel() async throws(PDFError)
 ```
 
 Stop the scan and keep the hits found so far.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 <a id="api-39e37aa1a3678596f7aa22bd" />
 
@@ -38793,9 +39389,9 @@ Session events. Finishes when the document closes (at once if it already has) or
 
 ### Mentioned in
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Text](/docs/native/apple/text)
+
+* [Concepts](/docs/native/apple/concepts)
 
 <a id="api-e0b373663fecf99d64f58442" />
 
@@ -38809,9 +39405,9 @@ Session events. Finishes when the document closes (at once if it already has) or
 
 ### Mentioned in
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Text](/docs/native/apple/text)
+
+* [Concepts](/docs/native/apple/concepts)
 
 <a id="api-8803db65856a15b950458848" />
 
@@ -38891,6 +39487,8 @@ Every hit, in page order, touching no session state. With [ContentInclusion.when
 
 * [Text](/docs/native/apple/text)
 
+* [Redaction](/docs/native/apple/redaction)
+
 <a id="api-daa896d04e43e2dc2889ec84" />
 
 ## findAll(\_:snippets:)
@@ -38904,6 +39502,8 @@ Every hit, in page order, touching no session state. With [ContentInclusion.when
 ### Mentioned in
 
 * [Text](/docs/native/apple/text)
+
+* [Redaction](/docs/native/apple/redaction)
 
 <a id="api-1a3019b1c9100c50660adcea" />
 
@@ -39027,6 +39627,10 @@ How many hits the session has found so far.
 
 Count only this page’s hits. `nil` counts them all.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -39044,6 +39648,10 @@ How many hits the session has found so far.
 ### page
 
 Count only this page’s hits. `nil` counts them all.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -39387,6 +39995,10 @@ typealias StampAssetFilter = EmbedPDFBindings.StampAssetFilter
 
 Which assets `StampCapability.assets(_:)` lists: those of one library, of a kind, or in a category. A `nil` or empty member doesn’t filter.
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 <a id="api-168ea5f27618cb0c6c1c5a11" />
 
 ## StampAssetFilter
@@ -39396,6 +40008,10 @@ typealias StampAssetFilter = EmbedPDFBindings.StampAssetFilter
 ```
 
 Which assets `StampCapability.assets(_:)` lists: those of one library, of a kind, or in a category. A `nil` or empty member doesn’t filter.
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 <a id="api-8f3d2e1ff30c1e7d37b0e5ea" />
 
@@ -39763,6 +40379,10 @@ The tree to ask about.
 
 The context it would run in.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 It looks at the root only: a node further down can still be blocked.
@@ -39786,6 +40406,10 @@ The tree to ask about.
 ### context
 
 The context it would run in.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -40052,6 +40676,8 @@ Merge the supplied fields. Clear flags remove nullable values; omission preserve
 
 * [Concepts](/docs/native/apple/concepts)
 
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 <a id="api-ce63d8759e3b786c55402e0a" />
 
 ## updateSettings(\_:)
@@ -40065,6 +40691,8 @@ Merge the supplied fields. Clear flags remove nullable values; omission preserve
 ### Mentioned in
 
 * [Concepts](/docs/native/apple/concepts)
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 <a id="api-67207383a5818de64c1447e4" />
 
@@ -40083,6 +40711,10 @@ The Named action’s name, such as `NextPage`.
 ### context
 
 What to change in the default context, a click from your code.
+
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
 
 ### Discussion
 
@@ -40106,6 +40738,10 @@ The Named action’s name, such as `NextPage`.
 
 What to change in the default context, a click from your code.
 
+### Mentioned in
+
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -40124,6 +40760,8 @@ The document’s will- trees, then `operation`, then its did- trees. For work of
 
 * [Links and actions](/docs/native/apple/links-and-actions)
 
+* [Opening and saving documents](/docs/native/apple/opening-and-saving)
+
 ### Discussion
 
 > Don’t call `save` in `operation`: each waits for the other, and neither returns.
@@ -40141,6 +40779,8 @@ The document’s will- trees, then `operation`, then its did- trees. For work of
 ### Mentioned in
 
 * [Links and actions](/docs/native/apple/links-and-actions)
+
+* [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
 ### Discussion
 
@@ -41954,6 +42594,8 @@ Each read is a new subscription.
 
 ### Mentioned in
 
+* [Signatures](/docs/native/apple/signatures)
+
 * [Undo and redo](/docs/native/apple/undo-and-redo)
 
 <a id="api-ff848e6d56da9f4afe8511c0" />
@@ -41967,6 +42609,8 @@ var events: AsyncStream<HistoryEvent> { get }
 Each read is a new subscription.
 
 ### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 * [Undo and redo](/docs/native/apple/undo-and-redo)
 
@@ -42648,6 +43292,10 @@ func currentViewTarget() async throws(PDFError) -> PageLinkTarget?
 
 Where the main view is: the page at its top, the point at its top-left corner, and the zoom as the reader has it. It’s what a new item goes to by default. `nil` without a stage, or before a page is laid out.
 
+### Mentioned in
+
+* [Outline](/docs/native/apple/outline)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -42661,6 +43309,10 @@ func currentViewTarget() async throws(PDFError) -> PageLinkTarget?
 ```
 
 Where the main view is: the page at its top, the point at its top-left corner, and the zoom as the reader has it. It’s what a new item goes to by default. `nil` without a stage, or before a page is laid out.
+
+### Mentioned in
+
+* [Outline](/docs/native/apple/outline)
 
 ### Discussion
 
@@ -42684,6 +43336,10 @@ The item to read.
 
 The item, or `nil` for a ref the outline doesn’t have.
 
+### Mentioned in
+
+* [Outline](/docs/native/apple/outline)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -42705,6 +43361,10 @@ The item to read.
 ### Return Value
 
 The item, or `nil` for a ref the outline doesn’t have.
+
+### Mentioned in
+
+* [Outline](/docs/native/apple/outline)
 
 ### Discussion
 
@@ -43116,6 +43776,10 @@ func status() async throws(PDFError) -> ResourceStatus
 
 Whether the outline is read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
 
+### Mentioned in
+
+* [Outline](/docs/native/apple/outline)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -43129,6 +43793,10 @@ func status() async throws(PDFError) -> ResourceStatus
 ```
 
 Whether the outline is read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
+
+### Mentioned in
+
+* [Outline](/docs/native/apple/outline)
 
 ### Discussion
 
@@ -45064,6 +45732,8 @@ Styled text: a free text’s text, or another annotation’s comment (`/RC`). It
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Comments and reviews](/docs/native/apple/comments)
+
 * [Text boxes and callouts](/docs/native/apple/free-text)
 
 ### Overview
@@ -45131,6 +45801,8 @@ Styled text: a free text’s text, or another annotation’s comment (`/RC`). It
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Comments and reviews](/docs/native/apple/comments)
 
 * [Text boxes and callouts](/docs/native/apple/free-text)
 
@@ -46176,6 +46848,10 @@ func observeSends() async throws(PDFError) -> AsyncStream<SyncSend>
 
 Each change a local write makes after this returns, with a way to say it was sent.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 It works as [observeChanges()](/docs/native/apple/reference/embedpdf#api-6488667d46968b1d8de418fc), and on a document the viewer’s [sync(\_:connect:)](/docs/native/apple/reference/embedpdf#api-a4f72aa0232aecbae58e4ed4) connected, the close waits for every [SyncSend](/docs/native/apple/reference/embedpdf#api-b744ab685951215e1e9029c3) you haven’t answered, up to its deadline (10 seconds for the whole close), before the connection’s [SyncConnection](/docs/native/apple/reference/embedpdf#api-fae69dd89f1892089c56709b) aborts and its cleanup runs. So send from here, then call [sent()](/docs/native/apple/reference/embedpdf#api-7a27aadc3c1da7cafc52493b). A send you fail or drop unanswered is reported on [observeReportedErrors()](/docs/native/apple/reference/embedpdf#api-d852b9fa6fb2c8bd682ef6a8). On any other document nothing waits for the answer.
@@ -46191,6 +46867,10 @@ func observeSends() async throws(PDFError) -> AsyncStream<SyncSend>
 ```
 
 Each change a local write makes after this returns, with a way to say it was sent.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -46210,9 +46890,9 @@ Each change a local write of the document makes after this returns.
 
 ### Mentioned in
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
+
+* [Concepts](/docs/native/apple/concepts)
 
 ### Discussion
 
@@ -46234,9 +46914,9 @@ Each change a local write of the document makes after this returns.
 
 ### Mentioned in
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
+
+* [Concepts](/docs/native/apple/concepts)
 
 ### Discussion
 
@@ -46780,6 +47460,10 @@ func disabledCommands() async throws(PDFError) -> [String]
 
 The commands turned off one by one, by id. Commands off through a category aren’t listed.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -46793,6 +47477,10 @@ func disabledCommands() async throws(PDFError) -> [String]
 ```
 
 The commands turned off one by one, by id. Commands off through a category aren’t listed.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -46816,6 +47504,10 @@ The id to check, either a defined command’s or a family prefix followed by a n
 
 The document the command’s hooks see. `nil` uses the active document.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -46838,6 +47530,10 @@ The id to check, either a defined command’s or a family prefix followed by a n
 
 The document the command’s hooks see. `nil` uses the active document.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the viewer is destroyed.
@@ -46851,6 +47547,10 @@ func commandIds() async throws(PDFError) -> [String]
 ```
 
 Every command’s id for the active document: the defined ones in the order they were added, then each family’s names that no defined command took.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -46866,6 +47566,10 @@ func commandIds() async throws(PDFError) -> [String]
 
 Every command’s id for the active document: the defined ones in the order they were added, then each family’s names that no defined command took.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the viewer is destroyed.
@@ -46880,6 +47584,10 @@ func hasCommand(_ id: String) async throws(PDFError) -> Bool
 
 Whether a command with this id is registered. It’s also `true` for any longer id under a family’s prefix.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -46893,6 +47601,10 @@ func hasCommand(_ id: String) async throws(PDFError) -> Bool
 ```
 
 Whether a command with this id is registered. It’s also `true` for any longer id under a family’s prefix.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -46996,6 +47708,10 @@ func enableCommand(_ id: String) async throws(PDFError)
 
 Takes a command off the disabled list. It stays off while one of its categories is.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -47009,6 +47725,10 @@ func enableCommand(_ id: String) async throws(PDFError)
 ```
 
 Takes a command off the disabled list. It stays off while one of its categories is.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -47044,6 +47764,10 @@ func disableCommand(_ id: String) async throws(PDFError)
 
 Turns a command off by id, hiding it everywhere.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -47057,6 +47781,10 @@ func disableCommand(_ id: String) async throws(PDFError)
 ```
 
 Turns a command off by id, hiding it everywhere.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -47156,6 +47884,10 @@ func isCommandDisabled(_ id: String) async throws(PDFError) -> Bool
 
 Whether the command is turned off, by its id or through one of its categories. An id no command has is off when the list names it.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -47169,6 +47901,10 @@ func isCommandDisabled(_ id: String) async throws(PDFError) -> Bool
 ```
 
 Whether the command is turned off, by its id or through one of its categories. An id no command has is off when the list names it.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -47184,6 +47920,10 @@ func disabledCategories() async throws(PDFError) -> [String]
 
 The categories turned off.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -47197,6 +47937,10 @@ func disabledCategories() async throws(PDFError) -> [String]
 ```
 
 The categories turned off.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -47212,6 +47956,10 @@ func isCategoryDisabled(_ category: String) async throws(PDFError) -> Bool
 
 Whether the category is turned off, itself or through a category it’s under: `annotations` turns off `annotations.highlight`.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -47225,6 +47973,10 @@ func isCategoryDisabled(_ category: String) async throws(PDFError) -> Bool
 ```
 
 Whether the category is turned off, itself or through a category it’s under: `annotations` turns off `annotations.highlight`.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -47360,6 +48112,10 @@ func command(_ id: String) async throws(PDFError) -> CommandSummary?
 
 The registered definition, without its runner, or `nil` for an unknown id.
 
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the viewer is destroyed.
@@ -47373,6 +48129,10 @@ func command(_ id: String) async throws(PDFError) -> CommandSummary?
 ```
 
 The registered definition, without its runner, or `nil` for an unknown id.
+
+### Mentioned in
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -49076,6 +49836,10 @@ typealias FormSetValueResult = EmbedPDFBindings.FormSetValueResult
 
 What `FormCapability.setValue(_:for:)` resolves: the field as it is now, and what the write did.
 
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
+
 ### Discussion
 
 A refused value is a result, not an error: `status` is `.rejected`, the field keeps its old value, and the form’s events stream sends `.validationRejected`. With JavaScript on, its messages are technical notes, if any: a script shows its own through `ActionUiHandler`.
@@ -49089,6 +49853,10 @@ typealias FormSetValueResult = EmbedPDFBindings.FormSetValueResult
 ```
 
 What `FormCapability.setValue(_:for:)` resolves: the field as it is now, and what the write did.
+
+### Mentioned in
+
+* [Rendering](/docs/native/apple/rendering)
 
 ### Discussion
 
@@ -50332,6 +51100,10 @@ func customStatus() async throws(PDFError) -> ResourceStatus
 
 Whether the custom keys are read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -50345,6 +51117,10 @@ func customStatus() async throws(PDFError) -> ResourceStatus
 ```
 
 Whether the custom keys are read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -50440,6 +51216,10 @@ func refreshCustom() async throws(PDFError)
 
 Reads the custom keys again. You rarely need it: [events](/docs/native/apple/reference/embedpdf#api-7dc18f859d712d3e462b3a7a) keeps the snapshot current.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -50453,6 +51233,10 @@ func refreshCustom() async throws(PDFError)
 ```
 
 Reads the custom keys again. You rarely need it: [events](/docs/native/apple/reference/embedpdf#api-c988287a9de4d31fc8b5a438) keeps the snapshot current.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -50532,6 +51316,10 @@ func status() async throws(PDFError) -> ResourceStatus
 
 Whether the standard fields are read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -50545,6 +51333,10 @@ func status() async throws(PDFError) -> ResourceStatus
 ```
 
 Whether the standard fields are read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -50600,6 +51392,10 @@ func refresh() async throws(PDFError)
 
 Reads the standard fields again. You rarely need it: [events](/docs/native/apple/reference/embedpdf#api-7dc18f859d712d3e462b3a7a) keeps the snapshot current. During a read in flight, this joins it and queues one more read.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -50613,6 +51409,10 @@ func refresh() async throws(PDFError)
 ```
 
 Reads the standard fields again. You rarely need it: [events](/docs/native/apple/reference/embedpdf#api-c988287a9de4d31fc8b5a438) keeps the snapshot current. During a read in flight, this joins it and queues one more read.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -51212,6 +52012,8 @@ A new PDF from a page subset.
 
 * [Redaction](/docs/native/apple/redaction)
 
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-e81f646c72814ff6e816d059" />
 
 ## extract(\_:)
@@ -51233,6 +52035,8 @@ A new PDF from a page subset.
 * [Plugins](/docs/native/apple/plugins)
 
 * [Redaction](/docs/native/apple/redaction)
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-5d527ba231fd53a897241c28" />
 
@@ -51816,6 +52620,10 @@ func keyOf(_ annotation: AnnotationRef) async throws(PDFError) -> SyncKey?
 
 The key of an annotation, the same on every copy of the file, or `nil` when the document has no such annotation.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-14256693acdf07a635fd53ca" />
 
 ## keyOf(\_:)
@@ -51825,6 +52633,10 @@ func keyOf(_ annotation: AnnotationRef) async throws(PDFError) -> SyncKey?
 ```
 
 The key of an annotation, the same on every copy of the file, or `nil` when the document has no such annotation.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-711ed4f7d3847ffec0de8535" />
 
@@ -51892,6 +52704,10 @@ func pending() async throws(PDFError) -> [SyncSubmission]
 
 A copy of every submission the server hasn’t answered, in the order they were made, edits from before any listener included.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 > [wrongSyncOrder](/docs/native/apple/reference/embedpdf#api-373182b2ab2f641df8972c36) in client order, [syncDisabled](/docs/native/apple/reference/embedpdf#api-be7d007cb9db55a1f95426a2) without sync, or [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c) without `doc.annotate.read` and `doc.download`.
@@ -51905,6 +52721,10 @@ func pending() async throws(PDFError) -> [SyncSubmission]
 ```
 
 A copy of every submission the server hasn’t answered, in the order they were made, edits from before any listener included.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -51952,6 +52772,10 @@ func snapshot() async throws(PDFError) -> SyncSnapshot
 
 The rows the server confirmed, as records.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-2ca59a5e5926543dc2206789" />
 
 ## snapshot()
@@ -51961,6 +52785,10 @@ func snapshot() async throws(PDFError) -> SyncSnapshot
 ```
 
 The rows the server confirmed, as records.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-e5d9c2431c0400d6d7fc4c30" />
 
@@ -52244,6 +53072,10 @@ typealias StampImportOptions = EmbedPDFBindings.StampImportOptions
 
 How `StampCapability.importLibrary(_:options:)` reads a PDF: the `name` when the file has no `/Title` (`nil` is `Stamps`), the `categories`, the assets’ `kind`, the `libraryKind`, and the `id` to use over the one the file names (a fresh one when it’s left out or taken).
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 <a id="api-e315711004ca68e4eb2bcda8" />
 
 ## StampImportOptions
@@ -52253,6 +53085,10 @@ typealias StampImportOptions = EmbedPDFBindings.StampImportOptions
 ```
 
 How `StampCapability.importLibrary(_:options:)` reads a PDF: the `name` when the file has no `/Title` (`nil` is `Stamps`), the `categories`, the assets’ `kind`, the `libraryKind`, and the `id` to use over the one the file names (a fresh one when it’s left out or taken).
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 <a id="api-604643fa8d2f12fe064df51e" />
 
@@ -52304,6 +53140,10 @@ typealias SyncRecoveryStatus = EmbedPDFBindings.SyncRecoveryStatus
 
 How a storage-backed document’s storage is doing: its `state`, and whether [retry()](/docs/native/apple/reference/embedpdf#api-b6615183d4963e6cff944074) and [downloadCopy()](/docs/native/apple/reference/embedpdf#api-3153ea97c07d1467215bb7f6) can do anything now.
 
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-cc40661dc35ed200bbc9357a" />
 
 ## SyncRecoveryStatus
@@ -52313,6 +53153,10 @@ typealias SyncRecoveryStatus = EmbedPDFBindings.SyncRecoveryStatus
 ```
 
 How a storage-backed document’s storage is doing: its `state`, and whether [retry()](/docs/native/apple/reference/embedpdf#api-ea5bbb69e3715fd7a3993a71) and [downloadCopy()](/docs/native/apple/reference/embedpdf#api-e9914115d5464f814d48eab2) can do anything now.
+
+### Mentioned in
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-5fd08e7ff2192f00e56ecc94" />
 
@@ -52574,9 +53418,11 @@ Takes a form’s submitted values, the first place a Submit action goes, set wit
 
 ### Mentioned in
 
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 * [Building forms](/docs/native/apple/building-forms)
 
-* [Links and actions](/docs/native/apple/links-and-actions)
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Permissions](/docs/native/apple/permissions)
 
@@ -52598,9 +53444,11 @@ Takes a form’s submitted values, the first place a Submit action goes, set wit
 
 ### Mentioned in
 
+* [Links and actions](/docs/native/apple/links-and-actions)
+
 * [Building forms](/docs/native/apple/building-forms)
 
-* [Links and actions](/docs/native/apple/links-and-actions)
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Permissions](/docs/native/apple/permissions)
 
@@ -56896,6 +57744,10 @@ The pending mark for an annotation, or `nil` when the ref isn’t a pending mark
 
 The mark’s annotation.
 
+### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
@@ -56913,6 +57765,10 @@ The pending mark for an annotation, or `nil` when the ref isn’t a pending mark
 ### ref
 
 The mark’s annotation.
+
+### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
 
 ### Discussion
 
@@ -57032,6 +57888,10 @@ How many marks wait to be applied.
 
 One page to count, or `nil` for the whole document.
 
+### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
@@ -57049,6 +57909,10 @@ How many marks wait to be applied.
 ### page
 
 One page to count, or `nil` for the whole document.
+
+### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
 
 ### Discussion
 
@@ -57258,9 +58122,9 @@ Apply every mark on these pages. Irreversible.
 
 ### Discussion
 
-It doesn’t check permissions, so ask [canApply()](/docs/native/apple/reference/embedpdf#api-ff0142ab333be25bb2fd369b) first.
+[canApply()](/docs/native/apple/reference/embedpdf#api-ff0142ab333be25bb2fd369b) tells beforehand whether the session may.
 
-> [invalidInput](/docs/native/apple/reference/embedpdf#api-f1865c8cb71b25ee42e17cfd) for an empty `pages`; [notFound](/docs/native/apple/reference/embedpdf#api-b4cd19d3cc1248a0f509fe65) for a page that isn’t in the document; [unsupported](/docs/native/apple/reference/embedpdf#api-5cdc6a4b33b84c6549d1c2ec) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c) without `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a signature forbids the change; [invalidInput](/docs/native/apple/reference/embedpdf#api-f1865c8cb71b25ee42e17cfd) for an empty `pages`; [notFound](/docs/native/apple/reference/embedpdf#api-b4cd19d3cc1248a0f509fe65) for a page that isn’t in the document; [unsupported](/docs/native/apple/reference/embedpdf#api-5cdc6a4b33b84c6549d1c2ec) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
 
 <a id="api-cf4f231b214edd21ca775cc8" />
 
@@ -57278,9 +58142,9 @@ Apply every mark on these pages. Irreversible.
 
 ### Discussion
 
-It doesn’t check permissions, so ask [canApply()](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) first.
+[canApply()](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) tells beforehand whether the session may.
 
-> [invalidInput](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) for an empty `pages`; [notFound](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) for a page that isn’t in the document; [unsupported](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) after the document closes.
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) without `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a signature forbids the change; [invalidInput](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) for an empty `pages`; [notFound](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) for a page that isn’t in the document; [unsupported](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) after the document closes.
 
 <a id="api-4d39912a73cb7fab06db23da" />
 
@@ -57298,9 +58162,9 @@ Apply these pending marks. Irreversible.
 
 ### Discussion
 
-It doesn’t check permissions, so ask [canApply()](/docs/native/apple/reference/embedpdf#api-ff0142ab333be25bb2fd369b) first.
+[canApply()](/docs/native/apple/reference/embedpdf#api-ff0142ab333be25bb2fd369b) tells beforehand whether the session may.
 
-> [notFound](/docs/native/apple/reference/embedpdf#api-b4cd19d3cc1248a0f509fe65) when none of `refs` is a pending mark; [unsupported](/docs/native/apple/reference/embedpdf#api-5cdc6a4b33b84c6549d1c2ec) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c) without `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a signature forbids the change; [notFound](/docs/native/apple/reference/embedpdf#api-b4cd19d3cc1248a0f509fe65) when none of `refs` is a pending mark; [unsupported](/docs/native/apple/reference/embedpdf#api-5cdc6a4b33b84c6549d1c2ec) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
 
 <a id="api-6ed5086a241d5e6e60c0db27" />
 
@@ -57318,9 +58182,9 @@ Apply these pending marks. Irreversible.
 
 ### Discussion
 
-It doesn’t check permissions, so ask [canApply()](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) first.
+[canApply()](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) tells beforehand whether the session may.
 
-> [notFound](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) when none of `refs` is a pending mark; [unsupported](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) after the document closes.
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) without `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a signature forbids the change; [notFound](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) when none of `refs` is a pending mark; [unsupported](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) after the document closes.
 
 <a id="api-7a5e6c6b480719d2f8bd13e1" />
 
@@ -57514,9 +58378,9 @@ Apply every redaction in the document. Irreversible.
 
 ### Discussion
 
-It doesn’t check permissions, so ask [canApply()](/docs/native/apple/reference/embedpdf#api-ff0142ab333be25bb2fd369b) first.
+[canApply()](/docs/native/apple/reference/embedpdf#api-ff0142ab333be25bb2fd369b) tells beforehand whether the session may.
 
-> [notReady](/docs/native/apple/reference/embedpdf#api-d2714d1d9898f2828fa180e5) when the document has no pages; [unsupported](/docs/native/apple/reference/embedpdf#api-5cdc6a4b33b84c6549d1c2ec) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c) without `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a signature forbids the change; [notReady](/docs/native/apple/reference/embedpdf#api-d2714d1d9898f2828fa180e5) when the document has no pages; [unsupported](/docs/native/apple/reference/embedpdf#api-5cdc6a4b33b84c6549d1c2ec) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after the document closes.
 
 <a id="api-b15096a4789af2b2a3ace6ee" />
 
@@ -57534,9 +58398,9 @@ Apply every redaction in the document. Irreversible.
 
 ### Discussion
 
-It doesn’t check permissions, so ask [canApply()](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) first.
+[canApply()](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) tells beforehand whether the session may.
 
-> [notReady](/docs/native/apple/reference/embedpdf#api-9b07a89bf42c7cf26b440561) when the document has no pages; [unsupported](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) after the document closes.
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) without `doc.pages.modify`, `doc.annotate.modify` and `doc.redact`, or when a signature forbids the change; [notReady](/docs/native/apple/reference/embedpdf#api-9b07a89bf42c7cf26b440561) when the document has no pages; [unsupported](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed) when the engine has no redaction service; [operationCancelled](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) after the document closes.
 
 <a id="api-ff0142ab333be25bb2fd369b" />
 
@@ -58268,6 +59132,12 @@ func hasSelection() async throws(PDFError) -> Bool
 
 Whether anything is selected.
 
+### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -58281,6 +59151,12 @@ func hasSelection() async throws(PDFError) -> Bool
 ```
 
 Whether anything is selected.
+
+### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -58340,6 +59216,10 @@ A point in page space (top-left origin, y down).
 
 The page the point is on.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -58361,6 +59241,10 @@ A point in page space (top-left origin, y down).
 ### page
 
 The page the point is on.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -58652,6 +59536,10 @@ func selectedPages() async throws(PDFError) -> [PageRef]
 
 The pages with at least one selected segment, in document order.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -58665,6 +59553,10 @@ func selectedPages() async throws(PDFError) -> [PageRef]
 ```
 
 The pages with at least one selected segment, in document order.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -58732,6 +59624,10 @@ Hides or shows the default highlight of selected text, for an app that draws its
 
 `false` hides the highlight; `true` shows it again.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -58750,6 +59646,10 @@ Hides or shows the default highlight of selected text, for an app that draws its
 
 `false` hides the highlight; `true` shows it again.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -58763,6 +59663,10 @@ func clear() async throws(PDFError)
 ```
 
 Clears the selection. It needs no permission.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -58778,6 +59682,10 @@ func clear() async throws(PDFError)
 
 Clears the selection. It needs no permission.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -58792,6 +59700,10 @@ func range() async throws(PDFError) -> SelectionTextRange?
 
 The selected character range, or `nil` with nothing selected.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -58805,6 +59717,10 @@ func range() async throws(PDFError) -> SelectionTextRange?
 ```
 
 The selected character range, or `nil` with nothing selected.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -58910,6 +59826,8 @@ Finishes when the document closes (at once if it already has) or the viewer is d
 
 ### Mentioned in
 
+* [Redaction](/docs/native/apple/redaction)
+
 * [Text](/docs/native/apple/text)
 
 <a id="api-2f97ab43b91b26c1bbce2cb3" />
@@ -58923,6 +59841,8 @@ var events: AsyncStream<SelectionEvent> { get }
 Finishes when the document closes (at once if it already has) or the viewer is destroyed. Each read is a new subscription.
 
 ### Mentioned in
+
+* [Redaction](/docs/native/apple/redaction)
 
 * [Text](/docs/native/apple/text)
 
@@ -59096,6 +60016,10 @@ Whether a page’s text geometry is loaded and current.
 
 The page to check.
 
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -59113,6 +60037,10 @@ Whether a page’s text geometry is loaded and current.
 ### page
 
 The page to check.
+
+### Mentioned in
+
+* [Text](/docs/native/apple/text)
 
 ### Discussion
 
@@ -59730,6 +60658,8 @@ What the document’s signatures allow from here on, from the last snapshot read
 
 * [Signatures](/docs/native/apple/signatures)
 
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -59749,6 +60679,8 @@ What the document’s signatures allow from here on, from the last snapshot read
 * [Permissions](/docs/native/apple/permissions)
 
 * [Signatures](/docs/native/apple/signatures)
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Discussion
 
@@ -59848,6 +60780,10 @@ func resetSettings() async throws(PDFError)
 
 Restore the values supplied at registration, preserving registered host resources.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-4ed2b2dec48270e1b8005c77" />
 
 ## resetSettings()
@@ -59857,6 +60793,10 @@ func resetSettings() async throws(PDFError)
 ```
 
 Restore the values supplied at registration, preserving registered host resources.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-970ddc3085fa03c134797edc" />
 
@@ -60026,6 +60966,8 @@ Keep a signed field checkable with no network: ask the `revocation` setting’s 
 
 * [Signing with several people](/docs/native/apple/signing-flow)
 
+* [Undo and redo](/docs/native/apple/undo-and-redo)
+
 <a id="api-f63585600b390f0365f61ee0" />
 
 ## addValidationInfo(\_:)
@@ -60041,6 +60983,8 @@ Keep a signed field checkable with no network: ask the `revocation` setting’s 
 * [Signatures](/docs/native/apple/signatures)
 
 * [Signing with several people](/docs/native/apple/signing-flow)
+
+* [Undo and redo](/docs/native/apple/undo-and-redo)
 
 <a id="api-8cdc8d88a992ae0e711e7c2b" />
 
@@ -60192,6 +61136,10 @@ func mode() async throws(PDFError) -> SignatureMode
 
 What placing a mark on a field does: the config’s mode, else `.sign`. With no signer set, signing then throws [invalidInput](/docs/native/apple/reference/embedpdf#api-f1865c8cb71b25ee42e17cfd).
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-2d8ae07246fc5e5a3232136d" />
 
 ## mode()
@@ -60201,6 +61149,10 @@ func mode() async throws(PDFError) -> SignatureMode
 ```
 
 What placing a mark on a field does: the config’s mode, else `.sign`. With no signer set, signing then throws [invalidInput](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-a94631974e3e2fc44aef9311" />
 
@@ -60360,6 +61312,12 @@ func isBusy() async throws(PDFError) -> Bool
 
 A sign or fill is in flight.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
+* [Signing with several people](/docs/native/apple/signing-flow)
+
 <a id="api-aa952bb138f6077d9998dd71" />
 
 ## isBusy()
@@ -60370,6 +61328,12 @@ func isBusy() async throws(PDFError) -> Bool
 
 A sign or fill is in flight.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
+* [Signing with several people](/docs/native/apple/signing-flow)
+
 <a id="api-aaa54467d06bd8ed2e2a6aa0" />
 
 ## status()
@@ -60379,6 +61343,10 @@ func status() async throws(PDFError) -> ResourceStatus
 ```
 
 Whether the signatures are read: idle, loading, ready, forbidden (the session may not read them), or in error after a read failed.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 ### Discussion
 
@@ -60394,6 +61362,10 @@ func status() async throws(PDFError) -> ResourceStatus
 
 Whether the signatures are read: idle, loading, ready, forbidden (the session may not read them), or in error after a read failed.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -60408,6 +61380,10 @@ func target() async throws(PDFError) -> FormFieldRef?
 
 The field the next picked mark goes to.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-c986fd829d6d945518ebdf7e" />
 
 ## target()
@@ -60417,6 +61393,10 @@ func target() async throws(PDFError) -> FormFieldRef?
 ```
 
 The field the next picked mark goes to.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-04b80740c74578dc9e9ce4cb" />
 
@@ -60564,6 +61544,10 @@ The signed field.
 
 The verdict, or `nil` before the first validation and for a field the last validation didn’t judge.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -60586,6 +61570,10 @@ The signed field.
 
 The verdict, or `nil` before the first validation and for a field the last validation didn’t judge.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -60600,6 +61588,10 @@ func settings() async throws(PDFError) -> SignatureSettings
 
 Current settings shared by every document using this plugin registration.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-8c082878b39eda9c1ae9c49c" />
 
 ## settings()
@@ -60609,6 +61601,10 @@ func settings() async throws(PDFError) -> SignatureSettings
 ```
 
 Current settings shared by every document using this plugin registration.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-157f2f171ab9351669bf6194" />
 
@@ -60620,6 +61616,10 @@ func snapshot() async throws(PDFError) -> SignatureSnapshot?
 
 The last snapshot read, `nil` before the first.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-08830dc1394052d88abf8059" />
 
 ## snapshot()
@@ -60629,6 +61629,10 @@ func snapshot() async throws(PDFError) -> SignatureSnapshot?
 ```
 
 The last snapshot read, `nil` before the first.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-3db66cffa58cd76d9df8f61e" />
 
@@ -60640,6 +61644,10 @@ func validate(_ field: FormFieldRef, _ request: SignatureValidateRequest = Signa
 
 Judge one signature.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-a4f993497cf912d346da99dd" />
 
 ## validate(\_:\_:)
@@ -60649,6 +61657,10 @@ func validate(_ field: FormFieldRef, _ request: SignatureValidateRequest = Signa
 ```
 
 Judge one signature.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-cccd78d068a1e65826d851c7" />
 
@@ -60750,6 +61762,8 @@ Name the field the next picked mark goes to; `nil` clears.
 
 ### Mentioned in
 
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 * [Signatures](/docs/native/apple/signatures)
 
 <a id="api-151abe174c318c7be50dc5d3" />
@@ -60763,6 +61777,8 @@ func setTarget(_ field: FormFieldRef?) async throws(PDFError)
 Name the field the next picked mark goes to; `nil` clears.
 
 ### Mentioned in
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Signatures](/docs/native/apple/signatures)
 
@@ -60783,6 +61799,10 @@ The signature field.
 ### Return Value
 
 The field’s facts, or `nil` for a field that isn’t a signature field of this document, or before the first read.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 ### Discussion
 
@@ -60805,6 +61825,10 @@ The signature field.
 ### Return Value
 
 The field’s facts, or `nil` for a field that isn’t a signature field of this document, or before the first read.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 ### Discussion
 
@@ -61534,6 +62558,8 @@ The capability scope every document opens with. `nil` follows the file’s permi
 
 * [Permissions](/docs/native/apple/permissions)
 
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-0fd5445cb48152c9267b8a29" />
 
 ## scope(\_:)
@@ -61551,6 +62577,8 @@ The capability scope every document opens with. `nil` follows the file’s permi
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
 * [Permissions](/docs/native/apple/permissions)
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-f1bdf367534b5b014854698e" />
 
@@ -62148,9 +63176,11 @@ A document’s annotations. Get one with `PDFViewer.annotations(for:)`; the view
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Annotations](/docs/native/apple/annotations)
 
-* [Building forms](/docs/native/apple/building-forms)
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Overview
 
@@ -62278,9 +63308,11 @@ A document’s annotations. Get one with `PDFViewer.annotations(for:)`; the view
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Annotations](/docs/native/apple/annotations)
 
-* [Building forms](/docs/native/apple/building-forms)
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 ### Overview
 
@@ -62408,6 +63440,8 @@ Every load and page re-read in flight has settled.
 
 ### Mentioned in
 
+* [Annotations](/docs/native/apple/annotations)
+
 * [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Undo and redo](/docs/native/apple/undo-and-redo)
@@ -62424,6 +63458,8 @@ Every load and page re-read in flight has settled.
 
 ### Mentioned in
 
+* [Annotations](/docs/native/apple/annotations)
+
 * [Links and actions](/docs/native/apple/links-and-actions)
 
 * [Undo and redo](/docs/native/apple/undo-and-redo)
@@ -62438,6 +63474,10 @@ func canDuplicate(_ refs: [AnnotationRef]) async throws(PDFError) -> Bool
 
 Whether a person may copy `refs`: the session may create annotations, and each one is here, unlocked and copyable. `false` for an empty list. `duplicate(_:options:)` copies a locked annotation all the same.
 
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
+
 <a id="api-91f57d982de2ea78b6f63588" />
 
 ## canDuplicate(\_:)
@@ -62447,6 +63487,10 @@ func canDuplicate(_ refs: [AnnotationRef]) async throws(PDFError) -> Bool
 ```
 
 Whether a person may copy `refs`: the session may create annotations, and each one is here, unlocked and copyable. `false` for an empty list. `duplicate(_:options:)` copies a locked annotation all the same.
+
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 <a id="api-6372e1a689bc90fbfb462819" />
 
@@ -62606,6 +63650,8 @@ The annotation, or `nil` when the document has none with that ref.
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Comments and reviews](/docs/native/apple/comments)
 
 ### Discussion
@@ -62631,6 +63677,8 @@ The annotation, or `nil` when the document has none with that ref.
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Building forms](/docs/native/apple/building-forms)
 
 * [Comments and reviews](/docs/native/apple/comments)
 
@@ -62660,11 +63708,17 @@ Which pages and subtype to list; `nil` lists every annotation.
 
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Concepts](/docs/native/apple/concepts)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
 * [Redaction](/docs/native/apple/redaction)
+
+* [Undo and redo](/docs/native/apple/undo-and-redo)
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -62692,11 +63746,17 @@ Which pages and subtype to list; `nil` lists every annotation.
 
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Concepts](/docs/native/apple/concepts)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
 * [Redaction](/docs/native/apple/redaction)
+
+* [Undo and redo](/docs/native/apple/undo-and-redo)
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 ### Discussion
 
@@ -62924,6 +63984,10 @@ A self-contained annotation bundle, including resource bytes encoded as `$bytes`
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
+### Discussion
+
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c) without `doc.annotate.read` and `doc.download`; [canRead()](/docs/native/apple/reference/embedpdf#api-b69129eb5a93537db9f7c93b) tells the first beforehand.
+
 <a id="api-4039341741d19145487446a0" />
 
 ## export(refs:pages:)
@@ -62939,6 +64003,10 @@ A self-contained annotation bundle, including resource bytes encoded as `$bytes`
 * [Annotations](/docs/native/apple/annotations)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
+
+### Discussion
+
+> [permissionDenied](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) without `doc.annotate.read` and `doc.download`; [canRead()](/docs/native/apple/reference/embedpdf#api-b16a70e8d0d22ff3774feef2) tells the first beforehand.
 
 <a id="api-3fe7b592a23edbeac6cfce8c" />
 
@@ -62992,6 +64060,8 @@ The records mirror’s status, as metadata, form and signature report it.
 
 ### Mentioned in
 
+* [Annotations](/docs/native/apple/annotations)
+
 * [Comments and reviews](/docs/native/apple/comments)
 
 <a id="api-dc0d0984f36a311b1e54b79a" />
@@ -63005,6 +64075,8 @@ func status() async throws(PDFError) -> ResourceStatus
 The records mirror’s status, as metadata, form and signature report it.
 
 ### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 * [Comments and reviews](/docs/native/apple/comments)
 
@@ -63056,6 +64128,8 @@ Change an annotation with the typed patch for its subtype: `InkAnnotationPatch`,
 
 * [Text boxes and callouts](/docs/native/apple/free-text)
 
+* [Undo and redo](/docs/native/apple/undo-and-redo)
+
 <a id="api-c8c1d305877d76e69bc4c129" />
 
 ## update(\_:\_:history:)
@@ -63071,6 +64145,8 @@ Change an annotation with the typed patch for its subtype: `InkAnnotationPatch`,
 * [Annotations](/docs/native/apple/annotations)
 
 * [Text boxes and callouts](/docs/native/apple/free-text)
+
+* [Undo and redo](/docs/native/apple/undo-and-redo)
 
 <a id="api-b69129eb5a93537db9f7c93b" />
 
@@ -63134,6 +64210,8 @@ The topmost annotation under a page-space point (`getAt`).
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Undo and redo](/docs/native/apple/undo-and-redo)
+
 <a id="api-69515477817c13a498f2c432" />
 
 ## hitTest(at:on:)
@@ -63148,6 +64226,8 @@ The topmost annotation under a page-space point (`getAt`).
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Undo and redo](/docs/native/apple/undo-and-redo)
+
 <a id="api-a3674a6becf512365761cd20" />
 
 ## refresh()
@@ -63160,11 +64240,15 @@ Re-read every annotation from the engine and wait for it.
 
 ### Mentioned in
 
-* [Annotations](/docs/native/apple/annotations)
-
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Annotations](/docs/native/apple/annotations)
+
+* [Importing annotations](/docs/native/apple/importing-annotations)
+
 * [Redaction](/docs/native/apple/redaction)
+
+* [Undo and redo](/docs/native/apple/undo-and-redo)
 
 <a id="api-baeb5f1fe4de71ee3ab29360" />
 
@@ -63178,11 +64262,15 @@ Re-read every annotation from the engine and wait for it.
 
 ### Mentioned in
 
-* [Annotations](/docs/native/apple/annotations)
-
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Annotations](/docs/native/apple/annotations)
+
+* [Importing annotations](/docs/native/apple/importing-annotations)
+
 * [Redaction](/docs/native/apple/redaction)
+
+* [Undo and redo](/docs/native/apple/undo-and-redo)
 
 <a id="api-5a27437a663e7c738b681dd4" />
 
@@ -65178,6 +66266,10 @@ func status() async throws(PDFError) -> ResourceStatus
 
 Whether the attachments are read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -65191,6 +66283,10 @@ func status() async throws(PDFError) -> ResourceStatus
 ```
 
 Whether the attachments are read: `.idle` until `ensureLoaded()` asks, then `.loading` and `.ready`, or `.forbidden` or `.error`.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -65206,6 +66302,10 @@ func refresh() async throws(PDFError)
 
 Reads the attachments again. You rarely need it: [events](/docs/native/apple/reference/embedpdf#api-2ac039d0c85bf9e2fa1ee93f) keeps them current.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -65219,6 +66319,10 @@ func refresh() async throws(PDFError)
 ```
 
 Reads the attachments again. You rarely need it: [events](/docs/native/apple/reference/embedpdf#api-abc771d1ead6a9b4851ad508) keeps them current.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -65338,6 +66442,10 @@ Whether a change to a file still waits for the engine: an add of an attachment, 
 
 The file to check.
 
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -65355,6 +66463,10 @@ Whether a change to a file still waits for the engine: an add of an attachment, 
 ### file
 
 The file to check.
+
+### Mentioned in
+
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 ### Discussion
 
@@ -70262,6 +71374,10 @@ func defaultToolID() async throws(PDFError) -> ToolID
 
 The tool the hub falls back to, `pointer` unless the settings name another.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 <a id="api-4e663a027aa3e6614c27fee7" />
 
 ## defaultToolID()
@@ -70271,6 +71387,10 @@ func defaultToolID() async throws(PDFError) -> ToolID
 ```
 
 The tool the hub falls back to, `pointer` unless the settings name another.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 <a id="api-67eb00a4b7a77f8dd2520281" />
 
@@ -70380,7 +71500,11 @@ Returns at once. Samples run in the order they were sent.
 
 ### Mentioned in
 
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 * [Annotations](/docs/native/apple/annotations)
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 * [Text](/docs/native/apple/text)
 
@@ -70396,7 +71520,11 @@ Returns at once. Samples run in the order they were sent.
 
 ### Mentioned in
 
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 * [Annotations](/docs/native/apple/annotations)
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 * [Text](/docs/native/apple/text)
 
@@ -70498,6 +71626,8 @@ Makes the default tool active, and fires `.toolChanged` on [events](/docs/native
 
 * [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 ### Discussion
 
 > [notFound](/docs/native/apple/reference/embedpdf#api-b4cd19d3cc1248a0f509fe65) when no tool has the default id, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -70516,6 +71646,8 @@ Makes the default tool active, and fires `.toolChanged` on [events](/docs/native
 
 * [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 ### Discussion
 
 > [notFound](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) when no tool has the default id, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -70529,6 +71661,10 @@ func tool(_ id: ToolID) async throws(PDFError) -> InteractionTool?
 ```
 
 The registered tool with this id, or `nil` when there’s none.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 ### Discussion
 
@@ -70544,6 +71680,10 @@ func tool(_ id: ToolID) async throws(PDFError) -> InteractionTool?
 
 The registered tool with this id, or `nil` when there’s none.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3) when the document is closed.
@@ -70558,6 +71698,10 @@ func tools() async throws(PDFError) -> [InteractionTool]
 
 Every registered tool.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -70571,6 +71715,10 @@ func tools() async throws(PDFError) -> [InteractionTool]
 ```
 
 Every registered tool.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 ### Discussion
 
@@ -70646,6 +71794,10 @@ func hasTool(_ id: ToolID) async throws(PDFError) -> Bool
 
 Whether a tool with this id is registered.
 
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) when the document is closed.
@@ -70659,6 +71811,10 @@ func hasTool(_ id: ToolID) async throws(PDFError) -> Bool
 ```
 
 Whether a tool with this id is registered.
+
+### Mentioned in
+
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 ### Discussion
 
@@ -70998,6 +72154,8 @@ Create a measurement annotation through the annotation plugin. Resolves the new 
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Measurements](/docs/native/apple/measurements)
+
 <a id="api-0efb9d76791ec7d4cb03163c" />
 
 ## createMeasurement(\_:)
@@ -71011,6 +72169,8 @@ Create a measurement annotation through the annotation plugin. Resolves the new 
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Measurements](/docs/native/apple/measurements)
 
 <a id="api-54dfc31ea2b392d5cb0939e9" />
 
@@ -71314,6 +72474,10 @@ Waits until the page’s scale is known. A page’s viewports come with its layo
 
 The page to wait for.
 
+### Mentioned in
+
+* [Measurements](/docs/native/apple/measurements)
+
 ### Discussion
 
 > [notFound](/docs/native/apple/reference/embedpdf#api-b4cd19d3cc1248a0f509fe65) for a page that isn’t in the document, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) after it closes.
@@ -71331,6 +72495,10 @@ Waits until the page’s scale is known. A page’s viewports come with its layo
 ### page
 
 The page to wait for.
+
+### Mentioned in
+
+* [Measurements](/docs/native/apple/measurements)
 
 ### Discussion
 
@@ -71566,6 +72734,10 @@ func calibrationRequest() async throws(PDFError) -> MeasurementCalibrationReques
 
 The points the calibrate tool captured and is waiting on, or `nil` when no calibration is pending.
 
+### Mentioned in
+
+* [Measurements](/docs/native/apple/measurements)
+
 ### Discussion
 
 [startCalibration()](/docs/native/apple/reference/embedpdf#api-8a3cc71c4db2bf9cbc614dbe) arms the tool. Once a person has drawn the known length, the request is pending until [calibrate(\_:options:)](/docs/native/apple/reference/embedpdf#api-967cf2c489e724ab59888323) writes a scale on its page or [dismissCalibration()](/docs/native/apple/reference/embedpdf#api-bb55f4c11faa4d78fff8444c) drops it.
@@ -71581,6 +72753,10 @@ func calibrationRequest() async throws(PDFError) -> MeasurementCalibrationReques
 ```
 
 The points the calibrate tool captured and is waiting on, or `nil` when no calibration is pending.
+
+### Mentioned in
+
+* [Measurements](/docs/native/apple/measurements)
 
 ### Discussion
 
@@ -73798,6 +74974,10 @@ func addDocument(_ document: DocumentInfo, to paneId: String, at index: Int? = n
 
 A document another pane holds moves. `nil` appends. An index below zero or past `UInt32.max` throws `invalid-input`.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 <a id="api-f470afc13e1ad8be6169107b" />
 
 ## addDocument(\_:to:at:)
@@ -73807,6 +74987,10 @@ func addDocument(_ document: DocumentInfo, to paneId: String, at index: Int? = n
 ```
 
 A document another pane holds moves. `nil` appends. An index below zero or past `UInt32.max` throws `invalid-input`.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 <a id="api-1a03154e1c1bf99828405136" />
 
@@ -73846,6 +75030,10 @@ func moveDocument(_ document: DocumentInfo, within paneId: String, to index: Int
 
 Reorder a tab inside its pane. An index below zero or past `UInt32.max` throws `invalid-input`.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 <a id="api-13ec930f72ca461e2dd4de4b" />
 
 ## moveDocument(\_:within:to:)
@@ -73856,6 +75044,10 @@ func moveDocument(_ document: DocumentInfo, within paneId: String, to index: Int
 
 Reorder a tab inside its pane. An index below zero or past `UInt32.max` throws `invalid-input`.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 <a id="api-2af38b381412204d28c410d7" />
 
 ## focusedPaneId()
@@ -73865,6 +75057,10 @@ func focusedPaneId() async throws(PDFError) -> String?
 ```
 
 The focused pane’s id, or `nil` when no pane has the focus.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 ### Discussion
 
@@ -73882,6 +75078,10 @@ func focusedPaneId() async throws(PDFError) -> String?
 
 The focused pane’s id, or `nil` when no pane has the focus.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 ### Discussion
 
 A document that opens lands in the focused pane. The first document opened creates a default pane.
@@ -73898,6 +75098,10 @@ func removeDocument(_ document: DocumentInfo, from paneId: String) async throws(
 
 Takes a tab out of a pane without closing the document.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 ### Discussion
 
 When it was the pane’s active tab, the tab that took its place becomes active, or the one before it when it was last. A document the pane doesn’t hold is ignored.
@@ -73913,6 +75117,10 @@ func removeDocument(_ document: DocumentInfo, from paneId: String) async throws(
 ```
 
 Takes a tab out of a pane without closing the document.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 ### Discussion
 
@@ -74114,6 +75322,10 @@ func movePane(_ id: String, to index: Int) async throws(PDFError)
 
 Clamped into the order. An index below zero or past `UInt32.max` throws `invalid-input`.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 <a id="api-a3044ed52bce6062708cb336" />
 
 ## movePane(\_:to:)
@@ -74123,6 +75335,10 @@ func movePane(_ id: String, to index: Int) async throws(PDFError)
 ```
 
 Clamped into the order. An index below zero or past `UInt32.max` throws `invalid-input`.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 <a id="api-3aee6f9aa322192d7017d53f" />
 
@@ -76792,7 +78008,7 @@ How far the caption moves along the line from its midpoint.
 typealias AnnotationCommentThread = EmbedPDFBindings.AnnotationCommentThread
 ```
 
-A comment thread: its `root`, the `replies`, the latest review `status` anyone set (`"Accepted"`, `"Rejected"`, …), and the users who marked it (`markedBy`).
+A comment thread: its `root`, the `replies`, the latest review `status` anyone set (`"Accepted"`, `"Rejected"`, …), the users who marked it (`markedBy`), and the comments of the annotations grouped with one in the thread (`groupedParts`), such as the strikeout of a suggested replacement. Those aren’t replies.
 
 ### Mentioned in
 
@@ -76806,7 +78022,7 @@ A comment thread: its `root`, the `replies`, the latest review `status` anyone s
 typealias AnnotationCommentThread = EmbedPDFBindings.AnnotationCommentThread
 ```
 
-A comment thread: its `root`, the `replies`, the latest review `status` anyone set (`"Accepted"`, `"Rejected"`, …), and the users who marked it (`markedBy`).
+A comment thread: its `root`, the `replies`, the latest review `status` anyone set (`"Accepted"`, `"Rejected"`, …), the users who marked it (`markedBy`), and the comments of the annotations grouped with one in the thread (`groupedParts`), such as the strikeout of a suggested replacement. Those aren’t replies.
 
 ### Mentioned in
 
@@ -80710,6 +81926,10 @@ typealias AnnotationAttachmentFile = EmbedPDFBindings.AnnotationAttachmentFile
 
 A file to attach: its `bytes`, the `name` the PDF stores (`/UF`), and an optional `mimeType` and `description`.
 
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
+
 <a id="api-dbcb173a20c9df47eb970484" />
 
 ## AnnotationAttachmentFile
@@ -80719,6 +81939,10 @@ typealias AnnotationAttachmentFile = EmbedPDFBindings.AnnotationAttachmentFile
 ```
 
 A file to attach: its `bytes`, the `name` the PDF stores (`/UF`), and an optional `mimeType` and `description`.
+
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 <a id="api-7f1d203c6f16cfb94cfab786" />
 
@@ -81038,6 +82262,10 @@ typealias AnnotationStampPlacement = EmbedPDFBindings.AnnotationStampPlacement
 
 Where a stamp lands: its `center` on `page`, in page space, and an optional `rotation` in degrees clockwise.
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 <a id="api-c5b56f7c686ccfb4ff3c01c7" />
 
 ## AnnotationStampPlacement
@@ -81047,6 +82275,10 @@ typealias AnnotationStampPlacement = EmbedPDFBindings.AnnotationStampPlacement
 ```
 
 Where a stamp lands: its `center` on `page`, in page space, and an optional `rotation` in degrees clockwise.
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 <a id="api-e099155ddac0612c944716e1" />
 
@@ -81714,6 +82946,8 @@ A new redaction: marked for removal, applied later through the redaction plugin.
 
 * [Annotations](/docs/native/apple/annotations)
 
+* [Redaction](/docs/native/apple/redaction)
+
 ### Initializers
 
 * [init(quadPoints:rect:color:opacity:interiorColor:overlayText:repeat:fontFamily:fontSize:fontColor:textAlign:contents:blendMode:richText:common:)](/docs/native/apple/reference/embedpdf#api-4ed9651ce0a28ed0c1116f31)
@@ -81787,6 +83021,8 @@ A new redaction: marked for removal, applied later through the redaction plugin.
 ### Mentioned in
 
 * [Annotations](/docs/native/apple/annotations)
+
+* [Redaction](/docs/native/apple/redaction)
 
 ### Initializers
 
@@ -82786,6 +84022,10 @@ typealias SignatureRevocationRoute = EmbedPDFBindings.SignatureRevocationRoute
 
 The app’s revocation route, reached over the viewer’s transport.
 
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-87ff5adca953c1469a39e8fa" />
 
 ## SignatureRevocationRoute
@@ -82795,6 +84035,10 @@ typealias SignatureRevocationRoute = EmbedPDFBindings.SignatureRevocationRoute
 ```
 
 The app’s revocation route, reached over the viewer’s transport.
+
+### Mentioned in
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-03c5ff55b158aae242f992a9" />
 
@@ -84890,6 +86134,10 @@ func tool(_ id: ToolID) async throws(PDFError) -> AnnotationTool?
 
 One tool, or `nil` when no tool has that ID.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed.
@@ -84903,6 +86151,10 @@ func tool(_ id: ToolID) async throws(PDFError) -> AnnotationTool?
 ```
 
 One tool, or `nil` when no tool has that ID.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
 ### Discussion
 
@@ -85834,6 +87086,12 @@ func editingRef() async throws(PDFError) -> AnnotationRef?
 
 The annotation being typed into, or `nil` when no text is being edited.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Text boxes and callouts](/docs/native/apple/free-text)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed.
@@ -85847,6 +87105,12 @@ func editingRef() async throws(PDFError) -> AnnotationRef?
 ```
 
 The annotation being typed into, or `nil` when no text is being edited.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Text boxes and callouts](/docs/native/apple/free-text)
 
 ### Discussion
 
@@ -86270,6 +87534,10 @@ func hasArmedStamp() async throws(PDFError) -> Bool
 
 Whether a stamp is armed and waits for the click that places it.
 
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed.
@@ -86283,6 +87551,10 @@ func hasArmedStamp() async throws(PDFError) -> Bool
 ```
 
 Whether a stamp is armed and waits for the click that places it.
+
+### Mentioned in
+
+* [Stamps](/docs/native/apple/stamps)
 
 ### Discussion
 
@@ -86636,7 +87908,7 @@ Mark the current text selection (needs `ViewerConfig.selection`) with a markup t
 func finishCreationDraft() async throws(PDFError) -> AnnotationRef?
 ```
 
-Commit the polygon or polyline being drawn. It answers `nil` even when it made the shape: `.created` on [events](/docs/native/apple/reference/embedpdf#api-9b0a8c61c9e34d5610c30f00) names the new annotation.
+Commit the polygon or polyline being drawn, and return the new annotation’s ref. `nil` when it made no shape, as when none is being drawn.
 
 ### Mentioned in
 
@@ -86652,7 +87924,7 @@ Commit the polygon or polyline being drawn. It answers `nil` even when it made t
 func finishCreationDraft() async throws(PDFError) -> AnnotationRef?
 ```
 
-Commit the polygon or polyline being drawn. It answers `nil` even when it made the shape: `.created` on [events](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324) names the new annotation.
+Commit the polygon or polyline being drawn, and return the new annotation’s ref. `nil` when it made no shape, as when none is being drawn.
 
 ### Mentioned in
 
@@ -86802,6 +88074,10 @@ typealias AnnotationDuplicateOptions = EmbedPDFBindings.AnnotationDuplicateOptio
 
 How `AnnotationCapability.duplicate(_:options:)` copies: the `page` the copies go on (`nil` keeps each on its original’s page), an `offset` in page points (`x` right, `y` down), and whether to `select` them.
 
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
+
 <a id="api-3b67c6f557aa72a772783e4a" />
 
 ## AnnotationDuplicateOptions
@@ -86811,6 +88087,10 @@ typealias AnnotationDuplicateOptions = EmbedPDFBindings.AnnotationDuplicateOptio
 ```
 
 How `AnnotationCapability.duplicate(_:options:)` copies: the `page` the copies go on (`nil` keeps each on its original’s page), an `offset` in page points (`x` right, `y` down), and whether to `select` them.
+
+### Mentioned in
+
+* [Annotations](/docs/native/apple/annotations)
 
 <a id="api-e8195982ba2084929ab8116e" />
 
@@ -86910,6 +88190,10 @@ typealias AnnotationFilePromptRequest = EmbedPDFBindings.AnnotationFilePromptReq
 
 What a placing tool asks the file picker for: the `toolId` and `subtype`, an optional MIME filter in `accept` (`image/png,image/jpeg,application/pdf`), and the `page` and `point` the file goes to.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 <a id="api-c2cf387f0d174d00e8877a5a" />
 
 ## AnnotationFilePromptRequest
@@ -86919,6 +88203,10 @@ typealias AnnotationFilePromptRequest = EmbedPDFBindings.AnnotationFilePromptReq
 ```
 
 What a placing tool asks the file picker for: the `toolId` and `subtype`, an optional MIME filter in `accept` (`image/png,image/jpeg,application/pdf`), and the `page` and `point` the file goes to.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
 <a id="api-8746a2d3f5f2067f887136c7" />
 
@@ -88886,6 +90174,10 @@ func canUngroup() async throws(PDFError) -> Bool
 
 Whether [ungroup()](/docs/native/apple/reference/embedpdf#api-c6b3995e7d463ef534a5651d) has something to do: the selection touches a group, and the session may update every member it would change.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed.
@@ -88899,6 +90191,10 @@ func canUngroup() async throws(PDFError) -> Bool
 ```
 
 Whether [ungroup()](/docs/native/apple/reference/embedpdf#api-b93b979e377dd8afb24c7ceb) has something to do: the selection touches a group, and the session may update every member it would change.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
 ### Discussion
 
@@ -88942,6 +90238,10 @@ func canDuplicate() async throws(PDFError) -> Bool
 
 Whether a person may copy the selection: something is selected, the session may create annotations, and nothing selected is locked. `duplicate(offset:)` copies a locked annotation all the same.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 <a id="api-e66e623a9e8d2f715457ce60" />
 
 ## canDuplicate()
@@ -88951,6 +90251,10 @@ func canDuplicate() async throws(PDFError) -> Bool
 ```
 
 Whether a person may copy the selection: something is selected, the session may create annotations, and nothing selected is locked. `duplicate(offset:)` copies a locked annotation all the same.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
 <a id="api-355a42a38f638e20ff56f140" />
 
@@ -89058,6 +90362,8 @@ Groups the selected annotations, so they select and move as one.
 
 * [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
+* [Comments and reviews](/docs/native/apple/comments)
+
 ### Discussion
 
 The first in drawing order becomes the group’s primary, and every other one is written as a member: a reply of type [AnnotationReplyType.group](/docs/native/apple/reference/embedpdf#api-316c1f846650cb55579ba5f2) to it. It does nothing when fewer than two are selected, when they’re on different pages, or when one is a form widget the form plugin lends.
@@ -89077,6 +90383,8 @@ Groups the selected annotations, so they select and move as one.
 ### Mentioned in
 
 * [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
+* [Comments and reviews](/docs/native/apple/comments)
 
 ### Discussion
 
@@ -89138,6 +90446,10 @@ Deletes every selected annotation, each with what goes with it, as `AnnotationCa
 
 The refs that were selected, split into those deleted and those that failed, with each failure’s error.
 
+### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
+
 ### Discussion
 
 > [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled, or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed. A refused delete is a failure in the result, not a throw.
@@ -89155,6 +90467,10 @@ Deletes every selected annotation, each with what goes with it, as `AnnotationCa
 ### Return Value
 
 The refs that were selected, split into those deleted and those that failed, with each failure’s error.
+
+### Mentioned in
+
+* [Building forms](/docs/native/apple/building-forms)
 
 ### Discussion
 
@@ -89274,6 +90590,8 @@ The annotations to select. An empty list with `adding` left `false` clears the s
 
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Stamps](/docs/native/apple/stamps)
+
 ### Discussion
 
 > [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed.
@@ -89299,6 +90617,8 @@ The annotations to select. An empty list with `adding` left `false` clears the s
 ### Mentioned in
 
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Stamps](/docs/native/apple/stamps)
 
 ### Discussion
 
@@ -89426,6 +90746,10 @@ func ungroup() async throws(PDFError)
 
 Breaks up the groups the selection touches: each member’s group link is removed, so every annotation stands alone again.
 
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
+
 ### Discussion
 
 > The engine’s refusal of the change, such as [permissionDenied](/docs/native/apple/reference/embedpdf#api-f125193147253b5cb2ea839c); [operationCancelled](/docs/native/apple/reference/embedpdf#api-db36f335082e951183179e8a) when the task is cancelled; or [instanceClosed](/docs/native/apple/reference/embedpdf#api-549bb95c3886f5e7fceab34f) once the document has closed.
@@ -89439,6 +90763,10 @@ func ungroup() async throws(PDFError)
 ```
 
 Breaks up the groups the selection touches: each member’s group link is removed, so every annotation stands alone again.
+
+### Mentioned in
+
+* [Annotation tools and editing](/docs/native/apple/annotation-tools)
 
 ### Discussion
 
@@ -90136,6 +91464,8 @@ Four corners in page space, named as the text stands: `upperLeft`, `upperRight`,
 
 ### Mentioned in
 
+* [Concepts](/docs/native/apple/concepts)
+
 * [Annotations](/docs/native/apple/annotations)
 
 ### Discussion
@@ -90183,6 +91513,8 @@ typealias Quad = EmbedPDFBindings.Quad
 Four corners in page space, named as the text stands: `upperLeft`, `upperRight`, `lowerLeft` and `lowerRight`.
 
 ### Mentioned in
+
+* [Concepts](/docs/native/apple/concepts)
 
 * [Annotations](/docs/native/apple/annotations)
 
@@ -91416,7 +92748,7 @@ Draws freehand. Strokes drawn within 800 ms of each other join one ink annotatio
 static let pan: ToolID
 ```
 
-`pan`: a drag scrolls, like a hand tool. It still edits annotations and follows links, but a drag doesn’t select text. In an `EmbedPDFUI` reader, form fields take taps, and a long press selects text, only under the default tool.
+`pan`: a drag scrolls, like a hand tool. It still edits annotations and follows links and form fields still take taps, but a drag doesn’t select text. In an `EmbedPDFUI` reader, a long press selects text only under the default tool.
 
 ### Mentioned in
 
@@ -91430,7 +92762,7 @@ static let pan: ToolID
 static let pan: ToolID
 ```
 
-`pan`: a drag scrolls, like a hand tool. It still edits annotations and follows links, but a drag doesn’t select text. In an `EmbedPDFUI` reader, form fields take taps, and a long press selects text, only under the default tool.
+`pan`: a drag scrolls, like a hand tool. It still edits annotations and follows links and form fields still take taps, but a drag doesn’t select text. In an `EmbedPDFUI` reader, a long press selects text only under the default tool.
 
 ### Mentioned in
 
@@ -91788,7 +93120,7 @@ static let formEdit: ToolID
 static let formFill: ToolID
 ```
 
-`form-fill`: fill-only mode. Form fields are fillable, links still work, and annotations can’t be edited. In an `EmbedPDFUI` reader, fields take taps only under the default tool, so make this one the default.
+`form-fill`: fill-only mode. Form fields are fillable, links still work, and annotations can’t be edited.
 
 ### Mentioned in
 
@@ -91802,7 +93134,7 @@ static let formFill: ToolID
 static let formFill: ToolID
 ```
 
-`form-fill`: fill-only mode. Form fields are fillable, links still work, and annotations can’t be edited. In an `EmbedPDFUI` reader, fields take taps only under the default tool, so make this one the default.
+`form-fill`: fill-only mode. Form fields are fillable, links still work, and annotations can’t be edited.
 
 ### Mentioned in
 
@@ -92184,9 +93516,9 @@ A page’s identity: its object number inside the PDF file, not its position.
 
 ### Mentioned in
 
-* [Pages](/docs/native/apple/pages)
-
 * [Building forms](/docs/native/apple/building-forms)
+
+* [Pages](/docs/native/apple/pages)
 
 * [Concepts](/docs/native/apple/concepts)
 
@@ -92242,9 +93574,9 @@ A page’s identity: its object number inside the PDF file, not its position.
 
 ### Mentioned in
 
-* [Pages](/docs/native/apple/pages)
-
 * [Building forms](/docs/native/apple/building-forms)
+
+* [Pages](/docs/native/apple/pages)
 
 * [Concepts](/docs/native/apple/concepts)
 
@@ -93472,11 +94804,11 @@ static let unsupported: PDFError.Code
 
 ### Mentioned in
 
+* [Getting started](/docs/native/apple/getting-started)
+
 * [Plugins](/docs/native/apple/plugins)
 
 * [Concepts](/docs/native/apple/concepts)
-
-* [Getting started](/docs/native/apple/getting-started)
 
 * [Permissions](/docs/native/apple/permissions)
 
@@ -93492,11 +94824,11 @@ static let unsupported: PDFError.Code
 
 ### Mentioned in
 
+* [Getting started](/docs/native/apple/getting-started)
+
 * [Plugins](/docs/native/apple/plugins)
 
 * [Concepts](/docs/native/apple/concepts)
-
-* [Getting started](/docs/native/apple/getting-started)
 
 * [Permissions](/docs/native/apple/permissions)
 
@@ -93522,21 +94854,25 @@ static let invalidInput: PDFError.Code
 
 * [Moving form data](/docs/native/apple/form-data)
 
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 * [Text boxes and callouts](/docs/native/apple/free-text)
+
+* [Stamps](/docs/native/apple/stamps)
 
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
 
-* [Commands](/docs/native/apple/commands)
-
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Outline](/docs/native/apple/outline)
+
+* [Commands](/docs/native/apple/commands)
 
 * [Concepts](/docs/native/apple/concepts)
 
-* [Forms](/docs/native/apple/forms-and-signatures)
+* [Measurements](/docs/native/apple/measurements)
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
-
-* [Outline](/docs/native/apple/outline)
 
 * [Pages](/docs/native/apple/pages)
 
@@ -93545,8 +94881,6 @@ static let invalidInput: PDFError.Code
 * [Rendering](/docs/native/apple/rendering)
 
 * [Signatures](/docs/native/apple/signatures)
-
-* [Stamps](/docs/native/apple/stamps)
 
 * [Text](/docs/native/apple/text)
 
@@ -93572,21 +94906,25 @@ static let invalidInput: PDFError.Code
 
 * [Moving form data](/docs/native/apple/form-data)
 
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 * [Text boxes and callouts](/docs/native/apple/free-text)
+
+* [Stamps](/docs/native/apple/stamps)
 
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
 
-* [Commands](/docs/native/apple/commands)
-
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Outline](/docs/native/apple/outline)
+
+* [Commands](/docs/native/apple/commands)
 
 * [Concepts](/docs/native/apple/concepts)
 
-* [Forms](/docs/native/apple/forms-and-signatures)
+* [Measurements](/docs/native/apple/measurements)
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
-
-* [Outline](/docs/native/apple/outline)
 
 * [Pages](/docs/native/apple/pages)
 
@@ -93595,8 +94933,6 @@ static let invalidInput: PDFError.Code
 * [Rendering](/docs/native/apple/rendering)
 
 * [Signatures](/docs/native/apple/signatures)
-
-* [Stamps](/docs/native/apple/stamps)
 
 * [Text](/docs/native/apple/text)
 
@@ -93806,6 +95142,8 @@ static let noRecoveryCopy: PDFError.Code
 
 * [Concepts](/docs/native/apple/concepts)
 
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
+
 <a id="api-a629368f3e54a9e5d0264cb3" />
 
 ## noRecoveryCopy
@@ -93819,6 +95157,8 @@ static let noRecoveryCopy: PDFError.Code
 ### Mentioned in
 
 * [Concepts](/docs/native/apple/concepts)
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-914d03b05e86a23ecf7f1d49" />
 
@@ -94012,6 +95352,8 @@ static let operationFailed: PDFError.Code
 
 * [Comments and reviews](/docs/native/apple/comments)
 
+* [Getting started](/docs/native/apple/getting-started)
+
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
 * [Known limits](/docs/native/apple/known-limits)
@@ -94045,6 +95387,8 @@ static let operationFailed: PDFError.Code
 * [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 * [Comments and reviews](/docs/native/apple/comments)
+
+* [Getting started](/docs/native/apple/getting-started)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
@@ -94100,9 +95444,13 @@ static let permissionDenied: PDFError.Code
 
 ### Mentioned in
 
+* [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Concepts](/docs/native/apple/concepts)
 
-* [Forms](/docs/native/apple/forms-and-signatures)
+* [Moving form data](/docs/native/apple/form-data)
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
@@ -94112,9 +95460,9 @@ static let permissionDenied: PDFError.Code
 
 * [Rendering](/docs/native/apple/rendering)
 
-* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+* [Text](/docs/native/apple/text)
 
-* [Building forms](/docs/native/apple/building-forms)
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 * [Commands](/docs/native/apple/commands)
 
@@ -94123,8 +95471,6 @@ static let permissionDenied: PDFError.Code
 * [Plugins](/docs/native/apple/plugins)
 
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
-
-* [Text](/docs/native/apple/text)
 
 <a id="api-a5df2646f917e64f6d8d0991" />
 
@@ -94138,9 +95484,13 @@ static let permissionDenied: PDFError.Code
 
 ### Mentioned in
 
+* [Forms](/docs/native/apple/forms-and-signatures)
+
+* [Building forms](/docs/native/apple/building-forms)
+
 * [Concepts](/docs/native/apple/concepts)
 
-* [Forms](/docs/native/apple/forms-and-signatures)
+* [Moving form data](/docs/native/apple/form-data)
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
@@ -94150,9 +95500,9 @@ static let permissionDenied: PDFError.Code
 
 * [Rendering](/docs/native/apple/rendering)
 
-* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
+* [Text](/docs/native/apple/text)
 
-* [Building forms](/docs/native/apple/building-forms)
+* [Attachments and metadata](/docs/native/apple/attachments-and-metadata)
 
 * [Commands](/docs/native/apple/commands)
 
@@ -94161,8 +95511,6 @@ static let permissionDenied: PDFError.Code
 * [Plugins](/docs/native/apple/plugins)
 
 * [Syncing annotations](/docs/native/apple/syncing-annotations)
-
-* [Text](/docs/native/apple/text)
 
 <a id="api-3fd39b8df09bace06dd065b0" />
 
@@ -94268,7 +95616,11 @@ static let operationCancelled: PDFError.Code
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
+* [Redaction](/docs/native/apple/redaction)
+
 * [Rendering](/docs/native/apple/rendering)
+
+* [Translations](/docs/native/apple/translations)
 
 <a id="api-b18c35dcdc1f2742e0ed8955" />
 
@@ -94286,7 +95638,11 @@ static let operationCancelled: PDFError.Code
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
+* [Redaction](/docs/native/apple/redaction)
+
 * [Rendering](/docs/native/apple/rendering)
+
+* [Translations](/docs/native/apple/translations)
 
 <a id="api-f2d9d4a16e44fb7dabbdb1cf" />
 
@@ -94456,9 +95812,11 @@ static let conflict: PDFError.Code
 
 ### Mentioned in
 
+* [Concepts](/docs/native/apple/concepts)
+
 * [Commands](/docs/native/apple/commands)
 
-* [Concepts](/docs/native/apple/concepts)
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 <a id="api-4d8d25472942dc18b78a57d7" />
 
@@ -94472,9 +95830,11 @@ static let conflict: PDFError.Code
 
 ### Mentioned in
 
+* [Concepts](/docs/native/apple/concepts)
+
 * [Commands](/docs/native/apple/commands)
 
-* [Concepts](/docs/native/apple/concepts)
+* [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
 
 <a id="api-b4cd19d3cc1248a0f509fe65" />
 
@@ -94488,15 +95848,19 @@ static let notFound: PDFError.Code
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
+* [Annotations](/docs/native/apple/annotations)
+
 * [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
-* [Annotations](/docs/native/apple/annotations)
-
-* [Building forms](/docs/native/apple/building-forms)
-
 * [Concepts](/docs/native/apple/concepts)
+
+* [Moving form data](/docs/native/apple/form-data)
+
+* [Outline](/docs/native/apple/outline)
 
 * [Pages](/docs/native/apple/pages)
 
@@ -94514,15 +95878,19 @@ static let notFound: PDFError.Code
 
 ### Mentioned in
 
+* [Building forms](/docs/native/apple/building-forms)
+
+* [Annotations](/docs/native/apple/annotations)
+
 * [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Importing annotations](/docs/native/apple/importing-annotations)
 
-* [Annotations](/docs/native/apple/annotations)
-
-* [Building forms](/docs/native/apple/building-forms)
-
 * [Concepts](/docs/native/apple/concepts)
+
+* [Moving form data](/docs/native/apple/form-data)
+
+* [Outline](/docs/native/apple/outline)
 
 * [Pages](/docs/native/apple/pages)
 
@@ -96826,6 +98194,10 @@ A [DocumentInfo](/docs/native/apple/reference/embedpdf#api-60adf07208e750b030d18
 
 `true` for a tab in any state: loading, locked, ready or failed.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 ### Discussion
 
 > [PDFError](/docs/native/apple/reference/embedpdf#api-b1d70837faf84472811c2358) when the viewer is destroyed.
@@ -96847,6 +98219,10 @@ A [DocumentInfo](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625c
 ### Return Value
 
 `true` for a tab in any state: loading, locked, ready or failed.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 ### Discussion
 
@@ -96986,6 +98362,10 @@ func pageRevision(in document: DocumentInfo? = nil) async throws(PDFError) -> In
 
 Page-list revision, or -1 when the document is absent.
 
+### Mentioned in
+
+* [Pages](/docs/native/apple/pages)
+
 <a id="api-ba0b88272b672b7a0684e7bc" />
 
 ## pageRevision(in:)
@@ -96995,6 +98375,10 @@ func pageRevision(in document: DocumentInfo? = nil) async throws(PDFError) -> In
 ```
 
 Page-list revision, or -1 when the document is absent.
+
+### Mentioned in
+
+* [Pages](/docs/native/apple/pages)
 
 <a id="api-b9cff5a70090f45919c3ce35" />
 
@@ -97058,6 +98442,10 @@ func documentCount() async throws(PDFError) -> Int
 
 The number of tabs, in any state.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 ### Discussion
 
 > [PDFError](/docs/native/apple/reference/embedpdf#api-b1d70837faf84472811c2358) when the viewer is destroyed.
@@ -97071,6 +98459,10 @@ func documentCount() async throws(PDFError) -> Int
 ```
 
 The number of tabs, in any state.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 ### Discussion
 
@@ -97086,6 +98478,10 @@ func documentOrder() async throws(PDFError) -> [String]
 
 Every tab’s document id, in tab order.
 
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
+
 ### Discussion
 
 > [PDFError](/docs/native/apple/reference/embedpdf#api-b1d70837faf84472811c2358) when the viewer is destroyed.
@@ -97099,6 +98495,10 @@ func documentOrder() async throws(PDFError) -> [String]
 ```
 
 Every tab’s document id, in tab order.
+
+### Mentioned in
+
+* [Several documents](/docs/native/apple/several-documents)
 
 ### Discussion
 
@@ -97240,6 +98640,10 @@ A fresh subscription to tab lifecycle events: opened, open failed, locked, close
 
 * [Several documents](/docs/native/apple/several-documents)
 
+* [Comments and reviews](/docs/native/apple/comments)
+
+* [Importing annotations](/docs/native/apple/importing-annotations)
+
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
 * [Pages](/docs/native/apple/pages)
@@ -97267,6 +98671,10 @@ A fresh subscription to tab lifecycle events: opened, open failed, locked, close
 * [Concepts](/docs/native/apple/concepts)
 
 * [Several documents](/docs/native/apple/several-documents)
+
+* [Comments and reviews](/docs/native/apple/comments)
+
+* [Importing annotations](/docs/native/apple/importing-annotations)
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
@@ -97445,6 +98853,8 @@ A fresh subscription to the errors the kernel reports rather than throws: a list
 
 * [Concepts](/docs/native/apple/concepts)
 
+* [Viewing pages](/docs/native/apple/viewing-pages)
+
 <a id="api-d7cbd0bac3af05758b3c9913" />
 
 ## observeReportedErrors()
@@ -97458,6 +98868,8 @@ A fresh subscription to the errors the kernel reports rather than throws: a list
 ### Mentioned in
 
 * [Concepts](/docs/native/apple/concepts)
+
+* [Viewing pages](/docs/native/apple/viewing-pages)
 
 <a id="api-76506ac6c0d8cdd7c1c1acef" />
 
@@ -97479,6 +98891,12 @@ A fresh subscription installed before this method returns. Read an initial snaps
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
+* [Pages](/docs/native/apple/pages)
+
+* [Permissions](/docs/native/apple/permissions)
+
+* [Signatures](/docs/native/apple/signatures)
+
 <a id="api-13af5c5b8d5d86b1a9cea308" />
 
 ## observeStateRevisions()
@@ -97498,6 +98916,12 @@ A fresh subscription installed before this method returns. Read an initial snaps
 * [Commands](/docs/native/apple/commands)
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
+
+* [Pages](/docs/native/apple/pages)
+
+* [Permissions](/docs/native/apple/permissions)
+
+* [Signatures](/docs/native/apple/signatures)
 
 <a id="api-aad8ee4f62f4766372cdd176" />
 
@@ -97821,6 +99245,10 @@ The complete document as PDF bytes, for the app to write wherever it keeps files
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
+* [Annotations](/docs/native/apple/annotations)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
+
 * [Getting started](/docs/native/apple/getting-started)
 
 * [Links and actions](/docs/native/apple/links-and-actions)
@@ -97848,6 +99276,10 @@ The complete document as PDF bytes, for the app to write wherever it keeps files
 ### Mentioned in
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
+
+* [Annotations](/docs/native/apple/annotations)
+
+* [Forms](/docs/native/apple/forms-and-signatures)
 
 * [Getting started](/docs/native/apple/getting-started)
 
@@ -98009,6 +99441,10 @@ func index(of page: PageRef, in document: DocumentInfo? = nil) async throws(PDFE
 
 Returns -1 for a missing page or document.
 
+### Mentioned in
+
+* [Pages](/docs/native/apple/pages)
+
 <a id="api-42e3dac465ee5e685a5bb4f9" />
 
 ## index(of:in:)
@@ -98018,6 +99454,10 @@ func index(of page: PageRef, in document: DocumentInfo? = nil) async throws(PDFE
 ```
 
 Returns -1 for a missing page or document.
+
+### Mentioned in
+
+* [Pages](/docs/native/apple/pages)
 
 <a id="api-7ad3cdd243d57b3557c76ed1" />
 
@@ -98031,13 +99471,17 @@ Throws `not-found` for a document the viewer doesn’t have.
 
 ### Mentioned in
 
-* [Pages](/docs/native/apple/pages)
-
 * [Concepts](/docs/native/apple/concepts)
+
+* [Pages](/docs/native/apple/pages)
 
 * [Document structure](/docs/native/apple/document-structure)
 
+* [Redaction](/docs/native/apple/redaction)
+
 * [Rendering](/docs/native/apple/rendering)
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-e7b4c7db201e6c9de1096f1a" />
 
@@ -98051,13 +99495,17 @@ Throws `not-found` for a document the viewer doesn’t have.
 
 ### Mentioned in
 
-* [Pages](/docs/native/apple/pages)
-
 * [Concepts](/docs/native/apple/concepts)
+
+* [Pages](/docs/native/apple/pages)
 
 * [Document structure](/docs/native/apple/document-structure)
 
+* [Redaction](/docs/native/apple/redaction)
+
 * [Rendering](/docs/native/apple/rendering)
+
+* [Syncing annotations](/docs/native/apple/syncing-annotations)
 
 <a id="api-6d6b025d42438abeb1fda23b" />
 
@@ -98183,9 +99631,9 @@ Runs every workspace plugin’s setup, in dependency order.
 
 ### Mentioned in
 
-* [Commands](/docs/native/apple/commands)
-
 * [Getting started](/docs/native/apple/getting-started)
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -98205,9 +99653,9 @@ Runs every workspace plugin’s setup, in dependency order.
 
 ### Mentioned in
 
-* [Commands](/docs/native/apple/commands)
-
 * [Getting started](/docs/native/apple/getting-started)
+
+* [Commands](/docs/native/apple/commands)
 
 ### Discussion
 
@@ -98243,9 +99691,11 @@ The document to ask about, or `nil` for the active one.
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Signatures](/docs/native/apple/signatures)
+
+* [Commands](/docs/native/apple/commands)
+
+* [Concepts](/docs/native/apple/concepts)
 
 ### Discussion
 
@@ -98281,9 +99731,11 @@ The document to ask about, or `nil` for the active one.
 
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
 
-* [Concepts](/docs/native/apple/concepts)
-
 * [Signatures](/docs/native/apple/signatures)
+
+* [Commands](/docs/native/apple/commands)
+
+* [Concepts](/docs/native/apple/concepts)
 
 ### Discussion
 

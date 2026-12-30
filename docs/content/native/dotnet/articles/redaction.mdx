@@ -61,7 +61,10 @@ start.
 
 A mark is an annotation. It removes nothing yet: the text under it can still be read and copied,
 the user can move, resize, delete or undo it, and it's saved with the PDF and shows in other apps.
-A file saved with marks nobody applied still has all its content, whatever the save mode.
+A file saved with marks nobody applied still has all its content, whatever the save mode. Until you
+apply it, a mark is a thin outline, and its fill and label don't show. Some PDF apps preview them
+under the pointer. The .NET packages don't, so draw the fill over the mark's `Bounds` yourself if
+reviewers need it.
 
 The examples from here on take `redaction`, the document's [RedactionCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-1e1e88d205ede8387ece1a25), and
 `page`, the [PageRef](/docs/native/dotnet/reference/embedpdf-viewer#api-5e795f1fc1cfc7500cb7ac5c) of a page:
@@ -82,12 +85,15 @@ var matches = await redaction.MarkMatchesAsync(new SearchQuery(@"\d{3}-\d{2}-\d{
 ```
 
 `MarkSelectionAsync` needs the `Selection` plugin and `MarkMatchesAsync` the `Search` plugin, or
-they throw `unsupported`. After selecting from code, check with `GetPendingAsync` that each page you
-meant has a mark: `MarkSelectionAsync` makes none, with no error, on a page whose text [wasn't
+they throw `unsupported`. After selecting from code, check with `GetPendingAsync` that each page
+you meant has a mark: `MarkSelectionAsync` makes none, with no error, on a page whose text [wasn't
 loaded first](/docs/native/dotnet/articles/text#select-text), and past 64 pages it returns only some of the marks it made.
 `MarkMatchesAsync` runs the query as the document's search, so it replaces the one the user had.
 Cancelling it keeps the marks made so far, and when another search starts meanwhile, it can return
 few marks or none, with no error.
+
+Offer "Redact the selection" only while `SelectionCapability.HasSelectionAsync` is `true`: marking
+clears the selection. "Redact this page" takes the page from `StageCapability.GetCurrentPageAsync`.
 
 > \[!IMPORTANT]
 > A search finds only text the PDF has as text. A scanned page without a text layer has none, a word
@@ -103,6 +109,52 @@ and an area anywhere else, once your view sends it
 using var interaction = await viewer.GetInteractionAsync(document);
 await interaction.ActivateToolAsync(ToolId.Redact);
 ```
+
+### Make a mark of your own
+
+`MarkMatchesAsync` marks every match, and the calls above give each mark the look in the settings. A
+mark is a `redact` annotation, so you can also create one yourself. Here `search` is the document's
+[SearchCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-a0e7cc230402e7f23d65d16d), `annotations` its [AnnotationCapability](/docs/native/dotnet/reference/embedpdf-viewer#api-3dc1116cb6f0e04a868d52bb), `isTheOne`
+your choice among the matches, and `mark` the [AnnotationRef](/docs/native/dotnet/reference/embedpdf-viewer#api-94c4ae5e50051d04f90c9e16) of a mark:
+
+```csharp
+// Only the matches you choose, each with a look of its own.
+foreach (var hit in await search.FindAllAsync(new SearchQuery("Dana Smith")))
+{
+    if (!isTheOne(hit)) continue;
+    await annotations.CreateAsync(
+        new RedactionAnnotationDraft
+        {
+            QuadPoints = [.. hit.Segments.Select(segment => segment.Quad)],
+            InteriorColor = new AnnotationColor(0x11, 0x18, 0x27),
+            OverlayText = "NAME",
+            FontColor = new AnnotationColor(0xff, 0xff, 0xff),
+            TextAlign = AnnotationTextAlignment.Center,
+        },
+        hit.Page);
+}
+
+// An area without InteriorColor or OverlayText: once applied, nothing is painted there.
+await annotations.CreateAsync(new RedactionAnnotationDraft { Rect = new PdfRect(72, 100, 200, 40) }, page);
+
+// The same for a mark that exists.
+await annotations.UpdateAsync(mark, new RedactionAnnotationPatch
+{
+    InteriorColor = JsonNullable<AnnotationColor>.Null,
+    OverlayText = JsonNullable<string>.Null,
+});
+```
+
+With `QuadPoints` you leave `Rect` out, and the quads decide what's removed. For an area, give a
+`Rect` and no `QuadPoints`.
+
+A [RedactionAnnotationPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-de703d83fe209676a6146c9a) restyles one mark with the members a draft has:
+`FontFamily`, `FontSize`, `FontColor` and `TextAlign`, which is `Left` unless you set it and
+refuses `Justify` with `invalid-input`. A draft takes nothing from the settings: its label is 12
+points unless you set `FontSize`. `Color` isn't the fill but the outline, shown only until you
+apply: `#e44234` on marks from the tool and the `Mark` calls, and `#ff0000` on a draft that names
+none. The settings can't say "no fill", so to leave an area blank, set both members to null as the
+sample does.
 
 ## Review the marks
 
@@ -127,6 +179,36 @@ var result = await redaction.UnmarkAsync(unwanted);
 foreach (var failure in result.Failed) Console.WriteLine($"still marked: {failure.Message}");
 ```
 
+With the `Stage` plugin, a click on a row of your list can bring its mark into view:
+
+```csharp
+await stage.RevealAsync(mark.Page, new StageRevealOptions { Rect = mark.Bounds });
+```
+
+`GetPendingItemAsync` returns the mark behind an annotation ref, or `null` when that isn't waiting
+to be applied. `GetPendingCountAsync` counts the marks, on every page or on the one you pass. Show
+that count on an Apply button, and "Remove all" only while it's above 0. The sample turns Apply off
+without marks, and when `CanApplyAsync` says no. No event says that an apply has started, so turn
+the button off yourself when it's pressed. Here `showApply` updates your button, and `stop` is a
+token you cancel when the button goes away:
+
+```csharp
+async Task Refresh()
+{
+    var count = await redaction.GetPendingCountAsync(cancellationToken: stop);
+    var enabled = count > 0 && await redaction.CanApplyAsync(stop) && !await redaction.IsApplyingAsync(stop);
+    showApply(count, enabled);
+}
+
+// Subscribed before the first read, so no change falls between the two.
+var changes = redaction.ObserveEvents(stop);
+await Refresh();
+await foreach (var change in changes)
+{
+    if (change is RedactionEvent.PendingChanged or RedactionEvent.Applied) await Refresh();
+}
+```
+
 A mark's `PageIndex` counts from 0. `UnmarkAsync` skips a ref that isn't a mark and lists it under
 `Skipped`. [ClearPendingAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-b2eccd405b0bd4289e6f4188) removes every mark. Each mark made
 or removed is an undo step of its own, and the history keeps 100, so a search with many matches
@@ -149,17 +231,19 @@ await redaction.UpdateSettingsAsync(new RedactionConfig
 await redaction.UpdateLabelAsync(mark, new RedactionLabelPatch { OverlayText = "REDACTED" });
 ```
 
-| Setting                  | What it is                                | Default     |
-| ------------------------ | ----------------------------------------- | ----------- |
-| `Fill`                   | The color of the area                     | `#000000`   |
-| `OverlayText.Color`      | The label's color                         | `#ffffff`   |
-| `OverlayText.FontFamily` | The label's font                          | `helvetica` |
-| `OverlayText.FontSize`   | Its size in points; 0 fits it to the area | 0           |
+| Setting                  | What it is                                                                     | Default     |
+| ------------------------ | ------------------------------------------------------------------------------ | ----------- |
+| `Fill`                   | The color of the area                                                          | `#000000`   |
+| `OverlayText.Color`      | The label's color                                                              | `#ffffff`   |
+| `OverlayText.FontFamily` | The label's font                                                               | `helvetica` |
+| `OverlayText.FontSize`   | Its size in points; 0 fits it to the area, or draws a label that repeats at 12 | 0           |
 
 The settings are for every document in the viewer, and a change reaches only the marks made after
 it. Pass the same [RedactionConfig](/docs/native/dotnet/reference/embedpdf-viewer#api-eb447e58c42b31a085f7e636) as `PdfViewerOptions.Redaction` to start with
 them. In a [RedactionLabelPatch](/docs/native/dotnet/reference/embedpdf-viewer#api-7993268a1e42a833a9d850f2), `Repeat` fills the area with the label over and
-over, and `ClearOverlayText` removes it.
+over, and `ClearOverlayText` removes it. To edit a label in a form, fill the form from the
+`OverlayText` and `Repeat` of the [RedactionMark](/docs/native/dotnet/reference/embedpdf-viewer#api-a2cde2063181773c2201690e), and send an emptied text box as
+`ClearOverlayText = true`.
 
 A mark from another app keeps the look it came with. If it brings a finished drawing, that is what
 stays in its place, unless you set a label or `Repeat` on it: the label then replaces the drawing, and
@@ -182,8 +266,9 @@ after it throws `invalid-input`, in every document.
 
 Other annotations and form fields that overlap a mark, even in part, are removed too, because they
 could show what was there. [EstimateCollateralAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-0224b2e7100883f954fb5ac4) says how
-many annotations before you apply. It doesn't count form fields, or popups outside the mark. Here
-`confirm` asks the user:
+many annotations before you apply. Pass it the marks when you apply only some. `Refs` in its result
+names the annotations, so you can show them. The count leaves out form fields, and popups outside
+the mark. Here `confirm` asks the user:
 
 ```csharp
 if (!await redaction.CanApplyAsync()) return;
@@ -200,8 +285,9 @@ Console.WriteLine($"{pages} pages redacted, {result.RemovedAnnotationCount} othe
 ```
 
 `ApplyAllAsync` applies every mark in the document, including marks another app or another person
-left there. [ApplyPagesAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5ed8488a7fcb081b990fc407) applies the ones on some pages, and
-[ApplyAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-4f84d9579411ed685dc2a2cc) the ones you name.
+left there. [ApplyPagesAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-5ed8488a7fcb081b990fc407) applies the ones on some pages,
+and [ApplyAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-4f84d9579411ed685dc2a2cc) the ones you name. It skips a ref that isn't a
+waiting mark without telling you, and throws `not-found` when none of them is one.
 
 An apply is all or nothing. When a page fails, no page changes and the call throws. The
 [RedactionApplyResult](/docs/native/dotnet/reference/embedpdf-viewer#api-5b1f6fa09dbce01a6d539ac0) has a [RedactionPageStatus](/docs/native/dotnet/reference/embedpdf-viewer#api-05d13c75649663881a3b9bee) for each page,
@@ -218,12 +304,13 @@ is the number to trust, since the estimate leaves out form fields and some popup
 This is what happens to the page. The saved file [can still hold some of
 it](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough).
 
-| Under a mark                | What happens                                                                                                          |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Text                        | The characters are deleted. Text beside the mark stays.                                                               |
-| Images                      | The pixels inside the mark are erased.                                                                                |
-| Lines, shapes and fills     | The parts inside the mark are cut away.                                                                               |
-| Annotations and form fields | Removed whole when they overlap the mark, with their popups. A form field with a box elsewhere stays, with its value. |
+| Under a mark                                           | What happens                                                                                                                                                                                                |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text                                                   | The characters are deleted. Text beside the mark stays.                                                                                                                                                     |
+| Images                                                 | The pixels inside the mark are erased. For a slanted mark, as over turned text, that's the upright box around it.                                                                                           |
+| Lines, shapes and fills                                | The parts inside the mark are cut away.                                                                                                                                                                     |
+| Annotations and form fields                            | Removed whole when they overlap the mark, with their popups. For a mark over several lines of text, each line counts, not the box around them all. A form field with a box elsewhere stays, with its value. |
+| Content that several pages share, such as a letterhead | Removed from the marked page only. Mark it on the others too.                                                                                                                                               |
 
 > \[!IMPORTANT]
 > `MarkPageAsync` marks the part of the page people see. A cropped page can have text and pictures
@@ -252,7 +339,10 @@ versions. These two aren't for sharing:
 
 Nothing changes the file, stream or URL you opened, or any copy of it. The source still has
 everything until you replace or delete it, and so do your backups. If the viewer runs on the user's
-own device, the user already had the content.
+own device, the user already had the content. So when somebody may see only the redacted version,
+redact before the file reaches them: run the viewer on your server, and send them the rewritten
+file. That file [can still hold something you removed](/docs/native/dotnet/articles/redaction#when-a-rewrite-isnt-enough), and pictures
+of the pages can't.
 
 To check a redacted file, open the saved bytes in a new document and search it for what you removed.
 Open the bytes you're about to hand out, not the document you still have open: that one looks right
@@ -346,7 +436,8 @@ made, changed or removed. [IsApplyingAsync](/docs/native/dotnet/reference/embedp
 is running, and [GetLastResultAsync](/docs/native/dotnet/reference/embedpdf-viewer#api-8ffbbbbad46ba72e4e194106) returns the result of the
 last one. An apply that finds no marks raises nothing and leaves that result as it was. A save waits
 for a running apply. The count of pending marks can lag an apply for a moment, so refresh a badge
-from the events rather than right after the call.
+from the events rather than right after the call. A change of the settings raises no event: read
+`GetSettingsAsync` again after your own.
 
 An apply [pauses annotation sync](/docs/native/dotnet/articles/sync#what-pauses-the-exchange), so the redacted file has to be
 saved, shared and opened as a new one. While server-ordered edits wait for an answer, it throws

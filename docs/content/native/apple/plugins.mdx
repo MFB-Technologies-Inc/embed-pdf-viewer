@@ -54,6 +54,49 @@ Its parameter list grows with every plugin we add, which is why the builder exis
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
 
+This one sets several things together. Some colors aren't in the configuration, so they follow once there's a viewer:
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct ConfiguredReader: View {
+  let url: URL
+  @State private var model = PDFReaderModel(
+    features: [.search, .selection, .tools],
+    configure: {
+      // Two pages side by side, as wide as the view.
+      $0.stage(StageConfig(settings: StageSettingsPatch(spread: .odd, zoom: .mode(mode: .fitWidth)))).history()
+    })
+
+  var body: some View {
+    NavigationStack {
+      PDFReaderView(model: model)
+        .toolbar {
+          if case let .ready(session) = model.phase, let tools = session.tools {
+            Button("Highlight", systemImage: "highlighter") { Task { await tools.buttonTapped(.highlight) } }
+              .task { await tools.task() }
+          }
+        }
+    }
+    .task {
+      await model.open(url)
+      guard case let .ready(session) = model.phase else { return }
+      try? await setColors(session)
+    }
+  }
+
+  // The configuration has no place for these two, so they're set once there's a viewer.
+  private func setColors(_ session: PDFReaderModel.Session) async throws {
+    try await session.viewer.search(for: session.document).updateSettings(
+      SearchSettingsPatch(highlight: SearchHighlightPatch(color: "#c4b5fd", activeColor: "#7c3aed")))
+    try await session.viewer.annotations(for: session.document).tools
+      .updateDefaults(HighlightAnnotationPatch(color: "#a7f3d0"), for: .highlight)
+  }
+}
+```
+
 | Plugin       | What it gives you                                                                     | Guide                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | render       | a page, or part of one, as an image                                                   | [Rendering](/docs/native/apple/rendering)                                                            |
@@ -208,7 +251,8 @@ reaches, and what needs a new viewer instead.
 ## One viewer or several
 
 One viewer holds any number of documents ([Several documents](/docs/native/apple/several-documents)), and that's the usual choice for an
-app. Make a second one when something fixed at creation has to differ: another person's identity,
+app. Keep it, or the one `PDFReaderModel`, in the state of your app or scene, and pass it down or put it in the environment. A view that makes
+its own starts another engine. Make a second one when something fixed at creation has to differ: another person's identity,
 another scope, another set of plugins. Two viewers can run side by side and share nothing. Each has an
 engine thread of its own, and a document open in both is loaded twice, with edits that don't meet.
 
