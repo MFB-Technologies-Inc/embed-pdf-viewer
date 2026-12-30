@@ -61,7 +61,7 @@ while `packages/viewer/main/dist` exists, and it isn't part of CI.
 ### CU-W-D9: a custom printer doesn't hear an abort that comes after `preparePrint()` resolved
 
 The bridge forwards an app's signal while the call runs, and takes its listener off when the call settles
-(`packages/core-wasm/src/proxy.ts:1452`). Upstream gives the printer the signal itself, so there it can still abort
+(`Wire.invoke` in `packages/core-wasm/src/proxy.ts`). Upstream gives the printer the signal itself, so there it can still abort
 between `preparePrint(id, { signal })` and `print()`. Keeping the listener would hold the signal for as long as the app
 holds the prepared print. The cost: an app that wants to cancel late has to call the prepared print's `destroy()`, or
 give `print()` a signal.

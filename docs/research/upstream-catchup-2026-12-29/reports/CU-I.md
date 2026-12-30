@@ -1,14 +1,17 @@
 # CU-I: integration
 
-The merged catch-up holds together: 5,214 Rust tests pass, every replayed case matches, and no vector changed here. Four
-rows are red. Three were red before the catch-up started, and the fourth is a browser test that finds no browser through
-`packages-test` and passes when it is told where one is. Running upstream's viewer tests on the Rust kernel found bugs
+The merged catch-up holds together: 5,214 Rust tests pass, every replayed case matches, and no vector changed here. Three
+rows are red: `engine-typecheck`, `packages-test` and `dotnet-parity`. All three were red before the catch-up started.
+`packages-test` now fails in two places, the old one and a browser test that finds no browser through that row and passes
+when it is told where one is. Running upstream's viewer tests on the Rust kernel found bugs
 older than this catch-up, which we fixed. 21 of those 779 tests still don't pass, each with a cause we know.
 
 ## Rows
 
 `scripts/rows.sh CU-I` ran every row at `fcd1658b6a`, on arm64. `c10a5c3b9b`, the commit after it, changes only
-`rust-coverage.json`, and we checked that file again there.
+`rust-coverage.json`. `rust-coverage:check` was red in that full run, because the file had been measured with binaries of
+earlier builds in `target/llvm-cov-target`. The review fixes came after it, and "After the review" below says which rows
+ran again.
 
 | Row | CU-C0 | Now | Cause of the difference |
 |---|---|---|---|
@@ -46,7 +49,8 @@ We made each race happen with one sleep of 500 ms, fixed it, and took the sleep 
 - `crates/epdf-viewer-host/src/sync.rs` counted the pending calls in one job and closed the document in the next, so a
   call could settle in between. Both are one job of the kernel thread now.
 - `crates/epdf-viewer-host/tests/sync_storage_foreign.rs` read the storage status as soon as the edit resolved, but the
-  storage thread notes it after that. The test waits for the status.
+  storage thread notes it after that. The test waits for the status. It also opens the document with the default storage options instead of `quick()`'s
+  200 ms limit, which a busy machine can exceed. What the test proves, a valid answer being stored, has no time in it.
 - `crates/plugins/annotation/tests/ffi.rs` allowed no call beside the commit, and an engine answer may add an empty one.
   `assert_one_commit_after` still demands exactly one commit of the page.
 
@@ -54,7 +58,7 @@ We made each race happen with one sleep of 500 ms, fixed it, and took the sleep 
 
 No frozen vector changed. `coverage.json` and `rust-coverage.json` are new measurements. Delete
 `target/llvm-cov-target` before measuring the second one: `cargo llvm-cov` counts the binaries of earlier builds too, and
-our first two measurements were wrong that way while their check passed. The replay reaches 75,741 of 138,820 lines.
+our first two measurements were wrong that way while their check passed. The replay reaches 75,734 of 138,814 lines.
 
 The C#, Kotlin and Swift bindings generate. At `8b17a9ba2a`, before the browser fixes below, C# builds without a warning and `EmbedPDF.Viewer.Tests` has 1,234 passes and
 3 failures, on .NET 10 and 11: `AWrongPasswordParksTheTabAndAWrongUnlockIsPermissionDenied`,
@@ -95,10 +99,56 @@ What is left, 8 failures and 13 skips:
 | `live-config.test.ts` | 1, 0 | a function in `appState` (CU-I-D3, accepted as C5-M3) |
 | `plugins-config.test.ts` | 0, 5 | an app's own plugin with a `create` (CU-I-D3) |
 | `page-without-zod.test.ts` | 0, 2 | needs `dist/index.js` of the npm door, which this build doesn't have |
-| `components.test.ts`, `live-config.test.ts`, `shortcuts.test.ts` | 2, 6 | our build defines the element after the wasm has loaded, and these tests look at once |
+| `components.test.ts`, `live-config.test.ts`, `shortcuts.test.ts` | 2, 6 | the element is defined only once the kernel's wasm has loaded, and these tests look at it right after the page loads (CU-I-D3) |
 
-The last group passes when the page is given time to define the element. The two skips in `page-without-zod.test.ts` and
-the build order are this script's limits, not the kernel's.
+The last group passes when the page is given time to define the element. The shipped bundle has the same order, so its
+users see that difference too. Only the two skips in `page-without-zod.test.ts` are this script's own limit.
+
+## After the review
+
+The review found two faults that a page can meet, and some smaller ones. `3376d1eac9`..`bc56ac0864` fix them, each with
+a test that failed first.
+
+| What was wrong | Fix | Test |
+|---|---|---|
+| An `<embedpdf-viewer src>` in the page's HTML stayed empty, with nothing in the console: the bundle defined the element before the kernel had loaded | `3376d1eac9` | `packages/rust-viewer-bundle/test/html-element.test.mjs` |
+| Another viewer's `getTranslator()` replaced the first one's function, which was then released while the app held it | `fefb6a906a` | `packages/core-wasm/test/two-viewers.test.ts` |
+| Starting a viewer dropped `labelParams` from what the other's `getSettings()` answers. The same cache kept every command definition after `destroy()` | `fefb6a906a` | the same file |
+| A source that rejects with a `CancelledError` failed the open instead of cancelling it, and any error named `PluginError` counted as one | `db18c9778e` | `packages/core-wasm/test/plugin-errors.test.ts` |
+| `onSnapshotChanged` told another object than `getSnapshot()` | `dde9acba7a` | `packages/core-wasm/test/snapshot.test.ts` |
+| Destroying the first of two viewers kept its harness alive in the signature plugin's console sink. The annotation plugin did the same with the last one | `bc56ac0864` | `tests/live_console.rs` in both plugins |
+
+The bundle's fix costs a download: a page that imports it and shows no viewer has fetched the kernel's wasm.
+
+These rows ran again at `bc56ac0864`, all green: `cargo-test` with 5,216 tests in 468 binaries, `plugin-conformance` 97,
+`wire-contract` 22, `replay:check` 1,335, `core-wasm-test` 1,099, `core-wasm-gc` 23, `core-wasm-typecheck`, `epdf-web`
+82, and fmt and both clippy runs. `test:csp` passes 11 of 11, and the bundle's new `test:browser` 3 of 3. CI runs neither.
+Upstream's viewer tests give 758, 8 and 13 again, and the same eight fail. The other rows didn't run again.
+`rust-coverage:check` asked for a new file because the fixes moved Rust lines, so we measured again from an empty
+`target/llvm-cov-target`.
+
+### State that two kernels share
+
+We read every `thread_local!`, `static` and module-level variable in `crates/plugins/*/src/harness.rs` (and
+`harness/`), `crates/epdf-web/src` and `packages/core-wasm/src`. Two were wrong, `TRANSLATOR_FN` of i18n and `PRINTED` of
+commands, and both are fixed above. The rest are safe:
+
+| State | Why two kernels can share it |
+|---|---|
+| `CONTROLLERS` in attachment, outline, render, search and selection; `REMEMBERED` in commands; `CHECK_ORDINALS` in signature and signature-core; `FIXTURES` in signature-core | only scripted cases use it, and a browser kernel names real signals and check ids |
+| `INSTALLED` in stamp | only the `stamp-current` factory of the test harness, and the browser uses `stamp-live` |
+| `DIAGNOSTICS` in form | only scripted cases, and a live build leaves the sink empty |
+| `STAND_INS`, `TOOL_SPELLINGS`, `VECTOR_SAMPLES` in interaction | equal JSON gives an equal stand-in; keyed by a live `Weak<Tool>`; pushed and popped around one synchronous dispatch |
+| `LOADER_REFS` in i18n | `LoaderRef::belongs_to` checks that the ref is live on that harness |
+| Tokens in a `LazyLock`, `NULL` in ui-core | constants |
+| The adapters' own fields (`Printed` in annotation, `live_loaders` in i18n) | `adapters()` makes them anew for each kernel |
+| `ARMED`, `STARTED`, `DEPTH`, `AT_EXIT`, `UUID_SOURCE` in `crates/epdf-web/src/runtime.rs` | they belong to the one runtime of the wasm instance; `AT_EXIT` holds a `Weak` per kernel |
+| Three `Once` in `crates/epdf-web/src/exports.rs` | the panic hook and two host functions, which look up the bridge that owns the id |
+| `allHosts`, `nextHostId`, `pendingRelease`, `releaseScheduled`, `liveBridges` in `engine-bridge.ts` | host ids are unique on the page, and each has one owning bridge |
+| `RustKernel`, `wasmMemoryBytes`, `tables`, `liveKernels` in `kernel.ts` | the loaded module, and collections keyed by kernel |
+| `followed` in `app-functions.ts`, `pins` and `owners` in `sync.ts` | `WeakMap`s keyed by the app's own object |
+| `hosts` in `plugins.ts` | the page's own functions, read when a plugin is made |
+| Constant sets and tables | never written |
 
 ## Decisions
 

@@ -153,7 +153,13 @@ code. These differences stay:
 - An app trust port that calls `trustedCertificates()`'s result reads as a gap (CU-C8-D2 of the 2026-12-18 catch-up).
 - React may throw `Capability "render" requires an active document.` once while a document is replaced, and then draw
   again. It comes from telling the viewer of changes once a frame: with the change told at once, the error is gone.
-- The kernel's wasm loads before the first viewer mounts. `createViewer` of `packages/rust-viewer-bundle` waits for it,
-  and an `<embedpdf-viewer src>` that is already in the page when the bundle loads can stay empty.
+- The kernel's wasm loads before `<embedpdf-viewer>` is defined. `packages/rust-viewer-bundle` starts loading it on
+  import and defines the element after it, so an element in the page's HTML shows its document a little later than
+  upstream's, and code that looks at the element at once finds one that isn't defined yet. A page that imports the
+  bundle and shows no viewer still downloads the kernel. An element from the HTML uses the engine's default routing;
+  only `createViewer` turns `rustRouting` on.
+- What the plugins report in the background with `console.error` or `console.warn` (`src/console.rs` of the annotation,
+  form, signature and stamp plugins) doesn't reach the browser's console: Rust writes it to stderr, which wasm32 drops.
+  Upstream prints it. This is older than the catch-up, and we found it by reading.
 
 The cost: a page written for upstream's viewer that uses one of these can't move to the Rust kernel unchanged.
