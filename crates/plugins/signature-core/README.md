@@ -177,7 +177,8 @@ These are recorded rather than fixed; the TypeScript is the oracle.
 (CU-S1-D1). Whether a claim can be written is asked of `asn1js::from_ber` alone, without upstream's
 comparison of the re-encoded bytes (CU-S1-D2). `der_problem` and `splice::read_element` keep open
 elements in a list, where upstream recurses and throws a `RangeError` on a value nested deep enough
-(CU-S1-D3). All three are in
+(CU-S1-D3). `add_unsigned_attribute` refuses a CMS with a child that reaches past its parent
+(CU-S1-D5). All four are in
 `docs/research/upstream-catchup-2026-12-29/decisions-sigcore.md`.
 
 ### From the 2026-12-18 trust catch-up

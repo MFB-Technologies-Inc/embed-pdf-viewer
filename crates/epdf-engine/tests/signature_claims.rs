@@ -328,7 +328,9 @@ fn address(email: &str) -> Vec<ClaimedAttribute> {
 // ── facts stated inside a signature ──────────────────────────────────────────
 
 /// Upstream's test authority also answers for revocation, and its verdict
-/// is `longTerm.enabled`. Here the stored data is the certificates.
+/// is `longTerm.enabled`. Here the stored data is the certificates; the
+/// vector case `lt-timestamped-enabled-claims` has claims and that verdict
+/// in one signature.
 // ts: packages/core/signature/test/claims.test.ts:86
 #[test]
 fn come_back_from_a_signature_with_a_timestamp_long_term_data_and_a_document_timestamp() {
@@ -422,40 +424,6 @@ fn are_refused_before_anything_is_prepared_and_before_the_key_is_asked() {
     assert_eq!(doc.calls.borrow().clone(), Vec::<String>::new());
     let snapshot = doc.answer("signatures.list", Vec::new()).unwrap();
     assert_eq!(snapshot["signatures"][0]["signed"], false);
-}
-
-/// A signing takes its key by value, so what the app does to its own copy
-/// can't reach it. Upstream copies what it is given.
-// ts: packages/core/signature/test/claims.test.ts:152
-#[test]
-fn are_the_ones_given_when_the_signing_started_whatever_happens_to_them_after() {
-    type Change = fn(&mut Vec<ClaimedAttribute>);
-    let changes: [(&str, Change); 5] = [
-        ("another list", |claims| *claims = address("bob@example.com")),
-        ("another claim in the list", |claims| claims[0] = address("bob@example.com").remove(0)),
-        ("other bytes in a value", |claims| {
-            claims[0].values[0][2..7].copy_from_slice(b"mallo");
-        }),
-        ("an empty list", Vec::clear),
-        ("a claim that cannot be written", |claims| {
-            claims[0] = ClaimedAttribute { oid: "x".into(), values: Vec::new() };
-        }),
-    ];
-    let alice = || address("alice@example.com");
-    for (what, change) in changes {
-        set_clock();
-        let doc = Doc::unsigned();
-        let key = Rc::new(RefCell::new(stating(alice())));
-        let given = SignerPort::Raw(key.borrow().clone());
-        let changed = key.clone();
-        let once_prepared: AfterPrepare = Rc::new(move |_| {
-            change(&mut changed.borrow_mut().claimed_attributes);
-            Promise::resolved(())
-        });
-        sign(&doc, field(), given, None, Some(once_prepared)).unwrap();
-        assert_ne!(key.borrow().claimed_attributes, alice(), "{what}");
-        assert_eq!(claims_of(&validate(&doc)[0]), alice(), "{what}, once prepared");
-    }
 }
 
 // ts: packages/core/signature/test/claims.test.ts:192

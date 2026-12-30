@@ -16,10 +16,17 @@ The vector `sign-claims-refused-before-prepare` checks the refusal. The cost is 
 
 Upstream reads the claims attribute with asn1js, writes it again, and refuses the claim when the bytes
 differ. We ask `asn1js::from_ber` whether asn1js reads it, and don't model the second half. By then
-each value has passed `der_problem`, and asn1js 4.0.0 writes every such value back unchanged, so only
-its limits are left to refuse: 100 levels and 10,000 elements. We compared 180,062 generated and
+each value has passed `der_problem`, and asn1js 4.0.0 writes every such value back unchanged. What it
+still refuses are its own limits, 100 levels and 10,000 elements. We compared 180,062 generated and
 mutated values with the TypeScript, the values around both limits included, and all agreed. If a later
 asn1js re-encodes some DER value differently, this port won't notice until a vector has that value.
+
+A claim that can be written must also be one this crate reads back, and that is a third reader:
+`der::from_ber`, which builds the tree of the CMS. It used to fail on a type number of 2^32 or more,
+so a key could sign such a claim into a CMS the crate then called `CMS is not valid BER`. Upstream
+reads it. `Node::tag` now stops at `u32::MAX`, which is no type the crate looks for. Two such numbers
+can't be told apart by `tag`, only by `raw`; nothing compares the tags of two elements. Of 1,778,713
+generated values that are DER and that asn1js reads, `der::from_ber` now reads every one.
 
 ### CU-S1-D3: no depth of nesting overflows the stack
 
@@ -36,3 +43,11 @@ Upstream refuses such a text with `the text is not valid Unicode`. A `&str` can'
 message isn't in this crate. A host whose strings can (Kotlin, C#, JavaScript) has to refuse it before
 it converts the text, or the conversion states another text than the one given. CU-H and CU-W own
 those boundaries.
+
+### CU-S1-D5: a CMS whose child reaches past its parent isn't edited
+
+`children_of` looks for the end of an indefinite length in the whole input, as upstream does, so a
+child can end after its parent. `with_child` in `crates/plugins/signature-core/src/splice.rs` refuses
+that with `CMS is not valid BER`. Upstream's slice is empty there and it writes a CMS; the same slice
+in Rust panics. The check is in `with_child` and not in `read_element` or `children_of`, because
+`read_claims` uses both and would answer differently from upstream.

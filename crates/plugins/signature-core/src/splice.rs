@@ -170,16 +170,21 @@ fn with_content(bytes: &[u8], element: &BerElement, content: &[u8]) -> Vec<u8> {
 }
 
 /// `withChild`: `parent` with the bytes of one of its children replaced.
+/// [`children_of`] finds the end of an indefinite child in the whole input,
+/// so the child may reach past its parent: such a CMS is refused here.
 fn with_child(
     bytes: &[u8],
     parent: &BerElement,
     child: &BerElement,
     replacement: &[u8],
-) -> Vec<u8> {
+) -> Result<Vec<u8>, ParseError> {
+    if child.end > parent.content_end {
+        return Err(malformed());
+    }
     let mut content = bytes[parent.content_start..child.start].to_vec();
     content.extend_from_slice(replacement);
     content.extend_from_slice(&bytes[child.end..parent.content_end]);
-    with_content(bytes, parent, &content)
+    Ok(with_content(bytes, parent, &content))
 }
 
 /// `addUnsignedAttribute`: one attribute (its DER) added to the unsigned
@@ -223,7 +228,7 @@ pub fn add_unsigned_attribute(cms: &[u8], attribute: &[u8]) -> Result<Vec<u8>, P
             content.extend_from_slice(attribute);
             content.extend_from_slice(&cms[at..unsigned.content_end]);
             let grown_set = with_content(cms, &unsigned, &content);
-            with_child(cms, &signer_info, &unsigned, &grown_set)
+            with_child(cms, &signer_info, &unsigned, &grown_set)?
         }
         None => {
             let mut content = cms[signer_info.content_start..signer_info.content_end].to_vec();
@@ -231,10 +236,10 @@ pub fn add_unsigned_attribute(cms: &[u8], attribute: &[u8]) -> Result<Vec<u8>, P
             with_content(cms, &signer_info, &content)
         }
     };
-    let grown_signers = with_child(cms, &signer_infos, &signer_info, &grown_signer);
-    let grown_signed_data = with_child(cms, &signed_data, &signer_infos, &grown_signers);
-    let grown_content = with_child(cms, &content, &signed_data, &grown_signed_data);
-    let mut grown = with_child(cms, &content_info, &content, &grown_content);
+    let grown_signers = with_child(cms, &signer_infos, &signer_info, &grown_signer)?;
+    let grown_signed_data = with_child(cms, &signed_data, &signer_infos, &grown_signers)?;
+    let grown_content = with_child(cms, &content, &signed_data, &grown_signed_data)?;
+    let mut grown = with_child(cms, &content_info, &content, &grown_content)?;
     // What follows the CMS is kept, unless it is only the zeros a service padded it with.
     let trailing = &cms[content_info.end..];
     if trailing.iter().any(|&octet| octet != 0) {

@@ -470,3 +470,22 @@ fn a_subject_key_identifier_is_read_as_value_hex_view() {
         assert_eq!(parse_only(&bytes), expected, "{name}");
     }
 }
+
+/// A type number no `u32` holds is read as one that is no known type, and
+/// not as the type its low bits spell.
+#[test]
+fn a_type_number_past_32_bits_is_no_known_type() {
+    // 2^32 + 16 constructed and 2^32 + 6 primitive, as universal types, and
+    // [2^32], [2^32 + 1] and one of nine octets.
+    for hex in ["3f908080801000", "1f908080800600", "bf908080800000", "9f908080800100"] {
+        let read = node(&unhex(hex));
+        assert_eq!(read.tag, u32::MAX, "{hex}");
+        assert!(!read.is_sequence() && read.oid().is_none(), "{hex}");
+        assert!(!read.is_context(0) && !read.is_context(1), "{hex}");
+        assert_eq!(read.raw, unhex(hex));
+    }
+    assert_eq!(node(&unhex("9f81ffffffffffffff7f0141")).tag, u32::MAX);
+    // The largest a `u32` tells apart, and a number with spare octets.
+    assert_eq!(node(&unhex("9f8fffffff7e00")).tag, u32::MAX - 1);
+    assert_eq!(node(&unhex("9f8080800100")).tag, 1);
+}

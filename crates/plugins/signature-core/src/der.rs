@@ -37,6 +37,8 @@ pub struct Node {
     /// 0 universal, 1 application, 2 context-specific, 3 private.
     pub class: u8,
     pub constructed: bool,
+    /// The type's number, or `u32::MAX` for one that no `u32` holds: no type
+    /// this package knows has either.
     pub tag: u32,
     /// The whole element as it arrived: header, content, end-of-contents.
     pub raw: Vec<u8>,
@@ -172,7 +174,7 @@ fn read(bytes: &[u8], start: usize, depth: usize) -> Option<(Node, usize)> {
         loop {
             let b = *bytes.get(at)?;
             at += 1;
-            tag = tag.checked_mul(128)?.checked_add(u32::from(b & 0x7f))?;
+            tag = tag.saturating_mul(128).saturating_add(u32::from(b & 0x7f));
             if b & 0x80 == 0 {
                 break;
             }

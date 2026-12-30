@@ -11,7 +11,7 @@ New: `crates/plugins/signature-core/src/claims.rs`, and `der_problem` in
 
 ## Vectors
 
-All 13 `core/signature-*.json` files replay, 945 cases, where 7 of the 13 were red before. In
+All 13 `core/signature-*.json` files replay, 946 cases, where 7 of the 13 were red before. In
 `plugins/signature.json` the three cases of this task are green. `plugins/signature-reveal.json` stays
 red, 3 of 3; [CU-V](CU-V.md) lists it under CU-P4.
 
@@ -21,14 +21,19 @@ red, 3 of 3; [CU-V](CU-V.md) lists it under CU-P4.
 | --------------------------- | --------------------------------------------------------------------------------------- |
 | `test/cms/claims.test.ts`   | `crates/plugins/signature-core/tests/claims.rs`, all 21                                 |
 | `test/der-encoding.test.ts` | `crates/plugins/signature-core/tests/der_encoding.rs`, all but one                      |
-| `test/claims.test.ts`       | `crates/epdf-engine/tests/signature_claims.rs`, all 7, over the real engine             |
+| `test/claims.test.ts`       | `crates/epdf-engine/tests/signature_claims.rs`, 6 of 7, over the real engine            |
 | `test/room.test.ts`         | no new case, only a new argument; `crates/plugins/signature-core/tests/room.rs` follows |
+
+`claims.test.ts:152`, that a change to the claims after the signing started has no effect, isn't
+ported. A signing here owns its key, so a caller has nothing left to change, and a test of it could
+not fail. A signer behind a foreign interface is CU-H's to test.
 
 Five of them check less than upstream's do. "A list of withdrawn certificates" isn't ported, because
 the crate has no `createTestCertificateAuthority`. For the same reason the OCSP answer and the issued
 certificates are missing from two other `der-encoding` tests. The first test of `claims.test.ts` stores
 certificates and no revocation answer, so it checks the verdict and the claims but not
-`longTerm.enabled`. And no Rust test states half a surrogate pair (CU-S1-D4).
+`longTerm.enabled`. The vector case `lt-timestamped-enabled-claims` in `core/signature-long-term.json`
+has both in one signature. And no Rust test states half a surrogate pair (CU-S1-D4).
 
 ## Against the TypeScript
 
@@ -40,4 +45,4 @@ A temporary probe compared 960,261 answers of `derProblem`, `claimsAttribute`, `
 `claimedBytesOf`, `readClaims`, `readElement` and `claimedText` on generated, mutated and random input.
 None differed. The probe isn't committed.
 
-Decisions CU-S1-D1 to CU-S1-D4 are in [`decisions-sigcore.md`](../decisions-sigcore.md).
+Decisions CU-S1-D1 to CU-S1-D5 are in [`decisions-sigcore.md`](../decisions-sigcore.md).

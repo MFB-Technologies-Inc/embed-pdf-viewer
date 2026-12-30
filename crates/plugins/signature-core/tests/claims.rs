@@ -609,26 +609,99 @@ fn any_cut_or_changed_octet_is_answered() {
     }
 }
 
+/// Two values DER allows whose type has a number past 2^32, the second in
+/// nine octets, which asn1js doesn't decode.
+const HUGE_TYPES: [&str; 2] = ["9f90808080000141", "9f81ffffffffffffff7f0141"];
+
+/// A CMS that states a value of such a type is read, as asn1js reads it.
+#[test]
+fn a_value_whose_type_number_passes_32_bits_is_stated_and_read_back() {
+    for value in HUGE_TYPES {
+        let claims = vec![claim(UUID_OID, &[&unhex(value)])];
+        let cms = cms_with(claims.clone());
+        let parsed = parse_detached_cms(&cms).unwrap();
+        assert_eq!(parsed.claimed_attributes, claims, "{value}");
+        assert_eq!(parsed.claimed_attributes_problem, None, "{value}");
+        assert_eq!(verify_cms_signature(&cms), Cryptography::Valid, "{value}");
+    }
+}
+
+/// In place of the claims themselves, such a value is unreadable claims and
+/// not an unreadable CMS.
+#[test]
+fn a_type_number_past_32_bits_in_place_of_the_claims_is_unreadable_claims() {
+    for value in HUGE_TYPES {
+        let answer = read(&[&attribute(&[value])]);
+        assert_eq!(answer, (0, Some(ClaimedAttributesProblem::Unreadable)), "{value}");
+    }
+}
+
+/// A last child that reaches past its parent, which `children_of` allows
+/// for an indefinite length, is refused when the CMS is edited.
+#[test]
+fn an_unsigned_attribute_beside_a_child_past_its_parent_is_refused() {
+    // The one signer ends with an empty `[1]` of indefinite length, whose
+    // end-of-contents octets lie after the signer.
+    let signer = "3002a180";
+    let signers = element(0x31, &[signer]);
+    let content = element(0xa0, &[&element(0x30, &[&signers])]);
+    let cms = [element(0x30, &["06012a", &content]), "0000".into()].concat();
+    let attribute = unhex(&claim_hex("06022a03", &["0500"]));
+    let refused = add_unsigned_attribute(&unhex(&cms), &attribute).unwrap_err().to_error();
+    assert_eq!(refused.message, "CMS is not valid BER");
+}
+
 // ── the room ─────────────────────────────────────────────────────────────────
 
-/// `detachedCmsSize` counts the claims it is given.
+/// Claims at the limits of what is written: the longest address, and the
+/// longest identifier with a value of 20,000 bytes.
+fn claims_at_their_limits() -> Vec<ClaimedAttribute> {
+    let email = format!("{}@a.co", "x".repeat(250));
+    // 254 arcs of one octet after the first two octets: 256 in all.
+    let oid = format!("1.3.6{}", ".1".repeat(254));
+    assert!(claimed_bytes(&format!("{oid}.1"), &[1]).is_err());
+    assert!(claimed_email_address(&format!("x{email}")).is_err());
+    vec![claimed_email_address(&email).unwrap(), claimed_bytes(&oid, &[1; 20_000]).unwrap()]
+}
+
+/// `detachedCmsSize` counts the claims it is given, whatever the key.
 #[test]
 fn the_measured_size_counts_the_claims() {
-    let claims = vec![claimed_bytes(EXAMPLE_OID, &[1; 20_000]).unwrap()];
-    let cms = cms_with(claims.clone());
-    let der = claims_attribute_der(&claims).unwrap();
-    let measured = |claims: Option<&[u8]>| {
-        detached_cms_size(
-            Digest::Sha256,
-            Profile::CadesB,
-            &[fixture("certs", "leaf", None)],
-            RawAlgorithm::RsaPkcs1,
-            256,
-            None,
-            claims,
-        )
-        .unwrap()
-    };
-    assert_eq!(measured(der.as_deref()), cms.len());
-    assert!(measured(None) < cms.len() - 20_000);
+    let claims = claims_at_their_limits();
+    let der = claims_attribute_der(&claims).unwrap().unwrap();
+    for (algorithm, certificate, signature_length) in [
+        (RawAlgorithm::RsaPkcs1, "leaf", 256),
+        (RawAlgorithm::RsaPss, "leaf", 256),
+        (RawAlgorithm::Ecdsa, "leafP256", 64),
+        (RawAlgorithm::Ecdsa, "leafP384", 96),
+        (RawAlgorithm::Ecdsa, "leafP521", 132),
+    ] {
+        let chain = vec![fixture("certs", certificate, None)];
+        let built = |claimed_attributes| {
+            let key = RawSigner {
+                certificate_chain: chain.clone(),
+                algorithm,
+                hash: Digest::Sha256,
+                claimed_attributes,
+                // Every bit set: the longest an ECDSA signature gets.
+                sign: Rc::new(move |_| Promise::resolved(vec![0xff; signature_length])),
+            };
+            let input = BuildInput {
+                digest: digest(),
+                hash: Digest::Sha256,
+                profile: Profile::CadesB,
+                signer: key,
+                signing_time: None,
+            };
+            block_on(build_detached_cms(input)).unwrap().len()
+        };
+        let measured = |claims: Option<&[u8]>| {
+            let (hash, profile) = (Digest::Sha256, Profile::CadesB);
+            detached_cms_size(hash, profile, &chain, algorithm, signature_length, None, claims)
+                .unwrap()
+        };
+        assert_eq!(measured(Some(&der)), built(claims.clone()), "{algorithm:?} {certificate}");
+        assert_eq!(measured(None), built(Vec::new()), "{algorithm:?} {certificate}");
+        assert!(measured(None) + der.len() <= measured(Some(&der)));
+    }
 }
