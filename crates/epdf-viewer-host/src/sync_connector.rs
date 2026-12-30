@@ -362,7 +362,10 @@ mod tests {
 
     /// `end` may never answer. A document opened again under the id while the
     /// first one closed already has its tab when that close finishes, and must
-    /// not be answered by the old connection.
+    /// not be answered by the old connection. Going by the id is safe: that
+    /// document connects only once the close is done, which
+    /// `finishes_the_edits_before_a_document_opened_again_under_the_id_connects`
+    /// shows (`crates/epdf-kernel/tests/sync_connection.rs`).
     #[test]
     fn a_finished_close_forgets_its_connection_and_no_other() {
         let connecting = Connecting::default();

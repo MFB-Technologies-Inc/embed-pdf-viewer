@@ -1846,4 +1846,27 @@ mod tests {
         seen.settled();
         assert_eq!(block_on(host.call(|_| Ok(HostTable::len()))).unwrap(), held);
     }
+
+    /// Closing a document lets a save that already runs end: its caller gets
+    /// the file, and the `HostTable` keeps neither that nor the document's.
+    #[test]
+    fn a_save_still_running_when_its_document_closes_returns_its_bytes() {
+        let host = annotated_host();
+        let held = block_on(host.call(|_| Ok(HostTable::len()))).unwrap();
+        let doc = open_synced(&host);
+        let (started, go) = stop_at(&host, "document.saveBuffer");
+        let mut save =
+            Box::pin(host.save(doc.clone(), crate::SaveMode::Incremental, CancelToken::new()));
+        assert!(futures::FutureExt::now_or_never(&mut save).is_none());
+        started.recv().unwrap();
+        let mut close = Box::pin(host.close_document(doc));
+        assert!(futures::FutureExt::now_or_never(&mut close).is_none());
+        // The tab has gone while the worker is still writing the file.
+        assert!(block_on(host.documents()).unwrap().is_empty());
+        go.send(()).unwrap();
+        let bytes = block_on(save).unwrap();
+        assert!(bytes.starts_with(b"%PDF-"), "{} bytes", bytes.len());
+        block_on(close).unwrap();
+        assert_eq!(block_on(host.call(|_| Ok(HostTable::len()))).unwrap(), held);
+    }
 }

@@ -227,6 +227,17 @@ fn a_reopen_restores_the_checkpoint_before_the_first_read() {
     assert_eq!(claims[1].expected, Some(d.store.attempts.borrow()[0].generation.clone()));
 }
 
+/// `documents.open()` of a kernel, with `store` as the document's storage.
+fn open_in(kernel: &epdf_kernel::Kernel, store: &Rc<Store>, id: Option<&str>) -> Promise<Value> {
+    let mut input = json!({ "$host": HostTable::put(hello_world()) });
+    if let Some(id) = id {
+        input["id"] = id.into();
+    }
+    let options = json!({ "sync": "server", "scope": ["*"],
+                          "syncStorage": register_storage(store.storage()) });
+    kernel.documents().open(OpenSource::Input(input), OpenOptions::from_json(&options))
+}
+
 #[test]
 fn a_document_opened_again_under_a_closing_id_waits_for_the_slot() {
     // The kernel gives the new document its tab at once, and asks the engine
@@ -241,16 +252,7 @@ fn a_document_opened_again_under_a_closing_id_waits_for_the_slot() {
     };
     let kernel = epdf_kernel::Kernel::new(engine, vec![], options).unwrap();
     let documents = kernel.documents();
-    let open = |id: Option<&str>| {
-        let mut input = json!({ "$host": HostTable::put(hello_world()) });
-        if let Some(id) = id {
-            input["id"] = id.into();
-        }
-        let options = json!({ "sync": "server", "scope": ["*"],
-                              "syncStorage": register_storage(store.storage()) });
-        documents.open(OpenSource::Input(input), OpenOptions::from_json(&options))
-    };
-    let opened = k.wait(&open(None));
+    let opened = k.wait(&open_in(&kernel, &store, None));
     let id = opened["document"]["id"].as_str().unwrap().to_owned();
     let handle = kernel.document_handle(&id).unwrap();
     let pages = k.wait(&handle.call("pages.list", None, vec![]));
@@ -266,7 +268,7 @@ fn a_document_opened_again_under_a_closing_id_waits_for_the_slot() {
     }));
 
     let closing = documents.close(&id);
-    let reopened = open(Some(&id));
+    let reopened = open_in(&kernel, &store, Some(&id));
     k.idle();
     assert_eq!(documents.get(&id).unwrap().status, DocStatus::Loading);
     assert_eq!(store.acquired.borrow().len(), 1, "the slot is still the closing document's");
@@ -281,6 +283,76 @@ fn a_document_opened_again_under_a_closing_id_waits_for_the_slot() {
     assert_eq!(listed["annotations"].as_array().map(Vec::len), Some(1));
     drop(writing);
     k.wait(&kernel.destroy());
+}
+
+#[test]
+fn a_document_opens_again_after_a_close_that_could_not_store_its_last_write() {
+    // The engine refuses such a close with `recovery-required`. The kernel
+    // reports that and ends the close all the same, so the id is free again
+    // for the open that waits for it, and for the one after that.
+    let k = Kernel::new();
+    let engine = k.engine(json!({ "userId": "ann" }), Some(vec!["*".into()]));
+    let store = Store::new();
+    let reports: Rc<RefCell<Vec<epdf_kernel::Error>>> = Rc::default();
+    let reported = reports.clone();
+    let options = KernelOptions {
+        report: Some(Rc::new(move |error| reported.borrow_mut().push(error.clone()))),
+        ..KernelOptions::default()
+    };
+    let kernel = epdf_kernel::Kernel::new(engine, vec![], options).unwrap();
+    let documents = kernel.documents();
+    let opened = k.wait(&open_in(&kernel, &store, None));
+    let id = opened["document"]["id"].as_str().unwrap().to_owned();
+    let handle = kernel.document_handle(&id).unwrap();
+    let pages = k.wait(&handle.call("pages.list", None, vec![]));
+    let page = pages["pages"][0]["ref"]["objectNumber"].as_u64().unwrap() as u32;
+    let (failed, notice) = gate();
+    let notice = RefCell::new(Some(notice));
+    let _off = sync_recovery(&id).unwrap().on_failure(Rc::new(move |_| {
+        if let Some(notice) = notice.borrow_mut().take() {
+            notice.resolve(());
+        }
+    }));
+    store.commit_always.set(Some(StorageDecision::Aborted));
+    let writing = handle.call("page.annotations.create", Some(page), vec![square(), json!({})]);
+    k.wait(&failed);
+
+    let released_before_acquire = Rc::new(Cell::new(None));
+    let (seen, slot) = (released_before_acquire.clone(), Rc::downgrade(&store));
+    store.acquire_once.borrow_mut().push_back(Box::new(move |_| {
+        seen.set(slot.upgrade().map(|store| store.releases.get()));
+        Promise::resolved(true)
+    }));
+    let closing = documents.close(&id);
+    let reopened = open_in(&kernel, &store, Some(&id));
+    assert_eq!(documents.get(&id).unwrap().status, DocStatus::Loading);
+    k.wait(&closing);
+    assert_recovery_required(&k.refusal(&writing), Some("aborted"));
+    let refused = reports.borrow_mut().drain(..).collect::<Vec<_>>();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_recovery_required(&refused[0], Some("aborted"));
+
+    // Nothing of the lost write is there, and the slot takes writes again.
+    // The engine names each document it opens, so each has an id of its own.
+    store.commit_always.set(None);
+    let handle_of = |opened: Value| {
+        let id = opened["document"]["id"].as_str().unwrap().to_owned();
+        (kernel.document_handle(&id).unwrap(), id)
+    };
+    let listed = |handle: &Rc<dyn DocumentHandle>| {
+        let listed = k.wait(&handle.call("page.annotations.list", Some(page), vec![]));
+        listed["annotations"].as_array().map(Vec::len)
+    };
+    let (again, next) = handle_of(k.wait(&reopened));
+    assert_eq!(released_before_acquire.get(), Some(1), "the failed close released the slot");
+    assert_eq!(listed(&again), Some(0));
+    k.wait(&again.call("page.annotations.create", Some(page), vec![square(), json!({})]));
+    k.wait(&documents.close(&next));
+    let (last, _) = handle_of(k.wait(&open_in(&kernel, &store, Some(&id))));
+    assert_eq!(listed(&last), Some(1));
+    drop((again, last));
+    k.wait(&kernel.destroy());
+    assert!(reports.borrow().is_empty(), "{:?}", reports.borrow());
 }
 
 #[test]

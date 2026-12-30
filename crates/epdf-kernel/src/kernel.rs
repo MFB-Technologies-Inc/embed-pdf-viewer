@@ -2304,7 +2304,7 @@ impl Inner {
                     this.wait_for_close(&s).await?;
                     let _ = s.scope.dispose().await;
                     // A close that won during the rollback owns the tab: the
-                    // open turns into its cancellation (`kernel.ts:1711`).
+                    // open turns into its cancellation (`reserveAndOpen`).
                     Self::checkpoint(&s)?;
                     s.phase.set(Phase::Error);
                     this.publish_error(&s, error.clone());
@@ -2472,7 +2472,7 @@ impl Inner {
                     return Err(cancelled(&format!("closed while opening: {}", s.id())));
                 }
                 let _ = s.scope.dispose().await;
-                // As in the open (`kernel.ts:1759`).
+                // As in the open (`unlockDocument`).
                 Self::checkpoint(&s)?;
                 s.phase.set(Phase::Error);
                 this.publish_error(&s, error.clone());
