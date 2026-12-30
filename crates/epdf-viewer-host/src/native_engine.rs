@@ -30,8 +30,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use epdf_engine::auth::scope::{
-    CollabAction, CollabTarget, DocCapability, FieldWriteAction, IdentityClaims,
-    permission_flags_of, plugin_of_permission,
+    CollabAction, CollabFilter, CollabTarget, DocCapability, FieldWriteAction, IdentityClaims,
+    ParsedScope, parse_scope, permission_flags_of, plugin_of_permission,
 };
 use epdf_engine::cancel::CancelToken;
 use epdf_engine::error::EngineError;
@@ -1443,6 +1443,10 @@ impl Engine for NativeEngine {
             };
             if stopped.get() {
                 return inner.close(&doc);
+            }
+            if let Some(refusal) = missing_identity(&scope, identity.as_ref()) {
+                inner.close(&doc);
+                return settled.reject(refusal);
             }
             // A document that needs a password stays open, parked on the
             // host, and comes up as a locked tab: `password_prompt` says
@@ -2931,6 +2935,21 @@ pub(crate) fn engine_refusal(error: EngineError) -> Error {
     }
     let refused = Error::engine(error.code.as_str(), error.message);
     if details.is_null() { refused } else { refused.with("details", details) }
+}
+
+/// `assertIdentityForCollabScopes`: a scope for the user's own annotations
+/// (`annotations:*:self`) matches nothing without `identity.userId`, so the
+/// open that asks for it is refused (`MissingIdentity`), naming the first.
+fn missing_identity(scope: &[String], identity: Option<&Value>) -> Option<Error> {
+    let claims = identity.map(identity_claims).unwrap_or_default();
+    if claims.user_id.is_some_and(|user_id| !user_id.is_empty()) {
+        return None;
+    }
+    let own = scope.iter().find(|entry| {
+        matches!(parse_scope(entry), Ok(ParsedScope::Collab { filter: CollabFilter::SelfOnly, .. }))
+    })?;
+    let message = format!("scope \"{own}\" requires an identity (userId and/or groups)");
+    Some(Error::engine("InvalidArg", message).with("details", json!({ "scope": own })))
 }
 
 /// The identity claims of an `Identity` as JSON (`OpenInput.identity`):

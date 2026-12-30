@@ -4611,6 +4611,22 @@ mod abandoned {
         assert_eq!(outcomes.into_iter().collect::<Vec<_>>(), ["aborted", "handed over"]);
     }
 
+    // ts: packages/engine/main/test/opening.test.ts:341
+    #[test]
+    fn an_open_refused_once_the_file_is_read_leaves_its_id_free() {
+        let k = Kernel::new();
+        let scope = Some(vec!["doc.open".into(), "annotations:delete:self".into()]);
+        let engine = k.engine(Value::Null, scope);
+        let refused = k.settle(&open_plain(&k, &engine)).err().expect("refused");
+        assert_eq!(code(&refused), "InvalidArg");
+        assert_eq!(
+            refused.message,
+            "scope \"annotations:delete:self\" requires an identity (userId and/or groups)"
+        );
+        k.idle();
+        assert_first_id_is_free(&k);
+    }
+
     // ts: packages/engine/main/test/worker-queue.test.ts:222
     #[test]
     fn closes_a_document_whose_answer_could_not_be_taken() {
