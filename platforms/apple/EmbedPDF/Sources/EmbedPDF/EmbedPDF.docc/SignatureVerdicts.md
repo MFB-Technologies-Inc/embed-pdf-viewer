@@ -19,10 +19,11 @@ Enable `interaction()`, `form(FormConfig())` and `signature(SignatureConfig())` 
 ``ViewerConfigBuilder``. Set the viewer's trust before opening the file. A scope needs
 `doc.forms.read`.
 
-This example checks one field in a freshly opened PDF. Keep the document and settings fixed
-during the call. It requires a revocation answer even for a certificate that needs none,
-so it can show “Approval unknown” for a trusted signer. It makes no claim about the
-signing time or other fields.
+This example checks one approval in a freshly opened PDF. Keep the document and settings
+fixed during the call. It judges the signer as of now and requires a revocation answer.
+An expired certificate or one that needs no answer can therefore give “Approval unknown”.
+The approval must seal the latest revision. Even a permitted edit rules it out.
+The example doesn't establish when the approval was signed or check the other fields' results.
 
 @Snippet(path: "EmbedPDF/Snippets/SignatureVerdicts/CheckApproval")
 
@@ -51,9 +52,10 @@ that seals it, if any. A signature's `revisionIndex` identifies that revision on
 for its own `/Contents`. With `.malformed` coverage the byte ranges or signature data
 are unusable.
 
-The document verdict's `coverage.last` identifies the last signature or timestamp.
-Only describe the entire file as covered when `coverage.complete` is true. Even a
-permitted edit can leave bytes outside the last signature.
+The document verdict's `coverage.last` is the verdict for the signature or timestamp
+that seals the latest revision. If none seals a whole revision, it's the last verdict
+in the list. Only describe the entire file as covered when `coverage.complete` is true.
+Even a permitted edit can leave bytes outside the last signature.
 
 ## Display the results
 
@@ -66,14 +68,14 @@ The working copy's verdicts and save warnings stay in place.
 matches, `.invalid` when they fail the check and `.indeterminate` when the viewer can't
 establish either result. Even intact bytes can have forbidden changes after them.
 
-Use the formatter below only for current rows that meet your evidence requirements.
-If it would show a time, check the timestamp authority's revocation result too.
-For `.validUntrusted`, show “Signer unknown” or “Signer not trusted” separately from
-the integrity result. Skip the formatter for those rows. If any required check is missing
-or out of date, show “Unknown” and withhold valid labels, including the document headline.
-Keep explicit failures visible.
-
 ### Read a verdict
+
+> Important: Use the formatter below only for current rows that meet your evidence
+> requirements. For `.validUntrusted`, show “Signer unknown” or “Signer not trusted”
+> separately from the integrity result. Skip the formatter for those rows.
+> Check the timestamp authority's revocation result before showing its time.
+> If a required check is missing or out of date, show “Unknown” and withhold valid
+> labels, including the document headline. Keep explicit failures visible.
 
 `summary` is one of four:
 
@@ -188,9 +190,9 @@ for der in verdict.path ?? [] where shown.insert(der).inserted {
 }
 ```
 
-iOS has no call for the organization and the country (`SecCertificateCopyValues` is macOS only), so read those with a
-parser such as [swift-certificates](https://github.com/apple/swift-certificates). `path` is `nil` unless the signer is
-trusted, and nothing else holds the certificate, so you can't show an untrusted signer's.
+On iOS, use a DER certificate parser to read the organization and country.
+`SecCertificateCopyValues` is available on macOS only. The signature verdict's `path`
+is `nil` unless the signer is trusted, so it doesn't give you an untrusted signer's certificate.
 
 `signature.signer.signedAt` is the time claimed in the PDF. `timestamp.stampedAt` is an authority's, and
 counts when `timestamp.summary` is `.valid`. It places an upper bound on when the signature value existed.
@@ -211,9 +213,10 @@ answer past its next update may no longer suffice for a check as of today.
 ### Read the field and certificate separately
 
 In `signature.signer`, `name`, `reason`, `location`, `contactInfo` and `signedAt` are all
-optional claims. Look for the field's box on the page using `widget`. A field without a
-widget gives you `nil`. A widget can have zero size, and its `page` and `annotation` can
-each be `nil`.
+optional claims. `signature.widget` is `nil` when the field has no widget. Its `page` and
+`annotation` can each be `nil`. When you have the annotation reference, pass it to
+`FormCapability.widget(_:)`. If it returns a widget, check its `bounds`. A widget can
+have zero width or height.
 
 For either the first certificate in `path` or a timestamp's `authorityCertificate`, ask
 your DER parser for these optional attributes of the subject.
@@ -261,9 +264,11 @@ timestamp, check its own `summary` before showing its time.
 makes an otherwise valid signature `.invalid`. If other checks are inconclusive,
 the summary can still be `.indeterminate`. Inspect `revocation` separately.
 `.unknown` alone doesn't prevent `.valid`. It means that a certificate has no answer that counts, or that the
-signer doesn't lead to one you trust, so there's no issuer to check an answer against. Answers count from inside the
-signature, from `addValidationInfo` and from Acrobat. When a signer leads to several certificates you trust, a withdrawal
-on any of those paths counts. `revocationReason` says in words which certificate it was, for a log.
+signer doesn't lead to one you trust, so there's no issuer to check an answer against.
+Answers can come from the signature itself or from validation data stored in the PDF,
+including data added with `addValidationInfo`. When a signer leads to several certificates
+you trust, a withdrawal on any of those paths counts. `revocationReason` says in words
+which certificate it was, for a log.
 
 Show "not revoked" only when it's `.good` and `revocationAnswered` is `true`. A self-signed
 certificate you trust reads `.good` with nobody asked, because nobody issued it.

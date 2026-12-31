@@ -12,10 +12,12 @@ func approvalLabel(
 
   let matches = snapshot.signatures.filter { $0.fieldName == "approval" }
   guard matches.count == 1, let approval = matches.first,
-    approval.signed, approval.kind == .signature
+    approval.signed, approval.kind == .signature,
+    !approval.catalogCertification, approval.docMdp == nil
   else { return "Approval unknown" }
 
-  let verdict = try await signatures.validate(approval.field)
+  let request = SignatureValidateRequest(validationTime: .now)
+  let verdict = try await signatures.validate(approval.field, request)
   guard try await signatures.status() == .ready,
     try await !signatures.hasValidationFailed(),
     try await !signatures.hasPendingVerdicts(),
@@ -28,6 +30,7 @@ func approvalLabel(
   if verdict.shownSummary == .invalid { return "Invalid approval" }
   if verdict.revocation == .revoked { return "Certificate revoked" }
   guard verdict.summary == .valid, verdict.persistedSummary == .valid,
+    verdict.modifications.verdict == .unchanged, verdict.modifications.laterRevisions == nil,
     verdict.trustGaps.isEmpty, verdict.revocation == .good, verdict.revocationAnswered,
     let certificate = verdict.path?.first
   else { return "Approval unknown" }
