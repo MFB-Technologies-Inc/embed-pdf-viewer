@@ -4,12 +4,22 @@ import EmbedPDF
 import SwiftUI
 
 struct CustomProperties: View {
+  let document: DocumentInfo
+  let metadata: MetadataCapability
+
+  var body: some View {
+    CustomFieldsForm(metadata: metadata).id(document.id)
+  }
+}
+
+private struct CustomFieldsForm: View {
   let metadata: MetadataCapability
   @State private var fields: CustomMetadata = [:]
   @State private var key = ""
   @State private var value = ""
   @State private var editable = false
-  @State private var saving = false
+  @State private var source: MetadataCapability?
+  @State private var save: Task<Void, Never>?
   @State private var failure: String?
 
   var body: some View {
@@ -26,17 +36,26 @@ struct CustomProperties: View {
         .disabled(key.isEmpty || fields[key] != nil)
       if let failure { Text(failure) }
     }
-    .disabled(!editable || saving)
+    .disabled(!editable || save != nil)
+    .onDisappear {
+      save?.cancel()
+      save = nil
+    }
     .task {
       editable = false
       do {
         try await metadata.ensureLoaded()
         guard try await metadata.customStatus() == .ready,
           let current = try await metadata.customSnapshot()
-        else { failure = "Custom properties unavailable."; return }
+        else {
+          guard !Task.isCancelled else { return }
+          failure = "Custom properties unavailable."
+          return
+        }
         let allowed = try await metadata.canUpdate()
         guard !Task.isCancelled else { return }
         fields = current
+        source = metadata
         editable = allowed
         failure = nil
       } catch {
@@ -46,22 +65,26 @@ struct CustomProperties: View {
   }
 
   private func write(_ name: String, _ text: String?) {
-    saving = true
-    Task {
-      defer { saving = false }
+    guard let metadata = source, save == nil else { return }
+    save = Task {
+      defer { if !Task.isCancelled { save = nil } }
       do {
         guard try await metadata.customStatus() == .ready, try await metadata.customSnapshot() == fields else {
+          guard !Task.isCancelled else { return }
           failure = "Properties changed. Reopen the form."
           return
         }
         guard !Task.isCancelled else { return }
-        fields = try await metadata.updateCustom([name: text])
+        let updated = try await metadata.updateCustom([name: text])
+        try Task.checkCancellation()
+        fields = updated
         if text != nil {
           key = ""
           value = ""
         }
         failure = nil
       } catch {
+        guard !Task.isCancelled else { return }
         failure = error.localizedDescription
       }
     }

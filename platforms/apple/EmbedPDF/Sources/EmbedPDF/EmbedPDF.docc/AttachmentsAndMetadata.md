@@ -94,7 +94,11 @@ doesn't reorder the rest of the row.
 document already has gets a number, such as `notes (2).txt`, so nothing is replaced. The engine
 records the size, the checksum and the time. It doesn't guess a type: without a `mimeType`, the file
 has none. This adds to the document. To pin a file to a page, create an annotation
-(<doc:Annotations>). This attaches a file the user picks:
+(<doc:Annotations>).
+
+Pass the document and its attachment capability to the button. Giving the picker
+`.id(document.id)` dismisses it when the reader switches documents and gives the new
+document a fresh picker.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/AttachAPickedFile")
 
@@ -111,9 +115,10 @@ Adding has no such check, so you can attach a file the package won't read back.
 
 ``AttachmentCapability/remove(_:)`` takes one file. Removing a page attachment deletes its
 annotation, including its comment, replies, grouped parts, review states and popups. Show
-everything that will go before asking for confirmation. Pause other edits while the reader
-reviews the selection and until removal finishes. A replacement can have the same ID and
-file properties.
+everything that will go before asking for confirmation. Keep the files with the viewer and
+document you read them from. Another PDF or a replacement file can have the same IDs and
+properties. Dismiss the confirmation when the reader switches documents. Pause edits from
+the start of the review until removal finishes.
 
 Earlier removals stand if a later call fails. After cancellation, read the list again before
 retrying. The last removal may already have reached the document.
@@ -192,7 +197,7 @@ the fields as they are after the change.
 
 The package has no metadata view. This properties form lists every standard field and shows
 the changes before you apply them. Erasing a value clears that field. Dates without a known
-offset stay as text. Pass the document's metadata capability and give the view
+offset stay as text. Pass the document and its metadata capability. The form uses
 `.id(document.id)` so a different document gets a fresh form. The example assumes one editor
 at a time. If another writer can edit the same fields, serialize writes and reload before
 applying a draft. A snapshot check alone can't prevent a simultaneous write.
@@ -222,10 +227,10 @@ wants it right.
 
 ### Keys of your own
 
-``MetadataCapability/customSnapshot()`` returns the other keys in the Info dictionary, including
-keys written by other apps. It returns `nil` until a read or an update supplies a snapshot.
-An empty dictionary with `.ready` means there are no custom keys. PDF apps show these
-properties, so put nothing private in them.
+``MetadataCapability/customSnapshot()`` returns the custom keys and values it could read
+from the Info dictionary, including ones written by other apps. It returns `nil` until a read
+or an update supplies a snapshot. An empty dictionary with `.ready` means there are no readable
+custom properties to show. PDF apps can display these properties, so put nothing private in them.
 
 ``MetadataCapability/updateCustom(_:)`` takes `[String: String?]`. A value sets a key, `nil`
 removes it, and a key you leave out stays. You get the full dictionary back. Writing an existing
@@ -234,7 +239,7 @@ value again won't add a second key, but it can still update the XMP copy.
 A key is 1 to 127 printable ASCII characters, doesn't start with `/`, and isn't a standard one such as
 `Title` or `ModDate`. One bad key throws ``PDFError/Code/invalidInput``, names the key in `detail`, and nothing is written.
 
-This list shows the error beside the input. Use `.id(document.id)` here too.
+This list shows the error beside the input. It uses `.id(document.id)` here too.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/CustomProperties")
 

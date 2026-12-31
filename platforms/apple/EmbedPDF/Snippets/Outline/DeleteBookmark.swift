@@ -2,7 +2,15 @@
 
 import EmbedPDF
 
-func deleteBookmark(_ ref: OutlineItemRef, in outline: OutlineCapability) async throws {
+struct ConfirmedBookmark {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  let ref: OutlineItemRef
+}
+
+func deleteBookmark(_ confirmed: ConfirmedBookmark) async throws {
+  let outline = try await confirmed.viewer.outline(for: confirmed.document)
+  let ref = confirmed.ref
   try await outline.ensureLoaded()
   guard try await outline.status() == .ready,
     try await !outline.isIncomplete(),

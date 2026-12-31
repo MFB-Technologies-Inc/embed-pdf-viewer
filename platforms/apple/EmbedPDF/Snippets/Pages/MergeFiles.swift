@@ -25,8 +25,7 @@ for (number, other) in others.enumerated() {
   } catch PDFError.Code.permissionDenied {
     print("File \(number + 1) has a password, or this document can't be edited")
   } catch where [.invalidInput, .operationFailed].contains(error.code) {
-    // With `pageIndexes`, a file that isn't a PDF is `operationFailed`.
-    print("File \(number + 1) isn't a readable PDF")
+    print("Couldn't insert file \(number + 1):", error.detail)
   }
 }
 

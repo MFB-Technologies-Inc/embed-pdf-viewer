@@ -2,7 +2,15 @@
 
 import EmbedPDF
 
-func removeFiles(_ confirmed: [AttachedFile], from attachments: AttachmentCapability) async throws {
+struct ConfirmedFiles {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  let files: [AttachedFile]
+}
+
+func removeFiles(_ confirmation: ConfirmedFiles) async throws {
+  let attachments = try await confirmation.viewer.attachments(for: confirmation.document)
+  let confirmed = confirmation.files
   guard confirmed.allSatisfy({ file in
     if case .document = file.home { return true }
     return false

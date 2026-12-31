@@ -157,8 +157,13 @@ A create returns only the new item, and a move returns nothing. Read ``OutlineCa
 > `isIncomplete()` before offering deletion. With an incomplete outline you may be unable to
 > show everything that would go.
 
-Pause other edits before showing the whole branch for confirmation and until deletion finishes.
-Checking the selected ref alone won't detect a new child.
+Keep the bookmark with the viewer and document you read it from. Two PDFs can use the same
+bookmark ref. Pause edits before showing the whole branch for confirmation and until deletion
+finishes. If the reader switches documents, dismiss the confirmation. Checking the selected
+ref alone won't detect a new child.
+
+If the task is cancelled during deletion, refresh the outline and check its status before
+retrying. The deletion may already have reached the document.
 
 Undo restores the branch with its original refs while its parent still exists. If the preceding
 sibling is no longer under that parent, the branch comes back first.

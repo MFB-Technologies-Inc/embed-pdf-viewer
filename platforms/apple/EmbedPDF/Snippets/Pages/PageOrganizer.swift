@@ -1,5 +1,6 @@
 // A small page organizer: select pages, drag them to a new place, and drop a PDF among them.
 
+// snippet.grid
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
@@ -7,11 +8,24 @@ import SwiftUI
 struct PageOrganizer: View {
   let viewer: PDFViewer
   let document: DocumentInfo
+
+  var body: some View {
+    PageGrid(viewer: viewer, document: document)
+      .id(document.id)
+      .id(ObjectIdentifier(viewer))
+  }
+}
+
+private struct PageGrid: View {
+  let viewer: PDFViewer
+  let document: DocumentInfo
   @State private var pages: [PageInfo] = []
   @State private var selected: [PageRef] = []
   @State private var thumbnails: ThumbnailModel?
-  @State private var editing = false
+  @State private var deletion: Deletion?
+  @State private var operation: Task<Void, Never>?
   @State private var failure: String?
+  private var editing: Bool { operation != nil }
 
   var body: some View {
     ScrollView {
@@ -43,16 +57,62 @@ struct PageOrganizer: View {
     .disabled(editing)
     .toolbar {
       Button("Delete", systemImage: "trash") {
-        let removing = selected
-        edit { _ = try await $0.deletePages(removing) }
+        deletion = Deletion(viewer: viewer, document: document, pages: pages, selected: Set(selected))
       }
       .disabled(editing || thumbnails == nil || selected.isEmpty || selected.count == pages.count)
     }
-    .task(id: document.id) { await follow() }
+    .sheet(item: $deletion) { review($0) }
+    .task { await follow() }
+    .onDisappear {
+      operation?.cancel()
+      operation = nil
+      deletion = nil
+    }
+  }
+}
+// snippet.end
+
+// snippet.review
+extension PageGrid {
+  private struct Deletion: Identifiable {
+    let id = UUID()
+    let viewer: PDFViewer
+    let document: DocumentInfo
+    let pages: [PageInfo]
+    let selected: Set<PageRef>
   }
 
+  private func review(_ proposal: Deletion) -> some View {
+    let removing = proposal.pages.filter { proposal.selected.contains($0.page) }
+    return VStack {
+      Text("Delete these pages?")
+      List(removing, id: \.page) { Text("Page \($0.index + 1)") }
+      Button("Delete", role: .destructive) {
+        guard deletion?.id == proposal.id else { return }
+        deletion = nil
+        edit { editor in
+          guard viewer === proposal.viewer, document.id == proposal.document.id,
+            try await viewer.pages(of: document).map(\.page) == proposal.pages.map(\.page),
+            Set(try await editor.selectedPages()) == proposal.selected,
+            try await editor.canEdit()
+          else { throw PDFError(.invalidState, detail: "Check the pages and permissions") }
+          try Task.checkCancellation()
+          _ = try await editor.deletePages(removing.map(\.page))
+        }
+      }
+      Button("Cancel", role: .cancel) { deletion = nil }
+    }
+    .padding()
+    .frame(minWidth: 260, minHeight: 300)
+  }
+}
+// snippet.end
+
+// snippet.read
+extension PageGrid {
   /// The pages as they are now, and again after every page edit.
   private func follow() async {
+    guard !Task.isCancelled else { return }
     thumbnails = nil
     pages = []
     selected = []
@@ -66,6 +126,9 @@ struct PageOrganizer: View {
   private func read() async {
     do {
       let render = try await viewer.render(for: document)
+      guard try await render.canRenderThumbnail() else {
+        throw PDFError(.permissionDenied, detail: "Thumbnails unavailable")
+      }
       let current = try await viewer.pages(of: document)
       let selection = try await viewer.pageEdit(for: document).selectedPages()
       guard !Task.isCancelled else { return }
@@ -79,17 +142,22 @@ struct PageOrganizer: View {
       thumbnails = nil
       pages = []
       selected = []
-      failure = "Couldn't read the pages."
+      deletion = nil
+      failure = "Couldn't load pages or thumbnails. Check access."
     }
   }
+}
+// snippet.end
 
+// snippet.edit
+extension PageGrid {
   private func toggle(_ page: PageRef) {
     let next = selected.contains(page) ? selected.filter { $0 != page } : selected + [page]
     edit { try await $0.select(next) }
   }
 
   private func drop(_ item: Dropped, to placement: PageEditPlacement) -> Bool {
-    guard !editing else { return false }
+    guard !editing, deletion == nil else { return false }
     switch item {
     case let .file(url):
       edit { pageEdit in
@@ -116,14 +184,17 @@ struct PageOrganizer: View {
   private func inOrder(_ refs: [PageRef]) -> [PageRef] { pages.map(\.page).filter(refs.contains) }
 
   private func edit(_ work: @escaping (PageEditCapability) async throws -> Void) {
-    guard !editing else { return }
-    editing = true
-    Task {
-      defer { editing = false }
+    guard !editing, deletion == nil else { return }
+    operation = Task {
+      defer { if !Task.isCancelled { operation = nil } }
       do {
-        try await work(viewer.pageEdit(for: document))
+        let editor = try await viewer.pageEdit(for: document)
+        try Task.checkCancellation()
+        try await work(editor)
+        try Task.checkCancellation()
         await read()
       } catch {
+        guard !Task.isCancelled else { return }
         await read()
         guard !Task.isCancelled, thumbnails != nil else { return }
         failure = "Couldn't complete the edit. Check the current pages."
@@ -142,3 +213,4 @@ enum Dropped: Transferable {
     ProxyRepresentation { (text: String) in Dropped.text(text) }
   }
 }
+// snippet.end

@@ -11,7 +11,12 @@ you delete or copy it.
 > words can travel as shared resources. A field with no box on the copied pages normally stays
 > behind, but a button, link or signature can refer to that field or an annotation and bring
 > along what someone typed. You may see none of it in the result. For confidential material,
-> share only pictures of the pages you keep. Skip the other pages in the loop in <doc:Redaction>.
+> share only reviewed pictures of the pages you keep. In <doc:Redaction>, use the step that
+> creates a PDF and draws a picture of each page. Limit the loop to the pages you want.
+> The earlier steps require redaction marks.
+
+> Warning: Deleting a page can leave its contents and form values in the PDF, even after
+> a rewrite. If they must stay private, share only reviewed pictures of the remaining pages.
 
 Here `data` holds the bytes of a PDF you've read from a file or the network. For a locked
 document, unlock it first and use the ready document (<doc:OpeningAndSaving>).
@@ -127,11 +132,15 @@ the ready ``DocumentInfo`` and its own page refs to ``PageEditCapability/insert(
 > prevents saving (<doc:Permissions>).
 >
 > An extract has no outline or document attachment list. It can still contain files the copied
-> pages refer to, including page attachments.
-> Of the source metadata, only the title carries over. The new PDF has `PDFium` for both
-> `creator` and `producer` and a new creation date. To remove the title, open the extract,
-> call ``MetadataCapability/update(_:)`` with `MetadataPatch(clear: [.title])` and save
+> pages refer to, including page attachments. Hidden layers can become visible. A signature
+> copied with its page no longer validates and can prevent a rewrite.
+>
+> Of the source metadata, only the title carries over. The new PDF has `PDFium` for `creator`
+> and `producer` and a new creation date. To remove the title, open the extract with the metadata
+> plugin, call ``MetadataCapability/update(_:)`` with `MetadataPatch(clear: [.title])` and save
 > with `.rewrite`.
+> If the update or rewrite fails, keep the extract private. An incremental save retains the
+> old title. For confidential material, share only reviewed pictures of the pages (<doc:Redaction>).
 
 An extract includes annotations and unsaved edits, as a duplicate does. It leaves the source
 unchanged and returns the entire new PDF in memory. To write one file per page, use a writable
@@ -197,7 +206,8 @@ all its boxes. Bookmarks to the deleted page stay but stop working (<doc:Outline
 > A `.rewrite` can also keep an original page's content when an outline item, link, named
 > destination, form field or accessibility tag still points to it. A shared picture or drawing
 > can survive even when nothing points to the page. When a page has to be gone, share rendered
-> pictures of the pages you keep (<doc:Redaction>).
+> pictures of the pages you keep. Use the PDF drawing loop in <doc:Redaction> and review
+> the pictures before sharing them.
 
 ## Select pages
 
@@ -212,12 +222,30 @@ let selected = try await pageEdit.selectedPages()
 if !selected.isEmpty { _ = try await pageEdit.rotate(selected, by: .clockwise) }
 ```
 
-This organizer shows the current page count and selects with a tap. Give it `.id(document.id)`
-to keep each document's state separate. Drag a page onto another to place it before that page.
-Dragging a selected page moves the whole selection. A PDF dropped on a page goes before it too.
-Drop below the grid to put pages last.
+Install `.pageEdit().render(RenderConfig())` for this organizer. The grid uses `.id(document.id)`
+so each document has its own selection and thumbnails. The organizer shows the page count and
+selects with a tap. Before deleting, show every selected page number, including pages outside
+the visible grid, and ask for confirmation. Pause other edits during review and deletion.
 
-@Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer")
+Drag a page onto another to place it before that page. Dragging a selected page moves the
+selection. Drop a PDF on a page to insert it before that page, or drop below the grid to put
+pages last.
+
+@Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "grid")
+
+A thumbnail can fail to load. The review sheet lists page numbers even when an image is missing.
+Check the page order and selection again before deleting.
+
+@Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "review")
+
+Read the pages when the view appears and after each page edit. Check thumbnail permission
+before creating the model.
+
+@Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "read")
+
+Include the document ID in each drag. After an edit succeeds or fails, read the selection again.
+
+@Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "edit")
 
 For Shift-click, keep the last clicked page's ref. Find both ends in the current page list and
 pass the inclusive range to `select(_:)`. If the anchor is gone, start a new range. Command-click
