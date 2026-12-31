@@ -206,32 +206,13 @@ What an update does to the styles depends on what you send:
 
 ## Edit text on the page
 
+To replace a plain box's text in one step, pass `FreeTextAnnotationPatch(contents: "New text")`
+to `update`. To let someone type on the page, put a SwiftUI `TextEditor` over the box.
+The engine tracks the edit. No view in `EmbedPDFUI` supplies an editor, even `PDFReaderView`.
+
 > Important: Use the plain editor below only when you can discard individual word styles.
 > Each `draftContents` replaces the text in the body style. For styled typing, keep the
 > attributed text in your app and use the styled example below instead.
-
-The engine tracks the edit. No view in `EmbedPDFUI` supplies an editor, even `PDFReaderView`.
-Keep each draft in a document model, keyed by its annotation ref. Update that draft as the
-user types. Closing the editor or selecting another box must leave it there. Listen for
-`.writeFailed` for the life of the document. After ending an edit, check that the annotation
-still exists, has no pending change and contains the text you sent. Remove only the draft
-you checked. If the user has typed more, keep the newer draft.
-
-Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. For each ready session, create a store with
-`try await TextDrafts(session: session)`. Your app keeps it when you switch documents.
-Both editors use its binding to record a new revision before sending any text.
-Reopening a box shows its unconfirmed draft first.
-Compare that draft with the current box before retrying. If you close the document, save
-any remaining drafts in your app for recovery. Refs belong to the open document.
-
-@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "store")
-
-Use `FreeTextReaderScreen` at the document root with that store and the same reader model.
-Keep this root mounted while the document is open so it can receive failures, even in
-a background tab. The overlay follows `.editingChanged` on ``AnnotationCapability/events``.
-Done checks the submitted revision. A tap that ends editing leaves the draft for review.
-
-@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "reader")
 
 An edit starts in one of two ways:
 
@@ -246,20 +227,52 @@ An edit starts in one of two ways:
 > annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
 > open.
 
-Send the whole text to ``AnnotationDraftsCapability/draftContents(_:of:)`` as the user types.
-If a call is still running, queue only the latest text. The annotation shows the change at
-once. The engine writes it after a 250 ms pause or when the edit ends. A format on selected
-letters waits with it. Saving, exporting or making another change flushes submitted text
-first. Wait for your own queue to drain before saving.
-``AnnotationDraftsCapability/endTextEdit()`` ends the edit, as does any tap that reaches
-the page, inside the box or outside it.
+Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. Create one store with
+`try await TextDrafts(session: session)` for each ready reader session. Keep it in your
+document model while the document is open, including when you switch tabs.
+
+The store records each revision before sending it to
+``AnnotationDraftsCapability/draftContents(_:of:)``. While one call runs, it keeps only
+the newest waiting text for each box. `drain()` sends one revision at a time and checks
+that the same box is still being edited before each call. The document owns the task so
+closing the view can't cancel a submission.
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "store")
+
+The editor uses that binding to show what you type immediately. Put `FreeTextReaderScreen`
+at the document root with the store and the same reader model. Its view task follows
+`.editingChanged` on ``AnnotationCapability/events``. Retry refreshes the annotations
+and reads the active box again.
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "reader")
+
+The recovery area stays visible outside the editor. Keep the root mounted to receive
+`.writeFailed` even after the editor closes. Reopen a box to compare its text with the
+draft. Use My Draft checks the box again before replacing its text. Confirm Text checks
+a match without sending plain text again. If the text changes during review, compare
+the new version before trying again. The check and the write are separate calls, so
+keep other writers from changing the box during submission.
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "recovery")
+
+The engine writes submitted text after a 250 ms pause or when the edit ends. A format on
+selected letters waits with it. Saving, exporting or making another change flushes submitted
+text first. A page tap can end editing before your app sends the last revision.
+
+Before saving, finish editing and require `!store.busy && store.drafts.isEmpty`. Done calls
+``AnnotationDraftsCapability/endTextEdit()`` and checks that the box still exists, has no
+pending change and contains the submitted text. It removes only the revision it checked.
+If you close the document, save unresolved drafts in your app for recovery. Read the target
+again when you reopen the file. Any tap that reaches the page ends the edit, inside the box
+or outside it.
 
 That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
 go on to the page too: there, tapping to move the cursor would close the editor. In a
 `StageReaderView` of your own you can keep the editor in the overlay and claim its taps with
 `overlayTakesTap`.
 
-To keep a range format in a plain editor, apply it after the last keystroke.
+A whole-box format stays when you type. A format applied to selected letters is lost the
+next time you send plain text, so apply it after the last keystroke.
 
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. The editor in the snippet uses the system font at its own size, not the annotation's.
@@ -273,7 +286,10 @@ A view that appears during an edit asks ``AnnotationDraftsCapability/editingRef(
 > Read the box again before retrying so you can reconcile changes that arrived meanwhile.
 > If typing continued during the write, keep the newer draft too.
 
-Start with a plain box. The sample matches its alignment, size, color and approximate font.
+Start with a plain box. Create `StyledBox` with a ref from the same document as its
+annotation capability. Keep both with that reader session and read the box again if the
+session changes. Run `save(_:)` from your document model and show its result or error.
+The sample matches the box's alignment, size, color and approximate font.
 It writes bold, italic, underline and color changes with the `richText` of a
 ``FreeTextAnnotationPatch`` through ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)``.
 Preserve any other run styles yourself before using this on already styled text.
@@ -289,12 +305,16 @@ System fonts can differ from the page fonts, and no call gives you the engine's 
 
 ## Build a formatting toolbar
 
-``AnnotationSelectionCapability/toggle(_:)`` turns bold, italic or underline on and off, and
-``AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`` sets the size, color or font. Both act
-on whatever is selected. Check `failed` on the batch result and read back the selection.
-``AnnotationSelectionCapability/props()`` tells the buttons what to show. This toolbar
-formats whole boxes and disables itself during typing and submission. It shows each
-failed ref with its error. Keep the selection fixed while a change is in progress.
+``AnnotationSelectionCapability/toggle(_:)`` changes bold, italic or underline and throws
+on a refused change. ``AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`` sets
+the size, color or font and returns a batch result. Show each entry in `failed` with its
+annotation ref and error.
+
+Both calls act on the current selection. Keep it fixed while submitting a change. Retain
+one `FormatSubmission` per session in the document model so closing the toolbar doesn't
+cancel the write. This toolbar formats whole boxes and disables itself during typing and
+submission. It reads ``AnnotationSelectionCapability/props()`` again after success or
+failure. Check the current style before retrying a toggle.
 
 @Snippet(path: "EmbedPDF/Snippets/FreeText/FormatText")
 
@@ -314,14 +334,15 @@ For the second row, report your editor's selection with
 `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
 
-Use the same binding and `submit` function as the plain editor. On iOS 18 or macOS 15
+Use the same binding and store as the plain editor. On iOS 18 or macOS 15
 and later, replace the return expression in `editor(for:)` with the following.
 
 ```swift
 return FormattingEditor(
-  annotations: annotations, box: box, text: text, busy: work != nil, submit: submit)
-  .disabled(work?.locksEditor == true)
-  .id(ref)
+  annotations: store.annotations, box: box, text: store.binding(for: box),
+  busy: store.busy, submit: store.format)
+  .disabled(store.locked)
+  .id(box.annotationRef)
 ```
 
 The reader blocks page taps and the Done button during formatting. Keep other controls
@@ -330,8 +351,6 @@ before toggling. These calls aren't atomic. A change between calls can apply a f
 whole boxes. The buttons also bind Command-B, Command-I and Command-U.
 
 @Snippet(path: "EmbedPDF/Snippets/FreeText/FormatWhileTyping")
-
-The next letter typed drops the format again, as under Edit text on the page, above.
 
 `mixed` in ``AnnotationSelectionProps`` names the properties the selection doesn't agree on, such as
 `bold` for a box with one bold word. `valuesJson` still holds a value for them, so check `mixed` first

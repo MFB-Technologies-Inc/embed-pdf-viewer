@@ -138,7 +138,7 @@ appearance, and it draws neither.
 | `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws ``PDFError/Code/invalidInput`` and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
 | `subject` | A short label that PDF apps show with the comment. `.null` clears it. |
 | `reply` | The mark this one answers or groups with. A reply across pages throws `invalidInput`. |
-| `groupID` | Omit `groupID` to use your own group. Changing it requires update rights. For another group, you also need permission to assign that group. For example, `.value("legal")` needs `annotations:set-group:group=legal` if that's another group (<doc:Permissions>). You can't clear an existing group with `.null`. |
+| `groupID` | When creating a mark, omit `groupID` to use your own group. On an update, omit it to keep the current group. Changing it requires update rights. For another group, you also need permission to assign that group. For example, `.value("legal")` needs `annotations:set-group:group=legal` if that's another group (<doc:Permissions>). You can't clear an existing group with `.null`. |
 | The flags | See Flags, below |
 
 Use the same nonempty `nm` when retrying a create on the same page. If that name is taken,
@@ -483,7 +483,14 @@ try await annotations.update(
   attached, #"{"file":{"name":"totals-may.csv","mimeType":"text/csv","description":"May"}}"#)
 ```
 
-These buttons attach a file the user picks, and save an attached one:
+These buttons attach a file the user picks and save an attached file. Keep the page or
+attachment together with the reader session you obtained it from. When the session changes,
+discard that target and read it again. Document IDs belong to a viewer. Page and annotation
+refs belong to a file.
+
+Keep one `AttachmentWriter` in the document model for each ready session. It finishes the
+create even if the button disappears. Show the returned ref or the error. If the result is
+uncertain, check the document before attaching the file again.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/AttachAndSaveFiles")
 
@@ -717,8 +724,9 @@ annotation plugins, and its ready session's `tools` is a `ToolModel` over them. 
 `EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; <doc:GettingStarted>
 shows one above the reader.
 
-Use ``AnnotationCapability/events`` to keep your list current. Read affected rows again
-after changes and report failed writes even when the editor has closed.
+Use ``AnnotationCapability/events`` to keep your list current. Read the affected rows again
+after a change or a `.writeFailed` event. A refused change can already be on screen.
+Show the error even when the editor has closed.
 
 | ``AnnotationEvent`` | What it carries |
 |---|---|

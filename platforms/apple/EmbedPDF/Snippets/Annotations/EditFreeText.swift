@@ -10,60 +10,167 @@ final class TextDrafts {
   struct Draft {
     let revision = UUID()
     let text: String
-    var refused = false
   }
 
   let session: PDFReaderModel.Session
   let annotations: AnnotationCapability
+
   private(set) var drafts: [AnnotationRef: Draft] = [:]
-  var failure: String?
+  private(set) var busy = false
+  private(set) var locked = false
+  private(set) var failure: String?
+  private(set) var writeFailure: String?
+  private(set) var formatResult: String?
+
+  private(set) var reload = 0
+  private var waiting: [AnnotationRef: Draft] = [:]
 
   init(session: PDFReaderModel.Session) async throws {
     self.session = session
     annotations = try await session.viewer.annotations(for: session.document)
   }
 
-  func binding(for box: AnnotationInfo, send: @escaping (Draft) -> Void) -> Binding<String> {
+  func binding(for box: AnnotationInfo) -> Binding<String> {
     let ref = box.annotationRef
     return Binding {
       self.drafts[ref]?.text ?? box.contents ?? ""
     } set: { text in
+      self.formatResult = nil
       let draft = Draft(text: text)
       self.drafts[ref] = draft
-      send(draft)
+      self.waiting[ref] = draft
+      self.drain()
     }
   }
 
-  // Run from the document root, even when no editor is on screen.
-  func watchFailures() async {
-    for await event in annotations.events {
-      guard !Task.isCancelled else { return }
-      if case let .writeFailed(refs, error) = event {
-        for ref in refs { drafts[ref]?.refused = true }
-        failure = "Couldn't save \(refs): \(error.message)"
+  private func drain() {
+    guard !busy, !waiting.isEmpty else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      while let (ref, draft) = waiting.first {
+        waiting[ref] = nil
+        do {
+          guard try await annotations.drafts.editingRef() == ref else {
+            failure = "Editing ended. Review your unsaved draft."
+            continue
+          }
+          guard drafts[ref]?.revision == draft.revision else { continue }
+          try await annotations.drafts.draftContents(draft.text, of: ref)
+        } catch {
+          reload += 1
+          failure = "Draft kept: \(error)"
+        }
       }
     }
-  }
-
-  func finish(_ ref: AnnotationRef, draft: Draft?) async throws {
-    try Task.checkCancellation()
-    guard try await annotations.drafts.editingRef() == ref else { return }
-    try Task.checkCancellation()
-    try await annotations.drafts.endTextEdit()
-    guard let draft else { return }
-    try Task.checkCancellation()
-    try await annotations.whenSynced()
-    guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
-      let saved = try await annotations.get(ref), saved.contents == draft.text
-    else { throw PDFError(.notReady, detail: "The text is still unconfirmed.") }
-    try Task.checkCancellation()
-    guard drafts[ref]?.revision == draft.revision, drafts[ref]?.refused == false else { return }
-    drafts[ref] = nil
   }
 }
 // snippet.end
 
-// snippet.reader
+extension TextDrafts {
+  func submit(
+    _ operation: @escaping @MainActor () async throws -> Void
+  ) {
+    guard !busy else {
+      failure = "Wait for typing to finish and try again."
+      return
+    }
+    busy = true
+    locked = true
+    failure = nil
+    writeFailure = nil
+    formatResult = nil
+
+    Task {
+      defer {
+        busy = false
+        locked = false
+        drain()
+      }
+
+      do {
+        try await operation()
+      } catch {
+        reload += 1
+        failure = "Change wasn't confirmed: \(error)"
+      }
+    }
+  }
+
+  func format(_ operation: @escaping @MainActor () async throws -> Void) {
+    submit {
+      try await operation()
+      self.formatResult = "Formatting submitted. Check the result on the page."
+    }
+  }
+
+  func begin() async throws {
+    let boxes = try await annotations.selected()
+    guard boxes.count == 1, let box = boxes.first, box.freeText != nil else {
+      throw PDFError(.notReady, detail: "Select one text box.")
+    }
+    try await annotations.drafts.beginTextEdit(box.annotationRef)
+    guard try await annotations.drafts.editingRef() == box.annotationRef else {
+      throw PDFError(.notReady, detail: "This box can't be edited.")
+    }
+    reload += 1
+  }
+
+  func finish(_ ref: AnnotationRef, draft: Draft?) async throws {
+    guard try await annotations.drafts.editingRef() == ref
+    else {
+      throw PDFError(.notReady, detail: "Editing ended.")
+    }
+
+    try await annotations.drafts.endTextEdit()
+    guard let draft else { return }
+
+    try await annotations.whenSynced()
+
+    guard try await annotations.status() == .ready,
+      try await annotations.isPending(ref) == false,
+      let saved = try await annotations.get(ref),
+      saved.contents == draft.text
+    else {
+      throw PDFError(.notReady, detail: "Review your unsaved draft.")
+    }
+
+    guard drafts[ref]?.revision == draft.revision else { return }
+    drafts[ref] = nil
+  }
+
+  func retry(_ opened: AnnotationInfo, draft: Draft) async throws {
+    let ref = opened.annotationRef
+    guard try await annotations.status() == .ready,
+      try await annotations.isPending(ref) == false,
+      try await annotations.drafts.editingRef() == ref,
+      let box = try await annotations.get(ref), box.canUpdate,
+      box.freeText != nil, box.freeText == opened.freeText, box.contents == opened.contents,
+      try JSONDecoder().decode(AnnotationCommonFields.self, from: Data(box.fieldsJSON.utf8)).lockedContents != true
+    else {
+      throw PDFError(.notReady, detail: "Check the text box again.")
+    }
+
+    guard drafts[ref]?.revision == draft.revision else {
+      throw PDFError(.notReady, detail: "The edit changed. Review your draft.")
+    }
+    if box.contents != draft.text {
+      try await annotations.drafts.draftContents(draft.text, of: ref)
+    }
+    try await finish(ref, draft: draft)
+  }
+
+  func watchFailures() async {
+    for await event in annotations.events {
+      guard !Task.isCancelled else { return }
+      if case let .writeFailed(refs, error) = event {
+        if refs.contains(where: { drafts[$0] != nil }) { reload += 1 }
+        writeFailure = "Couldn't save \(refs): \(error.message)"
+      }
+    }
+  }
+}
+
 struct FreeTextReaderScreen: View {
   let model: PDFReaderModel
   let store: TextDrafts
@@ -80,15 +187,10 @@ private struct EditorOverlay: View {
   let model: PDFReaderModel
   let store: TextDrafts
   @State private var edited: AnnotationInfo?
-  @State private var work: Work?
-  @State private var next: Work?
+  @State private var reviewing = false
+  @State private var readError: String?
+  @State private var retry = 0
   @FocusState private var isTyping: Bool
-
-  private struct Work {
-    let id = UUID()
-    let locksEditor: Bool
-    let run: @MainActor () async throws -> Void
-  }
 
   var body: some View {
     NavigationStack {
@@ -103,12 +205,12 @@ private struct EditorOverlay: View {
             .allowsHitTesting(false)
         }
       }
-      .disabled(work?.locksEditor == true)
-      .allowsHitTesting(work?.locksEditor != true)
+      .disabled(store.locked)
+      .allowsHitTesting(!store.locked)
       // Not in the page overlay: a tap there also reaches the page, which ends the edit.
       .overlayPreferenceValue(EditedBoxKey.self) { anchor in
         GeometryReader { geometry in
-          if let edited, let anchor {
+          if !reviewing, let edited, let anchor {
             let box = geometry[anchor]
             editor(for: edited)
               .frame(width: box.width, height: box.height)
@@ -118,47 +220,58 @@ private struct EditorOverlay: View {
       }
       .toolbar {
         Button(edited == nil ? "Edit Text" : "Done") {
-          let annotations = store.annotations
           if let ref = edited?.annotationRef {
             let draft = store.drafts[ref]
-            submit { try await store.finish(ref, draft: draft) }
+            store.submit { try await store.finish(ref, draft: draft) }
           } else {
-            submit {
-              let boxes = try await annotations.selected()
-              guard boxes.count == 1, let box = boxes.first, box.freeText != nil else { return }
-              try Task.checkCancellation()
-              try await annotations.drafts.beginTextEdit(box.annotationRef)
-            }
+            store.submit { try await store.begin() }
           }
         }
-        .disabled(work != nil)
+        .disabled(store.busy)
       }
-      if let failure = store.failure { Text(failure) }
     }
-    .task(id: ObjectIdentifier(store)) { await followEditor() }
-    .task(id: work?.id) { [work] in
-      // Send one revision at a time. Only the newest waiting revision needs sending.
-      guard let work, work.id == self.work?.id else { return }
-      do {
-        try Task.checkCancellation()
-        try await work.run()
-      } catch {
-        if !Task.isCancelled { store.failure = String(describing: error) }
+    .safeAreaInset(edge: .bottom) { VStack { recovery } }
+    .task(id: [store.reload, retry]) { await followEditor() }
+  }
+
+  // snippet.recovery
+  @ViewBuilder private var recovery: some View {
+    if !store.drafts.isEmpty {
+      Text("\(store.drafts.count) unconfirmed text drafts. Reopen each box to check.")
+    }
+    if let error = store.writeFailure ?? store.failure {
+      Text(error)
+    } else if let result = store.formatResult {
+      Text(result)
+    }
+    if let readError {
+      Text(readError)
+      Button("Retry") { retry += 1 }.disabled(store.busy)
+    }
+    if reviewing, let box = edited, let draft = store.drafts[box.annotationRef] {
+      ScrollView {
+        Text("Text when opened: \(box.contents ?? "")")
+        Text("Your draft: \(draft.text)").textSelection(.enabled)
+      }.frame(maxHeight: 120)
+      Button(box.contents == draft.text ? "Confirm Text" : "Use My Draft") {
+        store.submit { try await store.retry(box, draft: draft) }
       }
-      guard !Task.isCancelled else { return }
-      self.work = next
-      next = nil
-    }
-    .onDisappear {
-      work = nil
-      next = nil
+      .disabled(store.busy)
     }
   }
+  // snippet.end
 
   private func followEditor() async {
     let events = store.annotations.events
+    if readError != nil {
+      do { try await store.annotations.refresh() } catch {
+        if !Task.isCancelled { readError = String(describing: error) }
+        return
+      }
+    }
     await showEditor()
     for await event in events {
+      guard !Task.isCancelled else { return }
       if case .editingChanged = event { await showEditor() }
     }
   }
@@ -166,6 +279,7 @@ private struct EditorOverlay: View {
   private func showEditor() async {
     guard !Task.isCancelled else { return }
     edited = nil
+    readError = nil
     let annotations = store.annotations
     do {
       guard let ref = try await annotations.drafts.editingRef() else { return }
@@ -173,38 +287,25 @@ private struct EditorOverlay: View {
       guard try await annotations.status() == .ready, let box = try await annotations.get(ref),
         box.freeText != nil else { throw PDFError(.notReady, detail: "Text box unavailable.") }
       guard try await annotations.drafts.editingRef() == ref, !Task.isCancelled else { return }
+      reviewing = store.drafts[ref] != nil
       edited = box
     } catch {
-      if !Task.isCancelled { store.failure = String(describing: error) }
+      if !Task.isCancelled { readError = String(describing: error) }
     }
   }
 
-  private func submit(_ run: @escaping @MainActor () async throws -> Void) {
-    guard work == nil else { return }
-    work = Work(locksEditor: true, run: run)
-  }
-
+  // snippet.reader
   private func editor(for box: AnnotationInfo) -> some View {
-    let annotations = store.annotations
-    let ref = box.annotationRef
-    let text = store.binding(for: box) { draft in
-      let send = Work(locksEditor: false) {
-        guard try await annotations.drafts.editingRef() == ref,
-          store.drafts[ref]?.revision == draft.revision else { return }
-        try Task.checkCancellation()
-        try await annotations.drafts.draftContents(draft.text, of: ref)
-      }
-      if work == nil { work = send } else { next = send }
-    }
-    return TextEditor(text: text)
+    return TextEditor(text: store.binding(for: box))
       .focused($isTyping)
       .scrollContentBackground(.hidden)
       .foregroundStyle(.black)
       .background(.white)
       .onAppear { isTyping = true }
-      .disabled(work?.locksEditor == true)
-      .id(ref)
+      .disabled(store.locked)
+      .id(box.annotationRef)
   }
+  // snippet.end
 }
 
 private struct EditedBoxKey: PreferenceKey {
@@ -213,4 +314,3 @@ private struct EditedBoxKey: PreferenceKey {
     value = value ?? nextValue()
   }
 }
-// snippet.end

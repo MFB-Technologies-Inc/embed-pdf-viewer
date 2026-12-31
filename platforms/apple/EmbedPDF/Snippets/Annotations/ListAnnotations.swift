@@ -17,11 +17,13 @@ private struct DocumentRows: View {
   @State private var rows: [AnnotationInfo]?
   @State private var readError: String?
   @State private var writeError: String?
+  @State private var navigationError: String?
   @State private var retry = 0
   @State private var destination: AnnotationInfo?
 
   var body: some View {
     VStack {
+      if let navigationError { Text(navigationError) }
       if let writeError { Text(writeError) }
       if let readError {
         Text(readError)
@@ -41,6 +43,7 @@ private struct DocumentRows: View {
     .task(id: retry) { await follow() }
     .task(id: destination) { [destination] in
       guard let info = destination else { return }
+      navigationError = nil
       do {
         let stage = try await session.viewer.stage(for: session.document)
         let annotations = try await session.viewer.annotations(for: session.document)
@@ -49,7 +52,7 @@ private struct DocumentRows: View {
         try Task.checkCancellation()
         try await annotations.selection.select([info.annotationRef])
       } catch {
-        if !Task.isCancelled { print("Couldn't show it:", error) }
+        if !Task.isCancelled { navigationError = "Couldn't show this annotation: \(error)" }
       }
       if !Task.isCancelled { self.destination = nil }
     }
@@ -68,6 +71,7 @@ private struct DocumentRows: View {
         switch event {
         case let .writeFailed(refs, error):
           writeError = "Couldn't save \(refs): \(error.message)"
+          try await read(annotations)
         case .created, .updated, .deleted, .reordered, .resynced:
           try await read(annotations)
         default: break

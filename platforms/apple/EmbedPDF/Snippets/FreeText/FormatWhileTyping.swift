@@ -3,7 +3,7 @@
 import EmbedPDF
 import SwiftUI
 
-/// Use the document's draft binding and the reader's serial submit function.
+/// Use the document's draft binding and the store's serial submit function.
 @available(iOS 18, macOS 15, *)
 struct FormattingEditor: View {
   let annotations: AnnotationCapability
@@ -26,7 +26,6 @@ struct FormattingEditor: View {
         .foregroundStyle(.black)
         .background(.white)
     }
-    .onDisappear { selection = nil }
   }
 
   private func toggle(_ format: AnnotationTextFormat) {
@@ -36,15 +35,12 @@ struct FormattingEditor: View {
       guard try await annotations.status() == .ready, try await annotations.drafts.editingRef() == ref,
         let current = try await annotations.get(ref), current.contents == text
       else { throw PDFError(.notReady, detail: "Check the draft before formatting.") }
-      try Task.checkCancellation()
       try await annotations.drafts.setTextSelection(letters, in: ref)
-      try Task.checkCancellation()
       guard try await annotations.drafts.editingRef() == ref,
         try await annotations.selection.refs() == [ref],
         try await annotations.get(ref)?.contents == text,
         text == self.text, letters == selectedLetters
-      else { return }
-      try Task.checkCancellation()
+      else { throw PDFError(.notReady, detail: "Text or selection changed.") }
       try await annotations.selection.toggle(format)
     }
   }

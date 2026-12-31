@@ -5,83 +5,138 @@ import EmbedPDFUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Puts the picked file at `point` on `page`.
-struct AttachButton: View {
+@MainActor @Observable
+final class AttachmentWriter {
+  let session: PDFReaderModel.Session
+  private(set) var busy = false
+  private(set) var created: AnnotationRef?
+  private(set) var failure: String?
+
+  init(session: PDFReaderModel.Session) {
+    self.session = session
+  }
+
+  func attach(_ url: URL, at point: Point, on page: PageRef) {
+    guard !busy else { return }
+    busy = true
+    created = nil
+    failure = nil
+
+    Task {
+      defer { busy = false }
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+      }
+
+      do {
+        let file = AnnotationAttachmentFile(
+          bytes: try Data(contentsOf: url),
+          name: url.lastPathComponent,
+          mimeType: UTType(
+            filenameExtension: url.pathExtension
+          )?.preferredMIMEType)
+
+        let annotations = try await session.viewer.annotations(
+          for: session.document)
+        created = try await annotations.drafts.createAttachment(
+          file, at: point, on: page)
+      } catch {
+        failure = "Attachment wasn't confirmed: \(error)"
+      }
+    }
+  }
+}
+
+/// Keep the page and point with the session that supplied them.
+struct Placement {
   let session: PDFReaderModel.Session
   let page: PageRef
   let point: Point
+}
+
+struct AttachButton: View {
+  let writer: AttachmentWriter
+  let target: Placement
 
   var body: some View {
-    ImportButton(session: session, page: page, point: point)
-      .id(ObjectIdentifier(session.reader))
-      .id(page)
-      .id(point)
+    VStack {
+      if target.session.reader === writer.session.reader {
+        ImportButton(writer: writer, target: target)
+          .id(ObjectIdentifier(writer.session.reader))
+          .id(target.page)
+          .id(target.point)
+      }
+      if writer.busy { ProgressView() }
+      if let failure = writer.failure { Text(failure) }
+      if let ref = writer.created { Text("Attached: \(String(describing: ref))") }
+    }
   }
 }
 
 private struct ImportButton: View {
-  let session: PDFReaderModel.Session
-  let page: PageRef
-  let point: Point
+  let writer: AttachmentWriter
+  let target: Placement
   @State private var isPicking = false
-  @State private var url: URL?
+  @State private var pickerError: String?
   @State private var active = false
 
   var body: some View {
-    Button("Attach a File") { isPicking = true }
-      .disabled(url != nil)
-      .fileImporter(isPresented: $isPicking, allowedContentTypes: [.data]) { result in
-        guard active else { return }
-        do { url = try result.get() } catch { print("Couldn't open it:", error) }
+    Button("Attach a File") {
+      pickerError = nil
+      isPicking = true
+    }
+    .disabled(writer.busy)
+    .fileImporter(isPresented: $isPicking, allowedContentTypes: [.data]) { result in
+      guard active, writer.session.reader === target.session.reader else { return }
+      do {
+        writer.attach(try result.get(), at: target.point, on: target.page)
+      } catch {
+        pickerError = String(describing: error)
       }
-      .task(id: url) { [url] in
-        guard let url else { return }
-        do { try await attach(url) } catch {
-          if !Task.isCancelled { print("Couldn't attach it:", error) }
-        }
-        if !Task.isCancelled { self.url = nil }
-      }
-      .onAppear { active = true }
-      .onDisappear {
-        active = false
-        isPicking = false
-        url = nil
-      }
+    }
+    .onAppear { active = true }
+    .onDisappear {
+      active = false
+      isPicking = false
+    }
+    if let pickerError { Text(pickerError) }
   }
+}
 
-  private func attach(_ url: URL) async throws {
-    let isScoped = url.startAccessingSecurityScopedResource()
-    defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-    let file = AnnotationAttachmentFile(
-      bytes: try Data(contentsOf: url), name: url.lastPathComponent,
-      mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType)
-    let annotations = try await session.viewer.annotations(for: session.document)
-    try Task.checkCancellation()
-    _ = try await annotations.drafts.createAttachment(file, at: point, on: page)
-  }
+struct AttachmentTarget {
+  let session: PDFReaderModel.Session
+  let attachment: AnnotationInfo
 }
 
 struct SaveAttachmentButton: View {
   let session: PDFReaderModel.Session
-  let attachment: AnnotationInfo
+  let target: AttachmentTarget
 
   var body: some View {
-    ExportButton(session: session, attachment: attachment)
-      .id(ObjectIdentifier(session.reader))
-      .id(attachment)
+    if session.reader === target.session.reader {
+      ExportButton(session: session, attachment: target.attachment)
+        .id(ObjectIdentifier(session.reader))
+        .id(target.attachment)
+    }
   }
 }
 
 private struct ExportButton: View {
   let session: PDFReaderModel.Session
   let attachment: AnnotationInfo
+  @State private var failure: String?
   @State private var file: ExportedFile?
   @State private var reading = false
   @State private var isExporting = false
   @State private var owner: ObjectIdentifier?
 
   var body: some View {
-    Button("Save the File") { reading = true }
+    if let failure { Text(failure) }
+    Button("Save the File") {
+      failure = nil
+      reading = true
+    }
       .disabled(reading || attachment.fileAttachment?.file == nil)
       .onAppear { owner = ObjectIdentifier(session.reader) }
       .onDisappear {
@@ -102,12 +157,12 @@ private struct ExportButton: View {
           file = ExportedFile(data: data)
           isExporting = true
         } catch {
-          if !Task.isCancelled { print("Couldn't read it:", error) }
+          if !Task.isCancelled { failure = "Couldn't read it: \(error)" }
         }
         if !Task.isCancelled { self.reading = false }
       }
       .fileExporter(isPresented: $isExporting, document: file, contentType: .data, defaultFilename: name) { result in
-        if case let .failure(error) = result { print("Couldn't save it:", error) }
+        if case let .failure(error) = result { failure = "Couldn't save it: \(error)" }
         file = nil
       }
   }

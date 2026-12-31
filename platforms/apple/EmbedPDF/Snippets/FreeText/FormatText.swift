@@ -4,25 +4,49 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct TextFormatBar: View {
+@MainActor @Observable
+final class FormatSubmission {
   let session: PDFReaderModel.Session
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  private(set) var completed = 0
+  private(set) var busy = false
+  private(set) var failure: String?
+
+  func submit(
+    _ operation: @escaping @MainActor () async throws -> Void
+  ) {
+    guard !busy else { return }
+    busy = true
+    failure = nil
+
+    Task {
+      defer {
+        busy = false
+        completed += 1
+      }
+      do {
+        try await operation()
+      } catch {
+        failure = "Formatting wasn't confirmed: \(error)"
+      }
+    }
+  }
+}
+
+struct TextFormatBar: View {
+  let submission: FormatSubmission
 
   var body: some View {
-    FormatControls(session: session).id(ObjectIdentifier(session.reader))
+    FormatControls(submission: submission).id(ObjectIdentifier(submission.session.reader))
   }
 }
 
 private struct FormatControls: View {
-  let session: PDFReaderModel.Session
+  let submission: FormatSubmission
+  private var session: PDFReaderModel.Session { submission.session }
   @State private var style: TextStyle?
-  @State private var request: Request?
-  @State private var failure: String?
   @State private var readError: String?
-
-  private struct Request: Equatable {
-    let action: Action
-    let refs: [AnnotationRef]
-  }
 
   private enum Action: Equatable {
     case toggle(AnnotationTextFormat), size
@@ -38,11 +62,11 @@ private struct FormatControls: View {
         Button("14 pt") { submit(.size) }
         Text(style?.mixed.contains("fontSize") == true ? "Mixed" : size)
       }
-      .disabled(style == nil || request != nil)
-      if let failure { Text(failure) }
+      .disabled(style == nil || submission.busy)
+      if let failure = submission.failure { Text(failure) }
       if let readError { Text(readError) }
     }
-    .task(id: ObjectIdentifier(session.reader)) {
+    .task(id: submission.completed) {
       do {
         let annotations = try await session.viewer.annotations(for: session.document)
         let events = annotations.events
@@ -50,7 +74,7 @@ private struct FormatControls: View {
         for await event in events {
           guard !Task.isCancelled else { return }
           switch event {
-          case .selectionChanged, .updated, .editingChanged, .resynced, .deleted:
+          case .writeFailed, .selectionChanged, .updated, .editingChanged, .resynced, .deleted:
             await read(annotations)
           default: break
           }
@@ -59,38 +83,41 @@ private struct FormatControls: View {
         if !Task.isCancelled { readError = String(describing: error) }
       }
     }
-    .task(id: request) { [request] in
-      guard let request else { return }
-      failure = nil
-      do {
-        let annotations = try await session.viewer.annotations(for: session.document)
-        guard try await annotations.status() == .ready,
-          try await annotations.drafts.editingRef() == nil,
-          try await annotations.selection.refs() == request.refs else {
-          throw PDFError(.notReady, detail: "Selection changed.")
-        }
-        try Task.checkCancellation()
-        switch request.action {
-        case let .toggle(format): try await annotations.selection.toggle(format)
-        case .size:
-          let result = try await annotations.selection.update(FreeTextAnnotationPatch(fontSize: 14))
-          try Task.checkCancellation()
-          if !result.failed.isEmpty {
-            failure = result.failed.map { "\($0.annotationRef): \($0.error.message)" }.joined(separator: "\n")
-          }
-        }
-        await read(annotations)
-      } catch {
-        if !Task.isCancelled { failure = "Change refused: \(error)" }
-      }
-      if !Task.isCancelled { self.request = nil }
-    }
-    .onDisappear { request = nil }
   }
 
   private func submit(_ action: Action) {
-    guard let style, request == nil else { return }
-    request = Request(action: action, refs: style.refs)
+    guard let style, !submission.busy else { return }
+    let refs = style.refs
+    let session = session
+    self.style = nil
+
+    submission.submit {
+      let annotations = try await session.viewer.annotations(
+        for: session.document)
+
+      guard try await annotations.status() == .ready,
+        try await annotations.drafts.editingRef() == nil,
+        try await annotations.selection.refs() == refs
+      else {
+        throw PDFError(.notReady, detail: "Selection changed.")
+      }
+
+      switch action {
+      case let .toggle(format):
+        try await annotations.selection.toggle(format)
+
+      case .size:
+        let result = try await annotations.selection.update(
+          FreeTextAnnotationPatch(fontSize: 14))
+
+        guard result.failed.isEmpty else {
+          let message = result.failed.map {
+            "\($0.annotationRef): \($0.error.message)"
+          }.joined(separator: "\n")
+          throw PDFError(.notReady, detail: message)
+        }
+      }
+    }
   }
 
   private func read(_ annotations: AnnotationCapability) async {
@@ -106,7 +133,7 @@ private struct FormatControls: View {
       let refs = try await annotations.selection.refs()
       let props = try await annotations.selection.props()
       try Task.checkCancellation()
-      if props.properties.contains(where: { $0.control == "textFormat" }) {
+      if !submission.busy, props.properties.contains(where: { $0.control == "textFormat" }) {
         style = try TextStyle(props, refs: refs)
       }
     } catch {

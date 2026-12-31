@@ -86,37 +86,53 @@ extension AnnotationRichText {
 }
 
 enum StyledEditError: Error {
-  case boxChanged, unconfirmedWrite
+  case boxChanged, unconfirmedWrite, saveInProgress
 }
 
-/// Keep the attributed draft in the caller until you've checked the returned styles.
+/// Read the box through the same document capability that will save it.
 @MainActor
-func save(_ text: NSAttributedString, to box: AnnotationInfo, in annotations: AnnotationCapability)
-  async throws -> AnnotationRichText
-{
-  guard let original = box.freeText else { throw StyledEditError.boxChanged }
-  let draft = AnnotationRichText(text, in: original)
-  let ref = box.annotationRef
-  try Task.checkCancellation()
-  if let editing = try await annotations.drafts.editingRef() {
-    guard editing == ref else { throw StyledEditError.boxChanged }
-    try await annotations.drafts.endTextEdit()
-  }
-  try Task.checkCancellation()
-  guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
-    let current = try await annotations.get(ref), current.canUpdate, current.freeText == original,
-    try JSONDecoder().decode(AnnotationCommonFields.self, from: Data(current.fieldsJSON.utf8)).lockedContents != true
-  else { throw StyledEditError.boxChanged }
+final class StyledBox {
+  let box: AnnotationInfo
+  private let annotations: AnnotationCapability
+  private(set) var busy = false
 
-  try Task.checkCancellation()
-  try await annotations.update(ref, FreeTextAnnotationPatch(richText: draft))
-  try Task.checkCancellation()
-  guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
-    let saved = try await annotations.get(ref)?.freeText?.richText,
-    saved.plainText == draft.plainText
-  else { throw StyledEditError.unconfirmedWrite }
-  try Task.checkCancellation()
-  return saved
+  init(_ ref: AnnotationRef, in annotations: AnnotationCapability) async throws {
+    guard let box = try await annotations.get(ref), box.freeText != nil else {
+      throw StyledEditError.boxChanged
+    }
+    self.box = box
+    self.annotations = annotations
+  }
+
+  /// Keep the attributed draft in the caller until you've checked the returned styles.
+  func save(_ text: NSAttributedString) async throws -> AnnotationRichText {
+    guard !busy else { throw StyledEditError.saveInProgress }
+    busy = true
+    defer { busy = false }
+    guard let original = box.freeText else { throw StyledEditError.boxChanged }
+    let draft = AnnotationRichText(text, in: original)
+    let ref = box.annotationRef
+    try Task.checkCancellation()
+    if let editing = try await annotations.drafts.editingRef() {
+      guard editing == ref else { throw StyledEditError.boxChanged }
+      try await annotations.drafts.endTextEdit()
+    }
+    try Task.checkCancellation()
+    guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
+      let current = try await annotations.get(ref), current.canUpdate, current.freeText == original,
+      try JSONDecoder().decode(AnnotationCommonFields.self, from: Data(current.fieldsJSON.utf8)).lockedContents != true
+    else { throw StyledEditError.boxChanged }
+
+    try Task.checkCancellation()
+    try await annotations.update(ref, FreeTextAnnotationPatch(richText: draft))
+    try Task.checkCancellation()
+    guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
+      let saved = try await annotations.get(ref)?.freeText?.richText,
+      saved.plainText == draft.plainText
+    else { throw StyledEditError.unconfirmedWrite }
+    try Task.checkCancellation()
+    return saved
+  }
 }
 // snippet.hide
 
@@ -130,13 +146,14 @@ for family in ["times-bold", "helvetica-oblique", "courier-bold-oblique", "helve
   let ref = try await annotations.create(
     FreeTextAnnotationDraft(box: Rect(x: 72, y: 72, width: 200, height: 60), contents: "x", fontFamily: family),
     on: viewer.pages(of: document)[0].page)
-  guard let box = try await annotations.get(ref), let freeText = box.freeText
+  let target = try await StyledBox(ref, in: annotations)
+  guard let freeText = target.box.freeText
   else { throw StyledEditError.boxChanged }
   let attributes = freeText.editorAttributes(scale: 2)
   let text = NSMutableAttributedString(string: "One wrong word\n\nLast", attributes: attributes)
   text.addAttribute(.foregroundColor, value: EditorColor.red, range: NSRange(location: 4, length: 5))
   text.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 5))
-  let saved = try await save(text, to: box, in: annotations)
+  let saved = try await target.save(text)
   print(saved.plainText.debugDescription, saved.paragraphs)
 }
 try await viewer.destroy()
