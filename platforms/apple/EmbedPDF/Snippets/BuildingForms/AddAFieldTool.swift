@@ -28,11 +28,19 @@ let document = try await viewer.open(data)  // a document opened after the chang
 let form = try await viewer.form(for: document)
 let interaction = try await viewer.interaction(for: document)
 
-try await interaction.activateTool("form-iban")
-print(try await form.isDesigning())  // true
+guard try await form.canDesign() else {
+  throw PDFError(.permissionDenied, detail: "Form design isn't permitted.")
+}
+func activate(_ tool: ToolID, designing: Bool) async throws {
+  try await interaction.activateTool(tool)
+  guard try await interaction.activeToolID() == tool, try await form.isDesigning() == designing else {
+    throw PDFError(.operationFailed, detail: "Check the active tool and form mode.")
+  }
+}
 
-try await interaction.activateTool(.formEdit)  // select, move and resize fields
-try await interaction.activateTool(.pointer)  // back to filling in
+try await activate("form-iban", designing: true)
+try await activate(.formEdit, designing: true)  // select, move and resize fields
+try await activate(.pointer, designing: false)  // back to filling in
 // snippet.end
 
 try await viewer.destroy()

@@ -9,11 +9,13 @@ import SwiftUI
 struct DesignedFields: View {
   let page: StageVisiblePage
   let session: PDFReaderModel.Session
+  @State private var problem: String?
   @State private var boxes: [AnnotationInfo] = []
 
   var body: some View {
     ZStack(alignment: .topLeading) {
       Color.clear
+      if let problem { Text(problem).foregroundStyle(.red) }
       if let info = session.pageInfo(for: page) {
         let scale = page.localRect(Rect(x: 0, y: 0, width: 1, height: 1), info: info).width
         ForEach(boxes) { box in
@@ -30,27 +32,36 @@ struct DesignedFields: View {
   }
 
   private func follow() async {
-    guard let form = try? await session.viewer.form(for: session.document),
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    // Moving a box sends no form event. This comes after every change to a box, a group or the tool.
-    let changes = annotations.drafts.overlayChanges
-    boxes = await read(form, annotations)
-    for await _ in changes { boxes = await read(form, annotations) }
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      let annotations = try await session.viewer.annotations(for: session.document)
+      // Moving a box sends no form event. Subscribe before the initial read.
+      let changes = annotations.drafts.overlayChanges
+      try await read(form, annotations)
+      for await _ in changes { try await read(form, annotations) }
+    } catch {
+      guard !Task.isCancelled else { return }
+      boxes = []
+      problem = error.localizedDescription
+    }
   }
 
-  private func read(_ form: FormCapability, _ annotations: AnnotationCapability) async -> [AnnotationInfo] {
-    // Outside design mode the annotation plugin doesn't have the boxes.
-    guard (try? await form.isDesigning()) == true,
-      let fields = try? await form.fields(FormFilter(page: page.page))
-    else { return [] }
+  private func read(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+    guard try await form.isDesigning() else {
+      try Task.checkCancellation()
+      boxes = []
+      return
+    }
+    let fields = try await form.fields(FormFilter(page: page.page))
     var found: [AnnotationInfo] = []
     for widget in fields.flatMap(\.widgets) where widget.page == page.page {
       guard let ref = widget.annotationRef else { continue }
       // `list(_:)` leaves form boxes out, so ask for each one.
-      if let box = try? await annotations.get(ref) { found.append(box) }
+      try Task.checkCancellation()
+      if let box = try await annotations.get(ref) { found.append(box) }
     }
-    return found
+    try Task.checkCancellation()
+    boxes = found
   }
 }
 
@@ -110,10 +121,24 @@ private struct DesignedField: View {
 
 // snippet.designer
 struct FormDesigner<Settings: View>: View {
-  let data: Data
-  /// Your settings panel for one field.
+  let model: PDFReaderModel
+  @Binding var requested: ToolID?
   @ViewBuilder let settings: (FormCapability, FormFieldRef) -> Settings
-  @State private var model = PDFReaderModel(features: [.all, .forms])
+
+  var body: some View {
+    if case let .ready(session) = model.phase {
+      DesignScreen(model: model, session: session, requested: $requested, settings: settings)
+        .id(ObjectIdentifier(session.reader))
+    }
+  }
+}
+
+private struct DesignScreen<Settings: View>: View {
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
+  @Binding var requested: ToolID?
+  let settings: (FormCapability, FormFieldRef) -> Settings
+  @State private var problem: String?
   @State private var form: FormCapability?
   @State private var canDesign = false
   @State private var selection: [AnnotationInfo] = []
@@ -122,21 +147,28 @@ struct FormDesigner<Settings: View>: View {
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
-        if let tools = session?.tools {
-          Toggle(
-            "Design",
-            isOn: Binding(
-              get: { isDesigning },
-              set: { on in Task { await design(on, with: tools) } })
-          )
-          .disabled(!canDesign)
+        if let problem { Text(problem).foregroundStyle(.red) }
+        if let error = session.form?.error { Text(error.detail).foregroundStyle(.red) }
+        if let tools = session.tools {
+          Toggle("Design", isOn: Binding(
+            get: { isDesigning },
+            set: { requested = $0 ? .formEdit : .pointer }))
+            .disabled(!canDesign && !isDesigning)
           if isDesigning {
-            ToolPicker(model: tools, tools: palette) { Label(title($0), systemImage: "plus.rectangle") }
+            HStack {
+              ForEach(palette, id: \.self) { tool in
+                Button(title(tool)) { requested = tool }
+                  .disabled(tools.isDisabled(tool))
+              }
+            }
+            .task(id: ObjectIdentifier(tools)) { await tools.task() }
           }
         }
         // Captured, so that the outlines are drawn again when the selection changes.
         PDFReaderView(model: model) { [selection] page, session in
           DesignedFields(page: page, session: session)
+            .id(page.page)
+            .id(ObjectIdentifier(session.reader))
           if let info = session.pageInfo(for: page) {
             SelectedBoxes(
               places: selection.filter { $0.page == page.page }.map { page.localRect($0.rect, info: info) },
@@ -149,8 +181,27 @@ struct FormDesigner<Settings: View>: View {
         settings(form, selectedField.fieldRef).frame(width: 280)
       }
     }
-    .task { await model.open(data) }
-    .task(id: session?.document.id) { await follow() }
+    .disabled(requested != nil)
+    .allowsHitTesting(requested == nil)
+    .task(id: session.document.id) {
+      do { try await follow() }
+      catch {
+        guard !Task.isCancelled else { return }
+        selection = []
+        selectedField = nil
+        problem = error.localizedDescription
+      }
+    }
+    .task(id: requested) { [request = requested] in
+      guard let tool = request, !Task.isCancelled else { return }
+      do { try await activate(tool) }
+      catch {
+        guard !Task.isCancelled else { return }
+        problem = error.localizedDescription
+      }
+      if !Task.isCancelled { requested = nil }
+    }
+    .onDisappear { requested = nil }
   }
 
   private var palette: [ToolID] {
@@ -161,31 +212,54 @@ struct FormDesigner<Settings: View>: View {
     tool.rawValue.replacingOccurrences(of: "form-", with: "").capitalized
   }
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
-  }
+  private var isDesigning: Bool { session.form?.mode == .design }
 
-  private func design(_ on: Bool, with tools: ToolModel) async {
-    // Writes the text in an open editor before the fields stop taking input.
-    if on { await session?.form?.commitDrafts() }
-    await tools.activate(on ? .formEdit : .pointer)
-  }
-
-  /// `false` too under a design tool when this user may not design the form.
-  private var isDesigning: Bool { session?.form?.mode == .design }
-
-  private func follow() async {
-    (form, canDesign, selection, selectedField) = (nil, false, [], nil)
-    guard let session, let form = try? await session.viewer.form(for: session.document),
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    self.form = form
-    canDesign = (try? await form.canDesign()) ?? false
-    for await _ in annotations.drafts.overlayChanges {
-      selection = (try? await annotations.selected()) ?? []
-      // `nil` when boxes of several fields are selected.
-      selectedField = try? await form.selectedField()
+  private func activate(_ tool: ToolID) async throws {
+    guard let tools = session.tools, let layer = session.form, let form else {
+      throw PDFError(.notFound, detail: "Enable tools and forms on the reader.")
     }
+    problem = nil
+    if tool != .pointer, !isDesigning {
+      let pages = try await session.viewer.pages(of: session.document)
+      try Task.checkCancellation()
+      await layer.commitDrafts()
+      try Task.checkCancellation()
+      for page in pages {
+        if layer.items(on: page.page).contains(where: { layer.draft(for: $0) != nil }) {
+          throw PDFError(.invalidInput, detail: "Correct the unfinished fields before designing.")
+        }
+      }
+      if let error = layer.error { throw error }
+      if let refusal = layer.lastRejection {
+        throw PDFError(.invalidInput, detail: "Check the value of \(refusal.field.name).")
+      }
+    }
+    try Task.checkCancellation()
+    await tools.activate(tool)
+    try Task.checkCancellation()
+    if let error = tools.error { throw error }
+    guard tools.activeToolID == tool, try await form.isDesigning() == (tool != .pointer) else {
+      throw PDFError(.operationFailed, detail: "The requested tool or mode isn't active.")
+    }
+  }
+
+  private func follow() async throws {
+    let form = try await session.viewer.form(for: session.document)
+    let annotations = try await session.viewer.annotations(for: session.document)
+    let changes = annotations.drafts.overlayChanges
+    try await readSelection(form, annotations)
+    for await _ in changes { try await readSelection(form, annotations) }
+  }
+
+  private func readSelection(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+    let allowed = try await form.canDesign()
+    let boxes = try await annotations.selected()
+    let field = try await form.selectedField()
+    try Task.checkCancellation()
+    self.form = form
+    canDesign = allowed
+    selection = boxes
+    selectedField = field
   }
 }
 

@@ -4,97 +4,148 @@ import EmbedPDF
 import Foundation
 import SwiftUI
 
-struct FieldSettingsPanel: View {
+/// The document owner keeps this edit until Apply succeeds or the user cancels.
+@MainActor @Observable
+final class FieldEdit: Identifiable {
   let form: FormCapability
   let field: FormFieldRef
+  var text: [String: String] = [:]
+  var flags: [String: Bool] = [:]
+  var applying = false
+  var needsVerification = false
 
-  var body: some View {
-    // A new view for each field, so nothing typed for one can end up in another.
-    FieldSettings(form: form, field: field).id(field)
+  init(form: FormCapability, field: FormFieldRef) {
+    self.form = form
+    self.field = field
   }
 }
 
-private struct FieldSettings: View {
-  let form: FormCapability
-  let field: FormFieldRef
+struct FieldSettingsPanel: View {
+  let edit: FieldEdit
+  @Environment(\.dismiss) private var dismiss
   @State private var properties: [FormSettingProperty] = []
   @State private var values: [String: Any] = [:]
+  @State private var requested = false
   @State private var problem: String?
 
   var body: some View {
+    let busy = requested || edit.applying
     Form {
       ForEach(properties, id: \.key) { property in
+        let key = property.key
         switch property.control {
         case .flag:
-          Toggle(
-            property.label,
-            isOn: Binding(
-              get: { values[property.key] as? Bool ?? false },
-              set: { on in Task { problem = await write(property.key, on) } }))
+          Toggle(property.label, isOn: Binding(
+            get: { edit.flags[key] ?? values[key] as? Bool ?? false },
+            set: { if !busy && !edit.needsVerification { edit.flags[key] = $0 } }))
         case .text:
-          TextSetting(label: property.label, stored: values[property.key] as? String ?? "") { text in
-            // An empty text clears the setting. A field keeps its name, which comes back in the box.
-            await write(property.key, text.isEmpty ? NSNull() : text)
-          }
+          TextField(property.label, text: Binding(
+            get: { edit.text[key] ?? values[key] as? String ?? "" },
+            set: { text in
+              guard !busy, !edit.needsVerification else { return }
+              edit.text[key] = text == (values[key] as? String ?? "") ? nil : text
+            }))
         default:
-          // `.number`, `.options`, `.choice`, `.choices`, `.assignment` and `.format`.
           LabeledContent(property.label, value: "Not shown here")
         }
       }
+      .disabled(busy || edit.needsVerification)
       if let problem { Text(problem).foregroundStyle(.red) }
+      if properties.isEmpty {
+        ForEach(edit.text.keys.sorted(), id: \.self) { key in
+          LabeledContent(key, value: edit.text[key] ?? "").textSelection(.enabled)
+        }
+      }
+      HStack {
+        Button("Cancel") { dismiss() }
+        Button(edit.needsVerification ? "Check again" : "Apply") { requested = true }
+          .disabled(properties.isEmpty || (edit.text.isEmpty && edit.flags.isEmpty))
+      }
+      .disabled(busy)
     }
-    .task { await load() }
+    .interactiveDismissDisabled()
+    .task(id: edit.id) {
+      do { try await load() }
+      catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+    .onDisappear { requested = false }
+    .task(id: requested) { [submit = requested] in
+      guard submit, !edit.applying, !Task.isCancelled else { return }
+      edit.applying = true
+      await apply()
+      edit.applying = false
+      if !Task.isCancelled { requested = false }
+    }
   }
 
-  private func load() async {
-    guard let settings = try? await form.fieldSettings(field) else { return }
-    let json = try? JSONSerialization.jsonObject(with: Data(settings.valuesJson.utf8))
-    values = json as? [String: Any] ?? [:]
+  private func load() async throws {
+    let settings = try await edit.form.fieldSettings(edit.field)
+    try Task.checkCancellation()
+    guard let settings else {
+      properties = []
+      values = [:]
+      throw PDFError(.notFound, detail: "The field no longer exists.")
+    }
+    let json = try JSONSerialization.jsonObject(with: Data(settings.valuesJson.utf8))
+    guard let loaded = json as? [String: Any] else {
+      throw PDFError(.invalidInput, detail: "Couldn't read the field settings.")
+    }
+    values = loaded
     properties = settings.properties
   }
 
-  /// Why the form refused the value, or `nil` once it's written.
-  private func write(_ key: String, _ value: Any) async -> String? {
-    do {
-      let patch = try JSONSerialization.data(withJSONObject: [key: value])
-      _ = try await form.update(field, patchJSON: String(decoding: patch, as: UTF8.self))
-      await load()
-      return nil
-    } catch {
-      return (error as? PDFError)?.detail ?? error.localizedDescription
+  private func apply() async {
+    var patch: [String: Any] = edit.flags
+    for property in properties {
+      guard let text = edit.text[property.key] else { continue }
+      let value = property.trimmed == true
+        ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text
+      if let limit = property.maxLength, value.utf16.count > Int(limit) {
+        problem = "Use at most \(limit) UTF-16 code units for \(property.label)."
+        return
+      }
+      if property.key == "name", value.isEmpty {
+        problem = "Enter a field name."
+        return
+      }
+      patch[property.key] = value.isEmpty ? NSNull() : value
     }
-  }
-}
 
-/// Writes what's typed when the cursor leaves the box, and when the panel closes or changes fields.
-private struct TextSetting: View {
-  let label: String
-  let stored: String
-  let write: (String) async -> String?
-  /// What's typed and not written yet. Refused text stays here to be corrected, until the panel closes.
-  @State private var typed: String?
-  @State private var problem: String?
-  @FocusState private var isFocused: Bool
+    if !edit.needsVerification {
+      do {
+        let data = try JSONSerialization.data(withJSONObject: patch)
+        try Task.checkCancellation()
+        edit.needsVerification = true
+        _ = try await edit.form.update(edit.field, patchJSON: String(decoding: data, as: UTF8.self))
+      } catch {
+        guard !Task.isCancelled else { return }
+        if let failure = error as? PDFError, failure.code == .notFound {
+          properties = []
+          values = [:]
+        }
+        edit.needsVerification = (error as? PDFError)?.code == .operationCancelled
+        problem = error.localizedDescription
+        return
+      }
+    }
 
-  var body: some View {
-    TextField(
-      label,
-      text: Binding(
-        get: { typed ?? stored },
-        // SwiftUI also sets the text it already shows, when the cursor enters the box.
-        set: { if typed != nil || $0 != stored { typed = $0 } }))
-      .focused($isFocused)
-      .onSubmit(commit)
-      .onChange(of: isFocused) { if !isFocused { commit() } }
-      .onDisappear(perform: commit)
-    if let problem { Text(problem).foregroundStyle(.red) }
-  }
-
-  private func commit() {
-    guard let text = typed else { return }
-    Task {
-      problem = await write(text)
-      if problem == nil, typed == text { typed = nil }
+    do {
+      try Task.checkCancellation()
+      try await load()
+      edit.needsVerification = false
+      for (key, expected) in patch {
+        let actual = values[key] as? NSObject
+        // Cleared tooltips and text defaults read back as empty strings.
+        if expected is NSNull, actual?.isEqual("") == true { continue }
+        guard actual?.isEqual(expected) == true else {
+          problem = "Check \(key). The field returned a different value."
+          return
+        }
+      }
+      dismiss()
+    } catch {
+      guard !Task.isCancelled else { return }
+      problem = "Update returned, but the settings couldn't be checked. \(error.localizedDescription)"
     }
   }
 }

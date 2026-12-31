@@ -17,7 +17,9 @@ try await viewer.start()
 let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)
 try await form.refresh()
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notFound, detail: "The document has no pages.")
+}
 
 // Two decimals, commas between the thousands, a minus sign, and `$` in front.
 let price = try await form.create(
@@ -28,7 +30,12 @@ let price = try await form.create(
                   "rect": {"x": 72, "y": 72, "width": 120, "height": 24}, "textAlign": "right"}]}
     """)
 // The page shows $1,234.50. The value stays 1234.5.
-_ = try await form.setValue(.value(value: "1234.5"), for: price.fieldRef)
+let result = try await form.setValue(.value(value: "1234.5"), for: price.fieldRef)
+guard result.status != .rejected,
+  case .text("1234.5", _, _, _, _, _) = result.field.detail
+else {
+  throw PDFError(.invalidInput, detail: "The form refused the price.")
+}
 // snippet.end
 
 // snippet.button
