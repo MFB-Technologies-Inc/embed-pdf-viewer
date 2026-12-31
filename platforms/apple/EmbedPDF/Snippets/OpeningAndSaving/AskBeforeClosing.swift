@@ -11,6 +11,7 @@ struct CloseButton: View {
   let save: () async throws -> Bool
   let close: () async throws -> Void
   @State private var checking = false
+  @State private var checkFailed = false
   @State private var isAsking = false
   @State private var failure: String?
 
@@ -25,8 +26,13 @@ struct CloseButton: View {
       await waitForSaves()
       guard !Task.isCancelled else { return }
       do {
-        failure = try await needsSaving() ? "There may be unsaved changes." : nil
+        let changed = try await needsSaving()
+        guard !Task.isCancelled else { return }
+        checkFailed = false
+        failure = changed ? "There may be unsaved changes." : nil
       } catch {
+        guard !Task.isCancelled else { return }
+        checkFailed = true
         failure = "Could not check changes: \(error.localizedDescription)"
       }
       guard !Task.isCancelled else { return }
@@ -38,13 +44,16 @@ struct CloseButton: View {
       if checking { checking = false; editingPaused = false }
     }
     .sheet(isPresented: $isAsking, onDismiss: { editingPaused = false }) {
-      CloseChoices(message: failure, save: save, close: close)
+      CloseChoices(
+        message: failure, canSave: !checkFailed,
+        save: save, close: close)
     }
   }
 }
 
 private struct CloseChoices: View {
   let message: String?
+  let canSave: Bool
   let save: () async throws -> Bool
   let close: () async throws -> Void
   @Environment(\.dismiss) private var dismiss
@@ -56,6 +65,7 @@ private struct CloseChoices: View {
       Text("Save before closing?")
       if let detail = failure ?? message { Text(detail) }
       Button("Save and Close") { finish(saving: true) }
+        .disabled(!canSave)
       Button("Discard Changes", role: .destructive) { finish(saving: false) }
       Button("Cancel") { dismiss() }
     }

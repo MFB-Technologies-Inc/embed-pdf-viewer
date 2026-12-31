@@ -50,7 +50,8 @@ saves or agrees to discard edits.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenAPickedFile")
 
-A PDF dropped on the reader takes the same access:
+This drop target accepts local PDF files. For a dropped web address, check the scheme and
+host before opening it.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenADroppedFile")
 
@@ -131,8 +132,7 @@ throws ``PDFError/Code/invalidInput``.
 | `.incremental` (default) | Original bytes with edits appended | Retains signed revisions |
 | `.rewrite` | Fresh PDF without revision history. No guarantee of a smaller file | Throws ``PDFError/Code/permissionDenied`` |
 
-Choose `.incremental` to keep the original bytes and append your edits. Choose `.rewrite`
-for a fresh file without its revision history. Check what remains before you share it.
+Check what remains in the file before you share it.
 
 > Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
 > page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
@@ -275,30 +275,29 @@ See <doc:Commands>.
 > Warning: On iOS, save as the app enters the background. On macOS, ask before closing a
 > window or quitting as well as before closing a tab. Closing discards unsaved edits.
 
-Let the user finish drawing. Pause editing and prevent new saves, including toolbar commands.
-Wait for every save already in progress for this document, including uploads and downloads.
-Closing can't cancel a file your saver already has.
+Let the user finish drawing. Bind `editingPaused` to the editor and every command that
+edits or saves this document. While it's true, allow only the dialog's own save.
 
-Use one coordinator in your app for all save paths. Have it block new work when `editingPaused`
-is true, except for the dialog's own save. Supply `waitForSaves` from that coordinator.
-Return only when earlier writes have finished. Run writes to one destination in order so an
-older copy can't replace a newer one. The tracker itself blocks only a second tracked save.
+Have one part of your app keep track of all saves, including toolbar downloads and uploads.
+Supply `waitForSaves` from there. Return when every earlier save has finished. Run writes
+to the same destination in order. Closing can't stop a file your saver already has.
 
-Bind `editingPaused` to the editor. Keep one `CloseButton` per document with
-`.id(session.document.id)`. Keep the document open and input paused through the decision.
+Give each document its own `CloseButton` with `.id(session.document.id)`. Keep the button
+and document alive until the decision finishes.
+
 In `needsSaving`, send any text your editor holds and wait for pending edits and their
-notifications before calling `changes.needsSaving(session)`. The check alone neither makes a
-PDF nor runs save actions. Even without download permission you can check and ask before
-discarding.
+notifications. Then call `changes.needsSaving(session)`. The check needs no download
+permission and runs no save actions.
 
-In `save`, call `changes.save` with the same session and mode as your other saves. Resolve
-any outstanding upload before returning or throwing. In `close`, close that session's document.
+In `save`, call `changes.save` with the same mode as your other saves. Wait for the upload
+to finish before returning or throwing. In `close`, close that session's document.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/AskBeforeClosing")
 
-If the check or save fails, or `save` returns `false`, keep the document open unless the user
-chooses to discard. A file may already have been written. Check for new edits and unfinished
-input before trying again. A draft finished by saving, an undo back to the saved state
+If the check fails, cancel the dialog, correct the problem and try again. The user can still
+choose to discard the changes. If saving fails or returns `false`, keep the document open.
+A file may already have been written. Check for new edits and unfinished input before trying again.
+A draft finished by saving, an undo back to the saved state
 or a form error as small as a failed cursor move can also prompt the question.
 After `.writeFailed`, the tracker refuses further saves. Recover the edit, start a new
 tracker and call `noteChange()` so the recovered work still counts as unsaved.
@@ -314,10 +313,10 @@ To replace the stored PDF, send what ``PDFViewer/save(_:mode:)`` returns. To sto
 leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifact beside it, and
 reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
 
-A timeout or cancellation can arrive after the server stored the file. Retry a `PUT` at the
-same address to avoid creating another document. Use a server that enforces `If-Match`.
-Pass the strong `ETag` from the version you edited, including its quotes. If the outcome is
-unknown or the server rejects the version, reconcile the copies before trying again.
+An upload can time out or be cancelled after the server stores it. Use the same address
+for each `PUT` and a server that checks `If-Match`. Pass the signed-in user's session and
+the strong `ETag` of the copy you edited, including its quotes. After an uncertain result
+or a version conflict, check the server's copy before trying again.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
 

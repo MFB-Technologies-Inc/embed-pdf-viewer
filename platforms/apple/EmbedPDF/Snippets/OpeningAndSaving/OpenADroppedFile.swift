@@ -10,7 +10,10 @@ struct DropScreen: View {
   var body: some View {
     PDFReaderView(model: model)
       .dropDestination(for: URL.self) { urls, _ in
-        guard canOpen, let url = urls.first(where: { $0.pathExtension.lowercased() == "pdf" })
+        guard canOpen,
+          let url = urls.first(where: {
+            $0.isFileURL && $0.pathExtension.lowercased() == "pdf"
+          })
         else { return false }
         Task { await open(url) }
         return true
@@ -25,7 +28,7 @@ struct DropScreen: View {
   }
 
   private func open(_ url: URL) async {
-    guard canOpen, !Task.isCancelled else { return }
+    guard canOpen, url.isFileURL, !Task.isCancelled else { return }
     let hasAccess = url.startAccessingSecurityScopedResource()
     defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
     await model.open(url, name: url.lastPathComponent)

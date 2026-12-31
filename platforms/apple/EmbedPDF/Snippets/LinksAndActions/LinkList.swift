@@ -55,7 +55,9 @@ struct LinkList: View {
     do {
       // The reader's onLinkActivation handles the same result, including addresses.
       try Task.checkCancellation()
-      _ = try await session.viewer.link(for: session.document).activate(item)
+      let link = try await session.viewer.link(for: session.document)
+      try Task.checkCancellation()
+      _ = try await link.activate(item)
     } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 }

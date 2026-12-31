@@ -2,16 +2,22 @@
 
 import Foundation
 
-func upload(_ pdf: Data, to address: URL, matching version: String) async throws -> String {
+func upload(
+  _ pdf: Data, to address: URL, matching version: String,
+  using session: URLSession
+) async throws -> String {
+  guard version.count >= 2, version.first == "\"", version.last == "\""
+  else { throw URLError(.badServerResponse) }
+
   var request = URLRequest(url: address, timeoutInterval: 30)
   request.httpMethod = "PUT"
   request.setValue(version, forHTTPHeaderField: "If-Match")
   request.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
-  let (_, response) = try await URLSession.shared.upload(for: request, from: pdf)
-  // A 403 or a 500 doesn't throw by itself.
+  let (_, response) = try await session.upload(for: request, from: pdf)
   guard let http = response as? HTTPURLResponse,
     http.statusCode == 200 || http.statusCode == 204,
-    let next = http.value(forHTTPHeaderField: "ETag")
+    let next = http.value(forHTTPHeaderField: "ETag"),
+    next.count >= 2, next.first == "\"", next.last == "\""
   else { throw URLError(.badServerResponse) }
   return next
 }

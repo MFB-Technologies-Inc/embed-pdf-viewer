@@ -87,7 +87,9 @@ struct AccessibleLinksScreen: View {
     guard !Task.isCancelled, documentID == session.document.id else { return }
     failure = ""
     do {
-      let result = try await session.viewer.link(for: session.document).activate(item)
+      let link = try await session.viewer.link(for: session.document)
+      guard !Task.isCancelled, documentID == session.document.id else { return }
+      let result = try await link.activate(item)
       guard !Task.isCancelled, documentID == session.document.id else { return }
       switch result {
       case let .uri(uri):

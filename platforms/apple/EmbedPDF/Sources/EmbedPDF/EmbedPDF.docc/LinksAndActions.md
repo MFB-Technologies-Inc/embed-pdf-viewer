@@ -58,6 +58,9 @@ Activation can dispatch an action, move the stage or use your opener.
 same outcome even for a call from code. Handle the address once. For example, the link list
 above leaves the return value to the reader's callback.
 
+Check cancellation before calling `activate`. Once an action starts, cancelling the task
+doesn't stop it.
+
 | ``LinkActivation`` | What happened | Your part |
 |---|---|---|
 | `.revealed` | the stage moved to a place in the document | nothing |
@@ -221,7 +224,7 @@ from zero up to but excluding the current page count before using it as an index
 |---|---|---|
 | Open a website | `openUri` or your ``ViewerURIOpener``, or `.uri` for a plain link without one | `.block` in the `uri` row, no opener, and nothing done for `.uri` |
 | Print | `print` | A scope without `doc.print`, or no handler that prints. `.block` in the `print` row stops a Print action, not a script |
-| Submit a form | Your ``ActionSubmitHandler`` | No handler, or `.block` in the `submitForm` row |
+| Submit a form | Your ``ActionSubmitHandler`` and ``FormCapability/submissions`` | Set the `submitForm` row to `.block`, or leave both unused |
 | Show a script's alert | `alert`, or your ``ViewerAlertPresenter`` | `ActionUiSupport(alert: false)` and `.block` in the `alert` row, or no JavaScript |
 | Act as it opens | Nothing of yours: it runs by itself | An `openSequence` of `.off` |
 
@@ -364,10 +367,11 @@ Wait for the work to finish before closing the document.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
-Returning from `submit` accepts the request. Check the server response separately and
-report delivery failures to the user. The form plugin collects the values.
-Without a handler or a reader of ``FormCapability/submissions``, the action is `.blocked`
-with a `noSubmitSink` diagnostic. `url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
+Returning from `submit` accepts the request. Check the server response separately.
+Report delivery failures to the user. Without the form plugin, the action is `.blocked`
+with a `noSubmitResolver` diagnostic. With the plugin but no handler or stream listener,
+it's `.blocked` with `noSubmitSink`.
+`url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
 request needn't follow them, and turning the entries into that format is part of it.
 
 When you install a handler and listen to ``FormCapability/submissions``, both receive the
