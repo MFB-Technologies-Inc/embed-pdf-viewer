@@ -7,11 +7,14 @@ import SwiftUI
 
 struct ShapeButtons: View {
   let session: PDFReaderModel.Session
+  let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
+  @State private var revision = 0
   @State private var draft: AnnotationCreationDraft?
 
   private struct Details: Decodable { let canFinish: Bool }
 
   var body: some View {
+    // snippet.buttons
     HStack {
       if let draft {
         Button("Cancel") { run(draft) { try await $0.cancel() } }
@@ -24,6 +27,7 @@ struct ShapeButtons: View {
         }
       }
     }
+    // snippet.end
     .task(id: session.document.id) { await follow() }
   }
 
@@ -31,25 +35,39 @@ struct ShapeButtons: View {
     draft = nil
     guard let annotations = try? await session.viewer.annotations(for: session.document) else { return }
     let events = annotations.events
-    let current = try? await annotations.drafts.creationDraft()
-    guard !Task.isCancelled else { return }
-    draft = current
+    await read(annotations.drafts)
     for await event in events {
-      if case let .draftChanged(next) = event { draft = next }
+      guard !Task.isCancelled else { return }
+      if case .draftChanged = event { await read(annotations.drafts) }
     }
   }
 
+  private func read(_ drafts: AnnotationDraftsCapability) async {
+    guard !Task.isCancelled else { return }
+    revision += 1
+    let ticket = revision
+    let current = try? await drafts.creationDraft()
+    guard !Task.isCancelled, ticket == revision else { return }
+    draft = current
+  }
+
   private func run(
-    _ expected: AnnotationCreationDraft, _ action: @escaping (AnnotationDraftsCapability) async throws -> Void
+    _ expected: AnnotationCreationDraft, _ action: @escaping @MainActor (AnnotationDraftsCapability) async throws -> Void
   ) {
-    Task {
-      do {
-        let drafts = try await session.viewer.annotations(for: session.document).drafts
-        guard try await drafts.creationDraft() == expected else { return }
-        try await action(drafts)
-      } catch {
-        print("The shape wasn't finished:", error)
+    perform { submit in
+      guard let drafts = try? await session.viewer.annotations(for: session.document).drafts else {
+        draft = nil
+        return
       }
+      do {
+        if try await drafts.creationDraft() == expected {
+          try submit()
+          try await action(drafts)
+        }
+      } catch {
+        if !Task.isCancelled { print("Couldn't change the shape:", error) }
+      }
+      await read(drafts)
     }
   }
 }

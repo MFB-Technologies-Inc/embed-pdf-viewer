@@ -1,76 +1,85 @@
-// Restore a stamp library, listen for changes and try to stamp each page.
+// Restore the user's stamps or save the first library in Application Support.
 
-// snippet.hide
 import EmbedPDF
 import Foundation
 
-let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
-let folder = FileManager.default.temporaryDirectory.appending(path: "Stamps-\(UUID().uuidString)")
-// snippet.show
+enum LibraryError: Error { case needsRecovery, unverified, cannotPlace }
 
-let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().stamp(StampConfig()))
-try await viewer.start()
-let stamps = try await viewer.stamps()
+// snippet.restore
+func reviewStore() throws -> FileStampLibraryStore {
+  try FileStampLibraryStore(directory: URL.applicationSupportDirectory.appending(path: "Stamps"))
+}
 
-enum RestoreError: Error { case needsRecovery }
+func prepareLibrary(in viewer: PDFViewer) async throws -> String {
+  let stamps = try await viewer.stamps()
+  let store = try reviewStore()
+  let stored = try store.list().map(\.id)
+  let restored = try await stamps.restore(from: store)
+  guard restored == stored else { throw LibraryError.needsRecovery }
+  try Task.checkCancellation()
 
-// Keep your app's storage folder unchanged during restore.
-let store = try FileStampLibraryStore(directory: folder)
-let stored = try store.list().map(\.id)
-let restored = try await stamps.restore(from: store)
-guard restored == stored else { throw RestoreError.needsRecovery }
-try Task.checkCancellation()
-let persistence = try await stamps.persist(to: ReportingStore(store))
+  if !stored.isEmpty {
+    guard let id = UserDefaults.standard.string(forKey: "paidStamp"),
+      let paid = try await stamps.asset(id), paid.kind == .stamp
+    else { throw LibraryError.needsRecovery }
+    return id
+  }
 
-if stored.isEmpty {
+  return try await createReviewLibrary(in: stamps, store: store)
+}
+// snippet.end
+
+// snippet.create
+func createReviewLibrary(in stamps: StampCapability, store: FileStampLibraryStore) async throws -> String {
   let library = try await stamps.createLibrary("Review marks", options: StampCreateLibraryOptions(kind: "review"))
   _ = try await stamps.createAsset(
     StampAddAssetInput(
       libraryId: library, label: "Tick",
       mark: .ink(
         strokes: [[Point(x: 0, y: 10), Point(x: 6, y: 16), Point(x: 20, y: 0)]], color: "#15803d", strokeWidth: 3)))
-  _ = try await stamps.createAsset(
+  let paidID = try await stamps.createAsset(
     StampAddAssetInput(
       libraryId: library, label: "Paid",
       mark: .text(text: "PAID", fontFamily: "helvetica", color: "#b91c1c", fontSize: 24)))
+  let pending = PendingLibrary(id: library, paidID: paidID)
+  do {
+    return try await pending.save(from: stamps, to: store)
+  } catch {
+    throw SaveFailure(pending: pending, cause: error)
+  }
+}
+// snippet.end
+
+// snippet.save
+struct SaveFailure: Error {
+  let pending: PendingLibrary
+  let cause: Error
 }
 
-let document = try await viewer.open(data)
-let reviews = try await stamps.libraries(kinds: ["review"])
-if let library = reviews.first, try await stamps.canPlace(in: document),
-  let paid = try await stamps.assets(StampAssetFilter(libraryId: library.id)).first(where: { $0.label == "Paid" })
-{
+struct PendingLibrary {
+  let id: String
+  let paidID: String
+
+  func save(from stamps: StampCapability, to store: FileStampLibraryStore) async throws -> String {
+    try Task.checkCancellation()
+    let bytes = try await stamps.exportLibrary(id)
+    try Task.checkCancellation()
+    try store.put(id: id, bytes: bytes)
+    guard let saved = try store.list().first(where: { $0.id == id }),
+      saved.bytes == bytes
+    else { throw LibraryError.unverified }
+    UserDefaults.standard.set(paidID, forKey: "paidStamp")
+    return paidID
+  }
+}
+// snippet.end
+
+// snippet.place
+func placePaid(_ paidID: String, in document: DocumentInfo, using stamps: StampCapability) async throws {
+  guard let paid = try await stamps.asset(paidID), paid.kind == .stamp else { throw LibraryError.needsRecovery }
+  guard try await stamps.canPlace(in: document) else { throw LibraryError.cannotPlace }
+  try Task.checkCancellation()
   let placed = try await stamps.place(paid.id, in: document, onPages: nil, center: Point(x: 300, y: 80))
   print("Placed: \(placed.applied.count), skipped: \(placed.skipped.count), failed: \(placed.failed.count)")
 }
-
-// Stop listening when you're done. This doesn't confirm a save.
-persistence.unregister()
-// snippet.hide
-try await viewer.destroy()
-print("Stored:", try store.list().count)
-try FileManager.default.removeItem(at: folder)
-// snippet.show
-
-final class ReportingStore: StampLibraryStore {
-  private let files: FileStampLibraryStore
-  init(_ files: FileStampLibraryStore) { self.files = files }
-
-  func list() throws -> [StoredStampLibrary] { try files.list() }
-
-  func put(id: String, bytes: Data) throws {
-    do { try files.put(id: id, bytes: bytes) }
-    catch {
-      print("Couldn't save library", id, error)
-      throw error
-    }
-  }
-
-  func delete(id: String) throws {
-    do { try files.delete(id: id) }
-    catch {
-      print("Couldn't remove library", id, error)
-      throw error
-    }
-  }
-}
+// snippet.end

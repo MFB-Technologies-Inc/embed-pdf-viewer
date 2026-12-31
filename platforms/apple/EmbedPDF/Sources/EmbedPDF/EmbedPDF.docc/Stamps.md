@@ -99,20 +99,47 @@ per library atomically and adds no encryption.
 
 1. With the file store, read the ids from `store.list()` before accepting edits and call
    ``StampCapability/restore(from:)`` once. Keep the folder unchanged during both reads.
-2. Compare the restored ids with the stored ids in order. Restore skips PDFs it can't import.
+2. `restore(from:)` throws if the store can't list or read its files. It skips individual PDFs
+   it can't import and returns the successful ids in order. Compare that list with the stored ids.
    Another PDF can supply a skipped file's id, so comparing sets can miss a conflict.
    If your own store lists files in no fixed order, import each record separately instead of
    calling `restore`. Compare each imported id with its key.
 3. If a read or import fails or the ids differ, leave saving off. Preserve the files for recovery
    and tell the user some stamps may be missing and new ones won't be saved. You can still
    offer bundled stamps.
-   Otherwise call ``StampCapability/persist(to:except:)`` with bundled ids in `except`.
-4. Report errors inside `put` and `delete` before rethrowing, as `ReportingStore` does below.
-   The plugin drops a failed write without notifying your app. Export can fail before the
-   store gets a call. To confirm a save, export the library yourself and check the write
-   to a separate file outside the store.
 
-@Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary")
+After a successful restore, choose how to save. The first example exports a library, writes
+it to the same store and checks the saved bytes. Pause edits to that library throughout the
+save. If the save fails, keep the viewer open and offer Retry or Save a Copy. Don't discard
+the only copy.
+
+Start a viewer with `interaction`, `annotation` and `stamp(StampConfig())`. Call `prepareLibrary`
+once before accepting edits. It saves the id returned by `createAsset` in your preferences.
+If the id is missing or invalid, ask the user to choose the stamp again. Labels can repeat.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "restore")
+
+For an empty store, create both stamps and keep their library open until the save succeeds.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "create")
+
+Catch `SaveFailure` and show its `cause`. Keep `pending` for Retry. In a fresh task, call
+`pending.save(from:to:)` with the same viewer's stamps and `reviewStore()`. The next launch
+reads that folder.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "save")
+
+### Save changes automatically
+
+For automatic saves, call ``StampCapability/persist(to:except:)`` with bundled ids in `except`.
+Don't run both save strategies against the same files at once. The `AppStamps` example
+restores the store, imports bundled stamps and enables saving only if the stored ids match.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/ShipYourStamps", slice: "automatic")
+
+Report errors inside `put` and `delete` before rethrowing, as `ReportingStore` does. The plugin
+drops a failed write without notifying your app. Export can fail before either call reaches
+your store. Keep your own record of which versions still need saving.
 
 Persistence listens for future changes and combines pending changes to one library into a
 single write. Keep the registration to stop new requests with `unregister()`.
@@ -161,9 +188,9 @@ user changes after restore. Preserve those in a separate library and verify the 
 Once it's safe to replace the old library, call `deleteLibrary(_:)` before importing under the
 same id. When persistence excludes that id, removing the in-memory copy leaves the old file in the
 store. Migrate that file separately. This example keeps a conflicting library for review.
-Pass `ReportingStore.init` from the earlier sample as `reporting`.
+Reserve the returned ids too so automatic saves leave those libraries alone.
 
-@Snippet(path: "EmbedPDF/Snippets/Stamps/ShipYourStamps")
+@Snippet(path: "EmbedPDF/Snippets/Stamps/ShipYourStamps", slice: "bundled")
 
 ### Rename, copy, move and delete
 
@@ -171,9 +198,10 @@ Ask before deleting a library. It removes every asset at once, without undo. Sta
 pages stay put. Create a library with its first asset and remove the library with its last.
 An empty library can come back from export or storage with one blank stamp named `Stamp1`.
 
-Before moving an armed stamp, call `disarm(in:)` in each affected document. Moving removes
-the old asset, but the annotation tool can still hold its picture. Check `hasArmedStamp()`
-on the annotation drafts if you need to know whether a tap can still place it.
+Before moving or removing an armed stamp, stop placement and new arming requests. Wait for
+pending arms and disarms across all documents. Call `disarm(in:)` in each affected document
+and check that `hasArmedStamp()` on its annotation drafts is false. Removing an asset can
+leave its picture in the annotation tool. Use `changeLibrary` below to keep input paused.
 
 > Important: `moveAsset` removes the original once the copy exists in memory. The libraries
 > save separately. If only the source saves, you can lose the stamp at the next launch.
@@ -183,11 +211,14 @@ To keep the stamp and its name, pause edits to both libraries and copy it first.
 1. Read `assetBytes(_:)` and pass the bytes as `source` to `createAsset(_:)` in the destination.
    Copy `name`, `label`, `kind`, `subject` and `categories`. The name must be nonempty, unique
    in that library and free of `=`. A conflict throws `invalid-input`.
-2. Check the new asset and confirm the destination PDF is safely stored. Use the separate
-   export above or wait for your store to acknowledge that exact version. Reading the live
-   asset only checks memory. If you can't confirm the save, leave the original in place.
-3. Check that the original hasn't changed before calling `deleteAsset(_:)`. Keep any backup
-   until you've verified both stored libraries. After cancellation, inspect both before retrying.
+2. Verify the new asset and save the destination library. Check the stored PDF against the
+   export that contains the copy. With automatic persistence, wait for your store to confirm
+   that version. If you can't confirm it, keep the original.
+3. Check that the original hasn't changed. Delete it and save the source library. Keep a backup
+   until you've verified both stored libraries. After an error or cancellation, inspect both
+   libraries before retrying.
+
+Use disposable libraries for this example. It moves a stamp without confirming a save.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/ManageLibraries")
 
@@ -253,7 +284,19 @@ It's all or nothing. One annotation that's hidden, on another page or without a 
 
 `assets(_:)` lists assets in picker order, by library and then in the library's own order.
 
-@Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker")
+Keep one `StampActions` per viewer across view changes. Pass it to every picker and use it
+for every arm, disarm and library switch. Disable page taps and placement shortcuts while
+`actions.busy` is true. Wait for pending work before closing a document. The controller
+increments `revision` after each action so an old button can't arm a replacement picture.
+The extensions under Standard stamps add the library operations.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker", slice: "perform")
+
+Give `StampPickerView` a new identity with `.id(session.document.id)` for each document.
+It reads the armed stamp, listens for changes and clears cached previews on reload.
+It ignores taps until it has read the current list.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker", slice: "picker")
 
 The cached preview is 256 pixels wide, which `previewWidth` in ``StampConfig`` changes.
 ``StampCapability/renderAssetPreview(_:width:)`` draws a sharper one.
@@ -264,7 +307,26 @@ An asset id is `libraryId:name`. If you own the library id and know the name, pa
 `"house-stamps:Approved"` directly to `arm(_:in:targetWidth:)`. This button looks up
 that asset first and requests a width of 120 points.
 
-@Snippet(path: "EmbedPDF/Snippets/Stamps/ApprovedButton")
+Show the button only after verifying that `house-stamps` is your bundled library. The button
+checks the asset kind too. Capture the revision when you build it.
+
+```swift
+let revision = actions.revision
+PDFReaderView(model: model)
+  .allowsHitTesting(!actions.busy)
+  .disabled(actions.busy)
+  .safeAreaInset(edge: .bottom) {
+    HStack {
+      StampPickerView(actions: actions, session: session)
+      ApprovedButton(session: session, revision: revision, busy: actions.busy) { asset, arm, width in
+        actions.perform(asset, in: session, revision: revision, arm: arm, width: width)
+      }
+    }
+    .id(session.document.id)
+  }
+```
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/ApprovedButton", slice: "button")
 
 ## Place from code
 
@@ -278,6 +340,10 @@ and check which pages still need a stamp before retrying.
 Without a `targetWidth` it takes the asset's own size, and it stays inside the page. Nothing is selected: pass the refs to
 ``AnnotationSelectionCapability/select(_:adding:)`` if the user should go on with them.
 Each page is its own undo step: <doc:UndoAndRedo>.
+
+Pass the id from `prepareLibrary` to stamp every page with the Paid stamp.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "place")
 
 ## Standard stamps
 
@@ -294,10 +360,19 @@ let language = Bundle.preferredLocalizations(from: shipped, forPreferences: Loca
 let url = Bundle.main.url(forResource: "Stamps-\(language)", withExtension: "pdf")
 ```
 
-To switch languages, load the replacement bytes first. Pause arming and placement.
-Disarm the old library's stamps in every affected document. For an unchanged bundled library,
-delete it from the viewer and import the replacement under the same id. Importing first assigns
-another id. Check the returned id, discard cached previews and reload the picker.
+To switch languages, load the replacement bytes first. Stop accepting placement and arming
+requests. Wait for every pending arm or disarm, including requests from other buttons and
+documents. Pass every affected document to `changeLibrary`. It disarms each one and checks
+the annotation drafts before changing the library.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker", slice: "change")
+
+Replace only an unchanged bundled library. Keep the original bytes. Delete the library and
+import its replacement under the same id. Importing first assigns another id. Check the returned
+id, clear cached previews and reload the picker before accepting taps again. After an error or
+cancellation, inspect the library. If import failed, offer Retry or reload the original bytes.
+
+@Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker", slice: "replace")
 
 ## Dynamic stamps
 

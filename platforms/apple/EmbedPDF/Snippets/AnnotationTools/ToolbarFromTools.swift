@@ -6,33 +6,42 @@ import SwiftUI
 struct ToolBar: View {
   let interaction: InteractionCapability
   let annotations: AnnotationCapability
+  let registrationRevision: Int
+  let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
+  @State private var revision = 0
   @State private var tools: [AnnotationTool] = []
   @State private var active: ToolID = .pointer
   @State private var style = ToolStyle()
 
   var body: some View {
-    HStack {
+    // snippet.tools
+    let toolID = active
+    return HStack {
       ForEach(tools, id: \.id) { tool in
         Toggle(label(of: tool), isOn: Binding(
           get: { active.rawValue == tool.id },
-          set: { isOn in Task { await activate(isOn ? ToolID(tool.id) : nil) } }))
+          set: { isOn in activate(isOn ? ToolID(tool.id) : nil) }))
           .toggleStyle(.button)
       }
       if let color = style.color {
         ColorPicker("Color", selection: Binding(
           get: { AnnotationColor(hex: color).map { Color(cgColor: $0.cgColor) } ?? .black },
-          set: { if let hex = $0.hex { write(["color": .string(hex)]) } }), supportsOpacity: false)
+          set: { if let hex = $0.hex { write(toolID, ["color": .string(hex)]) } }), supportsOpacity: false)
       }
       if let width = style.strokeWidth {
         Stepper("\(width.formatted()) pt", value: Binding(
-          get: { width }, set: { write(["strokeWidth": .number($0)]) }), in: 1...20)
+          get: { width }, set: { write(toolID, ["strokeWidth": .number($0)]) }), in: 1...20)
       }
     }
-    .task {
+    // snippet.end
+    .task(id: registrationRevision) {
       let events = interaction.events
-      tools = (try? await annotations.tools.tools()) ?? []
+      let registered = (try? await annotations.tools.tools()) ?? []
+      guard !Task.isCancelled else { return }
+      tools = registered
       await read()
       for await event in events {
+        guard !Task.isCancelled else { return }
         if case .toolChanged = event { await read() }
       }
     }
@@ -48,36 +57,48 @@ struct ToolBar: View {
     return definition?.meta?.label ?? tool.id
   }
 
-  private func activate(_ id: ToolID?) async {
-    do {
-      if let id { try await interaction.activateTool(id) } else { try await interaction.activateDefaultTool() }
-    } catch {
-      print("Couldn't switch tools:", error)
+  private func activate(_ id: ToolID?) {
+    perform { submit in
+      do {
+        try submit()
+        if let id { try await interaction.activateTool(id) } else { try await interaction.activateDefaultTool() }
+      } catch {
+        if !Task.isCancelled { print("Couldn't switch tools:", error) }
+      }
+      await read()
     }
   }
 
+  // snippet.defaults
   private func read() async {
-    let tool = (try? await interaction.activeToolID()) ?? .pointer
-    let defaults = try? await annotations.tools.defaults(for: tool)
     guard !Task.isCancelled else { return }
+    revision += 1
+    let ticket = revision
+    guard let tool = try? await interaction.activeToolID() else { return }
+    let defaults = try? await annotations.tools.defaults(for: tool)
+    guard (try? await interaction.activeToolID()) == tool,
+      !Task.isCancelled, ticket == revision else { return }
     active = tool
     // The pointer and a tool without a color or a width leave these `nil`.
     style = defaults.flatMap { try? JSONDecoder().decode(ToolStyle.self, from: Data($0.utf8)) } ?? ToolStyle()
   }
 
-  private func write(_ changes: [String: JSONValue]) {
-    let tool = active
-    Task {
+  private func write(_ tool: ToolID, _ changes: [String: JSONValue]) {
+    perform { submit in
       do {
         let json = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
-        try await annotations.tools.updateDefaults(json, for: tool)
+        if try await interaction.activeToolID() == tool {
+          try submit()
+          try await annotations.tools.updateDefaults(json, for: tool)
+        }
       } catch {
-        print("The tool didn't take it:", error)
+        if !Task.isCancelled { print("The tool didn't take it:", error) }
       }
       // No event reports a change of defaults.
       await read()
     }
   }
+  // snippet.end
 }
 
 private struct ToolStyle: Decodable {

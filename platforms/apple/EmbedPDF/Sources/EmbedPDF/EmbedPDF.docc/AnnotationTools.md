@@ -42,9 +42,17 @@ Read ``InteractionCapability/activeTool()`` for the current tool's `id`, `cursor
 The eraser requires `doc.annotate.modify` even over your own ink. If people can edit only their
 own drawings, offer Delete for those that pass `canDelete(_:)`.
 
-Build your toolbar from `tools()`. This one also has a color and a width for the active tool:
+Build your toolbar from `tools()`. Give each open document its own toolbar and increment
+`registrationRevision` after registering or removing a tool to reload the list. The toolbar
+shows a color and width for the active tool. It captures the tool when it builds the controls
+and uses the reader's `perform` below for both activation and changes to defaults.
 
-@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ToolbarFromTools")
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ToolbarFromTools", slice: "tools")
+
+Read the defaults on each tool change and after each write. Ignore an older read if another
+has started or the active tool has changed.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ToolbarFromTools", slice: "defaults")
 
 ## Make your own tool
 
@@ -180,14 +188,35 @@ reader always sends 1, so there you need a Done button. It calls
 ``AnnotationDraftsCapability/finishCreationDraft()``. `.draftChanged` says when to show it: it comes with each corner, and
 with `nil` once the shape is finished or dropped.
 
-@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/FinishAShape")
+While Done or Cancel runs, disable drawing, tool changes and both buttons. Keep the same
+document open. Two different shapes can have the same bounds and point count.
 
-Keep other gestures from changing the draft while a button acts on it.
-A callout and a distance line are made in several taps too, but Done can't finish those early. Their last tap does, so
-only Cancel helps there.
+Keep one `ReaderEdits` in the parent for each open file. It takes the lock before starting
+a task. Each control calls `submit()` after checking its target, just before the write.
+When the reader disappears, `cancelPending()` cancels work that hasn't reached that point.
+A submitted edit finishes and reads back the result before input resumes.
 
-``AnnotationDraftsCapability/creationDraft()`` describes the unfinished shape. Its `draftJson` has
-`bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection", slice: "lock")
+
+Pass `edits.perform` to the controls in `EditingReaderScreen`. The screen disables the
+reader and its controls together and gives the controls a new identity for each document.
+
+```swift
+EditingReaderScreen(edits: edits) { session in
+  ShapeButtons(session: session, perform: edits.perform)
+}
+```
+
+The buttons follow draft changes. Their `run` method checks the draft again under the lock
+and reads it back even if the edit fails.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/FinishAShape", slice: "buttons")
+
+``AnnotationDraftsCapability/creationDraft()`` describes polygons and polylines.
+For a callout or a distance line, check
+`hasCreationAwaitingClick()` to decide whether to offer Cancel. Their last tap finishes them.
+
+The draft's `draftJson` has `bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
 and the second of a polyline. Finishing earlier drops the shape. `finishCreationDraft()` returns the ref of
 the annotation it made, or `nil` when the shape was dropped. To put the buttons beside the shape, decode `bounds`, a
 rectangle in page points, mark that place in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, and put the
@@ -206,13 +235,21 @@ The `documentId` and `tool` can be absent. A prompt without `accept` gives you `
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ViewerPicker")
 
 For a document that needs its own picker, ``AnnotationCapability/setFilePicker(_:)`` takes
-precedence.
+precedence. Keep the reader model alive in the parent while the document has unsaved edits.
+Open the file once. Before opening another file or discarding the model, finish pending edits
+and save the document or ask the user whether to discard their changes.
 
-@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/PickAFileToPlace")
+Give each file its own `PlacingDocument`. The screen opens only an idle model and installs
+a fresh picker when the document appears. Each importer captures its request id. On dismissal,
+cancellation or disappearance, `finish` checks that id before reading a file, clears the
+request and resumes the waiting task once.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/PickAFileToPlace", slice: "pick")
 
 Report picker errors in your UI. Throwing from `pickFile(_:)`, cancelling or returning `nil` places
-nothing. Switching tabs still places the file in the original document at the original tap. Closing
-that document or switching tools discards the answer, even if you switch tools back.
+nothing. If the picker stays open across a tab switch, the file still goes to the original
+document at the original tap. Closing that document or switching tools discards the answer,
+even if you switch tools back.
 
 The document picker receives an ``AnnotationFilePromptRequest`` with `toolId`, `subtype`, `accept`
 and the `page` and `point` of the tap. You can offer a picture library for `stamp`.
@@ -252,7 +289,9 @@ under the pointer. With the link plugin, show a hand for a link only when `link(
 and `isNavigationEngaged()` returns `true`. Discard stale answers if the pointer moves meanwhile.
 
 If the pen cursor shows the ink color, rebuild its image and call `setToolCursor(_:cursors:)`
-again when you change the color. Swift sends no defaults event.
+again when you change the color. Swift sends no defaults event. If the cursor name stays the
+same, replace the cursor image in your view too. A change of image alone sends no
+`.cursorChanged` event.
 
 | Name | When |
 |---|---|
@@ -262,10 +301,13 @@ again when you change the color. Swift sends no defaults event.
 | `move` | over one that's selected and can be moved |
 | `ns-resize`, `ew-resize`, `nwse-resize`, `nesw-resize` | over a resize handle |
 | `crosshair` | over a point of a line or a shape |
-| `grab`, `grabbing` | over the rotation handle (`grab`), or before and during a pan |
+| `grab`, `grabbing` | `grab` over the rotation handle or with the pan tool. The stage scroll handler claims `grabbing` during a pan |
 | `copy` | stamp tool |
 | `zoom-in` | the zoom tool. In your own zoom handler, claim `zoom-out` while Option is down and release the claim when it comes up |
 | `not-allowed` | over a signature or image field that can't take the armed mark |
+
+The reader registers the stage scroll handler when tools are enabled. In a custom view,
+call `registerScrollHandler(panFallback:)` on the stage.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/CursorOnTheMac")
 
@@ -375,11 +417,19 @@ the original.
 ## Show the selection, and a menu
 
 The reader draws no outline or handles. Draw outlines in the page overlay and put the menu
-over the whole reader. The menu checks the selection again when you press a button. Keep other
-input from changing it until the edit finishes. For Delete, capture the intended references
-and use the checks in Delete by reference above.
+over the reader. Capture the document and selection when the user starts an edit. Prevent
+gestures, shortcuts and other edits from changing either until the write finishes. Recheck
+the selection after taking control of input. If you can't do that, use an operation that takes
+explicit references. For Delete, see Delete by reference.
 
-@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection")
+Keep `ReaderEdits` and its reader model alive in the parent while the file has unsaved edits.
+Open the file once. Wait for `busy` to clear and save or ask whether to discard the edits
+before switching files or discarding the model. Block your own shortcuts, sync and undo too.
+
+The page overlay marks the selected bounds. The menu reads the selection and typing state
+on appearance and listens for changes. Put it outside the reader's hit testing lock.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection", slice: "menu")
 
 Compare `previousRefs` with `refs` in `.selectionChanged`. To draw several items in page points,
 apply `StageVisiblePage.pageToLocal(info:)` once to your canvas. Its transform includes zoom and
@@ -436,10 +486,12 @@ To write a value back, pass `{key: value}` as the patch of
 - `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing. Turn the box
   with `rotate(by:)`, or only what's inside it with `rotation` and `box` together, as <doc:BuildingForms> shows.
 
-This panel leaves out `link` and `orientation`. Give each document its own panel and keep
-selection changes out of each edit, as for the menu above.
+This panel leaves out `link` and `orientation`. Put it in the same document's controls
+and pass `edits.perform` as for the shape buttons. Capture the references when you build each
+control, even for a color that writes after a delay. Rebuild the controls from a fresh read
+after each attempt so a refused change doesn't stay on the screen.
 
-@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel")
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel", slice: "patch")
 
 > Important: This JSON is the engine's, so a release can add a control or a member. Skip a `control`
 > you don't know instead of failing on it.
@@ -541,13 +593,20 @@ guide lines or the angle while something snaps, so the user feels the snap but s
 ## The keyboard
 
 With the standard annotation commands, `annotation:delete` handles Delete and Backspace when
-you forward the key. With the interaction commands, `tool:highlight` prepares the next gesture.
-To mark the current text selection, use `drafts.createFromSelection(tool: .highlight)`. Install
-the selection plugin and call `ensureLoaded(_:)` for each page you select in code. Check the
-returned references and the marks on the pages before retrying.
+you forward the key.
 
-For Group and Duplicate, call `selection.group()` and `selection.duplicate(offset:)`.
-These edits and marking the current selection have no standard command.
+With the interaction commands, `tool:highlight` activates the highlighter. If text is already
+selected and the selection gesture has ended, activating the tool can highlight that text and
+clear the selection immediately. Clear the text selection first if you want the tool only for
+the next gesture.
+
+To mark selected text without switching tools, call `drafts.createFromSelection(tool: .highlight)`.
+Install the selection plugin and call `ensureLoaded(_:)` for each page you select in code.
+Check the returned references and the marks on the pages before retrying.
+
+Group and Duplicate have no standard commands. Call `selection.group()` and
+`selection.duplicate(offset:)`.
+
 For a menu or palette, use `CommandsCapability.register(_:replace:)` with a `CommandDefinition`.
 Call the edit in its `CommandHandler` after checking the target document and selection.
 See the registration example in <doc:Commands>.

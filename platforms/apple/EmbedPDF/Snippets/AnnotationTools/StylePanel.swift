@@ -5,60 +5,64 @@ import SwiftUI
 
 struct StylePanel: View {
   let annotations: AnnotationCapability
+  let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
+  @State private var revision = 0
+  @State private var controlRevision = 0
   @State private var targets: [AnnotationRef] = []
   @State private var properties: [StyleProperty] = []
   @State private var values: [String: JSONValue] = [:]
   @State private var mixed: Set<String> = []
 
   var body: some View {
-    Form {
+    let expected = targets
+    return Form {
       ForEach(properties) { property in
         LabeledContent(mixed.contains(property.key) ? "\(property.label) (mixed)" : property.label) {
-          control(for: property)
+          control(for: property, expected)
         }
       }
     }
-    .id(targets)  // Discard unfinished slider and color changes with the old selection.
+    .id(controlRevision)
     .task { await follow() }
   }
 
   @ViewBuilder
-  private func control(for property: StyleProperty) -> some View {
+  private func control(for property: StyleProperty, _ expected: [AnnotationRef]) -> some View {
     let value = values[property.key]
     switch property.control {
     case "color":
-      ColorField(hex: value?.text) { write([property.key: .string($0)]) }
+      ColorField(hex: value?.text) { write(expected, [property.key: .string($0)]) }
       if property.allowsNone == true {
-        Button("None") { write([property.key: .null]) }
+        Button("None") { write(expected, [property.key: .null]) }
       }
     case "number":
       NumberField(value: value?.number ?? property.min ?? 0, range: (property.min ?? 0)...(property.max ?? 100), step: property.step ?? 1) {
-        write([property.key: .number($0)])
+        write(expected, [property.key: .number($0)])
       }
     case "choice" where property.key == "orientation":
       EmptyView()  // Form boxes only, and `update` ignores it.
     case "choice" where property.key == "lineEndings" && mixed.contains(property.key):
       Text("Select one line to change its ending")
     case "choice":
-      Picker(property.label, selection: choice(of: property)) {
+      Picker(property.label, selection: choice(of: property, expected)) {
         ForEach(property.options ?? []) { Text($0.label).tag($0.value) }
       }
       .labelsHidden()
     case "flag":
-      Toggle(property.label, isOn: Binding(get: { value == .bool(true) }, set: { write([property.key: .bool($0)]) }))
+      Toggle(property.label, isOn: Binding(get: { value == .bool(true) }, set: { write(expected, [property.key: .bool($0)]) }))
         .labelsHidden()
     case "text":
-      TextField(property.label, text: Binding(get: { value?.text ?? "" }, set: { values[property.key] = .string($0) }))
-        .onSubmit { write([property.key: values[property.key] ?? .null]) }
+      TextField(property.label, text: Binding(get: { value?.text ?? "" }, set: { if targets == expected { values[property.key] = .string($0) } }))
+        .onSubmit { write(expected, [property.key: values[property.key] ?? .null]) }
     case "textFormat":
-      Button(value == .bool(true) ? "On" : "Off") { toggle(property.format) }
+      Button(value == .bool(true) ? "On" : "Off") { toggle(expected, property.format) }
     default:
       EmptyView()  // `link` needs a form of your own; a newer engine may add others.
     }
   }
 
   /// Two choices don't hold one option's value: the border is three fields, and a line has two ends.
-  private func choice(of property: StyleProperty) -> Binding<String> {
+  private func choice(of property: StyleProperty, _ expected: [AnnotationRef]) -> Binding<String> {
     Binding {
       switch property.key {
       case "borderStyle" where (values["cloudyIntensity"]?.number ?? 0) > 0: "cloudy"
@@ -68,7 +72,7 @@ struct StylePanel: View {
     } set: { option in
       switch property.key {
       case "borderStyle":
-        write([
+        write(expected, [
           "borderStyle": .string(option == "dashed" ? "dashed" : "solid"),
           "dashArray": option == "dashed" ? .array([.number(3), .number(3)]) : .null,
           "cloudyIntensity": option == "cloudy" ? .number(2) : .null,
@@ -76,48 +80,55 @@ struct StylePanel: View {
       case "lineEndings":
         guard !mixed.contains("lineEndings") else { return }
         let start = values["lineEndings"]?.fields["start"] ?? .string("none")
-        write(["lineEndings": .object(["start": start, "end": .string(option)])])
+        write(expected, ["lineEndings": .object(["start": start, "end": .string(option)])])
       case "subtype" where option == "highlight":
-        write(["subtype": .string(option), "blendMode": .string("multiply")])
+        write(expected, ["subtype": .string(option), "blendMode": .string("multiply")])
       default:
-        write([property.key: .string(option)])
+        write(expected, [property.key: .string(option)])
       }
     }
   }
 
-  private func write(_ patch: [String: JSONValue]) {
-    edit { selection in
+  // snippet.patch
+  private func write(_ expected: [AnnotationRef], _ patch: [String: JSONValue]) {
+    edit(expected) { selection in
       let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
       let result = try await selection.update(json)
       for failure in result.failed { print("Not changed:", failure.error) }
     }
   }
 
-  private func toggle(_ format: String?) {
+  private func toggle(_ expected: [AnnotationRef], _ format: String?) {
     let formats: [String: AnnotationTextFormat] = ["bold": .bold, "italic": .italic, "underline": .underline]
     guard let format = formats[format ?? ""] else { return }
-    edit { try await $0.toggle(format) }
+    edit(expected) { try await $0.toggle(format) }
   }
 
-  private func edit(_ change: @escaping (AnnotationSelectionCapability) async throws -> Void) {
-    let expected = targets
-    Task {
+  private func edit(
+    _ expected: [AnnotationRef],
+    _ change: @escaping @MainActor (AnnotationSelectionCapability) async throws -> Void
+  ) {
+    perform { submit in
       do {
         let selection = annotations.selection
-        guard !expected.isEmpty, try await selection.refs() == expected else { return }
-        try Task.checkCancellation()
-        try await change(selection)
+        if !expected.isEmpty, try await selection.refs() == expected {
+          try submit()
+          try await change(selection)
+        }
       } catch {
-        print("The change failed:", error)
+        if !Task.isCancelled { print("The change failed:", error) }
       }
       await read()
+      controlRevision += 1
     }
   }
+  // snippet.end
 
   private func follow() async {
     let events = annotations.events
     await read()
     for await event in events {
+      guard !Task.isCancelled else { return }
       switch event {
       case .selectionChanged, .updated, .deleted, .resynced: await read()
       default: break
@@ -126,16 +137,20 @@ struct StylePanel: View {
   }
 
   private func read() async {
+    guard !Task.isCancelled else { return }
+    revision += 1
+    let ticket = revision
     let selection = annotations.selection
     guard let refs = try? await selection.refs(), let props = try? await selection.props(),
-      (try? await selection.refs()) == refs, !Task.isCancelled
+      (try? await selection.refs()) == refs, !Task.isCancelled, revision == ticket
     else {
-      if !Task.isCancelled {
+      if !Task.isCancelled, revision == ticket {
         targets = []
         properties = []
       }
       return
     }
+    if targets != refs { controlRevision += 1 }
     targets = refs
     let decoder = JSONDecoder()
     properties = props.properties.compactMap { try? decoder.decode(StyleProperty.self, from: Data($0.propertyJson.utf8)) }
@@ -174,6 +189,7 @@ private struct ColorField: View {
       .labelsHidden()
       .task(id: picked) {
         guard let picked, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+        guard !Task.isCancelled else { return }
         let color = picked.resolve(in: environment)
         let bytes = [color.red, color.green, color.blue].map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
         write(AnnotationColor(red: bytes[0], green: bytes[1], blue: bytes[2]).hex)
