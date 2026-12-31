@@ -15,6 +15,9 @@ struct FormattingEditor: View {
 
   var body: some View {
     VStack(spacing: 0) {
+      Text("Typing removes word formatting. Finish typing before you format words.")
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
       HStack {
         Button("Bold") { toggle(.bold) }.keyboardShortcut("b")
         Button("Italic") { toggle(.italic) }.keyboardShortcut("i")

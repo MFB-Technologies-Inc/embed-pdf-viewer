@@ -155,8 +155,9 @@ what differs from the body, the style of the whole box:
 
 @Snippet(path: "EmbedPDF/Snippets/FreeText/StyledText")
 
-Use `\n` in `contents` to start a new line. Swift reads plain text with `\n` between paragraphs.
-The PDF stores `\r` in `/Contents`. Every box reads back with rich text. A plain box has one
+Use `\n` in `contents` to start a new line. The engine also accepts `\r` and `\r\n` and reads them
+back as `\n`. Normalize line breaks before comparing a draft with the saved text. The PDF stores
+`\r` in `/Contents`. Every box reads back with rich text. A plain box has one
 unstyled run per line. `fontFamily` and `fontSize` describe the body. Read the runs to find
 individual font changes.
 
@@ -227,9 +228,12 @@ An edit starts in one of two ways:
 > annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
 > open.
 
-Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. Create one store with
-`try await TextDrafts(session: session)` for each ready reader session. Keep it in your
-document model while the document is open, including when you switch tabs.
+Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. The next three excerpts come from
+`Snippets/Annotations/EditFreeText.swift`. Use the complete file for the reader screen, editor,
+submission and recovery methods. The excerpts show how they fit together.
+
+Create one store with `try await TextDrafts(session: session)` for each ready reader session. Keep
+it in your document model while the document is open, including when you switch tabs.
 
 The store records each revision before sending it to
 ``AnnotationDraftsCapability/draftContents(_:of:)``. While one call runs, it keeps only
@@ -247,11 +251,14 @@ and reads the active box again.
 @Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "reader")
 
 The recovery area stays visible outside the editor. Keep the root mounted to receive
-`.writeFailed` even after the editor closes. Reopen a box to compare its text with the
-draft. Use My Draft checks the box again before replacing its text. Confirm Text checks
-a match without sending plain text again. If the text changes during review, compare
-the new version before trying again. The check and the write are separate calls, so
-keep other writers from changing the box during submission.
+`.writeFailed` even after the editor closes.
+
+Reopen a box to compare its text with the draft. Use My Draft checks the current box, its
+formatting, permission to edit and the draft revision before submitting. Confirm Text checks a
+match without sending plain text again. A changed box requires another comparison.
+
+`submit` blocks a second operation, locks the reader and releases the lock in `defer`. The check
+and write are separate calls. Keep other writers from changing the box during submission.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/EditFreeText", slice: "recovery")
 
@@ -260,11 +267,16 @@ selected letters waits with it. Saving, exporting or making another change flush
 text first. A page tap can end editing before your app sends the last revision.
 
 Before saving, finish editing and require `!store.busy && store.drafts.isEmpty`. Done calls
-``AnnotationDraftsCapability/endTextEdit()`` and checks that the box still exists, has no
-pending change and contains the submitted text. It removes only the revision it checked.
-If you close the document, save unresolved drafts in your app for recovery. Read the target
-again when you reopen the file. Any tap that reaches the page ends the edit, inside the box
-or outside it.
+``AnnotationDraftsCapability/endTextEdit()`` and checks that the box still exists, has no pending
+change and contains the submitted text. It removes only the revision it checked.
+
+If a box has gone away, open the draft list. You can copy the text, but copying leaves the draft
+unconfirmed. To save without submitting a draft, end the edit, wait for typing to finish and
+choose Keep Separately From the PDF for that draft. This doesn't undo text already sent to the
+engine. Tell the user which drafts the PDF leaves out. Save both `drafts` and `setAside` in your
+app before closing the document. Read the target again when you reopen the file.
+
+Any tap that reaches the page ends the edit, inside the box or outside it.
 
 That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
 go on to the page too: there, tapping to move the cursor would close the editor. In a
@@ -289,6 +301,11 @@ A view that appears during an edit asks ``AnnotationDraftsCapability/editingRef(
 Start with a plain box. Create `StyledBox` with a ref from the same document as its
 annotation capability. Keep both with that reader session and read the box again if the
 session changes. Run `save(_:)` from your document model and show its result or error.
+
+Use a `StyledBox` for one editing session. After a successful save, create another `StyledBox`
+from the same ref before starting the next edit. If the save fails, keep the attributed draft and
+compare it with a fresh read before trying again.
+
 The sample matches the box's alignment, size, color and approximate font.
 It writes bold, italic, underline and color changes with the `richText` of a
 ``FreeTextAnnotationPatch`` through ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)``.
@@ -334,8 +351,12 @@ For the second row, report your editor's selection with
 `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
 
-Use the same binding and store as the plain editor. On iOS 18 or macOS 15
-and later, replace the return expression in `editor(for:)` with the following.
+Use this example when the user finishes typing before formatting words. Keep the warning visible
+while the editor is open. Each subsequent keystroke sends plain text and removes individual word
+styles. For an editor that preserves those styles as the user types, use Save styled typing above.
+
+On iOS 18 or macOS 15 and later, replace the return expression in `editor(for:)` with the
+following.
 
 ```swift
 return FormattingEditor(

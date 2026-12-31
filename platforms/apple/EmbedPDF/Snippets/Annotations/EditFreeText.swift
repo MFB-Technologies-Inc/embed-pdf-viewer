@@ -7,15 +7,30 @@ import SwiftUI
 // snippet.store
 @MainActor @Observable
 final class TextDrafts {
-  struct Draft {
+  struct Draft: Identifiable {
     let revision = UUID()
+    let ref: AnnotationRef
     let text: String
+    var id: UUID { revision }
   }
 
   let session: PDFReaderModel.Session
   let annotations: AnnotationCapability
 
   private(set) var drafts: [AnnotationRef: Draft] = [:]
+  private(set) var setAside: [Draft] = []
+
+  func keepSeparately(_ draft: Draft) {
+    guard !busy,
+      drafts[draft.ref]?.revision == draft.revision
+    else { return }
+
+    setAside.append(draft)
+    waiting[draft.ref] = nil
+    drafts[draft.ref] = nil
+    reload += 1
+  }
+
   private(set) var busy = false
   private(set) var locked = false
   private(set) var failure: String?
@@ -36,7 +51,10 @@ final class TextDrafts {
       self.drafts[ref]?.text ?? box.contents ?? ""
     } set: { text in
       self.formatResult = nil
-      let draft = Draft(text: text)
+      let normalized = text
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+      let draft = Draft(ref: ref, text: normalized)
       self.drafts[ref] = draft
       self.waiting[ref] = draft
       self.drain()
@@ -100,7 +118,8 @@ extension TextDrafts {
   func format(_ operation: @escaping @MainActor () async throws -> Void) {
     submit {
       try await operation()
-      self.formatResult = "Formatting submitted. Check the result on the page."
+      self.formatResult =
+        "Formatting submitted. Typing again removes word formatting."
     }
   }
 
@@ -236,8 +255,40 @@ private struct EditorOverlay: View {
 
   // snippet.recovery
   @ViewBuilder private var recovery: some View {
+    if edited != nil && !reviewing {
+      Text("Typing removes individual word styles. Format words after typing.")
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
+    }
     if !store.drafts.isEmpty {
-      Text("\(store.drafts.count) unconfirmed text drafts. Reopen each box to check.")
+      DisclosureGroup("\(store.drafts.count) unconfirmed drafts") {
+        ScrollView {
+          ForEach(Array(store.drafts.values)) { draft in
+            VStack(alignment: .leading) {
+              Text(String(describing: draft.ref))
+              Text(draft.text).textSelection(.enabled)
+              Text("Reopen the box to submit this text.")
+              Button("Keep Separately From the PDF") {
+                store.keepSeparately(draft)
+              }
+              .disabled(store.busy || edited?.annotationRef == draft.ref)
+            }
+          }
+        }
+        .frame(maxHeight: 160)
+      }
+    }
+
+    if !store.setAside.isEmpty {
+      DisclosureGroup("\(store.setAside.count) drafts kept outside the PDF") {
+        ScrollView {
+          ForEach(store.setAside) { draft in
+            Text(String(describing: draft.ref))
+            Text(draft.text).textSelection(.enabled)
+          }
+        }
+        .frame(maxHeight: 160)
+      }
     }
     if let error = store.writeFailure ?? store.failure {
       Text(error)
@@ -253,6 +304,11 @@ private struct EditorOverlay: View {
         Text("Text when opened: \(box.contents ?? "")")
         Text("Your draft: \(draft.text)").textSelection(.enabled)
       }.frame(maxHeight: 120)
+      if box.contents != draft.text {
+        Text("Use My Draft replaces the text and removes individual word styles.")
+          .font(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+      }
       Button(box.contents == draft.text ? "Confirm Text" : "Use My Draft") {
         store.submit { try await store.retry(box, draft: draft) }
       }

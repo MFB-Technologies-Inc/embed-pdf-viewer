@@ -43,6 +43,18 @@ extension AnnotationInfo.FreeText {
 extension AnnotationRichText {
   /// One paragraph for each line, with the styles that differ from the box's own.
   init(_ text: NSAttributedString, in box: AnnotationInfo.FreeText) {
+    let normalized = NSMutableAttributedString(attributedString: text)
+
+    for separator in ["\r\n", "\r"] {
+      while true {
+        let range = (normalized.string as NSString).range(of: separator)
+        guard range.location != NSNotFound else { break }
+        normalized.replaceCharacters(in: range, with: "\n")
+      }
+    }
+
+    let text = NSAttributedString(attributedString: normalized)
+
     let whole = text.string as NSString
     var paragraphs: [Paragraph] = []
     var start = 0

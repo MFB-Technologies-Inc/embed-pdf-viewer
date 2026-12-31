@@ -138,7 +138,7 @@ appearance, and it draws neither.
 | `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws ``PDFError/Code/invalidInput`` and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
 | `subject` | A short label that PDF apps show with the comment. `.null` clears it. |
 | `reply` | The mark this one answers or groups with. A reply across pages throws `invalidInput`. |
-| `groupID` | When creating a mark, omit `groupID` to use your own group. On an update, omit it to keep the current group. Changing it requires update rights. For another group, you also need permission to assign that group. For example, `.value("legal")` needs `annotations:set-group:group=legal` if that's another group (<doc:Permissions>). You can't clear an existing group with `.null`. |
+| `groupID` | On creation, the draft's group wins. If you omit it, a tool you pass can supply its own default. Otherwise the engine uses your group. On an update, omit it to keep the current group. Changing it requires update rights. Assigning another group also needs permission for that group. For example, `.value("legal")` needs `annotations:set-group:group=legal` if that's another group (<doc:Permissions>). You can't clear an existing group with `.null`. |
 | The flags | See Flags, below |
 
 Use the same nonempty `nm` when retrying a create on the same page. If that name is taken,
@@ -280,10 +280,16 @@ or got another popup, undo skips the step. It restores the popup and its link to
 
 ### When a change shows
 
-A change shows at once and goes to the engine behind it. The call returns when the engine has taken it,
-and ``AnnotationCapability/isPending(_:)`` says whether one is still on its way. When the engine refuses,
-the change is taken back, the call throws, and `.writeFailed` arrives on
-``AnnotationCapability/events``, which also covers what your user did by hand.
+An edit can appear before the engine accepts it. ``AnnotationCapability/isPending(_:)`` tells you
+whether the displayed record differs from the confirmed one.
+
+A refused `create`, `update` or `delete` throws. For a batch, check `failed` in the result. For
+typing, `draftContents` submits the text and `endTextEdit()` ends the edit. Neither confirms that
+the engine saved the text. Keep the draft and check the box as <doc:FreeText> shows.
+
+Listen for `.writeFailed` on ``AnnotationCapability/events``. It reports the affected refs and the
+error for a refused staged change. Read those annotations again. After cancellation or closure,
+check the outcome before retrying.
 
 Each call is its own step in <doc:UndoAndRedo>, or none with `history: false`. Marking selected text is one step
 for each page. No call makes several
