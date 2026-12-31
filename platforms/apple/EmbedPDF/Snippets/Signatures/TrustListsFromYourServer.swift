@@ -21,7 +21,7 @@ final class ServerListTrust: SignatureTrustProvider {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         completion.finish(answer: try JSONDecoder().decode(Answer.self, from: data).trust)
       } catch {
-        // A gap, not "nobody": the signer reads `.unknown` instead of `.untrusted`.
+        // Report a gap. Another source may still establish trust.
         completion.fail(detail: "\(error)")
       }
     }
