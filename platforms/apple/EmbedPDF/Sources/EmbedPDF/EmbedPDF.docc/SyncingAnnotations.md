@@ -48,17 +48,37 @@ changes either hash leaves you with a different base if you reopen that copy. Ke
 and apply a snapshot to them to rejoin. A different base throws ``PDFError/Code/otherVersion``.
 After signing, start a new exchange on the signed file.
 
-Pass a document's ``ClientDocumentSync``, changes your server has checked, and a function that
-sends them. Start receiving before anyone edits. If the exchange stops, preserve the last
-successful position in your incoming stream so you can catch up.
+Pass the document's ``ClientDocumentSync`` and a stream that buffers changes your server
+has checked. Await `exchange` before enabling edits so
+``ClientDocumentSync/observeChanges()`` is already listening. It buffers every local change,
+including undo and redo. Supply a `send` that returns only after delivery or durable storage.
+Give it a deadline and throw on failure. Monitor both tasks for errors even while editing.
+If either fails or the incoming stream ends unexpectedly, pause editing. Keep the position
+of the last applied change for reconnecting.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ExchangeChanges")
 
-Undo and redo send changes too. ``ClientDocumentSync/observeChanges()`` buffers each change
-from subscription until you read it. Before closing, stop edits and await a save to finish
-pending input. Keep reading through the end of the stream and wait for your sends. Close
-doesn't wait for them. To have close wait, use ``ClientDocumentSync/observeSends()`` in a
-viewer connector as in “Connect every document” below.
+### Close a synced document
+
+> Warning: A successful save can leave out a refused edit. From the start of editing, track
+> the writes you expect and listen for `.writeFailed` on ``AnnotationCapability/events``.
+> Keep the document open if you can't confirm a write or store the snapshot.
+
+1. Let the user finish the current stroke and stop editing. Buffer new incoming changes and
+   finish any apply in progress. Keep the position of the last change you applied.
+2. Await `viewer.save(document)` to finish waiting ink and typing. Keep the original PDF and layer.
+3. Confirm each expected write from its result, a matching event or a fresh read. For example,
+   check for the drawing's `.created` or read back the text you expected. Resolve any failures.
+   If confirmation times out or is cancelled, stop here.
+4. Store every part of the final snapshot together. Keep it until the other copies have your
+   changes, including if sending fails. Save edits outside sync separately.
+5. Finish the incoming stream and await the receiver. Close with `viewer.close(document)`.
+   That ends the outgoing stream. Await the sending task without cancelling it, then release
+   the transport. A manual close doesn't wait for sends.
+
+These steps use client order. For a close that waits for sends, use
+``ClientDocumentSync/observeSends()`` in a connector as in “Connect every document”.
+For server order, see “Let a server order the edits”.
 
 ### Reconnect after a break
 
@@ -66,8 +86,10 @@ viewer connector as in “Connect every document” below.
 > Subscribe in both directions before taking either snapshot or a new edit can be missed.
 
 1. Resume sending local changes and buffer incoming ones.
-2. Send your ``ClientDocumentSync/snapshot()`` to the other copies. Get a current snapshot
-   from a trusted copy and apply it here.
+2. Send your preserved ``ClientDocumentSync/snapshot()`` to the other copies, or make one
+   as in “Bring a late copy up to date”. Get a current snapshot
+   from a trusted copy and apply each part here. Inspect every entry in `dropped` for each part.
+   Resolve refusals and retain records that need another attempt before continuing.
 3. Apply the buffered changes in order, checking `dropped` after each apply. Keep messages
    you still need to retry. A record you already have is harmless.
 
@@ -78,6 +100,7 @@ what `apply` returns, where `annotations` is the document's ``AnnotationCapabili
 
 ```swift
 let result = try await sync.apply(change, author: author)
+guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped) }
 for record in result.applied {
   // A deleted annotation no longer has a visible target.
   guard !record.deleted, let key = record.key, let ref = try await sync.refOf(key),
@@ -89,14 +112,15 @@ for record in result.applied {
 
 ### Bring a late copy up to date
 
-A copy that joins later applies a snapshot first. On the sending copy, let the user finish drawing
-and pause edits. The save below finishes waiting pen strokes and typing before the snapshot.
-Keep the original bytes to reopen. See <doc:ImportingAnnotations> for handling failed writes.
+Subscribe the joining copy to incoming changes before you ask for the snapshot. Buffer them
+until you've applied all its parts. A change already in the snapshot does nothing the second time.
+
+On the sending copy, follow steps 1 through 3 of “Close a synced document”. `snapshotParts`
+performs the save and calls the `confirmEdits` function you supply. Have it wait for outstanding
+confirmations and throw on timeout, cancellation or unresolved failure. Send the returned parts
+in order. On the joining copy, pass them to `load`.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/SaveAndLoadASnapshot")
-
-Subscribe the joining copy to incoming changes before you ask for the snapshot, and hold them until
-it's applied. A change the snapshot already contains does nothing the second time.
 
 The same text is a way to store a session: keep it, and apply it after the next open of the same
 file, before any live change. Keep it whole. A deleted annotation stays in it as a record, and that
@@ -124,7 +148,8 @@ authenticated session for the sender, never from the records, which can claim to
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ApplyOnePersonsChange")
 
-The `author:` argument takes a nonoptional value. If the lookup fails, stop before applying.
+Inspect every returned drop as described below. The `author:` argument takes a nonoptional value.
+If the lookup fails, stop before applying.
 
 If an edit can reach a copy before the annotation it edits, open each person's document with an
 `annotationNamePrefix` of their own, such as `alice:`, and pass the same value as the `namePrefix`
@@ -167,7 +192,7 @@ the user id the record was applied as, which isn't always the author of this cal
 
 Records name annotations by ``SyncKey``. ``ClientDocumentSync/keyOf(_:)`` and
 ``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``. `refOf` returns `nil` for a
-missing or waiting annotation. For a deletion in this session, you can still pass the refs
+missing, deleted or waiting annotation. For a deletion in this session, you can still pass the refs
 from `.deleted` to `keyOf(_:)` to look up their keys. A key has no text form of its own, so make one
 for a log. The record of a deletion has a key too:
 
@@ -187,11 +212,12 @@ for drop in result.dropped {
 
 In server order each local edit shows at once and waits as a submission until your server answers.
 
-> Warning: Closing doesn't wait for answers. Without ``SyncStorage``, unanswered edits are lost.
-> Stop editing and await a save to finish pending input. Without storage, let the sender run
-> until `pending()` is empty. If sending fails, keep the document open. With storage, keep the
-> original file and layer to resume the queue on the next open. In either case, cancel and await
-> your sender before closing.
+> Warning: Closing doesn't wait for answers. A server snapshot omits pending submissions.
+> Follow steps 1 through 3 of “Close a synced document”. Stop receiving, cancel the live
+> sender and await both tasks. Without ``SyncStorage``, call `drain` once and check that
+> `pending()` is empty before closing. Give `submit` a deadline. On failure, keep the document
+> open and retry from the queue. With storage, keep the original PDF, layer and checkpoint
+> so the queue can resume on the next open.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/AnswerPendingEdits")
 
@@ -208,7 +234,10 @@ goes back to that. With its key in `none`, a new annotation disappears, and one 
 the file has it, also after a deletion. Other people's rows arrive through
 `ServerDocumentSync.apply(_:origin:)`, which has no author because the server already decided.
 
-This receives those rows:
+This example assumes the initial snapshot fits in one message. For a larger snapshot, load all
+parts at the same stream position. Apply them in order and check every result before following
+later changes. Have `follow` replay from the supplied position, including changes made during
+the load. If the stream breaks, run `receiveRows` again with a fresh snapshot.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ReceiveServerRows")
 
@@ -401,8 +430,10 @@ the edit can wait for your decision. Without a listener, on timeout or after a f
 retry, the document needs reopening. Normal engine calls, including ``PDFViewer/save(_:mode:)``,
 throw ``PDFError/Code/recoveryRequired``. Use ``ServerDocumentSync/recovery()`` before closing.
 
-To give the user a chance first, listen to ``SyncRecovery/failures()`` before they edit. The failed
-edit then waits for your ``SyncRecovery/retry()``:
+Await `watchStorage` before enabling edits so ``SyncRecovery/failures()`` is listening.
+Supply a prompt to free space and a `keepCopy` that saves a separate file or throws.
+Monitor the returned task for errors. If it fails, stop editing and check recovery again.
+A failed edit waits for ``SyncRecovery/retry()`` while the listener is active.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/RecoverAFailedStore")
 
@@ -410,10 +441,13 @@ Read ``SyncRecoveryStatus`` again after a retry or cancellation. While `canRetry
 `retry()` stores the same batch without repeating the edit. Success during `.failed` resumes the
 edit. In `.reopen` a late success only saves the batch. You still have to close and reopen.
 
-Before closing, offer ``SyncRecovery/downloadCopy()`` when `canDownloadCopy` is true. Save the
-copy separately. It can include the edit whose store failed and unsaved form values or metadata.
-Inspect it before repeating an edit. Downloading doesn't send anything or repair the slot.
-It needs `doc.download` and throws ``PDFError/Code/noRecoveryCopy`` when no copy is available.
+Before closing, check `canDownloadCopy`. When the engine committed an edit but storing its
+checkpoint failed, ``SyncRecovery/downloadCopy()`` gives you the local PDF with that edit,
+unsaved form values and metadata. The edit can be in the copy even if it disappeared from
+the viewer. Save the copy separately. Keep the original PDF and checkpoint for sync.
+Downloading doesn't send the edit or repair storage. A stale commit or worker failure
+leaves no recovery copy.
+`downloadCopy()` needs `doc.download` and throws ``PDFError/Code/noRecoveryCopy`` when no copy is available.
 
 ## Connect every document
 
@@ -430,6 +464,16 @@ come before it.
 Identify the room by both `base.sha256` and `base.layerSha256`, distinguishing no layer from
 any saved layer. If setup throws after joining, leave the room yourself. The viewer has no
 cleanup until you return one.
+
+> Warning: Have `Room.enqueue` keep each outgoing change across restarts until the server
+> acknowledges it. A failed send ends the viewer's wait for that change. It won't retry.
+> In `stopForRecovery`, record the cause, stop editing and block ordinary close. Follow
+> “Close a synced document” to preserve a complete snapshot before closing. Keep it for
+> reconnecting even if the queue fails during close.
+
+Have `Room` retain the receiving task in `trackReceiver` so the app can await it in step 5.
+On a disconnect, keep your position and call `stopForRecovery`. Leaving the room must preserve
+the queue. Make room operations respect cancellation and use deadlines so cleanup can finish.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ConnectEveryDocument")
 
@@ -500,8 +544,10 @@ Sending, which is `observeChanges()`, `observeSends()`, `snapshot()` and `pendin
 open with a ``SyncStorage``: a person with less can't annotate there at all.
 <doc:Permissions> has the scopes.
 
-Each change, snapshot or answer you encode or parse allows up to 10,000 records, 2,000 images
-and files combined, 16 MiB of JSON manifest and 50 MiB in all, including resource bytes.
+Each change, snapshot or answer allows 10,000 items, 2,000 images and files combined,
+16 MiB of JSON manifest and 50 MiB including resource bytes. In an answer, count `records`
+and `none` together. Its envelope counts toward the manifest. When the viewer settles the
+answer, resources reused from the submission count toward the limits too.
 ``DocumentSync/splitSnapshot(_:)`` divides a snapshot to fit those limits. Send parts in order.
 Your transport can have a lower limit. Applying a large snapshot can delay other documents in
 the viewer. To shorten each wait, send smaller snapshots with the same `base` and exactly the

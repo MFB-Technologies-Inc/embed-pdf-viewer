@@ -12,7 +12,8 @@ bundle, so use it only with data you trust. For a paste, choose `"attribution": 
 > typing and queued writes, but the pen can still be waiting to join another stroke. Its
 > configurable `joinWindow` defaults to 800 ms for `.ink`. Await `drafts.finishInkDraft()` first.
 > It leaves a stroke in progress alone and returns before confirmation. Watch for `.created` or
-> `.writeFailed` from the start of drawing. Resolve failed writes before discarding the original.
+> `.writeFailed` from the start of drawing. Check that the edits you expected
+> arrived before relying on the bundle. Keep the original until you resolve any failed writes.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/CopyAnnotationsToAnotherFile")
 
@@ -184,10 +185,14 @@ The file stays as it was, and your database holds what people added. There are t
 One snapshot per document is the simplest. Open the document with `sync: .client`, apply the stored
 snapshot, and store a new one when something changes. Nothing is sent anywhere.
 
-> Warning: Before closing, stop edits and wait for any store in progress. A snapshot alone can
-> miss pending ink or typing. The sample awaits `viewer.save(document)` to finish both, keeps the
-> original PDF and stores a final snapshot before closing. If storing fails, keep the document
-> open. Replace all parts together so a failed write leaves the previous snapshot intact.
+> Warning: Follow “Close a synced document” in <doc:SyncingAnnotations>. This example has
+> no transport. Supply `confirmEdits` to wait for the writes you track from the start of editing.
+> Throw on cancellation, timeout or an unresolved failure. A successful save alone can't
+> confirm those writes. Keep the document open on failure.
+
+Have `store` replace all parts together so a failed write leaves the previous snapshot intact.
+The sample stops background stores before the final write. Make all callbacks respond to
+cancellation and give database calls a deadline.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/KeepAnnotationsInYourDatabase")
 
@@ -203,8 +208,8 @@ file yourself while the old one's snapshot is still there, or the next open thro
 After signing, a page edit or applied redactions, the old base no longer works. A single record
 with its resources can also exceed 50 MiB, even if the attachment alone fits. In either case the
 sample stops storing snapshots. Its `close()` throws `NeedsNewFile` and leaves the document open.
-Call `close(replacingFile:)` with the file you want to keep. After a redaction use the copy
-<doc:Redaction> makes. A plain save can keep what you removed.
+After a redaction, pass the copy <doc:Redaction> makes to `close(replacingFile:)`. A plain save
+can keep what you removed. Otherwise, with edits paused, pass a fresh `viewer.save(document)`.
 
 An edit to an odd annotation from another app can make a snapshot that no longer applies, with everyone's edits in
 it. <doc:SyncingAnnotations> gives examples. In a file you didn't make, have `store` apply each snapshot to a second
@@ -232,8 +237,10 @@ brings an annotation back, read
 looks like the user's own.
 
 Moving or deleting a page, or undoing one that was added, sends none of these. When ``PDFViewer/documentEvents`` delivers
-`.pagesChanged`, call ``AnnotationCapability/refresh()``. The `.resynced` it sends makes you read everything again. Let that finish
-before you close the document, because a closed one can't be read any more:
+`.pagesChanged`, call ``AnnotationCapability/refresh()``. The `.resynced` it sends makes you read everything again. Await
+`mirror` before editing. If its task fails, restart it to replace all rows. After confirming
+the final edits, cancel and await the task, refresh the annotations and await `replaceRows`
+before closing. Keep the document open if that last write fails.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/OneRowPerAnnotation")
 

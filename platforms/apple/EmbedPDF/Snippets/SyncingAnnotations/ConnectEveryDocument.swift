@@ -10,14 +10,17 @@ protocol Room: Sendable {
   func snapshot() async throws -> [String]
   /// Changes your server has checked, from the moment you joined.
   var incoming: AsyncStream<String> { get }
-  func send(_ text: String) async throws
+  /// Store the change durably. Keep it across restarts until the server acknowledges it.
+  func enqueue(_ text: String) async throws
+  /// Record the cause, stop editing and block ordinary close until recovery.
+  func stopForRecovery(_ error: any Error)
+  func trackReceiver(_ task: Task<Void, Never>)
   func leave() async
 }
 
 func makeViewer(
   identity: SyncIdentity, scope: [String],
-  joinRoom: @escaping @Sendable (String) async throws -> any Room,
-  report: @escaping @Sendable (any Error) -> Void
+  joinRoom: @escaping @Sendable (String) async throws -> any Room
 ) throws -> PDFViewer {
   let builder = ViewerConfigBuilder().interaction().annotation().identity(identity).scope(scope)
   let config = builder.sync(.client) { connection in
@@ -40,10 +43,11 @@ func makeViewer(
     let sending = Task {
       for await send in sends {
         do {
-          try await room.send(DocumentSync.stringifyChange(send.change))
+          let text = try DocumentSync.stringifyChange(send.change)
+          try await room.enqueue(text)
           send.sent()
         } catch {
-          report(error)
+          room.stopForRecovery(error)
           send.failed(error)
         }
       }
@@ -57,12 +61,15 @@ func makeViewer(
         }
       } catch {
         // Stop here. Keep the stream position so reconnect can recover missed edits.
-        if !Task.isCancelled { report(error) }
+        if !Task.isCancelled { room.stopForRecovery(error) }
       }
     }
+    room.trackReceiver(receiving)
     return {
-      sending.cancel()
       receiving.cancel()
+      sending.cancel()
+      await receiving.value
+      await sending.value
       await room.leave()
     }
   }

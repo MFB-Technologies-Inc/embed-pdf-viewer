@@ -3,8 +3,9 @@
 import EmbedPDF
 import Foundation
 
-/// On success, keep the viewer until you finish with the document.
-/// If the document is locked, unlock it before starting the sender.
+/// Keep the returned viewer and document together. Unlock a locked document
+/// before starting the sender. When editing finishes, stop and await the
+/// sender, close the document and destroy the viewer.
 func openWithStorage(
   _ data: Data, as identity: SyncIdentity, scope: [String], storage: any SyncStorage
 ) async throws -> (PDFViewer, DocumentInfo) {

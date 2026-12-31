@@ -180,6 +180,10 @@ verdict is `/State` with `/StateModel`, and a styled comment is `/RC`.
 
 ## Build a comments list
 
+Editing a text box's root comment changes the text on the page. Leave those roots out of your
+list or hide Edit for them. A measurement's text is its calculated value. Its `canEditText` is
+`false`, and `setText(_:of:)` throws ``PDFError/Code/invalidInput``.
+
 This screen puts the list beside the reader. It loads once, reads again when any annotation changes,
 and offers each action only when the user may do it:
 

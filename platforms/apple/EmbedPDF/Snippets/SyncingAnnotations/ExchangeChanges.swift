@@ -7,28 +7,26 @@ import Foundation
 // snippet.show
 struct IncompleteChange: Error { let drops: [SyncDrop] }
 
-/// Runs until the task is cancelled, or until sending or applying fails.
 func exchange(
-  _ sync: ClientDocumentSync,
-  incoming: AsyncStream<String>,
+  _ sync: ClientDocumentSync, incoming: AsyncStream<String>,
   send: @escaping @Sendable (String) async throws -> Void
-) async throws {
-  // Subscribed before anyone edits: an earlier change is in snapshot() only.
+) async throws -> (sending: Task<Void, any Error>, receiving: Task<Void, any Error>) {
   let changes = try await sync.observeChanges()
-  try await withThrowingTaskGroup(of: Void.self) { group in
-    group.addTask {
-      for await change in changes { try await send(DocumentSync.stringifyChange(change)) }
+  try Task.checkCancellation()
+  let sending = Task {
+    for await change in changes {
+      try await send(DocumentSync.stringifyChange(change))
     }
-    group.addTask {
-      // Trusts what it's given: `incoming` holds changes your server already checked.
-      for await text in incoming {
-        let result = try await sync.apply(DocumentSync.parseChange(text))
-        guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped) }
-      }
-    }
-    // Not `waitForAll()`, which would keep receiving after a send has failed.
-    while try await group.next() != nil {}
   }
+  let receiving = Task {
+    // Only changes your server has checked.
+    for await text in incoming {
+      try Task.checkCancellation()
+      let result = try await sync.apply(DocumentSync.parseChange(text))
+      guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped) }
+    }
+  }
+  return (sending, receiving)
 }
 
 // snippet.hide
@@ -38,22 +36,24 @@ try await viewer.start()
 let mine = try await viewer.open(data, sync: .client)
 let theirs = try await viewer.open(data, sync: .client)
 let (toTheirs, wire) = AsyncStream<String>.makeStream()
-let (toMine, _) = AsyncStream<String>.makeStream()
-let mySync = viewer.clientSync(for: mine)
-let theirSync = viewer.clientSync(for: theirs)
-let sending = Task { try await exchange(mySync, incoming: toMine) { wire.yield($0) } }
-let receiving = Task { try await exchange(theirSync, incoming: toTheirs) { _ in } }
-try await Task.sleep(for: .milliseconds(200))
-let received = try await viewer.annotations(for: theirs)
-let events = received.events
+let (toMine, back) = AsyncStream<String>.makeStream()
+let first = try await exchange(viewer.clientSync(for: mine), incoming: toMine) { wire.yield($0) }
+let second = try await exchange(viewer.clientSync(for: theirs), incoming: toTheirs) { back.yield($0) }
 let page = try await viewer.pages(of: mine)[0].page
 let square = #"{"subtype":"square","box":{"x":72,"y":72,"width":100,"height":50}}"#
-_ = try await viewer.annotations(for: mine).create(square, on: page)
-for await event in events {
-  guard case .created = event else { continue }
-  print("the other copy has \(try await received.list().count) annotation(s)")
-  break
-}
-sending.cancel()
-receiving.cancel()
+let ref = try await viewer.annotations(for: mine).create(square, on: page)
+// The only edit was the confirmed create above. Keep a copy until delivery.
+let key = try await viewer.clientSync(for: mine).keyOf(ref)
+let snapshot = try await viewer.clientSync(for: mine).snapshot()
+back.finish()
+try await first.receiving.value
+try await viewer.close(mine)
+try await first.sending.value
+wire.finish()
+try await second.receiving.value
+struct MissingDelivery: Error {}
+guard let key, try await viewer.clientSync(for: theirs).refOf(key) != nil else { throw MissingDelivery() }
+print("Delivered", snapshot.records.count, "record(s)")
+try await viewer.close(theirs)
+try await second.sending.value
 try await viewer.destroy()

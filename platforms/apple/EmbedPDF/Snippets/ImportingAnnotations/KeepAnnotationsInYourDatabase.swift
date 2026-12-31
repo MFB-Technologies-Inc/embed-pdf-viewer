@@ -14,6 +14,7 @@ struct IncompleteRestore: Error {}
 struct StoredAnnotations {
   let document: DocumentInfo
   let viewer: PDFViewer
+  let confirmEdits: @Sendable () async throws -> Void
   /// Replaces what's stored for this file.
   let store: @Sendable ([String]) async throws -> Void
   /// Replaces the file, and deletes what's stored for the old one, in one step.
@@ -24,6 +25,7 @@ struct StoredAnnotations {
 
   init(
     of document: DocumentInfo, in viewer: PDFViewer, stored: [String],
+    confirmEdits: @escaping @Sendable () async throws -> Void,
     store: @escaping @Sendable ([String]) async throws -> Void,
     replaceFile: @escaping @Sendable (Data) async throws -> Void
   ) async throws {
@@ -38,6 +40,7 @@ struct StoredAnnotations {
     let events = try await viewer.annotations(for: document).events
     self.document = document
     self.viewer = viewer
+    self.confirmEdits = confirmEdits
     self.store = store
     self.replaceFile = replaceFile
     file = try await sync.snapshot().base
@@ -46,6 +49,8 @@ struct StoredAnnotations {
         switch event {
         case .created, .updated, .deleted, .resynced:
           do {
+            try await confirmEdits()
+            try Task.checkCancellation()
             try await store(Self.parts(of: sync, for: file))
           } catch {
             // `close()` cancelled this one, and stores for itself.
@@ -63,8 +68,9 @@ struct StoredAnnotations {
   /// call close() again, or `close(replacingFile:)` after `NeedsNewFile`. Don't let people edit meanwhile.
   func close() async throws {
     await stopStoring()
-    // A pen stroke or typing from the last moment isn't in a snapshot yet. A save writes it out.
     _ = try await viewer.save(document)
+    try await confirmEdits()
+    try Task.checkCancellation()
     try await store(Self.parts(of: viewer.clientSync(for: document), for: file))
     try await viewer.close(document)
   }
@@ -73,6 +79,8 @@ struct StoredAnnotations {
   /// redaction the copy `redact` returns: a save still holds what was removed.
   func close(replacingFile data: Data) async throws {
     await stopStoring()
+    try await confirmEdits()
+    try Task.checkCancellation()
     try await replaceFile(data)
     try await viewer.close(document)
   }
@@ -132,40 +140,50 @@ for text in ["first", "second"] {
 }
 let database = Database(file: try await viewer.save(blank))
 
+actor ExpectedText {
+  var ref: AnnotationRef?
+  func expect(_ box: AnnotationRef) { ref = box }
+}
+
 /// Opens the file with what's stored, lets `edit` run, and closes it again.
-func session(_ edit: (AnnotationCapability, DocumentInfo) async throws -> Void) async throws {
+func session(_ edit: (AnnotationCapability, DocumentInfo, ExpectedText) async throws -> Void) async throws {
   let document = try await viewer.open(database.file, sync: .client)
   let annotations = try await viewer.annotations(for: document)
+  let expected = ExpectedText()
   let stored = try await StoredAnnotations(of: document, in: viewer, stored: await database.parts) {
-    // A real database takes a moment.
-    try? await Task.sleep(for: .milliseconds(50))
+    // All edits here are awaited directly except the text draft.
+    if let ref = await expected.ref, try await annotations.get(ref)?.contents != "typed last" {
+      throw IncompleteRestore()
+    }
+  } store: {
     await database.write($0)
   } replaceFile: { await database.replace($0) }
   try await annotations.refresh()
   print(try await annotations.list().map { $0.contents ?? "" })
   print("can undo:", try await viewer.history(for: document).canUndo())
-  try await edit(annotations, document)
+  try await edit(annotations, document, expected)
   try await finish(stored)
 }
-try await session { annotations, _ in
+try await session { annotations, _, _ in
   let notes = try await annotations.list().map(\.annotationRef)
   try await annotations.update(notes[0], NoteAnnotationPatch(contents: .value("changed")))
   _ = try await annotations.threads.reply(to: notes[0], "a reply")
   try await annotations.delete(notes[1])
 }
-try await session { annotations, document in
+try await session { annotations, document, _ in
   let pages = try await viewer.pages(of: document).map(\.page)
   _ = try await viewer.pageEdit(for: document).rotate(pages, by: .clockwise)
   try await annotations.delete(try await annotations.list()[1].annotationRef)
 }
 // Typing waits for a pause, so this is still pending when the session closes.
-try await session { annotations, document in
+try await session { annotations, document, expected in
   let page = try await viewer.pages(of: document)[0].page
   let box = try await annotations.create(
     FreeTextAnnotationDraft(box: Rect(x: 200, y: 200, width: 90, height: 30), contents: "start"), on: page)
+  await expected.expect(box)
   try await annotations.drafts.beginTextEdit(box)
   try await annotations.drafts.draftContents("typed last", of: box)
 }
-try await session { _, _ in }
+try await session { _, _, _ in }
 print("stored parts:", await database.parts.count)
 try await viewer.destroy()

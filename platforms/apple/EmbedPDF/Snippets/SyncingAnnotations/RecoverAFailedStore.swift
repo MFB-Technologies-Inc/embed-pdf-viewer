@@ -5,22 +5,31 @@ import Foundation
 
 /// Call it before the user edits: only then does a failed edit wait for retry().
 func watchStorage(
-  of sync: ServerDocumentSync, freeSomeSpace: () async -> Void, keepCopy: (Data) async -> Void
-) async throws {
+  of sync: ServerDocumentSync, freeSomeSpace: @escaping @Sendable () async -> Void,
+  keepCopy: @escaping @Sendable (Data) async throws -> Void
+) async throws -> Task<Void, any Error>? {
   // nil for a document opened without storage.
-  guard let recovery = try await sync.recovery() else { return }
-  for await _ in try await recovery.failures() {
-    await freeSomeSpace()
-    do {
-      try await recovery.retry()
-    } catch {
-      print("not stored: \(error.code)")
-    }
-    // Also after a retry that worked: one that came too late stores the edit but doesn't resume it.
-    let status = try await recovery.status()
-    if status.state == .reopen {
-      if status.canDownloadCopy { await keepCopy(try await recovery.downloadCopy()) }
-      print("close the document and open it again")
+  guard let recovery = try await sync.recovery() else { return nil }
+  let failures = try await recovery.failures()
+  try Task.checkCancellation()
+  return Task {
+    for await _ in failures {
+      await freeSomeSpace()
+      try Task.checkCancellation()
+      do {
+        try await recovery.retry()
+      } catch {
+        let status = try await recovery.status()
+        if status.canDownloadCopy { try await keepCopy(recovery.downloadCopy()) }
+        throw error
+      }
+      let status = try await recovery.status()
+      if status.state == .reopen {
+        if status.canDownloadCopy { try await keepCopy(recovery.downloadCopy()) }
+        throw ReopenRequired()
+      }
     }
   }
 }
+
+struct ReopenRequired: Error {}
