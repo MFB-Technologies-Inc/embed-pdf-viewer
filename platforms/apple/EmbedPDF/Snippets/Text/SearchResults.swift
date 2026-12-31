@@ -74,34 +74,39 @@ struct ActiveMatchButton: View {
 // snippet.end
 
 // snippet.bar
+@MainActor @Observable
+final class FindOptions {
+  var text = ""
+  var matchCase = false
+  var wholeWord = false
+  var work: Task<Void, Never>?
+}
+
 struct FindBar: View {
   let search: SearchCapability
-  @State private var text = ""
-  @State private var matchCase = false
-  @State private var wholeWord = false
-  @State private var work: Task<Void, Never>?
+  @Bindable var options: FindOptions
   @State private var failure = ""
 
   var body: some View {
     VStack {
-      TextField("Find", text: $text)
+      TextField("Find", text: $options.text)
         .onKeyPress(keys: [.return]) { press in
           let backwards = press.modifiers.contains(.shift)
           find(backwards: backwards)
           return .handled
         }
       Button("Find") { find(backwards: false) }
-      Toggle("Match case", isOn: $matchCase)
-      Toggle("Whole words", isOn: $wholeWord)
+      Toggle("Match case", isOn: $options.matchCase)
+      Toggle("Whole words", isOn: $options.wholeWord)
       Text(failure)
     }
-    .onDisappear { work?.cancel() }
+    .onDisappear { options.work?.cancel() }
   }
 
   private func find(backwards: Bool) {
-    work?.cancel()
-    let previous = work
-    work = Task {
+    options.work?.cancel()
+    let previous = options.work
+    options.work = Task {
       await previous?.value
       if !Task.isCancelled { await submit(backwards: backwards) }
     }
@@ -112,20 +117,20 @@ struct FindBar: View {
     do {
       let current = try await search.query()
       guard !Task.isCancelled else { return }
-      let sameQuery = current?.text == text
-        && (current?.matchCase ?? false) == matchCase
-        && (current?.wholeWord ?? false) == wholeWord
+      let sameQuery = current?.text == options.text
+        && (current?.matchCase ?? false) == options.matchCase
+        && (current?.wholeWord ?? false) == options.wholeWord
         && !(current?.regex ?? false)
         && !(current?.matchDiacritics ?? false)
         && !(current?.ignoreWhitespace ?? false)
       let status = try await search.status()
       guard !Task.isCancelled else { return }
-      if !sameQuery || text.isEmpty || status == .cancelled || status == .error {
-        let query = SearchQuery(text: text, matchCase: matchCase, wholeWord: wholeWord)
+      if !sameQuery || options.text.isEmpty || status == .cancelled || status == .error {
+        let query = SearchQuery(text: options.text, matchCase: options.matchCase, wholeWord: options.wholeWord)
         let result = try await search.search(query)
         guard !Task.isCancelled else { return }
         if result.status == .cancelled { failure = "Search stopped." }
-        if result.status == .complete && result.hitCount == 0 && !text.isEmpty { failure = "No matches." }
+        if result.status == .complete && result.hitCount == 0 && !options.text.isEmpty { failure = "No matches." }
       } else {
         let hit = backwards ? try await search.previousHit() : try await search.nextHit()
         if !Task.isCancelled, hit == nil { failure = "No match available." }

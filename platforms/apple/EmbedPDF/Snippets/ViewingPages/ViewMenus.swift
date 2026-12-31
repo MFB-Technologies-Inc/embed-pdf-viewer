@@ -7,32 +7,35 @@ import SwiftUI
 // snippet.zoom
 struct ZoomMenu: View {
   let reader: StageReaderModel
+  let changes: MenuChanges
 
   var body: some View {
-    ZoomMenuContent(stage: reader.stage).id(ObjectIdentifier(reader))
+    ZoomMenuContent(stage: reader.stage, changes: changes).id(ObjectIdentifier(reader))
   }
 }
 
 private struct ZoomMenuContent: View {
   let stage: StageCapability
+  let changes: MenuChanges
   @State private var mode: StageZoomMode?
   @State private var level = 1.0
 
   var body: some View {
     Menu {
-      Toggle("Fit width", isOn: choice(mode == .mode(mode: .fitWidth)) { try await stage.fitWidth() })
-      Toggle("Fit page", isOn: choice(mode == .mode(mode: .fitPage)) { try await stage.fitPage() })
+      Toggle("Fit width", isOn: changes.choice(mode == .mode(mode: .fitWidth)) { try await stage.fitWidth() })
+      Toggle("Fit page", isOn: changes.choice(mode == .mode(mode: .fitPage)) { try await stage.fitPage() })
       Divider()
       ForEach([0.5, 1, 2], id: \.self) { step in
         Toggle(
           step.formatted(.percent),
-          isOn: choice(mode == .custom && abs(level - step) < 0.005) {
+          isOn: changes.choice(mode == .custom && abs(level - step) < 0.005) {
             try await stage.zoomTo(.level(level: step))
           })
       }
     } label: {
       Text(level, format: .percent.precision(.fractionLength(0)))
     }
+    .disabled(changes.busy)
     .task {
       let events = stage.events
       await read()
@@ -59,14 +62,16 @@ private struct ZoomMenuContent: View {
 // snippet.layout
 struct LayoutMenu: View {
   let reader: StageReaderModel
+  let changes: MenuChanges
 
   var body: some View {
-    LayoutMenuContent(stage: reader.stage).id(ObjectIdentifier(reader))
+    LayoutMenuContent(stage: reader.stage, changes: changes).id(ObjectIdentifier(reader))
   }
 }
 
 private struct LayoutMenuContent: View {
   let stage: StageCapability
+  let changes: MenuChanges
   @State private var settings: StageSettings?
 
   var body: some View {
@@ -77,6 +82,7 @@ private struct LayoutMenuContent: View {
       row("Scroll", settings?.flow == .continuous, StageSettingsPatch(flow: .continuous))
       row("Turn pages", settings?.flow == .paged, StageSettingsPatch(flow: .paged))
     }
+    .disabled(changes.busy)
     .task {
       let events = stage.events
       let initial = try? await stage.settings()
@@ -90,20 +96,28 @@ private struct LayoutMenuContent: View {
   }
 
   private func row(_ title: String, _ isOn: Bool, _ patch: StageSettingsPatch) -> some View {
-    Toggle(title, isOn: choice(isOn) { try await stage.updateSettings(patch) })
+    Toggle(title, isOn: changes.choice(isOn) { try await stage.updateSettings(patch) })
   }
 }
 // snippet.end
 
 // snippet.choice
-@MainActor
-private func choice(
-  _ isOn: Bool,
-  pick: @escaping @Sendable () async throws -> Void
-) -> Binding<Bool> {
-  Binding(
-    get: { isOn },
-    set: { _ in Task { try? await pick() } }
-  )
+@MainActor @Observable
+final class MenuChanges {
+  private(set) var busy = false
+  private(set) var failure: String?
+
+  func choice(_ isOn: Bool, pick: @escaping @MainActor () async throws -> Void) -> Binding<Bool> {
+    Binding(get: { isOn }, set: { _ in
+      guard !self.busy else { return }
+      self.busy = true
+      Task {
+        defer { self.busy = false }
+        self.failure = nil
+        do { try await pick() }
+        catch { self.failure = error.localizedDescription }
+      }
+    })
+  }
 }
 // snippet.end

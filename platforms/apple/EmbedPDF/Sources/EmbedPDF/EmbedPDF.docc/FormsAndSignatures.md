@@ -418,9 +418,9 @@ for a filled field or a tag on each empty required box.
 
 For these views, import `SwiftUI`, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI`.
 This calendar accepts an empty text field with the exact date pattern `dd/mm/yyyy`.
-The picker starts on today's date in the supplied time zone. Set proposes the displayed day.
-Close hides the picker without changing the field. The picker can remember your choice when
-focus returns.
+Bind `day` to a date you keep with this field in this session. Start with today in the supplied
+time zone. Set proposes the displayed day. Close hides the picker without changing the field.
+The choice survives scrolling the page out of view.
 
 Keep at most one `DeliveryProposal` for the field with its original session until the
 person accepts or discards it. On acceptance, pause input, finish pending drafts and check

@@ -266,6 +266,10 @@ editing, confirm outstanding writes and read the comments again. Keep approval d
 fails. Supply `prepareApproval` to hold the review still through that final check.
 
 Keep one `ReviewDecision` per session until its operations finish and any draft is resolved.
+Reuse it when you reopen the review to keep the checklist and drafts. Let only this screen
+switch tools. If Cancel Request fails and the note tool stays active, tap Cancel Request again.
+If the reader can't identify the tool, choose Check tool.
+
 On cancellation, dismiss the prompt and return any confirmed text. Keep unconfirmed typing
 with the review until the user resumes or discards it. If a write fails, copy the draft
 before discarding it.

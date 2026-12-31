@@ -11,6 +11,8 @@ final class Calibration {
   let session: PDFReaderModel.Session
   var operation: Task<Void, Never>?
   var message = ""
+  var lengthText = ""
+  var unit = "m"
 
   init(model: PDFReaderModel, session: PDFReaderModel.Session) {
     self.model = model
@@ -24,12 +26,10 @@ final class Calibration {
 }
 
 struct CalibrateButton: View {
-  let work: Calibration
+  @Bindable var work: Calibration
   private var session: PDFReaderModel.Session { work.session }
   @State private var request: MeasurementCalibrationRequest?
   @State private var isAsking = false
-  @State private var lengthText = ""
-  @State private var unit = "m"
 
   var body: some View {
     Button("Set scale") {
@@ -46,25 +46,26 @@ struct CalibrateButton: View {
       }
     }
       .disabled(work.operation != nil || !work.current)
-      .onDisappear { reset() }
+      .onDisappear { isAsking = false }
       .task(id: ObjectIdentifier(session.reader)) { await follow() }
       .alert("How long is this line?", isPresented: $isAsking, presenting: request) { drawn in
-        TextField("Length", text: $lengthText)
-        TextField("Unit", text: $unit)
+        TextField("Length", text: $work.lengthText)
+        TextField("Unit", text: $work.unit)
         Button("Set scale") {
-          let enteredLength = lengthText
-          let enteredUnit = unit
+          let enteredLength = work.lengthText
+          let enteredUnit = work.unit
           run {
             try await calibrate(
               drawn, lengthText: enteredLength, unit: enteredUnit, with: $0)
           }
         }
-        .disabled(validLength(lengthText) == nil || work.operation != nil || !work.current)
+        .disabled(validLength(work.lengthText) == nil || work.operation != nil || !work.current)
         Button("Cancel", role: .cancel) {
           run { measurement in
             guard try await measurement.calibrationRequest() == drawn else { return }
             guard work.current else { throw CancellationError() }
             try await measurement.dismissCalibration()
+            clearInput()
             work.message = "Calibration dismissed."
           }
         }
@@ -72,11 +73,9 @@ struct CalibrateButton: View {
     if !work.message.isEmpty { Text(work.message) }
   }
 
-  private func reset() {
-    isAsking = false
-    request = nil
-    lengthText = ""
-    unit = "m"
+  private func clearInput() {
+    work.lengthText = ""
+    work.unit = "m"
   }
 
   private func run(
@@ -167,6 +166,7 @@ struct CalibrateButton: View {
       work.message = "Check the page scale and existing labels: \(reports)"
       return
     }
+    clearInput()
     work.message = "Scale set."
   }
 }

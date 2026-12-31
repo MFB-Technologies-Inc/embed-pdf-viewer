@@ -82,41 +82,30 @@ private struct PageControlsContent: View {
 // snippet.field
 struct PageNumberField: View {
   let session: PDFReaderModel.Session
-
-  var body: some View {
-    PageNumberFieldContent(session: session).id(ObjectIdentifier(session.reader))
-  }
-}
-
-private struct PageNumberFieldContent: View {
-  let session: PDFReaderModel.Session
-  @State private var text = ""
+  @Binding var draft: String?
 
   var body: some View {
     HStack {
-      TextField("Page", text: $text)
+      TextField("Page", text: Binding(
+        get: { draft ?? String(session.reader.pageIndex + 1) },
+        set: { draft = $0 }))
         .frame(width: 48)
         .onSubmit {
-          guard let number = Int(text),
-            number > 0, number <= session.pages.count
-          else {
-            text = "\(session.reader.pageIndex + 1)"
-            return
-          }
-
-          let submitted = text
+          guard let submitted = draft, let number = Int(submitted),
+            number > 0, number <= session.pages.count else { return }
           Task {
             do {
               try await session.reader.stage.goToPageIndex(number - 1)
+              if draft == submitted { draft = nil }
             } catch {
-              guard text == submitted else { return }
-              text = "\(session.reader.pageIndex + 1)"
+              // Keep the number available to correct or retry.
             }
           }
         }
       Text("of \(session.pages.count)")
+      if draft != nil { Button("Show current page") { draft = nil } }
     }
-    .onChange(of: session.reader.pageIndex, initial: true) { _, index in text = "\(index + 1)" }
+    .id(ObjectIdentifier(session.reader))
   }
 }
 // snippet.end

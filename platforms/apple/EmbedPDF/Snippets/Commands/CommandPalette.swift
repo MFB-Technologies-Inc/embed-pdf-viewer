@@ -8,7 +8,7 @@ struct CommandPaletteView: View {
   let failure: String?
   let run: (String, @escaping () -> Void) -> Void
   let formatShortcut: (String) -> String
-  @State private var query = ""
+  @Binding var query: String
   @State private var matches: [ResolvedCommand] = []
   @State private var failedRead = false
   @Environment(\.dismiss) private var dismiss

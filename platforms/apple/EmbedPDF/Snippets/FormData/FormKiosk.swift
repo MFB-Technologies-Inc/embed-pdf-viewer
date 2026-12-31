@@ -270,6 +270,11 @@ final class FrontDesk {
   // Called by the attendant after checking who is at the desk.
   func admit(_ visit: Visit) {
     leave()
+    guard !visit.ended, visit.action == .idle else { return }
+    if visit.storageUncertain {
+      active = visit
+      return
+    }
     visit.admit()
     if visit.unlocked { active = visit }
   }
@@ -280,30 +285,47 @@ final class FrontDesk {
 @MainActor
 struct FormKiosk: View {
   @Environment(\.scenePhase) private var scene
-  @State private var ending = false
   let desk: FrontDesk
 
   var body: some View {
-    Group {
+    ZStack {
       if let visit = desk.active, visit.unlocked, scene == .active {
-        Registration(visit: visit).id(visit.id)
-      } else if let visit = desk.active, visit.storageUncertain, !visit.ended, scene == .active {
-        VStack {
-          Text("Locked. Please see the attendant.")
-          Button("End visit") { ending = true }
-            .alert("End this visit?", isPresented: $ending) {
-              Button("End visit", role: .destructive) { Task { await visit.end() } }
-              Button("Cancel", role: .cancel) {}
-            } message: {
-              Text("The reader will close. The attendant must still check whether your answers were saved.")
-            }
-        }
+        Registration(visit: visit)
+          .id(ObjectIdentifier(visit))
+      } else if let visit = desk.active, visit.storageUncertain,
+        !visit.ended, scene == .active {
+        LockedVisit(visit: visit)
+          .id(ObjectIdentifier(visit))
       } else {
         Text("Locked. Please see the attendant.")
       }
     }
     .onChange(of: scene) { if scene != .active { desk.leave() } }
     .onDisappear { desk.leave() }
+  }
+}
+
+@MainActor
+private struct LockedVisit: View {
+  let visit: Visit
+  @State private var ending = false
+
+  var body: some View {
+    VStack {
+      Text("Locked. Please see the attendant.")
+      Button("End visit") { ending = true }
+        .alert("End this visit?", isPresented: $ending) {
+          Button("End visit", role: .destructive) {
+            Task {
+              guard visit.storageUncertain, !visit.ended else { return }
+              await visit.end()
+            }
+          }
+          Button("Cancel", role: .cancel) {}
+        } message: {
+          Text("The reader will close. The attendant must still check whether your answers were saved.")
+        }
+    }
   }
 }
 // snippet.end

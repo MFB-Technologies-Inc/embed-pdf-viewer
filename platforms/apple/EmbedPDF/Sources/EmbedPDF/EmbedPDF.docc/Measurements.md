@@ -92,8 +92,8 @@ before any write. A scale error on a single page throws too. With multiple pages
 the line disappears and the pointer becomes active again. Ask for the length on
 `.calibrationRequested`. If `calibrate` rejects the length, the request stays open. Ask again
 without starting a new line. Keep one `Calibration(model: model, session: session)` as `work`
-per ready session until its operation finishes. Key the button by reader to clear the old
-length and unit, even when two viewers use the same document ID.
+per ready session. Reuse it until the user finishes or cancels calibration so closing the panel
+keeps the length and unit. Key the button by reader so a different document gets its own prompt.
 
 ```swift
 CalibrateButton(work: work)

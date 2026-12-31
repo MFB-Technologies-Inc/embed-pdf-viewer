@@ -199,10 +199,10 @@ the fields as they are after the change.
 The package has no metadata view. This form lists every standard field and shows the changes before
 you apply them. Erasing a value clears that field. Dates without a known offset stay as text.
 
-Keep one `PropertyEdits` per open document until its operation finishes. Pass the viewer,
-the document and its metadata capability. The form keeps its draft while mounted.
-Switching viewers or documents starts a fresh form, so offer to save or discard a draft before
-switching.
+Keep one `PropertyEdits` per open document until its writes finish and the user saves or discards
+the draft. Pass the viewer, the document and its metadata capability. Reuse the same object when
+the properties panel reopens. To reload changed properties, let the user copy any unsaved edits
+before you replace that object.
 
 The example assumes one editor at a time. If another writer can edit the same fields, serialize
 writes and reload before applying a draft. A snapshot check alone can't prevent a simultaneous
@@ -249,9 +249,9 @@ value again won't add a second key, but it can still update the XMP copy.
 A key is 1 to 127 printable ASCII characters, doesn't start with `/`, and isn't a standard one such as
 `Title` or `ModDate`. One bad key throws ``PDFError/Code/invalidInput``, names the key in `detail`, and nothing is written.
 
-Keep one `CustomEdits` per open document until its operation finishes.
-This list shows the error beside the input. Like the standard properties form, it starts fresh when
-the viewer or document changes.
+Keep one `CustomEdits` per open document. Reuse it when the panel reopens so a failed write
+leaves the key and value available to correct. Before closing the document, finish outstanding
+writes and ask whether to discard any remaining input.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/CustomProperties")
 

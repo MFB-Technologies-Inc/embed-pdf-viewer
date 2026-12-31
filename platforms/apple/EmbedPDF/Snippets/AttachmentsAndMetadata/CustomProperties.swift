@@ -10,6 +10,8 @@ final class CustomEdits {
   let metadata: MetadataCapability
   var operation: Task<Void, Never>?
   var result: String?
+  var key = ""
+  var value = ""
 
   init(viewer: PDFViewer, document: DocumentInfo, metadata: MetadataCapability) {
     self.viewer = viewer
@@ -27,11 +29,9 @@ struct CustomProperties: View {
 }
 
 private struct CustomFieldsForm: View {
-  let edits: CustomEdits
+  @Bindable var edits: CustomEdits
   private var metadata: MetadataCapability { edits.metadata }
   @State private var fields: CustomMetadata = [:]
-  @State private var key = ""
-  @State private var value = ""
   @State private var editable = false
   @State private var failure: String?
 
@@ -43,10 +43,10 @@ private struct CustomFieldsForm: View {
           Button("Remove", role: .destructive) { write(name, nil) }
         }
       }
-      TextField("Key", text: $key)
-      TextField("Value", text: $value)
-      Button("Add") { write(key, value) }
-        .disabled(key.isEmpty || fields[key] != nil)
+      TextField("Key", text: $edits.key)
+      TextField("Value", text: $edits.value)
+      Button("Add") { write(edits.key, edits.value) }
+        .disabled(edits.key.isEmpty || fields[edits.key] != nil)
       if let message = failure ?? edits.result { Text(message) }
     }
     .disabled(!editable || edits.operation != nil)
@@ -91,9 +91,9 @@ private struct CustomFieldsForm: View {
         let updated = try await metadata.updateCustom([name: text])
         try Task.checkCancellation()
         fields = updated
-        if text != nil {
-          key = ""
-          value = ""
+        if let text, edits.key == name, edits.value == text {
+          edits.key = ""
+          edits.value = ""
         }
         edits.result = "Properties updated."
       } catch {

@@ -392,9 +392,9 @@ on viewer revisions, including changes to the language or available commands.
 ``CommandsCapability/search(_:document:)`` returns the visible commands whose label or id contains
 the text, ignoring case in the label. An empty query returns all of them. Pass `shortcutLabel`
 from the toolbar above for `formatShortcut`. From the same `DocumentCommands`, pass
-`actions.session`, `actions.running`, `actions.failure` and `actions.run`. Present a fresh
-sheet with `.id(ObjectIdentifier(session.reader))` for each reader. Dismissal after
-`.executed` says only that the command ran.
+`actions.session`, `actions.running`, `actions.failure` and `actions.run`. Bind `query` to text you keep
+with the reader while the sheet is closed. Present a fresh sheet for each reader with
+`.id(ObjectIdentifier(session.reader))`. Dismissal after `.executed` says only that the command ran.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/CommandPalette")
 

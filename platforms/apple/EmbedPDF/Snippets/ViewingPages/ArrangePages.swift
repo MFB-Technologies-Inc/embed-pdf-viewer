@@ -39,6 +39,8 @@ enum PageArrangement: String, CaseIterable, Identifiable {
 // snippet.reader
 struct ArrangedReader: View {
   let url: URL
+  @State private var switching = false
+  @State private var problem: String?
   @State private var arrangement = PageArrangement.scrolling
   @State private var model = PDFReaderModel { builder in
     builder.stage(
@@ -54,19 +56,36 @@ struct ArrangedReader: View {
   var body: some View {
     PDFReaderView(model: model)
       .toolbar {
-        Picker("Layout", selection: $arrangement) {
+        if let problem { Text(problem) }
+        Picker("Layout", selection: Binding(get: { arrangement }, set: choose)) {
           ForEach(PageArrangement.allCases) { Text($0.rawValue).tag($0) }
         }
-        .disabled(!isReady)
-      }
-      .onChange(of: arrangement) { _, choice in
-        guard case let .ready(session) = model.phase else { return }
-        Task { try? await session.reader.stage.updateSettings(choice.settings) }
+        .disabled(!isReady || switching)
       }
       .task {
         guard case .idle = model.phase else { return }
         await model.open(url)
       }
+  }
+
+  private func choose(_ choice: PageArrangement) {
+    guard !switching, case let .ready(session) = model.phase else { return }
+    switching = true
+    Task {
+      defer { switching = false }
+      do {
+        let stage = session.reader.stage
+        let patch = choice.settings
+        try await stage.updateSettings(patch)
+        let actual = try await stage.settings()
+        guard actual.flow == patch.flow, actual.layout == patch.layout, actual.spread == patch.spread else {
+          problem = "Check the current layout."
+          return
+        }
+        arrangement = choice
+        problem = nil
+      } catch { problem = error.localizedDescription }
+    }
   }
 
   private var isReady: Bool {

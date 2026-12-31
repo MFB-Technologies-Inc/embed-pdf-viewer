@@ -13,6 +13,7 @@ final class TabsModel {
   private(set) var activeID: String?
   private(set) var reader: StageReaderModel?
   @ObservationIgnored private var readerID: String?
+  private(set) var switching = false
   private(set) var failure = ""
   @ObservationIgnored let viewer: PDFViewer
 
@@ -24,7 +25,16 @@ final class TabsModel {
     for await _ in revisions { await refresh() }
   }
 
-  func select(_ tab: DocumentInfo) async {
+  func select(_ tab: DocumentInfo) {
+    guard !switching else { return }
+    switching = true
+    Task {
+      defer { switching = false }
+      await switchTab(tab)
+    }
+  }
+
+  private func switchTab(_ tab: DocumentInfo) async {
     failure = ""
     do { try await viewer.setActive(tab) }
     catch { failure = error.localizedDescription }
@@ -67,7 +77,8 @@ struct TabbedReader: View {
         HStack {
           ForEach(model.tabs, id: \.id) { tab in
             HStack {
-              Button(tab.name ?? "Untitled") { Task { await model.select(tab) } }
+              Button(tab.name ?? "Untitled") { model.select(tab) }
+                .disabled(model.switching)
                 .fontWeight(tab.id == model.activeID ? .bold : .regular)
               if tab.status == .loading { ProgressView() }
               if tab.status == .locked { Image(systemName: "lock") }

@@ -11,6 +11,7 @@ struct DeliveryOverlay: View {
   let session: PDFReaderModel.Session
   let delivery: FormField
   let zone: TimeZone
+  @Binding var day: Date
   let propose: (DeliveryProposal) -> Void
 
   var body: some View {
@@ -29,7 +30,7 @@ struct DeliveryOverlay: View {
           let widget = item.annotationRef, layer.draft(for: item) == nil,
           layer.committedText(for: item) == nil
         {
-          DayPicker(focused: layer.focusedWidget == widget, zone: zone) { date in
+          DayPicker(focused: layer.focusedWidget == widget, zone: zone, day: $day) { date in
             propose(DeliveryProposal(session: session, page: page.page, box: item,
               text: deliveryText(date, in: zone)))
           }
@@ -46,9 +47,9 @@ struct DeliveryOverlay: View {
 private struct DayPicker: View {
   let focused: Bool
   let zone: TimeZone
+  @Binding var day: Date
   let picked: (Date) -> Void
   @State private var open = false
-  @State private var day = Date.now
 
   var body: some View {
     Group {

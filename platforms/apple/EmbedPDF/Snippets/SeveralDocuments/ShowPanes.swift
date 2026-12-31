@@ -13,6 +13,7 @@ final class PanesModel {
   private(set) var documents: [String: DocumentInfo] = [:]
   /// One for each document a pane shows, by the document's id.
   private(set) var readers: [String: StageReaderModel] = [:]
+  private(set) var switching = false
   private(set) var failure = ""
   @ObservationIgnored let viewer: PDFViewer
 
@@ -30,7 +31,16 @@ final class PanesModel {
     catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 
-  func show(_ tab: DocumentInfo, in pane: PaneInfo) async {
+  func show(_ tab: DocumentInfo, in pane: PaneInfo) {
+    guard !switching else { return }
+    switching = true
+    Task {
+      defer { switching = false }
+      await switchTab(tab, in: pane)
+    }
+  }
+
+  private func switchTab(_ tab: DocumentInfo, in pane: PaneInfo) async {
     failure = ""
     do {
       let manager = try await viewer.viewManager()
@@ -71,7 +81,8 @@ struct PanesView: View {
         VStack(spacing: 0) {
           HStack {
             ForEach(pane.documentIds.compactMap { model.documents[$0] }, id: \.id) { tab in
-              Button(tab.name ?? "Untitled") { Task { await model.show(tab, in: pane) } }
+              Button(tab.name ?? "Untitled") { model.show(tab, in: pane) }
+                .disabled(model.switching)
                 .fontWeight(tab.id == pane.activeDocumentId ? .bold : .regular)
             }
           }

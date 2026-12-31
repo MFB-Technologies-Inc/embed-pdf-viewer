@@ -14,6 +14,10 @@ enum Verdict: String {
 
 @MainActor @Observable
 final class ReviewDecision {
+  var toolChange: Task<Void, Never>?
+  var changingTool: Bool { toolChange != nil }
+  var toolFailure: String?
+  var done: Set<String> = []
   var approving = false
   var prompting = false
   var writing = false
@@ -38,14 +42,20 @@ struct ContractReview<Comments: View>: View {
   @Binding var verdict: Verdict
   /// The list of comments, such as the one in the sample above.
   @ViewBuilder let comments: Comments
-  @State private var done: Set<String> = []
   @State private var openComments: Int?
   @State private var requesting = false
+  @State private var retryTool = 0
   @State private var message = ""
+
+  private var toolReady: Bool {
+    guard let tools = session?.tools else { return !requesting }
+    return !decision.changingTool && tools.activeToolID != nil && (tools.activeToolID == .note) == requesting
+  }
 
   var body: some View {
     VStack(spacing: 0) {
       bar.disabled(decision.writing || decision.prompting)
+      if let failure = decision.toolFailure { Text(failure) }
       if let failure = decision.failure { Text(failure) }
       if let draft = decision.pendingNote, !decision.writing {
         Text(draft.text).textSelection(.enabled)
@@ -59,6 +69,8 @@ struct ContractReview<Comments: View>: View {
         .id(reload)
       HStack(spacing: 0) {
         PDFReaderView(model: model)
+          .allowsHitTesting(toolReady && !decision.prompting && !decision.writing
+            && (!requesting || (openComments != nil && decision.pendingNote == nil)))
         VStack(alignment: .leading, spacing: 0) {
           checklist.padding()
           Divider()
@@ -67,8 +79,8 @@ struct ContractReview<Comments: View>: View {
         .frame(width: 320)
       }
     }
+    .onDisappear { requesting = false }
     .onChange(of: session.map { ObjectIdentifier($0.reader) }) {
-      done.removeAll()
       openComments = nil
       requesting = false
       message = ""
@@ -81,29 +93,58 @@ struct ContractReview<Comments: View>: View {
       Text(verdict.rawValue).font(.caption).padding(6).background(.quaternary, in: .capsule)
       Spacer()
       if let openComments { Text("\(openComments) open").font(.caption) }
-      Button(requesting ? "Cancel Request" : "Request Changes") {
-        requesting.toggle()
+      let unknown = session?.tools != nil && session?.tools?.activeToolID == nil
+      Button(unknown ? "Check tool" : requesting ? "Cancel Request" : "Request Changes") {
+        guard !decision.changingTool else { return }
+        decision.toolFailure = nil
+        if unknown { retryTool += 1 } else { requesting.toggle() }
       }
-      .disabled(session?.tools == nil || openComments == nil || approving || decision.pendingNote != nil)
+      .disabled(
+        session?.tools == nil || approving || decision.changingTool
+          || (!unknown && !requesting && (openComments == nil || decision.pendingNote != nil))
+      )
       .task(id: requesting) {
-        guard let tools = session?.tools else { return }
-        guard requesting else {
-          if tools.activeToolID == .note { await tools.activateDefault() }
-          return
+        guard let owner = session, let tools = owner.tools else { return }
+        let wanted = requesting
+
+        while let previous = decision.toolChange {
+          await previous.value
+          guard !Task.isCancelled else { return }
         }
-        message = ""
-        await tools.activate(.note)
-        guard !Task.isCancelled else { return }
-        if tools.error != nil || tools.activeToolID != .note {
-          requesting = false
-          message = "Couldn't activate the note tool."
+
+        guard !Task.isCancelled, session?.reader === owner.reader else { return }
+
+        let change = Task { @MainActor in
+          defer { decision.toolChange = nil }
+          guard session?.reader === owner.reader else { return }
+
+          if wanted {
+            if tools.activeToolID != .note { await tools.activate(.note) }
+          } else {
+            if tools.activeToolID == nil { await tools.refresh() }
+            guard session?.reader === owner.reader else { return }
+            if tools.activeToolID == .note || tools.activeToolID == nil { await tools.activateDefault() }
+          }
+          guard session?.reader === owner.reader else { return }
+          if tools.activeToolID == nil {
+            decision.toolFailure = "Couldn't check the active tool. Try again."
+          } else if (tools.activeToolID == .note) != wanted {
+            decision.toolFailure = wanted ? "Couldn't activate the note tool." : "Couldn't leave the note tool."
+          }
         }
+
+        decision.toolChange = change
+        await change.value
+        guard !Task.isCancelled, session?.reader === owner.reader, requesting == wanted else { return }
+        requesting = tools.activeToolID == .note
       }
+      .id(retryTool)
       if session != nil, openComments == nil, !approving {
         Button("Reload comments") { reload += 1 }
       }
       Button("Approve") {
-        guard let session, !approving, !decision.writing, !decision.prompting,
+        guard let session, !approving, !requesting, toolReady,
+          !decision.writing, !decision.prompting,
           decision.pendingNote == nil else { return }
         decision.failure = nil
         decision.approving = true
@@ -125,7 +166,7 @@ struct ContractReview<Comments: View>: View {
             let threads = try await annotations.threads.threads()
             try Task.checkCancellation()
             guard self.session?.reader === reader,
-              !requesting, checks.allSatisfy({ done.contains($0) })
+              !requesting, checks.allSatisfy({ decision.done.contains($0) })
             else { return }
             let remaining = threads.count { thread in
               (([thread.root] + thread.groupedParts).contains {
@@ -144,8 +185,9 @@ struct ContractReview<Comments: View>: View {
         }
       }
       .buttonStyle(.borderedProminent)
-      .disabled(session == nil || requesting || approving || decision.pendingNote != nil
-        || !checks.allSatisfy { done.contains($0) } || openComments != 0)
+      .disabled(session == nil || requesting || approving || !toolReady
+        || decision.pendingNote != nil
+        || !checks.allSatisfy { decision.done.contains($0) } || openComments != 0)
     }
     .padding()
   }
@@ -154,10 +196,10 @@ struct ContractReview<Comments: View>: View {
     VStack(alignment: .leading) {
       ForEach(checks, id: \.self) { check in
         Toggle(check, isOn: Binding(
-          get: { done.contains(check) },
-          set: { if $0 { done.insert(check) } else { done.remove(check) } }))
+          get: { decision.done.contains(check) },
+          set: { if $0 { decision.done.insert(check) } else { decision.done.remove(check) } }))
       }
-      Text("\(done.count) of \(checks.count) done").font(.caption)
+      Text("\(decision.done.count) of \(checks.count) done").font(.caption)
     }
   }
 

@@ -10,6 +10,13 @@ final class PropertyEdits {
   let metadata: MetadataCapability
   var operation: Task<Void, Never>?
   var result: String?
+  var original: DocumentMetadata?
+  var title = ""
+  var author = ""
+  var subject = ""
+  var keywords = ""
+  var modified: String?
+  var editable = false
 
   init(viewer: PDFViewer, document: DocumentInfo, metadata: MetadataCapability) {
     self.viewer = viewer
@@ -27,33 +34,26 @@ struct DocumentProperties: View {
 }
 
 private struct PropertiesForm: View {
-  let edits: PropertyEdits
+  @Bindable var edits: PropertyEdits
   private var metadata: MetadataCapability { edits.metadata }
   @Environment(\.locale) private var locale
-  @State private var original: DocumentMetadata?
-  @State private var title = ""
-  @State private var author = ""
-  @State private var subject = ""
-  @State private var keywords = ""
-  @State private var modified: String?
-  @State private var editable = false
   @State private var failure: String?
 
   var body: some View {
     Form {
       if let message = failure ?? edits.result { Text(message) }
-      if let old = original {
+      if let old = edits.original {
         Section("Properties") {
-          TextField("Title", text: $title, prompt: Text(old.title == nil ? "Not set" : "Empty"))
-          TextField("Author", text: $author, prompt: Text(old.author == nil ? "Not set" : "Empty"))
-          TextField("Subject", text: $subject, prompt: Text(old.subject == nil ? "Not set" : "Empty"))
-          TextField("Keywords", text: $keywords, prompt: Text(old.keywords == nil ? "Not set" : "Empty"))
+          TextField("Title", text: $edits.title, prompt: Text(old.title == nil ? "Not set" : "Empty"))
+          TextField("Author", text: $edits.author, prompt: Text(old.author == nil ? "Not set" : "Empty"))
+          TextField("Subject", text: $edits.subject, prompt: Text(old.subject == nil ? "Not set" : "Empty"))
+          TextField("Keywords", text: $edits.keywords, prompt: Text(old.keywords == nil ? "Not set" : "Empty"))
           LabeledContent("Creator", value: old.creator ?? "Not set")
           LabeledContent("Producer", value: old.producer ?? "Not set")
           LabeledContent("Trapped", value: String(describing: old.trapped))
           LabeledContent("Created", value: display(old.createdAt))
-          LabeledContent("Modified", value: display(modified ?? old.modifiedAt))
-          Button("Set modified date to now") { modified = Date.now.formatted(.iso8601) }
+          LabeledContent("Modified", value: display(edits.modified ?? old.modifiedAt))
+          Button("Set modified date to now") { edits.modified = Date.now.formatted(.iso8601) }
         }
         let changes = pendingChanges(from: old)
         if !changes.isEmpty {
@@ -67,11 +67,11 @@ private struct PropertiesForm: View {
         }
       }
     }
-    .disabled(!editable || edits.operation != nil)
+    .disabled(!edits.editable || edits.operation != nil)
     .task {
       await edits.operation?.value
       guard !Task.isCancelled else { return }
-      guard original == nil else { return }
+      guard edits.original == nil else { return }
       do {
         try await metadata.ensureLoaded()
         guard try await metadata.status() == .ready, let fields = try await metadata.snapshot()
@@ -82,8 +82,9 @@ private struct PropertiesForm: View {
         }
         let allowed = try await metadata.canUpdate()
         guard !Task.isCancelled else { return }
+        guard edits.original == nil else { return }
         load(fields)
-        editable = allowed
+        edits.editable = allowed
       } catch {
         if !Task.isCancelled { failure = error.localizedDescription }
       }
@@ -97,12 +98,12 @@ private struct PropertiesForm: View {
   }
 
   private func load(_ fields: DocumentMetadata) {
-    original = fields
-    title = fields.title ?? ""
-    author = fields.author ?? ""
-    subject = fields.subject ?? ""
-    keywords = fields.keywords ?? ""
-    modified = nil
+    edits.original = fields
+    edits.title = fields.title ?? ""
+    edits.author = fields.author ?? ""
+    edits.subject = fields.subject ?? ""
+    edits.keywords = fields.keywords ?? ""
+    edits.modified = nil
     failure = nil
   }
 
@@ -111,11 +112,11 @@ private struct PropertiesForm: View {
     func record(_ label: String, _ value: String, _ previous: String?) {
       if value != (previous ?? "") { result.append(value.isEmpty ? "Clear \(label)" : "Set \(label)") }
     }
-    record("title", title, old.title)
-    record("author", author, old.author)
-    record("subject", subject, old.subject)
-    record("keywords", keywords, old.keywords)
-    if modified != nil { result.append("Set modified date") }
+    record("title", edits.title, old.title)
+    record("author", edits.author, old.author)
+    record("subject", edits.subject, old.subject)
+    record("keywords", edits.keywords, old.keywords)
+    if edits.modified != nil { result.append("Set modified date") }
     return result
   }
 
@@ -130,9 +131,9 @@ private struct PropertiesForm: View {
       return text
     }
     let patch = MetadataPatch(
-      title: value(.title, title, old.title), author: value(.author, author, old.author),
-      subject: value(.subject, subject, old.subject),
-      keywords: value(.keywords, keywords, old.keywords), modifiedAt: modified, clear: clear)
+      title: value(.title, edits.title, old.title), author: value(.author, edits.author, old.author),
+      subject: value(.subject, edits.subject, old.subject),
+      keywords: value(.keywords, edits.keywords, old.keywords), modifiedAt: edits.modified, clear: clear)
     failure = nil
     edits.result = nil
     edits.operation = Task { await write(patch, to: old, in: metadata) }

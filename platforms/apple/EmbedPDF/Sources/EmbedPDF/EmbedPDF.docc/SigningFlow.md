@@ -80,6 +80,8 @@ The sender needs `fields:set-group:all` to assign `.anyone`.
 For placement by hand, open a reader with `.forms` and `.tools`. Use the design overlay in
 <doc:BuildingForms> so the sender can see borderless signer fields. Give the palette a fresh
 identity for each viewer and document. Two viewers can use the same document ID.
+Keep one `GroupChoice` per session and pass it as `choice` to `PlacementScreen` so reopening the
+palette can't start a second group change while the first is running.
 
 `PlacementScreen` disables placement while checking the group, ``FormCapability/canSetGroup(_:)``
 and the available tools. It listens for changes even when someone uses another control.
@@ -318,7 +320,8 @@ before asking again.
 
 On `.signed`, retain the open document and its `SignatureCompletion` immediately. Save the
 whole PDF and keep those bytes before attempting another operation. If saving fails, keep
-the document open and retry the save. Check the returned field, signature, completion status
+the document open and retry the save. If a check fails after saving, choose **Check saved result again**
+to reuse the same bytes without signing again. Check the returned field, signature, completion status
 and locks before accepting the file. Keep unexpected results for investigation.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "save")

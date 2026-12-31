@@ -519,7 +519,9 @@ To write a value back, pass `{key: value}` as the patch of
 This panel leaves out `link` and `orientation`. Use it after the reader has finished processing
 earlier gestures. Pass `edits.perform` as for the shape buttons. Capture the references when you
 build each control, including a color that writes after a delay. Read the selection again after each
-attempt and rebuild the temporary controls.
+attempt and rebuild the temporary controls. Bind `drafts` to a dictionary you keep with the open
+reader. Return applies a label. Reselect the same annotations to resume typing, or copy the text
+from the dictionary if an annotation is gone.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel", slice: "patch")
 

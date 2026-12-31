@@ -357,8 +357,13 @@ struct SignerScreen<Reader: View>: View {
       if turn.uncertain {
         Button("Check result") { turn.run { try await turn.inspect() } }
       } else if turn.completion != nil {
-        if turn.bytes == nil { Button("Retry save") { turn.run { try await turn.save() } } }
-        if turn.checked != nil { Text("Ready for the server to check.") }
+        if turn.checked != nil {
+          Text("Ready for the server to check.")
+        } else {
+          Button(turn.bytes == nil ? "Retry save" : "Check saved result again") {
+            turn.run { try await turn.save() }
+          }
+        }
       } else if let review = turn.review {
         Text("Check your mark and the saved answers on the page.")
         Button("Review answers and consent") { turn.consent = review }

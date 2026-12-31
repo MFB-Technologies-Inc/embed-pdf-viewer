@@ -7,6 +7,7 @@ struct StylePanel: View {
   let annotations: AnnotationCapability
   let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
   let report: @MainActor (String) -> Void
+  @Binding var drafts: [Set<AnnotationRef>: [String: String]]
   @State private var revision = 0
   @State private var controlRevision = 0
   @State private var targets: [AnnotationRef] = []
@@ -53,8 +54,15 @@ struct StylePanel: View {
       Toggle(property.label, isOn: Binding(get: { value == .bool(true) }, set: { write(expected, [property.key: .bool($0)]) }))
         .labelsHidden()
     case "text":
-      TextField(property.label, text: Binding(get: { value?.text ?? "" }, set: { if targets == expected { values[property.key] = .string($0) } }))
-        .onSubmit { write(expected, [property.key: values[property.key] ?? .null]) }
+      let key = property.key
+      let selection = Set(expected)
+      TextField(property.label, text: Binding(
+        get: { drafts[selection]?[key] ?? value?.text ?? "" },
+        set: { drafts[selection, default: [:]][key] = $0 }))
+        .onSubmit {
+          guard let text = drafts[selection]?[key] else { return }
+          write(expected, [key: .string(text)])
+        }
     case "textFormat":
       Button(value == .bool(true) ? "On" : "Off") { toggle(expected, property.format) }
     default:
@@ -159,6 +167,11 @@ struct StylePanel: View {
     properties = props.properties.compactMap { try? decoder.decode(StyleProperty.self, from: Data($0.propertyJson.utf8)) }
     values = (try? decoder.decode([String: JSONValue].self, from: Data(props.valuesJson.utf8))) ?? [:]
     mixed = Set(props.mixed)
+    let selected = Set(refs)
+    for (key, text) in drafts[selected] ?? [:] where !mixed.contains(key) && values[key]?.text == text {
+      drafts[selected]?[key] = nil
+    }
+    if drafts[selected]?.isEmpty == true { drafts[selected] = nil }
   }
 }
 

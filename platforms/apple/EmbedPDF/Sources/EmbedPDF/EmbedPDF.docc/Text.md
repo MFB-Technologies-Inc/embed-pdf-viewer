@@ -107,7 +107,8 @@ Give the find bar and selection controls below a parent with `.id(ObjectIdentifi
 Page references and selection boxes can match across documents. Cancel the old search
 when the controls disappear.
 
-In your own find bar, submit a changed query with its options. Compare all the options, treating omitted flags as `false`.
+Keep one `FindOptions` per reader so the query and options survive closing the find bar.
+Submit a changed query with its options. Compare all the options, treating omitted flags as `false`.
 Retry a cancelled or failed scan. Otherwise, for the same query, use Find or Return to advance
 and Shift-Return to go back.
 

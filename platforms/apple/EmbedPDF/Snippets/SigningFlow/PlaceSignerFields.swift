@@ -3,13 +3,19 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
+@MainActor @Observable
+final class GroupChoice {
+  var request: String?
+}
+
 @MainActor
 struct PlacementScreen: View {
   let model: PDFReaderModel
+  let choice: GroupChoice
 
   var body: some View {
     if case let .ready(session) = model.phase {
-      SignerPalette(model: model, session: session)
+      SignerPalette(model: model, choice: choice, session: session)
         .id(session.document.id)
         .id(ObjectIdentifier(session.viewer))
     }
@@ -19,10 +25,11 @@ struct PlacementScreen: View {
 @MainActor
 private struct SignerPalette: View {
   let model: PDFReaderModel
+  let choice: GroupChoice
   let session: PDFReaderModel.Session
   private let choices: [ToolID] = [.signerSignature, .signerInitials, .signerDateSigned, .signerName]
   @State private var groups: [FormGroup] = []
-  @State private var request: String?
+  private var request: String? { choice.request }
   @State private var selected: String?
   @State private var available: [ToolID] = []
   @State private var revision = 0
@@ -30,17 +37,19 @@ private struct SignerPalette: View {
 
   var body: some View {
     VStack {
-      PDFReaderView(model: model).disabled(selected == nil || request != nil)
+      PDFReaderView(model: model).disabled(selected == nil || request != nil || session.tools?.submitting == true)
       HStack {
         ForEach(groups, id: \.id) { group in
           Button(group.label ?? group.id) {
+            guard request == nil, session.tools?.submitting != true else { return }
             selected = nil
-            request = group.id
+            choice.request = group.id
+            Task { await choose(group.id) }
           }
-          .disabled(request != nil)
+          .disabled(request != nil || session.tools?.submitting == true)
         }
       }
-      if let selected, let tools = session.tools {
+      if request == nil, let selected, let tools = session.tools {
         Text("Placing for \(selected)")
         ToolPicker(model: tools, tools: available) { id in
           Label(id.rawValue, systemImage: "plus.square")
@@ -49,23 +58,23 @@ private struct SignerPalette: View {
       Text(message)
     }
     .task { await follow() }
-    .task(id: request) {
-      guard let id = request else { return }
-      defer { request = nil }
-      do {
-        let form = try await session.viewer.form(for: session.document)
-        guard try await form.canDesign(), try await form.canSetGroup(id)
-        else { message = "Can't place fields for this signer."; return }
-        try Task.checkCancellation()
-        try await form.setDesignGroup(id)
-        try await reload(form, expecting: id)
-      } catch {
-        selected = nil
-        message = "Check the active group before placing fields."
-      }
-    }
     .onChange(of: session.tools?.usable) {
       if let tools = session.tools, !Set(available).isSubset(of: tools.usable) { selected = nil }
+    }
+  }
+
+  private func choose(_ id: String) async {
+    defer { choice.request = nil }
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      guard try await form.canDesign(), try await form.canSetGroup(id),
+        case let .ready(now) = model.phase, now.reader === session.reader
+      else { message = "Can't place fields for this signer."; return }
+      try await form.setDesignGroup(id)
+      try await reload(form, expecting: id)
+    } catch {
+      selected = nil
+      message = "Check the active group before placing fields."
     }
   }
 
@@ -89,6 +98,7 @@ private struct SignerPalette: View {
       }
       // snippet.end
     } catch {
+      guard !Task.isCancelled else { return }
       selected = nil
       groups = []
       message = "Reopen the palette to check the groups."

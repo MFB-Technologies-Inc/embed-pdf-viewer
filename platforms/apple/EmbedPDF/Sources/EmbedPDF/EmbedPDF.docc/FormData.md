@@ -299,6 +299,9 @@ If the reader opened but setup failed, check the same document again. If opening
 have the attendant end the visit and start a fresh authorized visit after checking the
 registration.
 
+The excerpts below come from `Snippets/FormData/FormKiosk.swift`. Use the complete file for
+`Visit`, the registration screen and the checks that run when the reader opens.
+
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "session")
 
 When the visitor leaves, the locked screen replaces the whole registration, including the review
@@ -337,8 +340,10 @@ matching receipt. Only then may it return successfully.
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "send")
 
 After a restart or a storage error, require the attendant to sign in. A storage error leaves
-the visit locked with `storageUncertain` set. Wait for the write to settle, then check the
-registration for a receipt or an outstanding request. If the lookup fails, stop.
+the visit locked with `storageUncertain` set. If the screen went away, have the attendant call
+`admit` with that visit to restore End visit without reopening the form. Wait for the write to
+settle, then check the registration for a receipt or an outstanding request. If the lookup fails,
+stop.
 
 A matching receipt means you're done. For an outstanding request, pass the saved
 `StoredSubmission` to `retrySubmission`. Never open another `Visit` to retry it.

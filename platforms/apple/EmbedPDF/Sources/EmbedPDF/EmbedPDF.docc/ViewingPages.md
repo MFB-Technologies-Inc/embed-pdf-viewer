@@ -30,8 +30,8 @@ Set them at launch with `StageConfig(settings:)`, or later with
 ``StageCapability/resetSettings()`` goes back to the launch values. A change of layout, spread or flow keeps the reader
 on the page it was showing.
 
-Put this binding in the same file as the layout and zoom menus. Both use it to mark the
-current choice. Pass `session.reader` to each menu.
+Keep one `MenuChanges` per reader. Pass it as `changes` alongside `session.reader` to both menus
+to disable both while a change runs. Show `changes.failure` beside the menus if a change fails.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/ViewMenus", slice: "choice")
 
@@ -378,7 +378,8 @@ the rest. Read the initial index from the model. Opening at index zero sends no
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "controls")
 
-To let people type a page number instead of reading a label:
+Bind `draft` to an optional string you keep with the reader. While someone types a page number,
+scrolling or closing the panel leaves their input alone. Choose Show current page to discard it.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "field")
 
