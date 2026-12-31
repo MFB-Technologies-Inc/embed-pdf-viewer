@@ -118,10 +118,13 @@ again. See <doc:BuildingForms> for fields that share a PDF object with their onl
 
 ## Ask for separate initials on each page
 
-Start with an image field in the footer. Read the current field (`current`) and use its only
-box's ref (`sourceRef`) to check that the box has a `layout` other than `.caption`. Each copy
-inherits that layout. Check the space on every destination page. List each destination once
-in `pages`, in the order you want the copies back. Leave out the original page.
+For separate initials, start with an image field that still has one box in the footer.
+If you tried the shared initials example, use a different field or undo that change first.
+
+Read the current field (`current`) and use its only box's ref (`sourceRef`) to check that the
+box has a `layout` other than `.caption`. Each copy inherits that layout. Check the space on
+every destination page. List each destination once in `pages`, in the order you want the copies
+back. Leave out the original page.
 
 Running this example twice makes two sets of independent fields. Each layout check
 costs one widget read per destination. If the original is required, each copy needs its own

@@ -78,9 +78,11 @@ an older numbered call. Editing `actions.format` directly changes what `format` 
 Editing only `actions.keystroke` can change which input passes while the pattern stays the same.
 
 Naming `format` alongside either action in a single write throws ``PDFError/Code/invalidInput``.
-So does a non-script action on `keystroke`, `validate`, `format` or `calculate`. Undo restores
-the scripts together. It leaves them alone if one has changed since, or if the old chain
-includes an action it can't rewrite, such as a jump to a page.
+So does a non-script action on `keystroke`, `validate`, `format` or `calculate`.
+
+Undo restores the original actions together if the field and its boxes haven't changed since.
+After another change, undo leaves the scripts alone if someone has changed them or if it can't
+rewrite all the actions the format replaced, such as a script followed by a jump to a page.
 
 ## Check the date you wrote
 
