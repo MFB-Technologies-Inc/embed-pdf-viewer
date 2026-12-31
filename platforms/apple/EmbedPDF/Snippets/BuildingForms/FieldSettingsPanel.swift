@@ -4,84 +4,65 @@ import EmbedPDF
 import Foundation
 import SwiftUI
 
-/// The document owner keeps this edit until Apply succeeds or the user cancels.
+// snippet.owner
+/// Keep one of these alongside the reader for each open session.
+@MainActor @Observable
+final class DocumentSettings {
+  var edit: FieldEdit?
+
+  func canClose() async -> Bool {
+    await edit?.waitForSubmission()
+    return edit == nil || edit?.completed == true
+  }
+}
+// snippet.end
+
 @MainActor @Observable
 final class FieldEdit: Identifiable {
   let form: FormCapability
   let field: FormFieldRef
   var text: [String: String] = [:]
   var flags: [String: Bool] = [:]
-  var applying = false
-  var needsVerification = false
+  private(set) var properties: [FormSettingProperty] = []
+  private(set) var values: [String: Any] = [:]
+  private(set) var problem: String?
+  private(set) var completed = false
+  private var pending: [String: Any]?
+  var needsVerification: Bool { pending != nil }
 
   init(form: FormCapability, field: FormFieldRef) {
     self.form = form
     self.field = field
   }
-}
 
-struct FieldSettingsPanel: View {
-  let edit: FieldEdit
-  @Environment(\.dismiss) private var dismiss
-  @State private var properties: [FormSettingProperty] = []
-  @State private var values: [String: Any] = [:]
-  @State private var requested = false
-  @State private var problem: String?
+// snippet.submission
+  private(set) var applying = false
+  @ObservationIgnored private var submission: Task<Void, Never>?
 
-  var body: some View {
-    let busy = requested || edit.applying
-    Form {
-      ForEach(properties, id: \.key) { property in
-        let key = property.key
-        switch property.control {
-        case .flag:
-          Toggle(property.label, isOn: Binding(
-            get: { edit.flags[key] ?? values[key] as? Bool ?? false },
-            set: { if !busy && !edit.needsVerification { edit.flags[key] = $0 } }))
-        case .text:
-          TextField(property.label, text: Binding(
-            get: { edit.text[key] ?? values[key] as? String ?? "" },
-            set: { text in
-              guard !busy, !edit.needsVerification else { return }
-              edit.text[key] = text == (values[key] as? String ?? "") ? nil : text
-            }))
-        default:
-          LabeledContent(property.label, value: "Not shown here")
-        }
+  func submit(_ operation: @escaping @MainActor () async throws -> Void) {
+    guard !applying, !completed else { return }
+    applying = true
+    problem = nil
+    submission = Task { @MainActor in
+      defer {
+        applying = false
+        submission = nil
       }
-      .disabled(busy || edit.needsVerification)
-      if let problem { Text(problem).foregroundStyle(.red) }
-      if properties.isEmpty {
-        ForEach(edit.text.keys.sorted(), id: \.self) { key in
-          LabeledContent(key, value: edit.text[key] ?? "").textSelection(.enabled)
-        }
-      }
-      HStack {
-        Button("Cancel") { dismiss() }
-        Button(edit.needsVerification ? "Check again" : "Apply") { requested = true }
-          .disabled(properties.isEmpty || (edit.text.isEmpty && edit.flags.isEmpty))
-      }
-      .disabled(busy)
-    }
-    .interactiveDismissDisabled()
-    .task(id: edit.id) {
-      do { try await load() }
-      catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-    .onDisappear { requested = false }
-    .task(id: requested) { [submit = requested] in
-      guard submit, !edit.applying, !Task.isCancelled else { return }
-      edit.applying = true
-      await apply()
-      edit.applying = false
-      if !Task.isCancelled { requested = false }
+      do { try await operation() }
+      catch { problem = error.localizedDescription }
     }
   }
 
-  private func load() async throws {
-    let settings = try await edit.form.fieldSettings(edit.field)
-    try Task.checkCancellation()
-    guard let settings else {
+  func waitForSubmission() async {
+    await submission?.value
+  }
+// snippet.end
+
+  func load() async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Try again.")
+    }
+    guard let settings = try await form.fieldSettings(field) else {
       properties = []
       values = [:]
       throw PDFError(.notFound, detail: "The field no longer exists.")
@@ -94,58 +75,157 @@ struct FieldSettingsPanel: View {
     properties = settings.properties
   }
 
-  private func apply() async {
-    var patch: [String: Any] = edit.flags
+  var missingText: [String] {
+    text.keys.filter { key in !properties.contains { $0.key == key && $0.control == .text } }.sorted()
+  }
+
+  var missingFlags: [String] {
+    flags.keys.filter { key in !properties.contains { $0.key == key && $0.control == .flag } }.sorted()
+  }
+
+  private func makePatch() throws -> [String: Any] {
+    var patch: [String: Any] = flags
     for property in properties {
-      guard let text = edit.text[property.key] else { continue }
+      guard let text = text[property.key] else { continue }
       let value = property.trimmed == true
         ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text
       if let limit = property.maxLength, value.utf16.count > Int(limit) {
-        problem = "Use at most \(limit) UTF-16 code units for \(property.label)."
-        return
+        throw PDFError(.invalidInput, detail: "Use at most \(limit) UTF-16 code units for \(property.label).")
       }
       if property.key == "name", value.isEmpty {
-        problem = "Enter a field name."
-        return
+        throw PDFError(.invalidInput, detail: "Enter a field name.")
       }
       patch[property.key] = value.isEmpty ? NSNull() : value
     }
+    return patch
+  }
 
-    if !edit.needsVerification {
+  func apply() async throws {
+    if pending == nil {
+      try await load()
+      guard missingText.isEmpty, missingFlags.isEmpty else { return }
+      let patch = try makePatch()
+      let data = try JSONSerialization.data(withJSONObject: patch)
+      pending = patch
       do {
-        let data = try JSONSerialization.data(withJSONObject: patch)
-        try Task.checkCancellation()
-        edit.needsVerification = true
-        _ = try await edit.form.update(edit.field, patchJSON: String(decoding: data, as: UTF8.self))
+        _ = try await form.update(field, patchJSON: String(decoding: data, as: UTF8.self))
       } catch {
-        guard !Task.isCancelled else { return }
-        if let failure = error as? PDFError, failure.code == .notFound {
+        if error.code == .operationCancelled {
+          problem = "The update may have reached the PDF. Check the field before retrying."
+          return
+        }
+        pending = nil
+        if error.code == .notFound {
           properties = []
           values = [:]
         }
-        edit.needsVerification = (error as? PDFError)?.code == .operationCancelled
-        problem = error.localizedDescription
-        return
+        throw error
       }
     }
 
+    guard let pending else { return }
     do {
-      try Task.checkCancellation()
+      try await form.refresh()
       try await load()
-      edit.needsVerification = false
-      for (key, expected) in patch {
-        let actual = values[key] as? NSObject
-        // Cleared tooltips and text defaults read back as empty strings.
-        if expected is NSNull, actual?.isEqual("") == true { continue }
-        guard actual?.isEqual(expected) == true else {
-          problem = "Check \(key). The field returned a different value."
-          return
-        }
-      }
-      dismiss()
     } catch {
-      guard !Task.isCancelled else { return }
-      problem = "Update returned, but the settings couldn't be checked. \(error.localizedDescription)"
+      problem = "Couldn't verify the update. \(error.localizedDescription)"
+      return
+    }
+    guard missingText.isEmpty, missingFlags.isEmpty else { return }
+    self.pending = nil
+    for (key, expected) in pending {
+      let actual = values[key] as? NSObject
+      // Cleared tooltips and text defaults read back as empty strings.
+      if expected is NSNull, actual?.isEqual("") == true { continue }
+      guard actual?.isEqual(expected) == true else {
+        problem = "Check \(key). The field returned a different value."
+        return
+      }
+    }
+    completed = true
+  }
+}
+
+struct FieldSettingsPanel: View {
+  let edit: FieldEdit
+  let finish: () -> Void
+
+// snippet.actions
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    Form {
+      controls
+      unavailableSettings
+      if let problem = edit.problem { Text(problem).foregroundStyle(.red) }
+
+      HStack {
+        Button("Cancel") {
+          guard !edit.applying else { return }
+          finish()
+        }
+        if !edit.needsVerification {
+          Button("Reload") {
+            edit.submit { [edit] in
+              try await edit.form.refresh()
+              try await edit.load()
+            }
+          }
+        }
+        Button(edit.needsVerification ? "Check again" : "Apply") {
+          edit.submit { [edit] in try await edit.apply() }
+        }
+        .disabled(edit.text.isEmpty && edit.flags.isEmpty)
+      }
+      .buttonStyle(.borderless)
+      .disabled(edit.applying)
+      if edit.applying { Button("Hide") { dismiss() } }
+    }
+    .interactiveDismissDisabled()
+    .onAppear {
+      if edit.properties.isEmpty && edit.problem == nil && !edit.needsVerification {
+        edit.submit { [edit] in try await edit.load() }
+      }
+    }
+    .onChange(of: edit.completed, initial: true) { _, completed in
+      if completed { finish() }
+    }
+  }
+// snippet.end
+
+// snippet.controls
+  private var controls: some View {
+    ForEach(edit.properties, id: \.key) { property in
+      let key = property.key
+      switch property.control {
+      case .flag:
+        Toggle(property.label, isOn: Binding(
+          get: { edit.flags[key] ?? edit.values[key] as? Bool ?? false },
+          set: { if !edit.applying && !edit.needsVerification { edit.flags[key] = $0 } }))
+      case .text:
+        TextField(property.label, text: Binding(
+          get: { edit.text[key] ?? edit.values[key] as? String ?? "" },
+          set: { text in
+            guard !edit.applying, !edit.needsVerification else { return }
+            edit.text[key] = text
+          }))
+      default:
+        LabeledContent(property.label, value: "Not shown here")
+      }
+    }
+    .disabled(edit.applying || edit.needsVerification)
+  }
+// snippet.end
+
+  @ViewBuilder private var unavailableSettings: some View {
+    if !edit.missingText.isEmpty || !edit.missingFlags.isEmpty {
+      Text("These settings are unavailable. Restore them and try again, or copy your edits before cancelling.")
+      ForEach(edit.missingText, id: \.self) { key in
+        LabeledContent(key, value: edit.text[key] ?? "").textSelection(.enabled)
+      }
+      ForEach(edit.missingFlags, id: \.self) { key in
+        LabeledContent(key, value: edit.flags[key] == true ? "On" : "Off")
+      }
     }
   }
 }

@@ -15,8 +15,16 @@ struct FieldList: View {
 
 private struct DocumentFields: View {
   let session: PDFReaderModel.Session
+  @State private var retry = UUID()
+  @State private var readError: String?
   @State private var problem: String?
-  @State private var requested: AnnotationRef?
+
+  private struct WidgetRequest: Identifiable {
+    let id = UUID()
+    let value: AnnotationRef
+  }
+
+  @State private var requested: WidgetRequest?
   @State private var pages: [(number: Int, boxes: [Box])] = []
 
   struct Box: Identifiable {
@@ -27,32 +35,46 @@ private struct DocumentFields: View {
 
   var body: some View {
     List {
+      if let readError {
+        Text(readError).foregroundStyle(.red)
+        Button("Retry") { retry = UUID() }
+      }
       if let problem { Text(problem).foregroundStyle(.red) }
       ForEach(pages, id: \.number) { page in
         Section("Page \(page.number)") {
           ForEach(page.boxes) { box in
-            Button(box.name) { requested = box.widget }
-              .disabled(requested != nil || session.form?.mode != .design)
+            Button(box.name) {
+              guard requested == nil else { return }
+              requested = WidgetRequest(value: box.widget)
+            }
+            .disabled(requested != nil || session.form?.mode != .design)
           }
         }
       }
     }
-    .task(id: session.document.id) {
+    .task(id: retry) {
       do { try await follow() }
-      catch {
-        guard !Task.isCancelled else { return }
-        pages = []
-        problem = error.localizedDescription
+      catch { failedRead(error) }
+    }
+    .task(id: requested?.id) { [request = requested] in
+      guard let request else { return }
+      defer {
+        if requested?.id == request.id { requested = nil }
+      }
+      do {
+        try Task.checkCancellation()
+        problem = nil
+        try await show(request.value)
+      } catch {
+        if !Task.isCancelled { problem = error.localizedDescription }
       }
     }
-    .task(id: requested) { [request = requested] in
-      guard let widget = request, !Task.isCancelled else { return }
-      problem = nil
-      do { try await show(widget) }
-      catch { if !Task.isCancelled { problem = error.localizedDescription } }
-      if !Task.isCancelled { requested = nil }
-    }
-    .onDisappear { requested = nil }
+  }
+
+  private func failedRead(_ error: Error) {
+    guard !Task.isCancelled else { return }
+    pages = []
+    readError = error.localizedDescription
   }
 
   private func follow() async throws {
@@ -60,8 +82,19 @@ private struct DocumentFields: View {
     let annotations = try await session.viewer.annotations(for: session.document)
     // Unlike the form's events, this also reports an undone delete.
     let changes = annotations.drafts.overlayChanges
-    try await load(form)
-    for await _ in changes { try await load(form) }
+    await reload(form)
+    for await _ in changes {
+      guard !Task.isCancelled else { return }
+      await reload(form)
+    }
+  }
+
+  private func reload(_ form: FormCapability) async {
+    do {
+      try await load(form)
+      try Task.checkCancellation()
+      readError = nil
+    } catch { failedRead(error) }
   }
 
   private func load(_ form: FormCapability) async throws {

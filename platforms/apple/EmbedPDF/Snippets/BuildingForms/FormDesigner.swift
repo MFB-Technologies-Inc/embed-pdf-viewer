@@ -1,4 +1,4 @@
-// Design a form: place fields, see whose each one is, change its settings, and switch to filling in.
+// Design a form: place fields, see whose each one is, change its settings, and preview the result.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -7,6 +7,7 @@ import SwiftUI
 // snippet.paint
 /// Draws what design mode leaves out on one page: each box's tint, its edge and its placeholder.
 struct DesignedFields: View {
+  let retry: UUID
   let page: StageVisiblePage
   let session: PDFReaderModel.Session
   @State private var problem: String?
@@ -28,7 +29,7 @@ struct DesignedFields: View {
     // A picture: every click has to reach the tool under it.
     .allowsHitTesting(false)
     .accessibilityHidden(true)
-    .task(id: page.page) { await follow() }
+    .task(id: retry) { await follow() }
   }
 
   private func follow() async {
@@ -37,8 +38,23 @@ struct DesignedFields: View {
       let annotations = try await session.viewer.annotations(for: session.document)
       // Moving a box sends no form event. Subscribe before the initial read.
       let changes = annotations.drafts.overlayChanges
+      await reload(form, annotations)
+      for await _ in changes {
+        guard !Task.isCancelled else { return }
+        await reload(form, annotations)
+      }
+    } catch {
+      guard !Task.isCancelled else { return }
+      boxes = []
+      problem = error.localizedDescription
+    }
+  }
+
+  private func reload(_ form: FormCapability, _ annotations: AnnotationCapability) async {
+    do {
       try await read(form, annotations)
-      for await _ in changes { try await read(form, annotations) }
+      try Task.checkCancellation()
+      problem = nil
     } catch {
       guard !Task.isCancelled else { return }
       boxes = []
@@ -120,9 +136,14 @@ private struct DesignedField: View {
 // snippet.end
 
 // snippet.designer
+struct ToolRequest: Identifiable {
+  let id = UUID()
+  let value: ToolID
+}
+
 struct FormDesigner<Settings: View>: View {
   let model: PDFReaderModel
-  @Binding var requested: ToolID?
+  @Binding var requested: ToolRequest?
   @ViewBuilder let settings: (FormCapability, FormFieldRef) -> Settings
 
   var body: some View {
@@ -136,8 +157,10 @@ struct FormDesigner<Settings: View>: View {
 private struct DesignScreen<Settings: View>: View {
   let model: PDFReaderModel
   let session: PDFReaderModel.Session
-  @Binding var requested: ToolID?
+  @Binding var requested: ToolRequest?
   let settings: (FormCapability, FormFieldRef) -> Settings
+  @State private var retry = UUID()
+  @State private var readError: String?
   @State private var problem: String?
   @State private var form: FormCapability?
   @State private var canDesign = false
@@ -147,17 +170,19 @@ private struct DesignScreen<Settings: View>: View {
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
+        if let readError { Text(readError).foregroundStyle(.red) }
+        Button("Retry selection and overlays") { retry = UUID() }
         if let problem { Text(problem).foregroundStyle(.red) }
         if let error = session.form?.error { Text(error.detail).foregroundStyle(.red) }
         if let tools = session.tools {
-          Toggle("Design", isOn: Binding(
+          Toggle("Design instead of preview", isOn: Binding(
             get: { isDesigning },
-            set: { requested = $0 ? .formEdit : .pointer }))
+            set: { request($0 ? .formEdit : .pointer) }))
             .disabled(!canDesign && !isDesigning)
           if isDesigning {
             HStack {
               ForEach(palette, id: \.self) { tool in
-                Button(title(tool)) { requested = tool }
+                Button(title(tool)) { request(tool) }
                   .disabled(tools.isDisabled(tool))
               }
             }
@@ -165,8 +190,8 @@ private struct DesignScreen<Settings: View>: View {
           }
         }
         // Captured, so that the outlines are drawn again when the selection changes.
-        PDFReaderView(model: model) { [selection] page, session in
-          DesignedFields(page: page, session: session)
+        PDFReaderView(model: model) { [selection, retry] page, session in
+          DesignedFields(retry: retry, page: page, session: session)
             .id(page.page)
             .id(ObjectIdentifier(session.reader))
           if let info = session.pageInfo(for: page) {
@@ -176,6 +201,8 @@ private struct DesignScreen<Settings: View>: View {
               showsHandles: selection.count == 1 && selection[0].canUpdate)
           }
         }
+        .disabled(!isDesigning || requested != nil)
+        .allowsHitTesting(isDesigning && requested == nil)
       }
       if isDesigning, let form, let selectedField {
         settings(form, selectedField.fieldRef).frame(width: 280)
@@ -183,25 +210,36 @@ private struct DesignScreen<Settings: View>: View {
     }
     .disabled(requested != nil)
     .allowsHitTesting(requested == nil)
-    .task(id: session.document.id) {
+    .task(id: retry) {
       do { try await follow() }
-      catch {
-        guard !Task.isCancelled else { return }
-        selection = []
-        selectedField = nil
-        problem = error.localizedDescription
+      catch { failedRead(error) }
+    }
+    .task(id: requested?.id) { [request = requested] in
+      guard let request else { return }
+      defer {
+        if requested?.id == request.id { requested = nil }
+      }
+      do {
+        try Task.checkCancellation()
+        problem = nil
+        try await activate(request.value)
+      } catch {
+        if !Task.isCancelled { problem = error.localizedDescription }
       }
     }
-    .task(id: requested) { [request = requested] in
-      guard let tool = request, !Task.isCancelled else { return }
-      do { try await activate(tool) }
-      catch {
-        guard !Task.isCancelled else { return }
-        problem = error.localizedDescription
-      }
-      if !Task.isCancelled { requested = nil }
-    }
-    .onDisappear { requested = nil }
+  }
+
+  private func failedRead(_ error: Error) {
+    guard !Task.isCancelled else { return }
+    selection = []
+    selectedField = nil
+    canDesign = false
+    readError = error.localizedDescription
+  }
+
+  private func request(_ tool: ToolID) {
+    guard requested == nil else { return }
+    requested = ToolRequest(value: tool)
   }
 
   private var palette: [ToolID] {
@@ -218,7 +256,6 @@ private struct DesignScreen<Settings: View>: View {
     guard let tools = session.tools, let layer = session.form, let form else {
       throw PDFError(.notFound, detail: "Enable tools and forms on the reader.")
     }
-    problem = nil
     if tool != .pointer, !isDesigning {
       let pages = try await session.viewer.pages(of: session.document)
       try Task.checkCancellation()
@@ -247,8 +284,19 @@ private struct DesignScreen<Settings: View>: View {
     let form = try await session.viewer.form(for: session.document)
     let annotations = try await session.viewer.annotations(for: session.document)
     let changes = annotations.drafts.overlayChanges
-    try await readSelection(form, annotations)
-    for await _ in changes { try await readSelection(form, annotations) }
+    await reload(form, annotations)
+    for await _ in changes {
+      guard !Task.isCancelled else { return }
+      await reload(form, annotations)
+    }
+  }
+
+  private func reload(_ form: FormCapability, _ annotations: AnnotationCapability) async {
+    do {
+      try await readSelection(form, annotations)
+      try Task.checkCancellation()
+      readError = nil
+    } catch { failedRead(error) }
   }
 
   private func readSelection(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {

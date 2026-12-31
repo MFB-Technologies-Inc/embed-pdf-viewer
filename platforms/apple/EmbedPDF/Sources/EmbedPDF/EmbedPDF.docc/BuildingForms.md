@@ -267,19 +267,19 @@ For overlaps, use the page order described in “The look of a box”.
 
 ### Put a designer together
 
-This screen has a palette, a page overlay, handles for the selection and a Design switch.
-Give it a `PDFReaderModel(features: [.all, .forms])`. Your app owns the model. Open it once
-per document, show the designer only for the ready session and handle loading, passwords and
-errors outside it. Give each open its own view identity, even if two viewers reuse a document id.
+Give the designer a `PDFReaderModel(features: [.all, .forms])`. Open the document once and
+show this screen when the model is ready. Handle loading, passwords and errors outside it.
+Give each session its own view identity. Two viewers can use the same document id.
 
-Before switching to design mode or closing, finish editing and keep the edited pages loaded.
-`commitDrafts()` waits for the writes. A refusal can leave text in the editor. Check every
-loaded page for drafts and keep the document open for corrections. Unloading a page can
-discard refused text. So can disabling the box. If either can happen mid-edit, keep a
-separate copy of the input until you verify the saved value.
+The Design switch shows the palette and selection handles or a read-only preview. In preview
+you can't fill in fields, scroll or zoom. For an editable preview, keep a copy of each draft
+until the form accepts it. Unloading a page or disabling a box can discard refused text.
 
-Block navigation, page changes and other edits during the check and tool change. Wait for
-pending work before removing the designer. Await `model.close()` before opening the next PDF.
+If you used the model for filling, await `commitDrafts()` before switching modes or closing.
+Check for drafts on every loaded page, errors and refusals. Keep the document open for
+corrections. Block navigation, page changes and other edits during the check and tool change.
+Wait for pending changes, save the PDF to keep your edits and await `model.close()` before
+opening another document.
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/FormDesigner", slice: "designer")
 
@@ -378,34 +378,73 @@ The settings marked "JSON only" above go through ``FormCapability/update(_:patch
 ``FormCapability/fieldSettings(_:)`` describes what a field of this family can be set to: a key, a
 label, a kind of control and its limits, with the current values as JSON. Its keys are the patch's,
 so a panel needs no list of families. Display `properties` in order. If the field is gone,
-the call returns `nil`. Close the panel or ask for a new selection.
+the call returns `nil`. Keep any edits visible so the user can copy them.
 
-Give `DesignerDocument` the identity of the open session with `.id(ObjectIdentifier(session.reader))`.
-Keep one `FieldEdit` there. Present it in a sheet so a selection change can't replace the field.
-Block navigation while `requested` holds a tool. Keep the sheet and document open until the
-user cancels or Apply verifies the update. Cancel discards the draft. It can't undo a write
-that already reached the PDF. If verification fails, check again before sending another update.
+Keep one `DocumentSettings` with each open session. Give `DesignerDocument` that session's
+identity with `.id(ObjectIdentifier(session.reader))`. The sheet shows the same edit even
+if the selection changes. Before closing or replacing the document, await `settings.canClose()`.
+If it returns `false`, reopen the edit. Cancel discards the draft but can't undo a PDF write.
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel", slice: "owner")
+
+Keep the sheet's visibility separate from the edit. Hide lets you leave during a write.
+If the edit still needs attention, choose Resume settings.
 
 ```swift
 struct DesignerDocument: View {
   let model: PDFReaderModel
-  @State private var edit: FieldEdit?
-  @State private var requested: ToolID?
+  let settings: DocumentSettings
+  @State private var showingSettings = false
+  @State private var requested: ToolRequest?
 
   var body: some View {
-    FormDesigner(model: model, requested: $requested) { form, field in
-      Button("Settings") { edit = FieldEdit(form: form, field: field) }
+    VStack {
+      if settings.edit != nil {
+        Button("Resume settings") { showingSettings = true }
+      }
+      FormDesigner(model: model, requested: $requested) { form, field in
+        Button("Settings") {
+          guard settings.edit == nil else { return }
+          settings.edit = FieldEdit(form: form, field: field)
+          showingSettings = true
+        }
+      }
+      .disabled(settings.edit != nil)
+      .allowsHitTesting(settings.edit == nil)
     }
-    .disabled(edit != nil)
-    .interactiveDismissDisabled(edit != nil || requested != nil)
-    .sheet(item: $edit) { edit in
-      FieldSettingsPanel(edit: edit).id(edit.id)
+    .interactiveDismissDisabled(settings.edit != nil || requested != nil)
+    .onChange(of: settings.edit?.completed, initial: true) { _, completed in
+      if completed == true && !showingSettings { settings.edit = nil }
+    }
+    .sheet(isPresented: $showingSettings) {
+      if let edit = settings.edit {
+        FieldSettingsPanel(edit: edit) {
+          guard settings.edit === edit else { return }
+          showingSettings = false
+          settings.edit = nil
+        }
+        .id(edit.id)
+      }
     }
   }
 }
 ```
 
-@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel")
+In `FieldEdit`, start one task at a time. Closing the sheet leaves the task running.
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel", slice: "submission")
+
+In `FieldSettingsPanel`, show the draft in each control as soon as the user changes it.
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel", slice: "controls")
+
+If the read fails after a write, choose Check again. It reads the form without resending
+the patch. If a value differs, correct the draft and choose Apply.
+
+@Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel", slice: "actions")
+
+The rest of the sample reads the settings, shows any edits whose controls disappeared,
+validates the patch and checks every submitted value against the refreshed form.
 
 What to draw for the other controls, and what to send:
 
@@ -470,6 +509,7 @@ pattern. It's lenient: with `yyyy-mm-dd` it takes `3 March` and `2025-3-4` too, 
 
 See <doc:FieldFormats> for the pattern rules and the date and time menus in
 ``FormCapability/fieldSettings(_:)``. For a time alone, use `.time(pattern: "HH:MM")`.
+In a pattern, `mm` means the month and `MM` means minutes.
 There's no separate pattern check. Show ``PDFError/Code/invalidInput`` beside the control
 if `create` or `update` refuses the pattern. Neither changes the form on that error.
 
@@ -639,11 +679,15 @@ Acrobat's own functions work in a script. This field shows its number as an amou
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/AmountsAndButtons", slice: "price")
 
-Calculations run in the form's order, `calculationOrder` in the snapshot. A new one joins at the
-end, so a total that was made before the tax it adds comes out one step behind. Move the tax:
+Calculations run in the form's order. A new one joins at the end, so a total that was made
+before the tax it adds comes out one step behind. Move the tax:
 ``FormCapability/reorderCalculations(_:to:)`` with `[tax.fieldRef]` and
 `.before(field: total.fieldRef)`. A field without a calculation isn't in the order, and naming one throws
 ``PDFError/Code/notFound``. One leaves the order when you remove its `calculate` script or delete it.
+
+Only `reorderCalculations(_:to:)` returns the calculation order directly. After adding or
+removing a calculation, check that the form is ready and read `calculationOrder` from
+`snapshot()`. A missing snapshot or a `nil` entry leaves you without a complete order.
 
 A calculated value proves nothing to a server. Another app can skip the script and save any total, so work it
 out again from the fields it adds up.
@@ -653,6 +697,8 @@ out again from the fields it adds up.
 Check `droppedJson` before treating a copy or repeat as complete. It lists omissions and the
 reasons in <doc:FormData>. Keep the `fields` and `widgets` the call made. Repeating the whole
 request can create another set of copies. For help choosing what to copy, see <doc:CopyingFields>.
+
+Here `field` is the one-box text field from the restyling example. The copy starts empty.
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/CopyAndRestyleFields", slice: "duplicate")
 
