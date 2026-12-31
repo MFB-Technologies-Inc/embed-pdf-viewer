@@ -1,32 +1,32 @@
-// Place one signer's fields on a contract, for two signers.
-
-// snippet.hide
 import EmbedPDF
 import Foundation
 
-let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
-// snippet.show
+enum PreparationError: Error { case checkTemplate }
 
-// What the sender may do, and nothing more: they can't sign.
-let sender = [
-  "doc.open", "doc.render", "doc.download", "doc.forms.modify",
-  "doc.annotate.modify",  // to move and restyle the boxes
-  "fields:set-group:group=buyer", "fields:set-group:group=seller",
-]
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().scope(sender).interaction().form(FormConfig()))
-try await viewer.start()
-let document = try await viewer.open(data)
-let form = try await viewer.form(for: document)
-try await form.refresh()
+func prepareContract(_ data: Data) async throws -> Data {
+  // What the sender may do, and nothing more: they can't sign.
+  let sender = [
+    "doc.open", "doc.render", "doc.annotate.read", "doc.download", "doc.forms.modify",
+    "doc.annotate.modify",  // to move and restyle the boxes
+    "fields:set-group:group=buyer", "fields:set-group:group=seller",
+  ]
+  let viewer = try PDFViewer(
+    ViewerConfigBuilder().scope(sender).interaction().form(FormConfig()))
+  try await viewer.start()
+  let document = try await viewer.open(data)
+  let form = try await viewer.form(for: document)
+  try await form.refresh()
 
-// Who the groups are. Your app shows these; the PDF keeps only the ids.
-try await form.setGroups([
-  FormGroupInput(id: "buyer", label: "Dana Smith", color: "#1f6feb"),
-  FormGroupInput(id: "seller", label: "Ada Lovelace", color: "#16a34a"),
-])
+  // Who the groups are. Your app shows these; the PDF keeps only the ids.
+  try await form.setGroups([
+    FormGroupInput(id: "buyer", label: "Dana Smith", color: "#1f6feb"),
+    FormGroupInput(id: "seller", label: "Ada Lovelace", color: "#16a34a"),
+  ])
 
-if let page = try await viewer.pages(of: document).first?.page {
+  guard try await form.status() == .ready, try await form.canDesign(),
+    try await form.fields().isEmpty, let page = try await viewer.pages(of: document).first?.page
+  else { throw PreparationError.checkTemplate }
+  var expected: [String: FormField] = [:]
   for (column, group) in ["buyer", "seller"].enumerated() {
     let x = 40 + Double(column) * 260
     func input(_ family: FormFieldFamily, _ name: String, y: Double, height: Double = 24)
@@ -45,24 +45,27 @@ if let page = try await viewer.pages(of: document).first?.page {
     var signature = input(.signature, "signature", y: 624, height: 60)
     signature.purpose = "signature"
 
-    // Everything but the day of signing has to be filled in before the signer can finish.
-    for required in [name, input(.text, "city", y: 528), signature] {
-      let field = try await form.create(required)
-      try await form.update(field.fieldRef, FormFieldPatch(required: true))
+    for draft in [name, input(.text, "city", y: 528), signature, day] {
+      try Task.checkCancellation()
+      let field = try await form.create(draft)
+      let date = draft.name == day.name
+      let updated = try await form.update(
+        field.fieldRef, FormFieldPatch(readOnly: date, required: !date))
+      guard updated.groupId == group, updated.family == draft.family,
+        updated.name == draft.name, updated.purpose == draft.purpose, updated.format == draft.format,
+        updated.required == !date, updated.readOnly == date, updated.widgets.count == 1,
+        let box = try await form.widgets(of: updated.fieldRef).first,
+        box.page == page, box.bounds == draft.bounds else { throw PreparationError.checkTemplate }
+      expected[updated.name] = updated
     }
-    _ = try await form.create(day)
   }
+  try await form.refresh()
+  let fields = try await form.fields()
+  guard try await form.status() == .ready, fields.count == 8, expected.count == 8,
+    fields.allSatisfy({ expected[$0.name] == $0 })
+  else { throw PreparationError.checkTemplate }
+  try Task.checkCancellation()
+  let contract = try await viewer.save(document)
+  try await viewer.destroy()
+  return contract
 }
-
-for field in try await form.fields() where field.groupId != nil {
-  print(field.name, field.assignment, field.required ? "required" : "")
-}
-let contract = try await viewer.save(document)
-print("\(contract.count) bytes")
-// snippet.hide
-if CommandLine.arguments.count > 1 {
-  try contract.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
-}
-// snippet.show
-
-try await viewer.destroy()

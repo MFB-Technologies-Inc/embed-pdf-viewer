@@ -1,178 +1,114 @@
-// A signing screen: the contract, a count of what is left, a button to the next field, and Finish.
-
 import EmbedPDF
 import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-struct SigningScreen: View {
-  let contract: URL
-  let signer: any SignatureSigner
-  @State private var model = PDFReaderModel(features: [.search, .selection, .forms]) {
-    $0.scope([
-      "doc.open", "doc.render", "doc.forms.read", "doc.download",
-      "fields:fill:group=buyer", "fields:sign:group=buyer",
-    ])
-    .identity(SyncIdentity(userId: "u_381", displayName: "Dana Smith"))
-    .signature(SignatureConfig(mode: .finish))
-  }
-  @State private var isFinishing = false
-
-  var body: some View {
-    VStack {
-      PDFReaderView(model: model)
-        // Nobody should change an answer while it's being signed.
-        .disabled(isFinishing)
-      if case .ready(let session) = model.phase {
-        SigningBar(session: session, signer: signer, isFinishing: $isFinishing)
-      }
-    }
-    .task { await model.open(contract) }
-  }
-}
-
+// snippet.bar
+@MainActor
 struct SigningBar: View {
-  let session: PDFReaderModel.Session
-  let signer: any SignatureSigner
-  @Binding var isFinishing: Bool
-  @State private var progress: FormValidationResult?
-  @State private var canFinish = false
-  @State private var isAsking = false
-  @State private var message: String?
-  /// The answers the form refused, by field name, each until its field takes another one.
-  @State private var refused: [String: String] = [:]
-  /// Whether a write ever failed. The model's `error` forgets it when a later write lands.
-  @State private var writeFailed = false
+  let progress: FormValidationResult
+  let canFinish: Bool
+  let next: () -> Void
+  let review: () -> Void
 
   var body: some View {
     HStack {
-      if let progress {
-        Text("\(progress.required.count - progress.missing.count) of \(progress.required.count)")
-        Button("Next") { Task { await goToNext() } }
-          .disabled(progress.missing.isEmpty)
-      }
-      if canFinish {
-        Button("Finish") { Task { await askToFinish() } }
-          .disabled(isFinishing)
-      }
-      if let message { Text(message) }
-    }
-    .confirmationDialog("Sign this contract?", isPresented: $isAsking, titleVisibility: .visible) {
-      Button("I agree, sign it") { Task { await finish() } }
-    } message: {
-      // Signing can't be undone. What didn't land is gone from a box whose page has scrolled away, and
-      // nothing else says so.
-      if !refused.isEmpty || writeFailed {
-        Text(
-          ((refused.isEmpty ? [] : ["The contract doesn't have these answers:"]) + refused.values.sorted()
-            + (writeFailed ? ["Something couldn't be saved earlier. Check your answers."] : []))
-            .joined(separator: "\n"))
-      }
-    }
-    .onChange(of: session.form?.error) { if session.form?.error != nil { writeFailed = true } }
-    .task(id: session.document.id) { await follow() }
-    .task(id: session.document.id) { await followAnswers() }
-  }
-
-  private func follow() async {
-    let viewer = session.viewer
-    guard let form = try? await viewer.form(for: session.document),
-      let signatures = try? await viewer.signatures(for: session.document)
-    else { return }
-    let revisions = viewer.observeStateRevisions()
-    try? await form.refresh()
-    _ = try? await signatures.refresh()
-    _ = try? await form.prefill()
-    progress = try? await form.validate()
-    canFinish = (try? await signatures.canFinish()) ?? false
-    for await _ in revisions {
-      let latest = try? await form.validate()
-      if latest != progress { progress = latest }
-      canFinish = (try? await signatures.canFinish()) ?? false
-    }
-  }
-
-  private func followAnswers() async {
-    guard let form = try? await session.viewer.form(for: session.document) else { return }
-    for await event in form.events {
-      switch event {
-      case let .validationRejected(field, messages):
-        // With JavaScript on, `messages` isn't a reason to show: use only a text of your own.
-        let reason = messages.first ?? "That value doesn't fit."
-        refused[field.name] = "“\(field.alternateName ?? field.name)”: \(reason)"
-        message = refused[field.name]
-      case let .valueChanged(field, _): refused[field.name] = nil
-      default: break
-      }
-    }
-  }
-
-  private func askToFinish() async {
-    // Text in an open editor first, so the question can name what the form refuses.
-    await session.form?.commitDrafts()
-    message = nil
-    isAsking = true
-  }
-
-  private func goToNext() async {
-    guard let layer = session.form else { return }
-    message = nil
-    // Text in an open editor isn't in the form yet, so its field would still count as missing.
-    await layer.commitDrafts()
-    do {
-      let form = try await session.viewer.form(for: session.document)
-      if let field = try await form.validate().missing.first { await go(to: field) }
-    } catch {
-      message = error.localizedDescription
-    }
-  }
-
-  private func go(to field: FormField) async {
-    let viewer = session.viewer
-    do {
-      if field.family == .text {
-        _ = try await viewer.form(for: session.document).focus(field.fieldRef)
-        return
-      }
-      // Only a text box takes the cursor, so bring any other field into view.
-      let widgets = try await viewer.form(for: session.document).widgets(of: field.fieldRef)
-      if let widget = widgets.first {
-        try await viewer.stage(for: session.document)
-          .reveal(widget.page, options: StageRevealOptions(rect: widget.bounds))
-      }
-      if field.family == .signature {
-        // The same `.targetChanged` a tap on the box sends: show your signature pad.
-        try await viewer.signatures(for: session.document).setTarget(field.fieldRef)
-      }
-    } catch {
-      message = error.localizedDescription
-    }
-  }
-
-  private func finish() async {
-    guard let form = session.form else { return }
-    isFinishing = true
-    defer { isFinishing = false }
-    do {
-      // Through the form model, so text still in an open editor is part of what is signed. It refuses
-      // while a box holds text that didn't land. The signer has seen that and agreed, so then sign
-      // what the contract does hold.
-      let agreedWithout = !refused.isEmpty || writeFailed
-      let result =
-        agreedWithout
-        ? try await session.viewer.signatures(for: session.document).finish(with: signer)
-        : try await form.finish(with: signer)
-      switch result {
-      case .signed:
-        message = "Signed. Save the document to keep it."
-      case .incomplete(let missing, let invalid):
-        message = "\(missing.count) missing, \(invalid.count) to correct"
-        if let field = missing.first ?? invalid.first?.field { await go(to: field) }
-      }
-    } catch PDFError.Code.operationCancelled {
-      message = "Not signed"
-    } catch {
-      message = error.localizedDescription
+      Text("\(progress.required.count - progress.missing.count) of \(progress.required.count)")
+      Button("Next", action: next).disabled(progress.missing.isEmpty)
+      if canFinish { Button("Finish", action: review) }
     }
   }
 }
+
+enum NavigationProblem: Error { case checkForm }
+
+@MainActor
+func nextMissing(in session: PDFReaderModel.Session) async throws -> String {
+  guard let layer = session.form else { throw NavigationProblem.checkForm }
+  await layer.commitDrafts()
+  guard layer.error == nil, layer.lastRejection == nil else { throw NavigationProblem.checkForm }
+  let form = try await session.viewer.form(for: session.document)
+  try await form.refresh()
+  guard try await form.status() == .ready else { throw NavigationProblem.checkForm }
+  guard let field = try await form.validate().missing.first else { return "Review your answers." }
+  guard let box = try await form.widgets(of: field.fieldRef).first else { throw NavigationProblem.checkForm }
+  try Task.checkCancellation()
+  let stage = try await session.viewer.stage(for: session.document)
+  try await stage.reveal(box.page, options: StageRevealOptions(rect: box.bounds))
+  if field.family == .text, try await form.focus(field.fieldRef),
+    try await form.focusedField()?.fieldRef == field.fieldRef { return field.name }
+  return "Tap \(field.name)."
+}
+// snippet.end
+
+// snippet.mark
+enum MarkProblem: Error { case checkMark }
+
+@MainActor
+func placeMark(_ bytes: Data, for field: FormFieldRef, in session: PDFReaderModel.Session) async throws {
+  let signing = try await session.viewer.signatures(for: session.document)
+  let form = try await session.viewer.form(for: session.document)
+  try await form.refresh()
+  guard try await form.status() == .ready, let box = try await form.field(field),
+    box.family == .signature, !box.readOnly, try await signing.refresh() != nil,
+    try await signing.status() == .ready, let info = try await signing.signature(field),
+    !info.signed, try await signing.canFill(field), try await signing.mode() == .finish,
+    try await signing.target() == field else { throw MarkProblem.checkMark }
+  try Task.checkCancellation()
+  guard case let .filled(placed) = try await signing.place(
+    .source(bytes: bytes), at: .field(field: field)), placed == field
+  else { throw MarkProblem.checkMark }
+}
+// snippet.end
+
+// snippet.finish
+enum SigningProblem: Error { case checkForm, checkSignature }
+
+struct Incomplete: Error {
+  let missing: [FormField]
+  let invalid: [FormInvalidValue]
+}
+
+@MainActor
+func finishReviewedContract(
+  in session: PDFReaderModel.Session, field: FormFieldRef, signer: any SignatureSigner,
+  reviewed: FormSnapshot
+) async throws -> SignatureCompletion {
+  guard let layer = session.form else { throw SigningProblem.checkForm }
+  await layer.commitDrafts()
+  let form = try await session.viewer.form(for: session.document)
+  let signing = try await session.viewer.signatures(for: session.document)
+  try await form.refresh()
+  guard try await form.status() == .ready, try await signing.refresh() != nil,
+    try await signing.status() == .ready, try await signing.canFinish(),
+    try await !signing.isBusy(), try await signing.pending() == nil,
+    let info = try await signing.signature(field), !info.signed,
+    try await signing.canSign(field), try await session.viewer.canDownload(session.document),
+    let target = try await form.field(field), target.family == .signature, !target.readOnly,
+    try await form.validateValues().valid, try await form.snapshot() == reviewed,
+    layer.lastRejection == nil, layer.error == nil
+  else { throw SigningProblem.checkForm }
+  try Task.checkCancellation()
+  let result = try await layer.finish(SignatureFinishOptions(field: field), with: signer)
+  switch result {
+  case let .incomplete(missing, invalid):
+    throw Incomplete(missing: missing, invalid: invalid)
+  case let .signed(actual, completion):
+    guard actual == field, completion.signature.field == field, completion.signature.signed
+    else { throw SigningProblem.checkSignature }
+    return completion
+  }
+}
+
+@MainActor
+func saveSignedContract(
+  _ completion: SignatureCompletion, field: FormFieldRef, in session: PDFReaderModel.Session
+) async throws -> Data {
+  guard completion.signature.field == field, completion.signature.signed
+  else { throw SigningProblem.checkSignature }
+  let signing = try await session.viewer.signatures(for: session.document)
+  guard try await signing.refresh() != nil, try await signing.status() == .ready,
+    try await signing.signature(field)?.signed == true else { throw SigningProblem.checkSignature }
+  return try await session.viewer.save(session.document)
+}
+// snippet.end

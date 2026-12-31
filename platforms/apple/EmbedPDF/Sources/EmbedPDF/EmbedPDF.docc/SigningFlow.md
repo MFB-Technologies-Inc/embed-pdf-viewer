@@ -1,253 +1,313 @@
 # Signing with several people
 
-Give each signer their own fields in one document, open it for one of them at a time, and seal each
-part as they finish.
+Give each signer their own fields in one PDF. Have the buyer fill in and sign the contract,
+then give the seller the file the buyer signed. Each signature covers the earlier signatures.
+You can't merge two copies signed side by side.
 
-A signing flow has a sender, who places the fields, and signers, who each open the same document in
-turn. Your server holds the document between them, decides whose turn it is, and hands each device
-its scope. The package does the part on the device. Read <doc:Signatures> first for keys, timestamps
-and verdicts.
+Your server keeps the latest file, decides whose turn it is and supplies that person's scope.
+Keep the list of expected fields and each signer's certificate there too.
+See <doc:Signatures> for keys, timestamps and verdicts.
 
 ## Give each signer a group
 
-A field belongs to a group, and each signer gets one. This places the fields for a buyer and a
-seller:
+> Warning: Every signer can read every answer. If the buyer mustn't see the seller's answers,
+> use separate documents. Groups control writes in this viewer. Your server must check that
+> the file returned is the one it sent with only the changes it authorized for that signer.
+
+Finish page edits before placing fields. Turn a sideways scan upright in the PDF first.
+Moving, adding, deleting or turning pages or creating fields after signing can break earlier
+signatures, even when the viewer allows the edit. Certification can forbid those edits.
+
+Give each signer one signature field. For initials or a mark in several places, add image
+fields that the same signature will cover. Use radio buttons for “Yes” and “No”. In a checkbox
+field with several boxes, tapping “No” can check “Yes” (<doc:FormsAndSignatures>).
+
+This sender starts with a blank contract in `data`. The first page needs free space for the
+two columns, from 40 to 500 points across and 528 to 684 points down. Work on a copy. If a
+later call fails, fields created earlier can still be there.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/PrepareAContract")
 
-Add `fields:set-group:all` to the sender's scope when some fields are for anyone. ``FormCapability/canSetGroup(_:)`` says
-whether the sender may put fields in a group.
-
-``FormCapability/setGroups(_:)`` names the groups for your interface: a label, and a color the form
-layer tints their fields with. The PDF stores only each field's `groupId`. Labels and colors last as
-long as the open document, so keep the list on your server and set it again on every device. Do that right after the open,
-before the form is on screen, or the fields first show without their signer's color. Each call replaces the
-whole list, an empty one clears it, and none needs a permission, since nothing is written.
-
-``FormCapability/groups()`` returns every `FormGroup` with its `id`, its `label` and the `color` its fields show in,
-which makes a legend. Read it again on `.groupsChanged`. A group you didn't name but the PDF's fields are in is there
-too, with a color and no label.
-
-The `purpose` of a text field says what goes in it. `prefill()` writes the signer's name and the
-date from it, and `finish` writes the day of signing into each `date-signed` field the signer
-may fill, over any date already in it. The purposes are `name`, `email`, `organization`, `organization-title`, `date-signed`, `signature` and
-`initials`. To let the sender place fields by hand, set the group new ones get with
-``FormCapability/setDesignGroup(_:)`` and activate a tool such as ``ToolID/signerSignature``. Turn off the signers this
-user may not place fields for. In the current version the reader draws nothing over the fields while you place them, and
-these tools' fields have no border of their own, so nobody can see them. <doc:BuildingForms> has an overlay that shows
-each field and its signer's color.
-<doc:BuildingForms> covers the tools and the field options. This screen has a button for each signer and for each kind
-of field:
-
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PlaceSignerFields")
-
-Give each signer one signature field, since that's where their digital signature goes. For initials, or their mark in
-more places, use image fields, which that one signature covers. The signer draws in the signature and initials boxes.
-The name and the date are written for them, and your app writes an email address.
-
-Turn, move, add and delete pages, and place every field, before the first signature. Turn a scan that was saved sideways
-before you place fields on it, so they stand upright for the signer. A page change or a
-new field afterwards breaks the signatures already made, and nothing stops it unless the first one
-certified the document.
+Before inviting the buyer, reopen the saved bytes. Check both groups, the required fields,
+the date formats and the position of every box against the template. Inspect the pages too.
+A save can succeed with a field missing or in the wrong place. Keep the original until you've
+stored and checked the new file.
 
 ### What the PDF keeps
 
-The file holds each field's group, purpose, format, `placeholder` and whether it's required, with the values, pictures and
-signatures. The labels and colors of the groups are only in your app. Other PDF apps ignore the groups: they show plain
-form fields that anyone can fill in, and check the signatures as they check any.
+The PDF keeps each field's assignment, purpose, format, `placeholder` and required flag, along
+with answers, pictures and signatures. The field's `/EMBD_Metadata` dictionary stores the group
+or the “anyone” flag. Both travel in a form bundle too (<doc:FormData>). Other readers can
+ignore assignments and treat these as ordinary form fields. Signature locks are separate.
+
+Call ``FormCapability/setGroups(_:)`` after opening the document on each device, before showing
+it. Otherwise fields can first appear without their signer's color. Keep the labels and colors
+on your server. Each call replaces the whole list for this open document. An empty list clears
+your choices. It writes nothing to the PDF and needs no permission.
+
+For a legend, read ``FormCapability/groups()`` again on `.groupsChanged`. Each `FormGroup` has
+an `id`, an optional `label` and a `color`. Your groups come first in your order, then any others
+in first field order without labels. Without explicit colors, the first eight positions get
+different colors and the ninth repeats the first. Keep the same order across devices or assign
+colors yourself.
 
 ### Who fills a field in
 
-`FormField.assignment` is one of three:
+Choose a `FormField.assignment` for each answer. A signature lock can still prevent a write.
 
-| Assignment | Who may fill it in |
+| Assignment | Who can fill it in |
 |---|---|
-| `.group(groupId:)` | The signer of that group. |
-| `.anyone` | Every signer, until one fills it in and signs. A signature field can't have it, and neither can one whose purpose is `date-signed`: both belong to one signer. |
-| `.unassigned` | Only someone whose scope reaches every field, such as the sender. |
+| `.group(groupId:)` | Someone with fill rights for this group |
+| `.anyone` | Anyone with any fill rights, including the sender. Unavailable for signatures and `date-signed` fields |
+| `.unassigned` | Someone with fill rights across the form |
 
-``FormCapability/assign(_:to:)`` changes it, and ``FormCapability/moveToGroup(_:groupID:)`` moves
-fields to a group, or out of any with `nil`. `assign` returns the fields as they are now. With `.anyone` and a field in the
-list that can't have it, it throws `invalid-input` and changes none.
+Pass either `groupId` or `assignment` to `FormCreateFieldInput` or `FormFieldPatch`. Both together
+throw `invalid-input`. With neither, a new field is `.unassigned` even if your identity has a
+group. Read `assignment` to distinguish `.anyone` from `.unassigned`. Both have a `nil` group ID.
 
-When you create a field, pass `groupId` or `assignment`, as in `FormCreateFieldInput(…, assignment: .anyone)`. The same goes
-for a `FormFieldPatch`. Both together throw `invalid-input`. With neither, a new field is `.unassigned`, even when your own
-identity has a `groupId`. Read `assignment` to tell `.anyone` from `.unassigned`: `groupId` is `nil` for both.
+``FormCapability/assign(_:to:)`` checks permissions and all the fields before writing. An
+ineligible field in a request for `.anyone` causes `invalid-input` for the whole request.
+You still need permission for the assignment even when a field already has it.
+The call skips the write for that field. Check all returned assignments.
+``FormCapability/moveToGroup(_:groupID:)`` takes a group ID or `nil` to remove the group.
+The sender needs `fields:set-group:all` to assign `.anyone`.
+
+For placement by hand, open a reader with `.forms` and `.tools`. Use the design overlay in
+<doc:BuildingForms> so the sender can see borderless signer fields. Pass the palette the
+groups and the IDs for which ``FormCapability/canSetGroup(_:)`` returns true. Start `placing`
+at false and disable the page until it's true. Give the palette the document's identity with
+`.id(session.document.id)` and clear the selection when the document changes.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PlaceSignerFields")
+
+``FormCapability/setDesignGroup(_:)`` affects subsequent placements with tools such as
+``ToolID/signerSignature``. Check the created field's assignment before placing another.
+If another control changes the group, stop placement and update the palette on
+`.designGroupChanged`. See <doc:BuildingForms> for tool defaults and field purposes.
 
 ## Open it for one signer
 
-The scope says which group the signer is. This opens the contract as the buyer, fills in the buyer's
-fields and signs:
+> Warning: Include `doc.annotate.read` in every signer's scope. Without it, pages can omit
+> existing text boxes, notes and stamps without an error. Check the permission before showing
+> the contract. Stop if the signer can't see the pages they're about to sign.
+
+Start with `doc.open`, `doc.render`, `doc.annotate.read` and `doc.forms.read`. Add rights for
+this person's work. Leave `doc.forms.modify` and `pdf.permissions` out of signer scopes. The
+first allows deleting fields and removing group assignments. The second can grant the first
+through the PDF's permissions. See <doc:Permissions>.
+
+| Scope | What it allows |
+|---|---|
+| `fields:fill:group=buyer` | Fill buyer and shared fields |
+| `fields:sign:group=buyer` | Draw in and sign buyer signature fields |
+| `doc.download` | Save the signed PDF |
+| `doc.sign` | Store validation data. Without a field signing rule it also allows signing across groups |
+| `doc.forms.modify` and `fields:set-group:group=buyer` | Place and assign buyer fields as the sender. Add `doc.annotate.modify` to move boxes |
+
+Open once per signing session. This example expects the blank eight-field contract above,
+with the groups from your server. It stops on a failed open, missing plugin, incomplete read
+or unexpected prefill result. A locked file needs unlocking first. Keep the returned model
+while the person works. Use a new view identity for each session. Reopening on every appearance can replace their drafts.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheBuyer")
 
-| The scope holds | So this person can |
-|---|---|
-| `fields:fill:group=buyer` | Fill in the buyer's fields, and those for anyone. |
-| `fields:sign:group=buyer` | Draw in and sign the buyer's signature fields. |
-| `doc.forms.modify` and `fields:set-group:group=buyer` | Place fields and assign them to the buyer. For a sender, who needs `doc.annotate.modify` too to move them. |
-| `doc.download` | Save the signed file. |
-| `doc.sign` | Store validation data, which the group scope doesn't cover. Beside a `fields:sign` entry it adds no field to sign; without one, it signs them all. |
-
-Leave `doc.forms.modify` and `pdf.permissions` out of a signer's scope. The first lets them delete any field or take it out
-of its group, and the second grants the first for most files. <doc:Permissions> has the details.
-
-If you set `revocation` in ``SignatureConfig`` so signatures stay checkable for years, a signer
-without `doc.sign` can't store the answers, and the result doesn't say so: its `validationInfo` and
-`validationInfoError` are both `nil`. Store them where you hold that permission, with
-``SignatureCapability/addValidationInfo(_:)``.
-
-> Important: Groups decide who writes a field, not who reads it. Every signer sees every value. When
-> one mustn't see another's answers, give each signer a document of their own. The scope also binds
-> only this viewer: your server must check that the file it gets back is the one it sent plus this
-> person's signature.
-
-``SyncIdentity`` carries a name but no email address, so `prefill()` skips an `email` field. Write it
-with `setValue(_:for:)`.
+Show the reader only after checking the name and date. `prefill()` leaves existing answers alone.
+``SyncIdentity`` has no email address. For an email field, use `setValue(_:for:)`, check for
+`.rejected` and compare the stored text with the address. See <doc:FormData>.
 
 ### What a signer can't do
 
-Filling in someone else's field throws `permission-denied`. ``FormCapability/setValues(_:)`` writes
-the fields it may and lists the others in `failed`, and `reset()` puts every field
-this signer may fill in back to its default, or empties it, except pictures and drawn signatures. That includes read-only fields in the signer's group,
-such as terms you filled in for them, and `.anyone` fields that no signature has locked, whoever filled them in.
-To spare those, pass only the fields the signer types in. A list that names someone else's field or a locked one throws
-`permission-denied`, where `reset()` skips them.
+A single write to someone else's field throws `permission-denied`. ``FormCapability/setValues(_:)``
+can write other entries and list that one in `failed`. A calculation can still update a total
+in another group when scripts run. Without JavaScript the total won't update automatically.
+Check totals independently (<doc:LinksAndActions>).
 
-A total that a script calculates may belong to another group, or to none. With JavaScript on
-(<doc:LinksAndActions>), writing the price updates the total too, though the signer may not write the total itself. Without it
-nothing updates the total, and including it in `setValues(_:)` puts it in `failed`.
-
-There's no call that sums up a person's rights. Ask per field, as your interface needs it:
-``FormCapability/canFill(_:)`` for a value, ``SignatureCapability/canSign(_:)`` for a signature and
-``SignatureCapability/canFinish()`` for the Finish button. The form layer already leaves boxes the
-signer can't fill in inert.
+Before offering Reset, show which answers it will replace. An unrestricted `reset()` reaches
+read-only fields such as prefilled terms and unlocked shared answers, whoever entered them.
+Pictures and drawn marks stay. Pass only the fields the person chose and check their defaults
+afterwards. Naming a locked field or another signer's field throws `permission-denied`.
 
 ## Guide them to what's left
 
-``FormCapability/validate()`` returns the `required` fields this signer may fill in or sign, those for
-`.anyone` included, and the ones still `missing`, which makes a counter. A `date-signed` field is in neither list,
-because `finish` fills it in. A required signature field counts as missing until a mark is drawn in it. This
-puts the reader over a bar with Next and Finish:
+After refreshing both capabilities, require `.ready` on each. A missing field, a failed read
+or an empty list during loading tells you nothing about completion. Ask
+``FormCapability/canFill(_:)`` about each ordinary field. The form layer disables controls
+the signer can't use.
 
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner")
+Use ``FormCapability/validate()`` for progress. Its `required` and `missing` lists cover this
+person's required inputs, including shared ones. A required signature needs a mark.
+A `date-signed` field never counts, even if required. Supply the result and
+``SignatureCapability/canFinish()`` to the bar below. Update both on viewer state revisions.
+On a failed read, hide the bar and offer to refresh.
 
-To point at the field on the page, pin a tag to it. This one stays beside the first field that's missing:
+`canFinish()` looks for any unsigned field the person may sign. It's false for a viewer with
+no signing rights and after the person's last field is signed. Hide Finish in both cases.
+For the intended field also check `signature(_:)` for `signed` and the form field for
+`readOnly`. ``SignatureCapability/canSign(_:)`` checks rights and locks and can still return
+true for a signed field.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "bar")
+
+Put the bar below the reader. Have Next run `nextMissing` and display its answer. Only text
+boxes take the cursor in the built-in layer. For a choice or signature, scroll to the box.
+For optional fields too, ``FormCapability/focusNext(_:)`` with
+`FormFocusNextOptions(empty: true, wrap: true)` skips other signers' fields. With no target
+it can return false. Even true can mean a scroll is pending. Check `focusedField()`.
+
+To make the tag a button, give it the same Next action. Show it only with a current missing
+field and one of its boxes. Remove it when nothing is missing or the read fails.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/TagTheNextField")
 
-Don't send people a contract with a checkbox field that has several boxes, such as "Yes" and "No". A tap on
-"No" checks "Yes", and they'd sign that. Use a radio group: <doc:FormsAndSignatures>.
+### Collect the mark
 
-Two things to know about Next. The cursor only goes into a text box, so for a signature, a checkbox
-or a choice the bar scrolls the field into view instead. And
-``FormCapability/focusNext(_:)`` with `FormFocusNextOptions(empty: true, wrap: true)` moves to the
-next empty text field by itself, but returns `false` when no form layer shows the document. It passes over the other
-signers' fields.
+On `.targetChanged`, check the field against your expected signer and assignment. A tap on an
+image field requests a picture too. For a signature, open your pad and keep the field's own
+`fieldRef`. Use the same document and target when the pad returns. In `.finish` mode another
+mark replaces the first. Ask before replacing it.
 
-A signature field that becomes the target sends `.targetChanged`. Show your signature pad then, and
-pass what it draws to ``SignatureCapability/place(_:at:)``. In `.finish` mode the mark is only drawn
-in, so the signer can still change it. <doc:Signatures> shows how to keep a person's signature and
-initials for the next field.
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "mark")
+
+Only `.filled` for that field confirms placement here. Check the picture on the page.
+If placement fails or returns another result, inspect the field before retrying.
+<doc:Signatures> covers keeping signatures and initials for reuse.
+
+On cancellation, clear the target with `setTarget(nil)` if it's still the same one. Restore
+keyboard and accessibility focus to the control that opened the pad if it still accepts focus.
+Check the result of `focus(_:options:)` and where the cursor arrived. For a signature button
+in your own interface, restore focus there directly.
 
 ## Finish
 
-Let each signer fill in everything first, and sign once, last. A signature seals the document as it is, and
-`finish` locks the signer's own fields with it: signed too early, those that hold a value can't be corrected, and in a form with groups
-the empty ones can't be filled in either. What's filled in afterwards, in a field that's still open, isn't part of what they signed.
+> Warning: Sign last. Signing clears undo history. The default group lock can leave even
+> empty fields uneditable, and answers added later to open fields aren't part of this signature.
+> Check the lock before asking for consent.
 
-Ask for consent before you call ``SignatureCapability/finish(_:with:)``, since nothing undoes it. In
-a reader with a form layer, call `FormLayerModel.finish(_:with:)`, which also writes text still in an
-open editor. Disable the reader while it runs, as the sample above does.
-``SignatureCapability/isBusy()`` also answers for a signing that another part of your app started. `finish` does
-this, in order:
+### Choose what to lock
 
-1. Picks the signature field: `field` in its options, or the first one this person may sign and
-   hasn't.
-2. Writes the day of signing and any pending text.
-3. Checks the form: required fields, values, and that the signature has a mark.
-4. Prepares the document, and checks the form again. `.incomplete` can still come here.
-5. Asks the signer for its signature, and for a timestamp when you set an authority.
-6. Stores validation data when you set `revocation`.
+A signature field's PDF `/Lock` determines its lock. A request must agree with it. Otherwise,
+an explicit `lock: .fields(lock:)` in `SignatureFinishOptions` replaces the default. Include
+the signer's own fields if they should lock too.
 
-An edit made before step 4 is part of what's checked and signed. In a form without groups, a field filled in or emptied
-under it makes `finish` prepare again, up to three times in all, before it throws `conflict`. From then until the document is signed, every other change
-to it throws `conflict`.
-
-The day is the only value `finish` writes, in the field's own pattern, or as `yyyy-mm-dd` without one. Names come from
-`prefill()`, which it doesn't run: a name the signer emptied stays empty.
-
-`finish` works in every ``SignatureMode``. `.finish` only keeps a mark from sealing the moment it's placed. The other
-members of `SignatureFinishOptions` are `signer`, for the name, reason and location, `certify`, `timestampAuthority` and
-`contentsSizeBytes`, as for `sign` in <doc:Signatures>.
-
-`.incomplete(missing:invalid:)` means the check found something: nothing is signed, and you send the
-person to those fields. `.signed` carries the result. Save the document then.
-
-Finishing locks the signer's part, so later signers can't change it: every other field in the group
-except its signature fields, and every `.anyone` field that holds a value. In a form without groups it
-locks the fields that belong to no group and hold a value. Text that isn't empty, a checked box or radio button, a chosen
-option and a button with a picture count as a value. A signature field whose PDF gives it a lock of its own keeps that one.
-The lock is written in the PDF, so other apps that follow signature locks keep these fields read-only too. Pass `lock: .fields(lock:)` in
-`SignatureFinishOptions` to choose others. `.without` doesn't unlock anything in a form with groups: it
-leaves the choice to `sign`, which locks the rest of the group and every filled `.anyone` field too. An empty `.anyone` field stays
-open for the next signer.
-
-> Warning: The lock that `finish` makes by itself is safe for the other signers. One of your own may not be.
-> `.all`, or an `.exclude` that leaves out a signature field, makes the earlier signatures `.invalid`,
-> and refuses every later signer and document timestamp. Use `.include` instead, for the last
-> person who signs too. See
-> <doc:Signatures>.
-
-| `finish` throws | What happened |
+| Without a specified lock | What locks |
 |---|---|
-| `not-found` | There's no field left that this person may sign. |
-| `permission-denied` | The field you named isn't theirs to sign. |
-| `conflict` | The field you named is already signed, another `finish` or a two-step signing is under way, or the form kept changing. |
-| `invalid-input` | No signer is set, or the form refuses text that was still in an editor. |
-| `operation-failed` | The key or the timestamp authority failed, or a field's script didn't run to its end, which stops `finish` before anything is signed. |
-| `operation-cancelled` | The task was cancelled. |
+| `sign` or `finish` on a grouped signature | All non-signature fields in that group, including the signing date, plus every filled `.anyone` field |
+| `sign` on an ungrouped signature | Filled `.anyone` fields only. With none filled it locks nothing |
+| `finish` on an ungrouped signature | Filled fields without a group, including filled `.anyone` fields, except signatures |
 
-`FormLayerModel`'s `finish` first writes the text still in an editor. When that write fails, it throws the
-write's error instead, such as `not-found` for a field that can't be changed.
+Nonempty text, a checked box or radio button, a selected option and a button picture count.
+An empty shared field stays open until the first default signing after someone fills it.
+`.without` leaves the choice to `sign`. It doesn't remove the group lock. Readers that honor
+PDF locks keep the locked fields read-only.
 
-The marks and values stay in the document after any of these, so the person can try again.
+> Warning: Use `.include` for a custom lock, even on the last signature. A lock covering other
+> signature fields can invalidate earlier signatures or prevent later signatures and document
+> timestamps. Check `.all` and `.exclude` carefully. See <doc:Signatures>.
 
-> Note: The form is checked before the signer is asked for. A viewer without one answers
-> `.incomplete` for as long as a field is missing, and throws `invalid-input` only once the form is
-> complete. By then the date is written.
+### Review and consent
+
+Before the person taps Finish, let them correct their answers. On tap, disable editing and other
+document writes through saving. Check ``SignatureCapability/isBusy()`` and `pending()` too.
+Commit drafts and resolve refused or failed edits. Check the mark with the signer. Keep a record
+of earlier failures as in <doc:FormData>. A later success can clear the layer's last error.
+Require a successful `validateValues()` with `valid` true. Show missing and invalid fields
+for correction. Check the stored answers against the edits and show the person the pages
+with those answers. Keep the corresponding `snapshot()` for the final comparison. If anything changes, repeat the review.
+
+Supply your own consent text and wait for an explicit yes. The viewer asks nothing.
+Call `finishReviewedContract` with the reviewed snapshot and the signature's object ref only
+after consent. Keep the document open until the operation settles. Run one action at a time
+and cancel and await outstanding work before replacing the reader.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "finish")
+
+In a reader, `FormLayerModel.finish(_:with:)` commits layer drafts first. A refused draft stops
+it. Don't bypass that failure by calling ``SignatureCapability/finish(_:with:)`` directly.
+The capability knows only the form plugin's own drafts. It works in every ``SignatureMode``.
+The `.finish` mode controls what placing a mark does. Other options are `signer` for the name,
+reason and location, `certify`, `timestampAuthority` and `contentsSizeBytes` (<doc:Signatures>).
+
+### Check the result before saving
+
+1. The capability picks `field`, or the first unsigned field in document order the person may
+   sign. A missing, signed or forbidden target, another finish or a pending signing stops it
+   before it writes a date. The layer may already have committed text.
+2. It updates eligible `date-signed` text fields and dropdowns together in one undo step.
+   Rules see today's local date in the field's pattern or `yyyy-mm-dd` (<doc:FieldFormats>).
+   It writes pending plugin text and checks the answers and mark. It doesn't run `prefill()`
+   or restore a name someone cleared.
+3. After resolving the key it checks the day again and updates dates if midnight passed while
+   it waited. It writes pending plugin text again before preparation. Don't rely on this for
+   new edits in a SwiftUI editor.
+4. Preparation blocks writes with `conflict`. The plugin checks the prepared form again.
+   For an ungrouped signature, a change in which fields need locking can force another
+   preparation, up to three attempts in all. This retry doesn't apply with a lock on the
+   field or a lock choice in the call.
+5. The key signs. The engine obtains any requested signature timestamp, seals the file and
+   attempts any configured validation data.
+
+On `.incomplete(missing:invalid:)`, nothing was sealed. The helper throws `Incomplete` with both
+lists. The chosen signature appears in `missing` without a mark even if optional.
+The date can already be written. Show both lists
+and send the person back to the fields before asking again.
+
+On `.signed`, keep the returned `SignatureCompletion` and call `saveSignedContract` for the signed bytes. Check
+`validationInfo` and `validationInfoError` separately. With `revocation` set in ``SignatureConfig``,
+a signer without `doc.sign` can get two `nil` values and no stored answers. Use
+``SignatureCapability/addValidationInfo(_:)`` where you have permission. If you add evidence,
+save again. If saving fails, keep the signed document open and retry saving.
+
+| `finish` throws | Check before proceeding |
+|---|---|
+| `not-found` | Check for a missing field, no eligible field left or a layer write to an unavailable field |
+| `permission-denied` | Check the named field, locks and scope |
+| `conflict` | Check for an existing signature, another finish, a pending signing or repeated changes |
+| `invalid-input` | Check draft refusals and the signer. Without a viewer signer or one in the call, the first form check can still return `.incomplete` before the missing signer is reported |
+| `operation-failed` | Check the key, timestamp authority and form scripts |
+| `operation-cancelled` | Wait for the operation to settle and check the field before retrying |
+
+A failed one-step `sign` or `finish` doesn't park a signing for you to complete. An existing
+two-step signing can still block edits. Refresh both capabilities and check the signature,
+marks, dates and answers. Writes can remain, and cancellation can arrive too late to stop a
+seal. If the field is signed, recover the signed bytes. Never retry signing on a guess.
 
 ## Hand it to the next signer
 
-Send the saved bytes to your server, and give the next person that file with their own scope and
-identity. Nothing else carries over. Their device sets the same groups, their fields are still open,
-and the earlier ones are locked. This signs the seller's part, and then checks the finished file with a viewer of your
-own:
+Keep the previous file until your server accepts the new bytes. Reopen them, check the actual
+answers, expected signature, certificate and locks, and confirm the seller's fields are still
+open. On a failed check or an uncertain upload, resolve that version before sending another.
+
+Open the buyer's accepted file with the seller's identity, scope and key. Repeat the opening
+checks for the seller, expecting the buyer's signature this time. Set the same groups again,
+fill the seller's fields, collect their mark and repeat review, consent, finish and save.
+For certification by the first signer, choose level `2` and include `.certification` in the
+trust anchor's `uses`. Level `1` prevents another signature.
+
+Validate the returned file on your side with your own trust anchors (<doc:Signatures>).
+The example expects two approvals and a dictionary of known DER certificates keyed by field
+name. The seller's permitted changes can read as `.permitted` on the buyer's signature.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller")
 
-Each signature seals the file as it was, and the next signer's work reads as `.permitted` for the
-earlier ones, so all of them stay `.valid`. To check that on your side, validate the file as
-<doc:Signatures> describes. Everyone has signed when each signature field you placed
-has a verdict that is `.valid` and was made with that signer's own certificate: compare the first entry of its
-`path` with the certificate you know for them. `signerName` isn't enough, since two people can share a name, and in
-another app one person can sign every field.
-
-An empty ``SignatureCapability/unsignedFields()`` doesn't show that everyone has signed: it also leaves out broken
-signatures and fields somebody deleted.
-
-If the first signer certifies the document, use level `2`, and add `.certification` to your trust
-anchor's `uses` when you check the file. Level `1` allows no other signature.
+Compare each expected field's verdict and first certificate in `path`. Two signers can share
+a `signerName`, and one person can sign multiple fields. An empty
+``SignatureCapability/unsignedFields()`` misses deleted fields and doesn't rule out broken
+signatures. Stop on missing, pending or failed checks. When much depends on the contract,
+also use an independent validator. One viewer's check alone can't rule out every deliberate
+alteration.
 
 ### A form with no groups
 
-One signer needs none of this. Leave the groups out, put `doc.forms.fill` and `doc.sign` in the
-scope in place of the two group entries, and `finish` still checks the form, signs and locks what was
-filled in.
+Use `doc.forms.fill` and `doc.sign` instead of the two group entries. With the default
+`finish` lock, empty fields and other signature fields stay open. A second person can fill in
+the rest and sign their own field. Make sure fields intended for later aren't required of
+the first person.
 
 ### Without a key
 
-When a drawn signature is enough, use `SignatureConfig(mode: .visual)` and no signer. `finish` needs a key, so do its
-other steps yourself: call `prefill()`, and accept the form only when ``FormCapability/validateValues()`` finds nothing
-missing or invalid. Mark the signature field as required, or an empty one passes. The day it writes is the day you call it, if the field is still empty, and nothing gets locked. A
-drawn mark proves neither who made it nor whether the document changed later, so keep the file you accepted.
+For a drawn mark alone, use `SignatureConfig(mode: .visual)`. Make the signature required
+or an empty one passes. Call `prefill()` for the date while the field is empty. It records the
+day of that call. Commit drafts and check the stored answers and mark. Accept only when
+``FormCapability/validateValues()`` reports nothing missing or invalid. Save and keep the
+accepted file. No signature lock results, and a drawn mark proves neither who made it nor
+whether the file changed later.
