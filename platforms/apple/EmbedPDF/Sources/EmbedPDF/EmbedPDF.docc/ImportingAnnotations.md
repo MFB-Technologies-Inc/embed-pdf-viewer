@@ -162,8 +162,10 @@ and counts as one in `skipped` of `.undone`. After an import that restored the a
 `doc.annotate.import`, not the right to delete other people's annotations. A redo brings the annotations back under the same
 refs.
 
-Keep editing paused while this menu exports. It offers the file only after `confirmEdits`
-succeeds. Importing makes copies each time because it uses `"stamp"`.
+Keep editing paused while this menu exports. Give the menu `.id(ObjectIdentifier(session.reader))`
+and keep that session open until the import or export finishes. Allow one operation at a time. The
+menu offers the file only after `confirmEdits` succeeds. Importing makes copies each time because it
+uses `"stamp"`.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/ExportAndImportButtons")
 
@@ -183,10 +185,10 @@ A bundle carries a format version, and this engine reads exactly version 1. Anot
 
 A snapshot keeps annotations apart from the PDF. Nothing is sent anywhere.
 
-Start with one editor and one programmatic change. Here `viewer` has started with annotations
-enabled, `data` is an unlocked PDF with a page and `url` is a new local file URL. The awaited
-`create` returns the note's ref after confirmation. Save the parts together and restore them
-over the original bytes. If restoration fails, keep the stored parts and discard the partial copy.
+Import `EmbedPDF` and `Foundation`. Run this example in an `async throws` function. Start a viewer
+with annotations enabled. Use an unlocked PDF with at least one page as `data` and a new local file
+URL as `url`. The only edit is an awaited `create`, which returns after confirmation. The example
+stores all snapshot parts together and restores them over the original PDF bytes.
 
 ```swift
 let original = try await viewer.open(data, sync: .client)
@@ -213,11 +215,21 @@ guard try await target.refOf(key) != nil else {
 }
 ```
 
+`restored` is now the open document. Close it when you're finished. If restoration fails, keep the
+stored file and close the partially restored document before trying again. If storing fails, keep
+`original` open so you can retry.
+
 When people draw or type, start a confirmation listener before they edit. Use the next example
 if you also want background saves. Skip a save if someone is still typing or a write is pending.
 
 > Warning: Follow “Close a synced document” in <doc:SyncingAnnotations>, skipping the transport
 > steps. A successful save alone can't confirm the edits. Keep the document open on failure.
+
+Read the file and its snapshot from one committed generation. Store the part count and each part's
+position with that generation. Check that every position occurs once and read the parts in order.
+Pass `nil` only when you've established that no snapshot exists. If a read fails or a part is
+missing, stop before starting background saves. Keep the previous generation and discard the
+partially restored document.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/KeepAnnotationsInYourDatabase")
 
@@ -251,7 +263,11 @@ one whole version wins, even if one person moved it and the other changed only t
 > dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
 > for good.
 
-Use one row per annotation as a query index during editing. Key each row by page and name.
+Use one row per annotation as a query index during editing.
+This query index covers named annotations whose names are unique on their page. Give each document
+its own table or partition, using your database's permanent document ID. Two viewers can assign the
+same ID to different open documents. If two annotations share a page and name, stop indexing and
+keep the previous index until you can distinguish them.
 A duplicated page has a new page ref but can repeat annotation names. `.created` and `.updated`
 carry the annotation. The key table lets you delete a row when `.deleted` gives you only a ref.
 These events report applied changes, including synced edits, without identifying the sender.
@@ -280,7 +296,8 @@ an older one in place. A deletion gives you refs without an editor.
 
 ### Which id to store
 
-Store the annotation's name, `nm` in ``AnnotationInfo/fieldsJSON``, with its page's object number
-and your document's id. The name is in the file, it survives every save, and it's the same in every copy. An annotation from another app may have
-none, and importing one of those again adds it twice. An ``AnnotationRef`` identifies the
-annotation in this file only: <doc:Concepts> says how long it holds.
+For this index, store `nm` from ``AnnotationInfo/fieldsJSON`` with the page's object number and your
+database's document ID. A PDF can contain unnamed annotations or repeated names on one page.
+Importing an unnamed annotation again can add another copy. For sync, use ``SyncKey``, which also
+distinguishes those annotations. <doc:Concepts> explains how long an ``AnnotationRef`` remains
+valid.

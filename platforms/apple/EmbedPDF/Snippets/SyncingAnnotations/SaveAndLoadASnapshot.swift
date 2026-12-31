@@ -31,6 +31,9 @@ func snapshotParts(
 // On the copy that joins, opened from the same bytes.
 struct IncompleteSnapshot: Error { let drops: [SyncDrop] }
 func load(_ parts: [String], into joining: ClientDocumentSync) async throws {
+  guard !parts.isEmpty else {
+    throw PDFError(.invalidInput, detail: "Missing snapshot.")
+  }
   for text in parts {
     try Task.checkCancellation()
     let result = try await joining.apply(DocumentSync.parseSnapshot(text))

@@ -31,8 +31,11 @@ struct ReviewScreen: View {
         }
       }
     }
-    .task { await model.open(data) }
-    .task(id: session?.document.id) {
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(data)
+    }
+    .task(id: session.map { ObjectIdentifier($0.reader) }) {
       comments = []
       isLoading = true
       loadFailed = false

@@ -184,6 +184,11 @@ Editing a text box's root comment changes the text on the page. Leave those root
 list or hide Edit for them. A measurement's text is its calculated value. Its `canEditText` is
 `false`, and `setText(_:of:)` throws ``PDFError/Code/invalidInput``.
 
+Give each open review its own reader model and view identity. Keep the model alive while the review
+has unsaved edits. Before leaving or opening another file, finish outstanding writes, confirm them
+and store the PDF. A new `open` closes the previous document. If saving fails, keep the current
+review open.
+
 This screen puts the list beside the reader. It loads once, reads again when any annotation changes,
 and offers each action only when the user may do it:
 
@@ -214,10 +219,12 @@ Reload on `.created`, `.updated`, `.deleted`, `.reordered` and `.resynced` from
 ``AnnotationCapability/events``. They include changes that sync brings in.
 Moving or deleting a page can change the list without an annotation event. Also call
 ``AnnotationCapability/refresh()`` on `.pagesChanged` from ``PDFViewer/documentEvents``. It sends
-`.resynced`. The list above leaves this out, because its reader can't edit pages. `.threadChanged` names the thread's root and what happened to it: `.reply`, `.text`, `.status`, `.marked` or
-`.deleted`, an ``AnnotationThreadChange``,
-but only for changes made through this viewer's `threads`. It's right for a sound or a badge, and too
-little for a shared list.
+`.resynced`. The list above leaves this out, because its reader can't edit pages.
+
+`.threadChanged` names the root and the requested thread action, an ``AnnotationThreadChange``. Its
+cases are `.reply`, `.text`, `.status`, `.marked` and `.deleted`. It covers calls through this
+viewer's `threads`. A refused thread deletion can still send `.deleted` here. Check the result
+before announcing success. Use the annotation events above to keep a shared list current.
 
 ### Permissions
 
@@ -250,9 +257,14 @@ Request Changes activates the note tool. Supply the signed-in user's ID. Run thi
 person at a time. Checking the note again before writing can't prevent a simultaneous edit.
 Cancelling the prompt leaves an empty note. It doesn't count as an open comment.
 
-A document has no verdict of its own. Whether a review is finished is your app's rule, such as the one
-above: no comment without a status. Keep the final Approve button disabled until it holds, as this screen does. It
-puts a verdict and a checklist of your own around the reader and the list from the first screen:
+A document has no verdict of its own. This app requires every checklist item and a status on every
+comment. The displayed count helps the reviewer see what's left. Before recording approval, pause
+editing, confirm outstanding writes and read the comments again. Keep approval disabled if that read
+fails. Supply `prepareApproval` to hold the review still through that final check.
+
+Bind `verdict` to this review's permanent ID. Give the screen a new SwiftUI identity for each
+session with `.id(ObjectIdentifier(session.reader))`. This starts a fresh checklist and prevents an
+earlier session's count or prompt from carrying over.
 
 @Snippet(path: "EmbedPDF/Snippets/Comments/ContractReview")
 

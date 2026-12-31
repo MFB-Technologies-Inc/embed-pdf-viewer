@@ -31,7 +31,7 @@ struct StoredAnnotations {
   private let storing: Task<Void, Never>
 
   init(
-    of document: DocumentInfo, in viewer: PDFViewer, stored: [String],
+    of document: DocumentInfo, in viewer: PDFViewer, stored: [String]?,
     confirmEdits: @escaping @Sendable () async throws -> Void,
     store: @escaping @Sendable ([String]) async throws -> Void,
     replaceFile: @escaping @Sendable (Data) async throws -> Void
@@ -39,11 +39,17 @@ struct StoredAnnotations {
     let sync = viewer.clientSync(for: document)
     // Applied changes aren't undo steps, so the user's first undo doesn't take them away. If this
     // throws, keep what's stored: it's still all there.
-    for part in stored {
-      try Task.checkCancellation()
-      let result = try await sync.apply(DocumentSync.parseSnapshot(part))
-      guard result.dropped.isEmpty else { throw IncompleteRestore() }
+    // nil means the database confirmed that no snapshot exists.
+    // The caller has checked the generation, count and order.
+    if let stored {
+      guard !stored.isEmpty else { throw IncompleteRestore() }
+      for part in stored {
+        try Task.checkCancellation()
+        let result = try await sync.apply(DocumentSync.parseSnapshot(part))
+        guard result.dropped.isEmpty else { throw IncompleteRestore() }
+      }
     }
+    try Task.checkCancellation()
     let events = try await viewer.annotations(for: document).events
     self.document = document
     self.viewer = viewer
@@ -130,10 +136,10 @@ func finish(_ stored: StoredAnnotations) async throws {
 }
 actor Database {
   var file: Data
-  var parts: [String] = []
+  var parts: [String]?
   init(file: Data) { self.file = file }
   func write(_ new: [String]) { parts = new }
-  func replace(_ new: Data) { (file, parts) = (new, []) }
+  func replace(_ new: Data) { (file, parts) = (new, nil) }
 }
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Sample.pdf"))
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().history().pageEdit())
@@ -205,5 +211,5 @@ try await session { annotations, document, expected in
   try await annotations.drafts.draftContents("typed last", of: box)
 }
 try await session { _, _, _ in }
-print("stored parts:", await database.parts.count)
+print("stored parts:", await database.parts?.count ?? 0)
 try await viewer.destroy()

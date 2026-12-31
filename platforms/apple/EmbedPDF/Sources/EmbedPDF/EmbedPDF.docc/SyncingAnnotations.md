@@ -93,16 +93,23 @@ These steps use manual client order. For a connector, use “Connect every docum
 ### Reconnect after a break
 
 > Warning: The viewer won't retry a failed send, and you may have missed other people's edits too.
-> Subscribe in both directions before taking either snapshot or a new edit can be missed.
+> Subscribe in both directions before requesting the remote snapshot or a new edit can be missed.
 
-1. Resume sending local changes and buffer incoming ones.
-2. Send your preserved ``ClientDocumentSync/snapshot()`` to the other copies, or make one
-   as in “Bring a late copy up to date”. Get a current snapshot
-   from a trusted copy and apply each part here. Inspect every entry in `dropped` for each part.
-   Resolve refusals and retain records that need another attempt before continuing.
-3. Apply the buffered changes in order, checking `dropped` after each apply. Keep messages
-   you still need to retry. A retry can deliver a change twice. Client order
-   ignores a record you already have.
+1. Pause editing. Stop delivery to the old receiver, finish its stream and await it. If it failed,
+   establish which writes completed. Stop the old sender and await it too. Keep any changes whose
+   delivery is uncertain.
+2. Subscribe to outgoing changes and start buffering incoming changes. Keep the buffer separate from
+   the stream that `exchange` reads. Don't start a second receiver on the document yet.
+3. Send your preserved snapshot or make a current one. Get a trusted snapshot from another copy.
+   Check its part count and order, apply every part and inspect every `dropped` entry. If a part
+   fails, keep the buffer and reconcile before continuing.
+4. Apply the buffered changes in order, checking each result. Switch to live delivery without
+   leaving a gap between the buffer and the live stream. Resume editing once both directions are
+   working. Client order ignores records it already has.
+
+A manual sender normally waits for document close. During a reconnect, cancel it only after
+preserving the local ``ClientDocumentSync/snapshot()`` and arrange to resend anything whose delivery
+you can't confirm. Await the cancelled task before starting its replacement.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
 be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
@@ -128,8 +135,12 @@ until you've applied all its parts. A change already in the snapshot does nothin
 
 On the sending copy, pause editing, buffer new changes and finish any apply in progress.
 Use `snapshotParts` for steps 2 and 3 of “Close a synced document”. Resume receiving after
-taking the snapshot. Send the parts in order. On the joining copy, pass them to `load`. If
-loading fails or is cancelled, discard that partial copy or reconcile it before editing.
+taking the snapshot. Send the parts in order. Send the number of parts and their positions with one
+snapshot ID. Check that you received every part of that snapshot exactly once before calling `load`.
+A part can parse and apply successfully when another part is missing.
+
+On the joining copy, pass the verified parts to `load` in order. If loading fails or is cancelled,
+discard that partial copy or reconcile it before editing.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/SaveAndLoadASnapshot")
 
@@ -476,10 +487,10 @@ come before it.
 > `doc.download`. Otherwise the sample's subscription can fail every open with `operationFailed`
 > without naming the missing permission.
 
-Choose the shared room by authenticated review ID, `base.sha256` and `base.layerSha256`.
-Distinguish an absent layer from any saved layer. Each open document needs its own receiver
-and close state so closing one copy leaves the other connected. If setup fails after joining,
-the viewer has no cleanup yet.
+Choose the shared room by authenticated review ID, `base.sha256` and `base.layerSha256`. Distinguish
+an absent layer from a saved layer. Register each subscription under a viewer ID and its document
+ID. Two viewers can both open `doc-1`. Keep each receiver and its close state separate. If setup
+fails after joining, leave that subscription yourself.
 
 > Warning: A failed send ends the viewer's wait for that change. If the queue fails during
 > close, reconnect from the saved snapshot.

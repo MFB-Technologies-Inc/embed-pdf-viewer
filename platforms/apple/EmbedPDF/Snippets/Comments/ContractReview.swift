@@ -19,6 +19,12 @@ struct ContractReview<Comments: View>: View {
   let userID: String
   /// Show the note and ask for text. Return nil to leave the note alone.
   let prompt: @MainActor (AnnotationInfo) async -> String?
+  /// Pause editing and incoming changes, finish outstanding writes
+  /// and confirm them. Keep the review paused until approval ends.
+  let prepareApproval: @MainActor () async throws -> Void
+
+  @State private var approving = false
+  @State private var reload = 0
   @Binding var verdict: Verdict
   /// The list of comments, such as the one in the sample above.
   @ViewBuilder let comments: Comments
@@ -32,6 +38,8 @@ struct ContractReview<Comments: View>: View {
       bar
       if !message.isEmpty { Text(message) }
       Divider()
+        .task(id: session.map { ObjectIdentifier($0.reader) }) { await countOpenComments() }
+        .id(reload)
       HStack(spacing: 0) {
         PDFReaderView(model: model)
         VStack(alignment: .leading, spacing: 0) {
@@ -42,7 +50,13 @@ struct ContractReview<Comments: View>: View {
         .frame(width: 320)
       }
     }
-    .task(id: session?.document.id) { await countOpenComments() }
+    .onChange(of: session.map { ObjectIdentifier($0.reader) }) {
+      done.removeAll()
+      openComments = nil
+      requesting = false
+      approving = false
+      message = ""
+    }
   }
 
   private var bar: some View {
@@ -54,7 +68,7 @@ struct ContractReview<Comments: View>: View {
       Button(requesting ? "Cancel Request" : "Request Changes") {
         requesting.toggle()
       }
-      .disabled(session?.tools == nil || openComments == nil)
+      .disabled(session?.tools == nil || openComments == nil || approving)
       .task(id: requesting) {
         guard let tools = session?.tools else { return }
         guard requesting else {
@@ -69,9 +83,51 @@ struct ContractReview<Comments: View>: View {
           message = "Couldn't activate the note tool."
         }
       }
-      Button("Approve") { verdict = .approved }
-        .buttonStyle(.borderedProminent)
-        .disabled(session == nil || requesting || done.count < checks.count || openComments != 0)
+      if session != nil, openComments == nil, !approving {
+        Button("Reload comments") { reload += 1 }
+      }
+      Button("Approve") {
+        guard let session, !approving else { return }
+        approving = true
+        message = ""
+        let reader = session.reader
+        Task { @MainActor in
+          defer { if self.session?.reader === reader { approving = false } }
+          do {
+            try await prepareApproval()
+            let annotations = try await session.viewer.annotations(for: session.document)
+            try await annotations.refresh()
+            try await annotations.whenSynced()
+            try Task.checkCancellation()
+            guard self.session?.reader === reader,
+              try await annotations.status() == .ready
+            else {
+              throw PDFError(.notReady, detail: "Check the current review.")
+            }
+            let threads = try await annotations.threads.threads()
+            try Task.checkCancellation()
+            guard self.session?.reader === reader,
+              !requesting, checks.allSatisfy({ done.contains($0) })
+            else { return }
+            let remaining = threads.count { thread in
+              (([thread.root] + thread.groupedParts).contains {
+                $0.contents?.isEmpty == false
+              } || !thread.replies.isEmpty)
+                && (thread.status == nil || thread.status == "none")
+            }
+            openComments = remaining
+            guard remaining == 0 else { return }
+            verdict = .approved
+          } catch {
+            guard self.session?.reader === reader else { return }
+            openComments = nil
+            message = "Check the outstanding comments before approving."
+          }
+        }
+      }
+      .buttonStyle(.borderedProminent)
+      .disabled(session == nil || requesting || approving
+        || !checks.allSatisfy { done.contains($0) } || openComments != 0)
     }
     .padding()
   }
@@ -98,6 +154,7 @@ struct ContractReview<Comments: View>: View {
     let events = annotations.events
     do {
       try await annotations.whenSynced()
+      if reload > 0 { try await annotations.refresh() }
       guard try await annotations.status() == .ready else {
         throw PDFError(.notReady, detail: "Comments didn't load.")
       }

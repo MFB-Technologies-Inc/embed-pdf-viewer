@@ -33,7 +33,10 @@ func replaceRows(_ annotations: AnnotationCapability, in rows: some AnnotationRo
   var keys: [AnnotationRef: String] = [:]
   var all: [String: String] = [:]
   for info in try await annotations.list() {
-    guard let key = rowKey(of: info) else { continue }
+    guard let key = try rowKey(of: info) else { continue }
+    guard all[key] == nil else {
+      throw PDFError(.invalidInput, detail: "Duplicate annotation name on one page.")
+    }
     keys[info.annotationRef] = key
     all[key] = info.fieldsJSON
   }
@@ -78,10 +81,22 @@ func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some Annota
       switch event {
       case let .created(event), let .updated(event):
         let info = event.annotationInfo
-        guard try await annotations.get(info.annotationRef) != nil else { continue }
-        guard let key = rowKey(of: info) else { continue }
-        keys[info.annotationRef] = key
-        try await rows.put(key, json: info.fieldsJSON)
+        let ref = info.annotationRef
+        guard try await annotations.get(ref) != nil else { continue }
+        let next = try rowKey(of: info)
+        if let next, keys.contains(where: {
+          $0.key != ref && $0.value == next
+        }) {
+          throw PDFError(.invalidInput, detail: "Duplicate annotation name on one page.")
+        }
+        if let old = keys[ref], old != next {
+          try await rows.delete(old)
+          keys[ref] = nil
+        }
+        if let next {
+          try await rows.put(next, json: info.fieldsJSON)
+          keys[ref] = next
+        }
       case let .deleted(event):
         for ref in event.refs {
           guard let key = keys.removeValue(forKey: ref) else { continue }
@@ -95,10 +110,12 @@ func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some Annota
   }
 }
 
-/// `nil` for an annotation from another app that has no name. It's in the file, and gets no row.
-func rowKey(of info: AnnotationInfo) -> String? {
-  struct Fields: Decodable { var nm: String? }
-  guard let name = try? JSONDecoder().decode(Fields.self, from: Data(info.fieldsJSON.utf8)).nm else { return nil }
+/// An unnamed annotation stays in the PDF and gets no index row.
+func rowKey(of info: AnnotationInfo) throws -> String? {
+  struct Fields: Decodable { let nm: String? }
+  let fields = try JSONDecoder().decode(
+    Fields.self, from: Data(info.fieldsJSON.utf8))
+  guard let name = fields.nm, !name.isEmpty else { return nil }
   return "\(info.page.pageObjectNumber)/\(name)"
 }
 // snippet.hide

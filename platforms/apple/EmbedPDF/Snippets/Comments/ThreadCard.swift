@@ -22,8 +22,11 @@ struct ReaderWithThreadCard: View {
       .overlay(alignment: .top) {
         if let notice { Text(notice).padding().background(.regularMaterial) }
       }
-      .task { await model.open(data) }
-      .task(id: session?.document.id) { await follow() }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(data)
+      }
+      .task(id: session.map { ObjectIdentifier($0.reader) }) { await follow() }
   }
 
   private var session: PDFReaderModel.Session? {

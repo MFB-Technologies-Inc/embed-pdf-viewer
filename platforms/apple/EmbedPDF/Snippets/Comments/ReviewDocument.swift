@@ -33,16 +33,18 @@ _ = try await samsAnnotations.create(
 let sent = try await first.save(draft)
 try await first.destroy()
 
-/// Whether someone wrote on the annotation, or on one that's grouped with it.
+/// A comment can survive after someone clears the root's text.
 func hasText(_ thread: AnnotationCommentThread) -> Bool {
-  ([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false }
+  ([thread.root] + thread.groupedParts).contains {
+    $0.contents?.isEmpty == false
+  } || !thread.replies.isEmpty
 }
 
 // Alex opens the saved file, answers every open comment and accepts it.
 let (second, received, annotations) = try await openForReview(
   sent, as: SyncIdentity(userId: "user-2", displayName: "Alex"))
 for thread in try await annotations.threads.threads() {
-  // Every annotation starts a thread. Only the ones with text are comments.
+  // Include replies even when the root has no text.
   guard hasText(thread) else { continue }
   guard thread.status == nil || thread.status == "none" else { continue }
   let root = thread.root.annotationRef

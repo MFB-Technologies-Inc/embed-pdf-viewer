@@ -17,7 +17,10 @@ extension AnnotationCapability {
     // and the next can answer the one before it, so ask which thread each is in.
     let verdicts = try await list()
       .filter { $0.note?.stateModel == "review" }
-      .sorted { ($0.modifiedAt ?? .distantPast) < ($1.modifiedAt ?? .distantPast) }
+      .sorted {
+        ($0.modifiedAt ?? $0.createdAt ?? .distantPast)
+          < ($1.modifiedAt ?? $1.createdAt ?? .distantPast)
+      }
     struct Fields: Decodable { let userId: String? }
     guard let root = try await threads.thread(comment)?.root.annotationRef else { return [:] }
     var latest: [String: String] = [:]

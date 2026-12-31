@@ -1,6 +1,7 @@
 // Join a room for each document the viewer opens, before anyone can edit it.
 
 import EmbedPDF
+import Foundation
 
 struct IncompleteRoomUpdate: Error { let drops: [SyncDrop] }
 
@@ -27,7 +28,7 @@ protocol Room: Sendable {
   /// Return immediately, even during cleanup.
   func stopForRecovery(_ error: any Error)
 
-  /// Retain this task with the room under the open document's ID.
+  /// Retain this task in this subscription's own close state.
   func trackReceiver(_ task: Task<Void, Never>)
 
   /// Release only this subscription. Preserve the outgoing queue.
@@ -36,19 +37,20 @@ protocol Room: Sendable {
 
 func makeViewer(
   identity: SyncIdentity, scope: [String],
-  // Join the authenticated review for this base. Register a separate room
-  // under documentID. On timeout, failure or cancellation, clean up and throw.
+  // Register this subscription under the viewer and document IDs.
+  // Clean up before throwing on failure, timeout or cancellation.
   joinRoom: @escaping @Sendable (
-    _ documentID: String, _ baseID: String
+    _ viewerID: UUID, _ documentID: String, _ baseID: String
   ) async throws -> any Room
 ) throws -> PDFViewer {
+  let viewerID = UUID()
   let builder = ViewerConfigBuilder().interaction().annotation().identity(identity).scope(scope)
   let config = builder.sync(.client) { connection in
     guard case .client(let sync) = connection.sync else { return nil }
     let sends = try await sync.observeSends()
     let base = try await sync.snapshot().base
     let baseID = "\(base.sha256)/\(base.layerSha256 ?? "none")"
-    let room = try await joinRoom(connection.documentID, baseID)
+    let room = try await joinRoom(viewerID, connection.documentID, baseID)
     let incoming = room.incoming
     do {
       for part in try await room.snapshot() {
