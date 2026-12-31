@@ -31,10 +31,16 @@ the form plugin to check for XFA, plus page edit and metadata to make the copy. 
 the individual fields yourself. Deletions before the apply stand even if the apply or the copy fails.
 
 A search with no matches succeeds, as can `applyAll()` with no marks. Stop if an expected
-match is missing, even if you marked other areas. In `markAndReview`, supply an `approve` closure that
-shows every mark on its page, including marks already in the file. Compare them with every
-place you meant to cover. Return `true` only when the person confirms that exact set.
-Keep editing and sync off through export. The check and the apply are separate calls.
+match is missing, even if you marked other areas.
+
+In `approve`, show every mark on its page, including marks already in the file. Show each
+line of a text mark. If any line has an empty box, show the mark's whole rectangle instead.
+That's what applying removes. If you can't establish the region, refuse approval and ask
+the person to remove the mark and draw it again.
+
+Compare the regions with every place you meant to cover. Return `true` only when the person
+confirms that exact set. Keep editing and sync off through export. The check and the apply
+are separate calls.
 
 Both copy examples stop if a mark changes or has no usable region. They check the returned scope,
 require `.applied` on every expected page and check that no marks remain. On cancellation or
@@ -99,7 +105,7 @@ only the matches you choose:
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/MarkYourOwn")
 
-With `quadPoints`, the quads decide what's removed and not the box around them, and you leave `rect` out.
+With usable `quadPoints`, the quads decide what's removed, so leave `rect` out when creating the mark. If any line of an imported mark has an empty box, applying uses the mark's whole rectangle instead.
 ``SearchCapability/findAll(_:snippets:)`` doesn't touch the search the user has open.
 
 A mark is a `redact` annotation, saved in the file like any other. Until you apply it, the text under it
@@ -123,11 +129,12 @@ Each mark made or removed is its own undo step, so a long list takes as many und
 > opened it, whichever app made them, and marks on pages nobody has looked at. Show the whole list first.
 
 Pass `annotationsUnder` for this document and `makeReviewCopy` as `makeCopy`. Your app supplies
-`reviewOnPages`. Show every captured mark on its page, including each line of a text mark.
-Use the captured annotation records because the lines can change without changing the bounds.
-Ask the person to compare the marked areas with everything they meant to remove. Return `true`
-only when they approve those exact regions. The sample checks that the records still match.
-It can't check what your app showed or what the person reviewed. If the task is cancelled,
+`reviewOnPages`. Follow the same approval rules as in the first example. Use the captured
+annotation records because the lines can change without changing the bounds. If any line
+has an empty box, show the whole rectangle for approval.
+
+Return `true` only when the person approves every region. The sample checks that the
+records still match. It can't check what your app showed. If the task is cancelled,
 close your review interface without approving anything.
 
 The confirmation dialog warns about other annotations that will be lost. Only its confirmation
@@ -318,10 +325,10 @@ explains the two save modes.
 
 Install the render plugin alongside interaction, annotation and redaction. Keep the viewer
 open on a private copy with editing and sync off until `makePicturesForReview` returns.
-In `approve`, show every pending mark on its page. Check each against the information you
-meant to remove. Return `true` only after the person confirms those marks.
+In `approve`, follow the same rules as in the first example, including the whole-rectangle
+fallback for an empty line. Return `true` only after the person confirms every region.
 
-This example uses `box` and `regions(of:)` from the first sample.
+Put this example in the same Swift file as `box` and `regions(of:)` from the first example.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ShareAsPictures")
 
@@ -350,8 +357,10 @@ breaks it.
 
 So one person can mark and another approve. See <doc:Permissions>.
 ``RedactionCapability/canApply()`` can be `true` for a signed document, so it isn't a check for a
-`.rewrite` save. The sample also needs `doc.forms.read` to check the form, `annotations:delete`
-for annotations it deletes, `doc.download` to extract pages and `doc.metadata.modify` to clear the title.
+`.rewrite` save. Both examples need `doc.annotate.read` to review the marks. The searchable
+copy also needs `doc.forms.read` to check the form, `annotations:delete` for annotations it
+deletes, `doc.download` to extract and save the pages, and `doc.metadata.modify` to clear
+the title.
 
 ## Follow the marks
 

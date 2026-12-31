@@ -106,6 +106,10 @@ The unit has to be one of ``MeasurementCapability/units()``: `pt`, `mm`, `cm`, `
 ``MeasurementCapability/dismissCalibration()``. A view that appears later finds the line still waiting for its length in
 ``MeasurementCapability/calibrationRequest()``.
 
+Starting calibration again drops the pending line. Read `calibrationRequest()` before
+starting another one. A scale change already underway can finish after you cancel its task.
+Check the page's scale before asking the person to repeat it.
+
 ## Units, precision, feet and inches
 
 Set the preset or calibrate first. Both reset the display to two decimals in the unit of the
@@ -235,8 +239,10 @@ and you can read theirs. Otherwise the change lasts only for this session. ``Mea
 | `.foreign` | one another app wrote, whose viewport covers the middle of the page |
 | `.default` | none of these, so your `defaultScale`. The page can still have viewports elsewhere |
 
-``MeasurementCapability/pageScale(_:)`` answers for every page as soon as the document is open.
-``MeasurementCapability/ensureLoaded(_:)`` loads nothing. A missing page throws `.notFound`.
+``MeasurementCapability/pageScale(_:)`` answers as soon as the document opens. Its `ready`
+is `true` for a page in the document and `false` for a missing page.
+``MeasurementCapability/ensureLoaded(_:)`` loads nothing. It returns immediately for an
+existing page and throws `.notFound` for a missing one.
 
 Each measurement also carries a copy of its scale, so it keeps its value in another file.
 
