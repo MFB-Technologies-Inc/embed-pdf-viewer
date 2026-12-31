@@ -5,11 +5,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AttachButton: View {
+  let viewer: PDFViewer
   let document: DocumentInfo
   let attachments: AttachmentCapability
 
   var body: some View {
-    FilePickerButton(attachments: attachments).id(document.id)
+    FilePickerButton(attachments: attachments)
+      .id(document.id)
+      .id(ObjectIdentifier(viewer))
   }
 }
 

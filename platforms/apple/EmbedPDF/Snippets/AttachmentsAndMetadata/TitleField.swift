@@ -4,11 +4,14 @@ import EmbedPDF
 import SwiftUI
 
 struct DocumentProperties: View {
+  let viewer: PDFViewer
   let document: DocumentInfo
   let metadata: MetadataCapability
 
   var body: some View {
-    PropertiesForm(metadata: metadata).id(document.id)
+    PropertiesForm(metadata: metadata)
+      .id(document.id)
+      .id(ObjectIdentifier(viewer))
   }
 }
 

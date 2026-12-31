@@ -96,9 +96,9 @@ records the size, the checksum and the time. It doesn't guess a type: without a 
 has none. This adds to the document. To pin a file to a page, create an annotation
 (<doc:Annotations>).
 
-Pass the document and its attachment capability to the button. Giving the picker
-`.id(document.id)` dismisses it when the reader switches documents and gives the new
-document a fresh picker.
+Pass the viewer, the document and the attachment capability you obtained from that viewer for that
+document. The picker starts fresh when either the viewer or the document changes. Two viewers can
+use the same document ID.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/AttachAPickedFile")
 
@@ -195,12 +195,20 @@ An empty string sets an empty text value. To remove a text or date field, name i
 Setting and clearing the same field throws ``PDFError/Code/invalidInput``. The call returns
 the fields as they are after the change.
 
-The package has no metadata view. This properties form lists every standard field and shows
-the changes before you apply them. Erasing a value clears that field. Dates without a known
-offset stay as text. Pass the document and its metadata capability. The form uses
-`.id(document.id)` so a different document gets a fresh form. The example assumes one editor
-at a time. If another writer can edit the same fields, serialize writes and reload before
-applying a draft. A snapshot check alone can't prevent a simultaneous write.
+The package has no metadata view. This form lists every standard field and shows the changes before
+you apply them. Erasing a value clears that field. Dates without a known offset stay as text.
+
+Pass the viewer, the document and its metadata capability. The form keeps a draft when you return to
+it. Switching viewers or documents starts a fresh form, so offer to save or discard a draft before
+switching.
+
+The example assumes one editor at a time. If another writer can edit the same fields, serialize
+writes and reload before applying a draft. A snapshot check alone can't prevent a simultaneous
+write.
+
+Cancelling a save can leave the draft on screen even when the document has changed. Before retrying,
+compare the draft with a fresh snapshot. If the values match, the change already reached the
+document.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/TitleField")
 
@@ -239,7 +247,8 @@ value again won't add a second key, but it can still update the XMP copy.
 A key is 1 to 127 printable ASCII characters, doesn't start with `/`, and isn't a standard one such as
 `Title` or `ModDate`. One bad key throws ``PDFError/Code/invalidInput``, names the key in `detail`, and nothing is written.
 
-This list shows the error beside the input. It uses `.id(document.id)` here too.
+This list shows the error beside the input. Like the standard properties form, it starts fresh when
+the viewer or document changes.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/CustomProperties")
 

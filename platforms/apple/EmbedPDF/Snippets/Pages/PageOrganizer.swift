@@ -23,6 +23,7 @@ private struct PageGrid: View {
   @State private var selected: [PageRef] = []
   @State private var thumbnails: ThumbnailModel?
   @State private var deletion: Deletion?
+  @State private var dragID = UUID()
   @State private var operation: Task<Void, Never>?
   @State private var failure: String?
   private var editing: Bool { operation != nil }
@@ -178,8 +179,10 @@ extension PageGrid {
     return true
   }
 
-  /// Names the document too, since the pages of another one can have the same numbers.
-  private func mark(of page: PageRef) -> String { "organizer-page:\(document.id)/\(page.pageObjectNumber)" }
+  /// Accept page moves only from this grid.
+  private func mark(of page: PageRef) -> String {
+    "organizer-page:\(dragID.uuidString)/\(page.pageObjectNumber)"
+  }
 
   private func inOrder(_ refs: [PageRef]) -> [PageRef] { pages.map(\.page).filter(refs.contains) }
 

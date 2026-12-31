@@ -222,14 +222,17 @@ let selected = try await pageEdit.selectedPages()
 if !selected.isEmpty { _ = try await pageEdit.rotate(selected, by: .clockwise) }
 ```
 
-Install `.pageEdit().render(RenderConfig())` for this organizer. The grid uses `.id(document.id)`
-so each document has its own selection and thumbnails. The organizer shows the page count and
-selects with a tap. Before deleting, show every selected page number, including pages outside
-the visible grid, and ask for confirmation. Pause other edits during review and deletion.
+Install `.pageEdit().render(RenderConfig())` for this organizer. Put the next four examples together
+in one Swift file. The first draws the grid, the second confirms deletion, the third follows page
+changes and the fourth handles taps and drops.
 
-Drag a page onto another to place it before that page. Dragging a selected page moves the
-selection. Drop a PDF on a page to insert it before that page, or drop below the grid to put
-pages last.
+The grid starts fresh when the viewer or document changes. It shows the page count and selects with
+a tap. Before deleting, show every selected page number, including pages outside the visible grid,
+and ask for confirmation. Pause other edits during review and deletion.
+
+Drag a page onto another in the same grid to place it before that page. Dragging a selected page
+moves the selection. Drop a PDF on a page to insert it before that page, or drop below the grid to
+put pages last.
 
 @Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "grid")
 
@@ -243,7 +246,8 @@ before creating the model.
 
 @Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "read")
 
-Include the document ID in each drag. After an edit succeeds or fails, read the selection again.
+Give each grid its own drag identifier so a page dragged from another grid can't move a page here.
+After an edit succeeds or fails, read the selection again.
 
 @Snippet(path: "EmbedPDF/Snippets/Pages/PageOrganizer", slice: "edit")
 
