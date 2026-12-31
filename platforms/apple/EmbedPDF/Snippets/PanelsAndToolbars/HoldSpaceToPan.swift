@@ -7,6 +7,8 @@ struct SpaceToPan: ViewModifier {
   let session: PDFReaderModel.Session
   @FocusState private var focused: Bool
   @State private var send: AsyncStream<Bool>.Continuation?
+  @State private var worker: Task<Void, Never>?
+  @State private var pushed = false
   @State private var failure = false
 
   func body(content: Content) -> some View {
@@ -20,30 +22,46 @@ struct SpaceToPan: ViewModifier {
       }
       .onChange(of: focused) { if !focused { send?.yield(false) } }
       .overlay(alignment: .bottom) { if failure { Text("Check the active tool.") } }
-      .task {
-        do {
-          let tools = try await session.viewer.interaction(for: session.document)
-          try Task.checkCancellation()
-          let (keys, sender) = AsyncStream.makeStream(of: Bool.self)
-          send = sender
-          defer { sender.finish(); send = nil }
-          focused = true
-          var pushed = false
-          for await down in keys {
-            if Task.isCancelled { break }
-            if down && !pushed && focused {
-              guard try await tools.canUseTool(.pan) else { failure = true; continue }
-              try await tools.pushTool(.pan)
-              pushed = true
-            } else if !down && pushed {
-              try await tools.popTool()
-              pushed = false
-            }
-          }
-          if pushed { try await tools.popTool() }
-        } catch {
-          if !Task.isCancelled { failure = true }
+      .onAppear {
+        let previous = worker
+        worker = Task {
+          await previous?.value
+          await observe()
         }
       }
+      .onDisappear { worker?.cancel() }
+  }
+
+  private func restore(_ tools: InteractionCapability) async throws {
+    guard pushed else { return }
+    try await tools.popTool()
+    pushed = false
+  }
+
+  private func observe() async {
+    do {
+      let tools = try await session.viewer.interaction(for: session.document)
+      try Task.checkCancellation()
+      try await restore(tools)
+      try Task.checkCancellation()
+      let (keys, sender) = AsyncStream.makeStream(of: Bool.self)
+      send = sender
+      defer { sender.finish(); send = nil }
+      focused = true
+      for await down in keys {
+        if Task.isCancelled { break }
+        if down && !pushed && focused {
+          guard try await tools.canUseTool(.pan) else { failure = true; continue }
+          guard !Task.isCancelled, focused else { continue }
+          try await tools.pushTool(.pan)
+          pushed = true
+        } else if !down {
+          try await restore(tools)
+        }
+      }
+      try await restore(tools)
+    } catch {
+      if pushed || !Task.isCancelled { failure = true }
+    }
   }
 }

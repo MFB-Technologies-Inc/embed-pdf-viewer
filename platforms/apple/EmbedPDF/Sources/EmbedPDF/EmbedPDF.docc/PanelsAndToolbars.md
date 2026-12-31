@@ -23,8 +23,15 @@ idle, so returning to it keeps your edits.
 
 Put the buttons in your toolbar and call the capability. This one shows the zoom level and
 shares the edited PDF. The default reader has no form editors. Finish pending edits before
-sharing. The transfer saves when the user chooses a destination. Keep the document open until
-it finishes. For a copy fixed at the tap, prepare the bytes first.
+sharing.
+
+The system requests the PDF bytes when it prepares the transfer. Edits after the tap can be
+included. Keep the document open until preparation finishes. For a copy fixed at the tap,
+prepare the bytes first.
+
+> Warning: This incremental copy includes the original PDF, even after you remove content.
+> If earlier content must stay private, follow <doc:OpeningAndSaving> and verify the saved
+> copy before sharing.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ZoomAndShareToolbar")
 
@@ -39,7 +46,8 @@ To let buttons, menus and keys share one definition, build the toolbar from <doc
 ### Switch the tools by mode
 
 A mode chooses which buttons `ToolPicker` shows. Plugins, commands and shortcuts keep their
-own permissions. Check the active tool before changing the row. For Fields, check
+own permissions. Check the active tool before changing the row. Otherwise the previous
+tool can stay active after its button disappears. For Fields, check
 `form.canDesign()` before switching and `form.isDesigning()` afterward. Tapping the active
 tool returns to the default, so check design mode again before editing fields.
 
@@ -48,15 +56,15 @@ activation errors. Watch for `.writeFailed` to catch failed edits (<doc:Annotati
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ToolbarPerMode")
 
-To open Review from a menu, register `mode:review` in the session's viewer. Have `enterReview`
-compare the supplied reader identity with the one on screen, switch tools on the main actor
-and throw on failure.
-Use the same code for the picker and the command. Allow one switch at a time, including the
-call to `setAppState(_:)` (<doc:Commands>).
+Put both examples in the same file. Open `ModesReaderScreen(url: url, install: registerReview)`.
+The bar registers `mode:review` for the ready reader. Run it from a menu as in <doc:Commands>
+and show any refusal or error. The picker and command both wait for `choose`. A second
+switch fails while the first is changing tools or publishing the mode.
 
-This example owns one viewer's command state. Publish the mode and document id together
-when the reader opens and after each switch. The `active` hook checks both. If publishing
-fails, refresh from the current mode. Unregister on close.
+The bar owns this viewer's command state. It publishes the document id and whether Review
+is selected on opening and after each verified switch. The command checks the reader and
+document before switching. If publication fails, check the tool and retry the switch.
+The command goes away with the bar or the document.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ReviewMode")
 
@@ -87,8 +95,8 @@ On a phone, let the user open the sheet.
 Check `shell.isOpen("comments")` or read `open` on the optional `shell.surface("comments")`.
 Calling ``ShellCapability/open(_:exclusive:props:)`` again replaces the tag and props, clearing
 either you omit. Use ``ShellCapability/updateProps(of:props:)`` to change the props alone.
-Refresh the panel and read them with `props(as:)` on the ``ShellSurface``. An open panel sends
-no second opening event.
+Pass a `Codable`, `Sendable` value as `props`. Refresh the panel and read the value with
+`props(as:)` on the ``ShellSurface``. An open panel sends no second opening event.
 
 `toggle` takes the same group and props when opening a closed panel. This button opens comments
 at the selected thread or closes the panel if it's already open. Give the button the same
@@ -138,8 +146,8 @@ that state as expanded or collapsed to VoiceOver.
 
 ### Remember the layout
 
-Store the open panels with the file and open them again next time. A document id is local
-to a viewer, so use your own file identifier for storage.
+Store the open panels with the file and open them again next time. Here `data` holds the PDF.
+A document id is local to a viewer, so use your own file identifier for storage.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/RememberTheLayout")
 
@@ -234,7 +242,8 @@ have to go back to `pointer` to select text.
 ``InteractionCapability/popTool()`` returns to it. With `.tools` enabled, apply
 `.modifier(SpaceToPan(session: session)).id(ObjectIdentifier(session.reader))` to your reader. Reserve
 Space for this control only when you're outside a text field. This example owns the tool
-stack while the key is down.
+stack while the key is down. It waits for the previous observer to restore the tool before
+accepting another press. If restoration fails, check the active tool before continuing.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/HoldSpaceToPan")
 
@@ -248,8 +257,18 @@ A tool is an id and the behaviors it turns on. Of the handlers enabled for it, t
 asks higher priorities first, breaking ties in registration order. The first to accept
 `onDown` gets the drag.
 
-Keep one `PinTool` per document. If switching back fails, it keeps the registration.
-Choose a different registered default and retry `remove()` before placing another pin.
+With `.tools` enabled, put `PinControls(session: session)` beside `PDFReaderView` for the
+ready session. Give the controls `.id(ObjectIdentifier(session.reader))`. They own one
+`PinTool` and install it and its handler on the reader's document when they appear.
+
+Choose Pin and tap a page. The console shows the page and the position in page points
+from the top left of the unrotated page. Cancel Pin returns to the default even before
+the first tap. Neither action removes the tool. To select it by key, see <doc:Commands>.
+
+Closing the document ends the event stream. Leaving the screen cancels the wait. Cleanup
+waits for any switch, leaves Pin if active and removes both registrations. If switching
+back fails, the controls keep the registrations. Choose another registered default and
+retry `remove()` before reinstalling.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool")
 
@@ -279,9 +298,9 @@ tap twice, so the handler above waits for the up and skips a repeat.
 ### Measure a drag
 
 Register a tool with `enables: ["ruler"]` and its handler as for the pin above. This ruler
-reports distances in page points. The last sample on release sets the reading. A point off
-the page or on a different page clears it. Send readings to your view through a stream like
-the pin's. For real-world units, see <doc:Measurements>.
+reports distances in page points. Between pages, `sample.page` is `nil`. The last sample on release
+sets the reading. A point off the page or on a different page clears it. Send readings to
+your view on the main actor. For real-world units, see <doc:Measurements>.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/Ruler")
 

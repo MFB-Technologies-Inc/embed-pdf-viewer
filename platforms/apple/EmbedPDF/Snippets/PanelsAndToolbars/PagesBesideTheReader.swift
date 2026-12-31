@@ -26,6 +26,7 @@ struct PagesReaderScreen: View {
 private struct ReaderThumbnails: View {
   let session: PDFReaderModel.Session
   @State private var thumbnails: ThumbnailModel?
+  @State private var navigating = false
   @State private var failure: String?
 
   var body: some View {
@@ -43,7 +44,10 @@ private struct ReaderThumbnails: View {
           current: current,
           axis: .vertical
         ) { page in
+          guard !navigating else { return }
+          navigating = true
           Task {
+            defer { navigating = false }
             do {
               try await session.reader.stage.goToPage(page.page)
               failure = nil

@@ -17,7 +17,10 @@ private struct PinState: Codable {
 }
 
 @MainActor
-func followPin(in session: PDFReaderModel.Session) async throws {
+func followPin(
+  in session: PDFReaderModel.Session,
+  activate: @escaping @MainActor @Sendable () async throws -> Void
+) async throws {
   let viewer = session.viewer
   let document = session.document
   let commands = try await viewer.commands()
@@ -26,10 +29,10 @@ func followPin(in session: PDFReaderModel.Session) async throws {
     id: "tool:pin", labelKey: "Pin", shortcuts: ["Mod+Shift+K"], categories: ["tool"],
     handler: CommandHandler(
       run: { context in
-        guard context.documentId == document.id, try await tools.canUseTool("pin") else {
+        guard context.documentId == document.id else {
           throw PDFError(.permissionDenied, detail: "Pin is unavailable here")
         }
-        try await tools.activateTool("pin")
+        try await activate()
       },
       enabled: { PinState.read($0)?.allowed == true },
       active: { PinState.read($0)?.selected == true },

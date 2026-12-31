@@ -1,16 +1,15 @@
 // Add a tool of your own: a tap while it's active reports where a pin goes.
 
 import EmbedPDF
-import Foundation
+import EmbedPDFUI
+import SwiftUI
 
 /// Gets every pointer sample while a tool that enables `pin` is active.
 ///
 /// The hub calls it on the viewer's kernel thread only, which is what makes `@unchecked` safe here.
 final class PinHandler: InteractionHandler, @unchecked Sendable {
-  private let pins: AsyncStream<PointerPageHit>.Continuation
   private var start: PointerSample?
   private var last: (at: Point, when: ContinuousClock.Instant)?
-  init(pins: AsyncStream<PointerPageHit>.Continuation) { self.pins = pins }
 
   func enabledFor(tool: InteractionTool) -> Bool { tool.enables.contains("pin") }
 
@@ -33,7 +32,7 @@ final class PinHandler: InteractionHandler, @unchecked Sendable {
     let now = ContinuousClock.now
     if let last, isNear(last.at, start.viewport), now - last.when < .milliseconds(500) { return }
     last = (start.viewport, now)
-    pins.yield(hit)
+    Task { @MainActor in print("Pin at", hit.page, hit.point) }
   }
 
   // Left out, a cancel would count as an up.
@@ -42,79 +41,115 @@ final class PinHandler: InteractionHandler, @unchecked Sendable {
   private func isNear(_ a: Point, _ b: Point) -> Bool { hypot(a.x - b.x, a.y - b.y) < 8 }
 }
 
-// snippet.hide
-let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
-// snippet.show
-let viewer = try PDFViewer(ViewerConfigBuilder().interaction())
-try await viewer.start()
-let document = try await viewer.open(data, name: "Sample.pdf")
-guard document.status == .ready else {
-  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
-}
-let interaction = try await viewer.interaction(for: document)
-
-@MainActor
+@MainActor @Observable
 final class PinTool {
-  let interaction: InteractionCapability
   private var tool: Registration?
-  private var placing = false
+  private(set) var handler: Registration?
+  private(set) var change: Task<Void, Error>?
+  private var interaction: InteractionCapability?
 
-  init(_ interaction: InteractionCapability) { self.interaction = interaction }
+  func install(in session: PDFReaderModel.Session) async throws {
+    let hub = try await session.viewer.interaction(for: session.document)
+    tool = try await hub.registerTool(
+      InteractionTool(id: "pin", cursor: "crosshair", enables: ["pin"]))
+    interaction = hub
+    handler = try await hub.registerHandler(PinHandler(), id: "app.pin", priority: 10)
+  }
+
+  func select(_ pin: Bool) async throws {
+    guard let interaction, handler != nil, change == nil else {
+      throw PDFError(.conflict, detail: "Pin unavailable or switching")
+    }
+    let task = Task {
+      if pin {
+        guard try await interaction.canUseTool("pin") else {
+          throw PDFError(.permissionDenied, detail: "Pin unavailable")
+        }
+        if try await interaction.activeToolID() != "pin" {
+          try await interaction.activateTool("pin")
+        }
+      } else {
+        try await Self.leave(interaction)
+      }
+    }
+    change = task
+    defer { change = nil }
+    try await task.value
+  }
+
+  private static func leave(_ hub: InteractionCapability) async throws {
+    guard try await hub.activeToolID() == "pin" else { return }
+    try await hub.activateDefaultTool()
+    guard try await hub.activeToolID() != "pin" else {
+      throw PDFError(.operationFailed, detail: "Choose a different default tool")
+    }
+  }
 
   func remove() async throws {
-    guard let tool else { return }
-    if try await interaction.activeToolID() == "pin" {
-      try await interaction.activateDefaultTool()
-      guard try await interaction.activeToolID() != "pin" else {
-        throw PDFError(.operationFailed, detail: "Choose a different default tool")
-      }
-    }
-    tool.unregister()
-    self.tool = nil
-  }
-
-  func place() async throws {
-    guard !placing, tool == nil else {
-      throw PDFError(.conflict, detail: "Finish or remove the previous pin tool first")
-    }
-    placing = true
-    defer { placing = false }
-    let (pins, continuation) = AsyncStream.makeStream(of: PointerPageHit.self)
-    tool = try await interaction.registerTool(
-      InteractionTool(id: "pin", cursor: "crosshair", enables: ["pin"]))
+    guard let hub = interaction else { return }
+    interaction = nil
+    _ = await change?.result  // The caller of select handles the result.
     do {
-      let handler = try await interaction.registerHandler(
-        PinHandler(pins: continuation), id: "app.pin", priority: 10)
-      defer { handler.unregister() }
-      try Task.checkCancellation()
-      try await interaction.activateTool("pin")
-
-      // snippet.hide
-      guard let page = try await viewer.pages(of: document).first?.page else {
-        throw PDFError(.notFound, detail: "No page for the pin")
-      }
-      for phase in [PointerPhase.down, .up] {
-        interaction.dispatchPointer(
-          PointerSample(
-            phase: phase, viewport: Point(x: 10, y: 10),
-            page: PointerPageHit(page: page, point: Point(x: 100, y: 145)), modifiers: Modifiers()))
-      }
-      // snippet.show
-      for await pin in pins {
-        // `point` is in page points, from the top left of the unrotated page.
-        print("Pin at", pin.point)
-        break
-      }
-      try Task.checkCancellation()
+      try await Self.leave(hub)
+    } catch let error as PDFError where error.code == .instanceClosed {
+      // Closing the document already removed its tools.
     } catch {
-      try await remove()
+      interaction = hub
       throw error
     }
-    try await remove()
+    handler?.unregister()
+    tool?.unregister()
+    handler = nil
+    tool = nil
   }
 }
 
-let pin = PinTool(interaction)
-try await pin.place()
-// snippet.hide
-try await viewer.destroy()
+struct PinControls: View {
+  let session: PDFReaderModel.Session
+  var follow: @MainActor (
+    PDFReaderModel.Session, @escaping @MainActor @Sendable () async throws -> Void
+  ) async throws -> Void = { session, _ in
+    let hub = try await session.viewer.interaction(for: session.document)
+    for await _ in hub.events { }
+  }
+  @State private var pin = PinTool()
+  @State private var worker: Task<Void, Never>?
+  @State private var failed = false
+
+  var body: some View {
+    HStack {
+      Group {
+        Button("Pin") { select(true) }
+        Button("Cancel Pin") { select(false) }
+      }
+      .disabled(pin.handler == nil || pin.change != nil)
+      if failed { Text("Check the active tool and default.") }
+    }
+    .onAppear {
+      let previous = worker
+      worker = Task {
+        await previous?.value
+        do {
+          try await pin.remove()
+          try Task.checkCancellation()
+          try await pin.install(in: session)
+          try Task.checkCancellation()
+          try await follow(session) { try await pin.select(true) }
+        } catch {
+          if !Task.isCancelled { failed = true }
+        }
+        do { try await pin.remove() } catch { failed = true }
+      }
+    }
+    .onDisappear { worker?.cancel() }
+  }
+
+  private func select(_ active: Bool) {
+    Task {
+      do {
+        try await pin.select(active)
+        failed = false
+      } catch { failed = true }
+    }
+  }
+}

@@ -6,7 +6,7 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-/// The document as a PDF, saved only when the user picks where it goes.
+/// The document as a PDF, saved when the system requests the transfer data.
 @MainActor @Observable
 final class SharedPDF: Transferable {
   nonisolated static var transferRepresentation: some TransferRepresentation {
@@ -66,8 +66,7 @@ private struct ReaderToolbar: View {
   @State private var canShare = false
   @State private var permissionFailed = false
   @State private var stepFailed = false
-  @State private var readFailed = false
-  @State private var level: Double?
+  @State private var stepping = false
 
   init(session: PDFReaderModel.Session) {
     _copy = State(initialValue: SharedPDF(session: session))
@@ -76,9 +75,11 @@ private struct ReaderToolbar: View {
   var body: some View {
     HStack {
       Button("Zoom out", systemImage: "minus.magnifyingglass") { step(inward: false) }
-      if let level {
+      if let level = session.reader.camera?.zoom {
         Text(level, format: .percent.precision(.fractionLength(0)))
           .monospacedDigit()
+      } else {
+        Text("Zoom unavailable.")
       }
 
       Button("Zoom in", systemImage: "plus.magnifyingglass") { step(inward: true) }
@@ -87,7 +88,6 @@ private struct ReaderToolbar: View {
       if permissionFailed { Text("Can’t check sharing permission.") }
       if copy.failed { Text("Couldn’t prepare PDF.") }
       if stepFailed { Text("Can’t change zoom.") }
-      if readFailed { Text("Zoom unavailable.") }
     }
     .task {
       let allowed = try? await session.viewer.canDownload(session.document)
@@ -95,16 +95,13 @@ private struct ReaderToolbar: View {
       canShare = allowed == true
       permissionFailed = allowed == nil
     }
-    .task(id: session.reader.camera) {
-      let value = try? await session.viewer.pageZoom(for: session.document).zoomLevel()
-      guard !Task.isCancelled else { return }
-      level = value
-      readFailed = value == nil
-    }
   }
 
   private func step(inward: Bool) {
+    guard !stepping else { return }
+    stepping = true
     Task {
+      defer { stepping = false }
       do {
         let zoom = try await session.viewer.pageZoom(for: session.document)
         let available = try await (inward ? zoom.canZoomIn() : zoom.canZoomOut())

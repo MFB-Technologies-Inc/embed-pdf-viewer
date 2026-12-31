@@ -26,8 +26,12 @@ let model = PDFReaderModel(configure: {
 ```
 
 For each ready session, keep one `DocumentCommands(session: session)` in the document's
-model. Put `CommandBar(actions: actions)` in the toolbar. Give the bar
-`.id(ObjectIdentifier(session.reader))`. Two viewers can use the same document id.
+model. Put `CommandBar(actions: actions, formatShortcut: shortcutLabel)` in the toolbar.
+Give the bar `.id(ObjectIdentifier(session.reader))`. Two viewers can use the same document id.
+
+Use the same shortcut labels in the toolbar, shortcut sheet and command palette.
+
+@Snippet(path: "EmbedPDF/Snippets/Commands/KeyboardShortcuts", slice: "formatter")
 
 Read ``CommandsCapability/commands(document:)`` for a list or
 ``CommandsCapability/resolve(_:document:)`` for one button. Each ``ResolvedCommand``
@@ -117,11 +121,19 @@ Every hook receives it as `appStateJson`.
 
 The `.interaction` list gives each registered tool a `tool:<id>` command. Add a translation
 under `commands.tool.<id>` for its label. To add a shortcut, supply the whole command, including
-the action and the hooks. This example follows the pin tool from <doc:PanelsAndToolbars> for
-one document. Call `followPin(in: session)` from a view task keyed by
-`ObjectIdentifier(session.reader)`. It owns the viewer's command app state.
-Restart it if the tool registration or permission changes independently of a tool switch.
-With i18n installed, add a translation for `Pin` or change the key to `commands.tool.pin`.
+the action and the hooks. With i18n installed, translate `Pin` or use `commands.tool.pin`
+as the key.
+
+Use the reader under “Keyboard shortcuts” below. In the ready branch of `ReaderKeys`, put
+`PinControls(session: session, follow: followPin)` from <doc:PanelsAndToolbars> and the
+key-handling content in a `VStack`. Move `.id(ObjectIdentifier(session.reader))` to the stack.
+The controls install the tool and handler before calling `followPin`. Command-Shift-K selects
+Pin. Cancel Pin returns to the default and leaves the shortcut ready to use again.
+
+This example owns the viewer's command state. If you also publish the toolbar mode, send both
+in one value. Refresh when permissions change independently of a tool switch. When the
+controls disappear or the document closes, `followPin` unregisters the command before
+the controls remove the tool.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/PinCommand")
 
@@ -174,7 +186,10 @@ The commands plugin can install ready-made commands for the other plugins' actio
 buttons and command palette. Name the lists you want with
 ``ViewerConfigBuilder/standardCommands(_:)``, beside
 ``ViewerConfigBuilder/commands(_:)``, and give the viewer a ``StandardCommandsPlatform`` for the
-clipboard. This example leaves files to a ``ViewerFileSaver``.
+clipboard. This example leaves files to a ``ViewerFileSaver``. Supply the PDF bytes as `data`.
+
+> Warning: The standard download keeps the original PDF in the saved copy. Before sharing
+> a file that must omit earlier content, follow <doc:OpeningAndSaving> and verify the copy.
 
 @Snippet(path: "EmbedPDF/Snippets/Plugins/RunStandardCommands")
 
@@ -204,10 +219,12 @@ check when a button is missing or gray.
 | `snapshot:copy`, `snapshot:save`, `snapshot:clear` | A snapshot |
 | `document:download` | An open document the user may download |
 
-`annotation:delete` discards the batch result. To confirm deletions, check
-`annotations.canDelete(_:)` for each target, call `annotations.selection.delete()` and inspect
-`applied` and `failed`. Read the annotations back because a skipped item can appear in
-`applied` (<doc:AnnotationTools>).
+`annotation:delete` discards the batch result. To delete exactly what the user confirmed,
+follow “Delete by reference” in <doc:AnnotationTools>. A selection can change while you
+check permissions. Use `annotations.selection.delete()` only if you can keep the selection
+fixed from confirmation through deletion. Check your `editable` rules and
+`annotations.canDelete(_:)` for each target first. Inspect `applied` and `failed`, then
+read the annotations back. A skipped item can appear in `applied`.
 
 `document:print` never prints, because printing isn't implemented. For an open document it's hidden by
 default, and shows disabled when the `notAllowed` setting in ``CommandsSettings`` is `.disable`. With
@@ -227,7 +244,8 @@ Present dialogs on `@MainActor` and keep the main thread free while you await th
 
 > Warning: Check both `context.kind` and `context.documentId` before writing to a document's
 > destination. A `.snapshot` can otherwise overwrite the PDF. The standard download saves
-> incrementally. If the destination requires a rewrite, replace the command and use `.rewrite`
+> incrementally, including the original PDF. Check that the destination may receive it
+> before uploading. If you need a rewrite, replace the command and use `.rewrite`
 > every time. A later incremental download can put the original revisions back.
 
 The command waits for your saver. Throw to fail it. Both `.saved` and `.cancelled` give an
@@ -236,6 +254,10 @@ Leave your own unsaved-changes flag alone for both commands. A snapshot doesn't 
 document, and edits can arrive during a download. To clear the flag, have a replacement
 command use `changes.save(session, mode:)` from <doc:OpeningAndSaving>. Keep the document open on `false` or error.
 See that guide for pending edits and the checks before closing.
+
+Include `.document` in `standardCommands(_:)` when you create the reader. If you already
+use a viewer platform, add the saver to it. Calling `setPlatform(_:)` replaces the platform
+and can drop queued messages and addresses.
 
 The suggested `name` ends in `.pdf` for a document (`document.pdf` without a name). A snapshot
 adds the page number, as in `Report p2.png`. This saver uploads only one document. Give it a
@@ -310,6 +332,10 @@ and drops strokes while busy. Give each reader its own focus state. Leave typing
 fields. If you route their keys through the registry, pass `inTextField: true` so these
 commands don't match.
 
+This reader binds Delete and Backspace to the current selection. If deletion needs
+confirmation, omit `.annotation` from the command lists and use “Delete by reference”
+in <doc:AnnotationTools>.
+
 @Snippet(path: "EmbedPDF/Snippets/Commands/KeyboardShortcuts", slice: "reader")
 
 A shortcut is modifiers and a key joined with `+`, such as `Mod+Shift+A`. The modifiers are `Mod`,
@@ -347,9 +373,9 @@ menu then shows the keys, and you keep them in step yourself.
 wrote them, `Mod+=` and all, and the package has no formatter for them. For
 `isMac: true`, show `Mod` as ⌘, `Ctrl` as ⌃, `Alt` as ⌥ and `Shift` as ⇧. The list includes
 commands you've turned off. Resolve each for the document and skip hidden or refused commands.
-Give `ShortcutsSheet(session: session)` the same `.id(ObjectIdentifier(session.reader))`
-as the toolbar. The sheet rebuilds the list on viewer revisions, including changes to
-the language or available commands.
+Use `shortcutLabel` from the toolbar example. Give `ShortcutsSheet(session: session)` the
+same `.id(ObjectIdentifier(session.reader))` as the toolbar. The sheet rebuilds the list
+on viewer revisions, including changes to the language or available commands.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/KeyboardShortcuts", slice: "sheet")
 
@@ -357,7 +383,7 @@ the language or available commands.
 
 ``CommandsCapability/search(_:document:)`` returns the visible commands whose label or id contains
 the text, ignoring case in the label. An empty query returns all of them. Pass `shortcutLabel`
-from the sheet above for `formatShortcut`. From the same `DocumentCommands`, pass
+from the toolbar above for `formatShortcut`. From the same `DocumentCommands`, pass
 `actions.session`, `actions.running`, `actions.failure` and `actions.run`. Present a fresh
 sheet with `.id(ObjectIdentifier(session.reader))` for each reader. Dismissal after
 `.executed` says only that the command ran.

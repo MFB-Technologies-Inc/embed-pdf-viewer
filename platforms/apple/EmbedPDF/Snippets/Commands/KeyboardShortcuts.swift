@@ -119,7 +119,7 @@ extension CommandKeyStroke {
 
 // snippet.end
 
-// snippet.sheet
+// snippet.formatter
 func shortcutLabel(_ shortcut: String) -> String {
   let parts = shortcut.split(separator: "+", omittingEmptySubsequences: false)
   let modifiers = Set(parts.dropLast().map { $0.lowercased() })
@@ -133,7 +133,9 @@ func shortcutLabel(_ shortcut: String) -> String {
                "Delete": "⌦", "Enter": "↩", "Home": "↖", "End": "↘"]
   return label + (names[key] ?? (key.count == 1 ? key.uppercased() : key))
 }
+// snippet.end
 
+// snippet.sheet
 struct ShortcutsSheet: View {
   let session: PDFReaderModel.Session
   private struct Row: Equatable {
@@ -150,7 +152,7 @@ struct ShortcutsSheet: View {
         LabeledContent(rows[index].label, value: rows[index].keys)
       }
     }
-    .task(id: ObjectIdentifier(session.reader)) {
+    .task {
       rows = []
       failed = false
       let revisions = session.viewer.observeStateRevisions()

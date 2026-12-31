@@ -34,6 +34,7 @@ final class DocumentCommands {
 
 struct CommandBar: View {
   let actions: DocumentCommands
+  let formatShortcut: (String) -> String
   @State private var items: [ResolvedCommand] = []
   @State private var readFailed = false
 
@@ -41,13 +42,12 @@ struct CommandBar: View {
     "zoom:out": "minus.magnifyingglass", "zoom:in": "plus.magnifyingglass",
     "history:undo": "arrow.uturn.backward", "history:redo": "arrow.uturn.forward",
   ]
-  private let keys = ["Mod+=": "⌘=", "Mod+-": "⌘−", "Mod+Z": "⌘Z", "Mod+Shift+Z": "⇧⌘Z"]
 
   var body: some View {
     VStack {
       HStack {
         ForEach(items, id: \.id) { item in
-          let key = item.shortcuts.first.flatMap { keys[$0] } ?? ""
+          let key = item.shortcuts.first.map(formatShortcut) ?? ""
           let hint = [key, item.disabledReason ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
           Button(item.label, systemImage: symbols[item.id] ?? "questionmark") { actions.run(item.id) }
             .disabled(!item.enabled || actions.running)

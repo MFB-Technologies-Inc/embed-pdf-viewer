@@ -1,9 +1,9 @@
 // Pick plugins with ViewerConfigBuilder, then move between pages and zoom.
 
-// snippet.hide
 import EmbedPDF
 import Foundation
 
+// snippet.hide
 let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 // snippet.show
 
@@ -17,8 +17,13 @@ let config = ViewerConfigBuilder()
 let viewer = try PDFViewer(config)
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 
 let navigator = try await viewer.pageNavigator(for: document)
+// With no view to report a size, give the stage a viewport in points.
+try await navigator.stage.setViewportSize(Size(width: 800, height: 600))
 if try await navigator.canGoNext() {
   try await navigator.nextPage()
 }
