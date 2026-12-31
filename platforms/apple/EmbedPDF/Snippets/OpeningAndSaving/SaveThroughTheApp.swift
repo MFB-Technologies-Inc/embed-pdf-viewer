@@ -14,7 +14,10 @@ actor DocumentFiles: ViewerFileSaver {
 
   func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
     // Only `.document` is the document itself. A snapshot can come here too.
-    if context.kind == .document, let id = context.documentId, let home = homes[id] {
+    if context.kind == .document {
+      guard let id = context.documentId, let home = homes[id] else {
+        throw PDFError(.notFound, detail: "Choose a save destination.")
+      }
       try file.bytes.write(to: home, options: .atomic)
     } else {
       // The name comes from the document, so keep its last part only, and never write over a file.
@@ -26,6 +29,8 @@ actor DocumentFiles: ViewerFileSaver {
   }
 }
 
+/// For edits without signing. After signing, store the full signed PDF as the new base first.
+/// Use only for layer storage. This callback cannot tell which PDF save mode was requested.
 actor LayerFile: ViewerFileSaver {
   private weak var viewer: PDFViewer?
   private let document: DocumentInfo
@@ -41,6 +46,7 @@ actor LayerFile: ViewerFileSaver {
     guard context.kind == .document, context.documentId == document.id, let viewer else {
       throw PDFError(.unsupported, detail: "Expected this document")
     }
+    try Task.checkCancellation()
     let layer = try await viewer.saveLayer(document)
     try layer.write(to: destination, options: .atomic)
     return .saved

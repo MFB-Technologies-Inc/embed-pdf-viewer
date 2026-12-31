@@ -22,6 +22,7 @@ final class BearerDocumentFetcher: DocumentFetcher {
           if url.scheme == "https", url.host() == host {
             request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
           }
+          try Task.checkCancellation()
           let (data, response) = try await session.data(for: request)
           // The viewer decides what each status means, so pass it on as it is.
           let status = (response as? HTTPURLResponse)?.statusCode ?? 200

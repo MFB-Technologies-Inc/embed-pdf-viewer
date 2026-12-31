@@ -15,8 +15,11 @@ struct LinkList: View {
         .help(link.label)
     }
     .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
-    .task {
-      do { try await load() } catch { failure = error.localizedDescription }
+    .task(id: session.document.id) {
+      failure = ""
+      do { try await load() } catch {
+        if !Task.isCancelled { failure = error.localizedDescription }
+      }
     }
   }
 
@@ -27,12 +30,14 @@ struct LinkList: View {
     let annotations = try await session.viewer.annotations(for: session.document)
     try await annotations.whenSynced()
 
-    for page in session.pages {
+    for page in try await session.viewer.pages(of: session.document) {
       // Leaving the screen stops the loop here, between two pages.
       try Task.checkCancellation()
       try await link.ensureLoaded(page.page)
       for item in try await link.links(on: page.page) {
-        links.append((item, try await link.label(for: item)))
+        let label = try await link.label(for: item)
+        try Task.checkCancellation()
+        links.append((item, label))
       }
     }
   }

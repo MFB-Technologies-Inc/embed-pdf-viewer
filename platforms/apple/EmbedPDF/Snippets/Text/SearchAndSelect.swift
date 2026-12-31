@@ -15,7 +15,11 @@ let document = try await viewer.open(data)
 
 let search = try await viewer.search(for: document)
 let result = try await search.search(SearchQuery(text: "total", matchCase: false))
-print("\(result.hitCount) hits")
+if result.status == .complete {
+  print("\(result.hitCount) hits")
+} else {
+  print(result.status)
+}
 
 let selection = try await viewer.selection(for: document)
 if let hit = try await search.activeHit() {

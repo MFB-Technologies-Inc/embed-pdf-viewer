@@ -12,25 +12,49 @@ import Foundation
   import PDFKit
 #endif
 
-enum PrintFailure: Error { case notAllowed, notPrintable }
+enum PrintFailure: Error { case notAllowed, notPrintable, cancelledOrFailed }
 
 @MainActor
-func printDocument(in session: PDFReaderModel.Session, jobName: String) async throws {
+private func commitPrintableForm(in session: PDFReaderModel.Session) async throws {
+  let (viewer, document, form) = (session.viewer, session.document, session.form)
+  if let form {
+    await form.commitDrafts()
+    let pages = try await viewer.pages(of: document)
+    let drafts = pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
+    guard form.lastRejection == nil, form.error == nil, drafts.isEmpty else {
+      throw PDFError(.operationFailed, detail: "Check the form for missing answers.")
+    }
+  }
+  try Task.checkCancellation()
+}
+
+@MainActor
+func preparePrint(in session: PDFReaderModel.Session) async throws -> Data {
   let (viewer, document) = (session.viewer, session.document)
   // The bytes print at full quality and are a copy, so both permissions apply.
   guard try await viewer.allows(.printHigh, in: document),
     try await viewer.canDownload(document)
   else { throw PrintFailure.notAllowed }
   // Text in an open form field isn't in the document yet.
-  await session.form?.commitDrafts()
+  try await commitPrintableForm(in: session)
   var bytes = try await viewer.save(document)
-  if CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init)?.allowsPrinting == false {
+  guard let pdf = CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init) else {
+    throw PrintFailure.notPrintable
+  }
+  if !pdf.allowsPrinting {
     // A saved copy keeps the PDF's passwords and restrictions, so the system may refuse to print it. An
     // extract has none, but it shows layers the PDF hides. It takes `PDFReaderModel(configure: { $0.pageEdit() })`.
     let pages = try await viewer.pages(of: document).map(\.page)
     bytes = try await viewer.pageEdit(for: document).extract(pages)
   }
 
+  try Task.checkCancellation()
+  return bytes
+}
+
+@MainActor
+func presentPDF(_ bytes: Data, jobName: String) throws {
+  try Task.checkCancellation()
   #if canImport(UIKit)
     guard UIPrintInteractionController.canPrint(bytes) else { throw PrintFailure.notPrintable }
     let info = UIPrintInfo.printInfo()
@@ -38,13 +62,13 @@ func printDocument(in session: PDFReaderModel.Session, jobName: String) async th
     let controller = UIPrintInteractionController.shared
     controller.printInfo = info
     controller.printingItem = bytes
-    controller.present(animated: true)
+    guard controller.present(animated: true) else { throw PrintFailure.notPrintable }
   #else
     guard let pdf = PDFDocument(data: bytes),
       let operation = pdf.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true)
     else { throw PrintFailure.notPrintable }
     operation.jobTitle = jobName
-    operation.run()
+    guard operation.run() else { throw PrintFailure.cancelledOrFailed }
   #endif
 }
 
@@ -95,7 +119,7 @@ func printImages(
   guard high || standard, try await viewer.allows(.render, in: document) else {
     throw PrintFailure.notAllowed
   }
-  await session.form?.commitDrafts()
+  try await commitPrintableForm(in: session)
   let pages = try await viewer.pages(of: document)
   guard !pages.isEmpty else { throw PrintFailure.notPrintable }
   let render = try await viewer.render(for: document)
@@ -124,11 +148,11 @@ func printImages(
   #if canImport(UIKit)
     let controller = UIPrintInteractionController.shared
     controller.printingItems = images
-    controller.present(animated: true)
+    guard controller.present(animated: true) else { throw PrintFailure.notPrintable }
   #else
     guard let job = pdf.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true)
     else { throw PrintFailure.notPrintable }
-    job.run()
+    guard job.run() else { throw PrintFailure.cancelledOrFailed }
   #endif
 }
 // snippet.end

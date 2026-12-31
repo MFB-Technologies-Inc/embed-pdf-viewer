@@ -13,6 +13,7 @@ final class TabsModel {
   private(set) var activeID: String?
   private(set) var reader: StageReaderModel?
   @ObservationIgnored private var readerID: String?
+  private(set) var failure = ""
   @ObservationIgnored let viewer: PDFViewer
 
   init(viewer: PDFViewer) { self.viewer = viewer }
@@ -23,8 +24,11 @@ final class TabsModel {
     for await _ in revisions { await refresh() }
   }
 
-  func select(_ tab: DocumentInfo) async { try? await viewer.setActive(tab) }
-  func close(_ tab: DocumentInfo) async { try? await viewer.close(tab) }
+  func select(_ tab: DocumentInfo) async {
+    failure = ""
+    do { try await viewer.setActive(tab) }
+    catch { failure = error.localizedDescription }
+  }
 
   private func refresh() async {
     do {
@@ -40,7 +44,7 @@ final class TabsModel {
         stage: try await viewer.stage(for: ready), render: try await viewer.render(for: ready))
       readerID = ready.id
     } catch {
-      // The viewer or the tab closed meanwhile. The next revision reads again.
+      if !Task.isCancelled { failure = error.localizedDescription }
       reader = nil
       readerID = nil
     }
@@ -49,6 +53,7 @@ final class TabsModel {
 
 struct TabbedReader: View {
   let model: TabsModel
+  let requestClose: (DocumentInfo) -> Void
 
   var body: some View {
     VStack(spacing: 0) {
@@ -60,7 +65,7 @@ struct TabbedReader: View {
                 .fontWeight(tab.id == model.activeID ? .bold : .regular)
               if tab.status == .loading { ProgressView() }
               if tab.status == .locked { Image(systemName: "lock") }
-              Button("Close", systemImage: "xmark") { Task { await model.close(tab) } }
+              Button("Close", systemImage: "xmark") { requestClose(tab) }
                 .labelStyle(.iconOnly)
             }
           }
@@ -72,6 +77,7 @@ struct TabbedReader: View {
         Spacer()
       }
     }
+    .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
     .task { await model.observe() }
   }
 }

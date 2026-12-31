@@ -12,7 +12,9 @@ let selection = try await viewer.selection(for: document)
 let pages = try await viewer.pages(of: document)
 // snippet.show
 // snippet.part
-let first = pages[0].page
+guard let first = pages.first?.page else {
+  throw PDFError(.notReady, detail: "No page available.")
+}
 // Characters 0 to 99: the one at index 100 isn't included.
 let opening = SelectionTextRange(
   start: SelectionTextPosition(page: first, index: 0),

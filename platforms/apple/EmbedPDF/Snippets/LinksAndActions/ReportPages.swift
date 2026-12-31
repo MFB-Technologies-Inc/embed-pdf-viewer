@@ -21,7 +21,8 @@ func pagesChanged(
   for trigger in triggers {
     // Never throws for an action that failed: the result says so.
     let result = try await actions.dispatch(trigger)
-    for step in result.steps { print("ran a page action:", step.result.status) }
+    print("Page trigger:", result.status, result.diagnostics)
+    for step in result.steps { print("Page action:", step.result.status, step.result.diagnostics) }
   }
 }
 

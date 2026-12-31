@@ -21,15 +21,20 @@ let progress = Task {
   }
 }
 
+defer { progress.cancel() }
+
 do {
   // A four-digit year, starting from the first page.
   let years = SearchQuery(text: #"\b(19|20)\d{2}\b"#, regex: true)
   let result = try await search.search(years, from: viewer.pages(of: document).first?.page)
-  print("\(result.hitCount) years on \(try await search.pagesWithHits().count) pages")
+  if result.status == .complete {
+    print("\(result.hitCount) years on \(try await search.pagesWithHits().count) pages")
+  } else {
+    print(result.status)
+  }
 } catch where error.code == .invalidInput {
   print("Not a pattern search can run: \(error.detail)")
 }
-progress.cancel()
 // snippet.end
 // snippet.positions
 let positions = try await search.findAll(SearchQuery(text: "total"), snippets: .never)

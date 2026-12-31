@@ -49,7 +49,9 @@ _ = try await actions.setUIHandler(ActionUI(), support: ActionUiSupport(gotoPage
 
 let events = actions.events
 let link = try await viewer.link(for: document)
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notReady, detail: "No page available.")
+}
 try await link.ensureLoaded(page)
 if let item = try await link.links(on: page).last, case .dispatched = try await link.activate(item) {
   // Only a link that ran actions reports them. Any other is done when `activate` returns.

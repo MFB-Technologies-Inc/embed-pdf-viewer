@@ -13,23 +13,36 @@ final class UnsavedChanges {
   private(set) var hasChanges = false
   /// The pages, annotations and form at the last save.
   private var saved: [String] = []
-  /// The newest save, which the next one waits for.
-  private var lastSave: Task<Bool, any Error>?
+  private var saving = false
+  private var observedID: String?
+  private var revision = 0
+  private(set) var writeFailed = false
 
   // Run it in one task for as long as the document is open.
   func observe(_ session: PDFReaderModel.Session) async throws {
+    defer {
+      observedID = nil
+      hasChanges = true
+    }
     let id = session.document.id
-    let (annotations, form) = await plugins(of: session)
+    let (annotations, form) = try await plugins(of: session)
     let (annotationEvents, formEvents) = (annotations?.events, form?.events)
     let documentEvents = session.viewer.documentEvents
-    let historyEvents = try? await session.viewer.history(for: session.document).events
+    let history: HistoryCapability?
+    do { history = try await session.viewer.history(for: session.document) }
+    catch PDFError.Code.unsupported { history = nil }
+    let historyEvents = history?.events
     try await annotations?.refresh()
     try await form?.refresh()
     saved = try await contents(of: session)
-    async let annotationChanges: Void = watch(annotationEvents) { event in
+    observedID = id
+    async let annotationChanges: Void = watch(annotationEvents) { [self] event in
       switch event {
-      case .created, .updated, .deleted, .reordered: true
-      default: false
+      case .created, .updated, .deleted, .reordered: return true
+      case .writeFailed:
+        writeFailed = true
+        return true
+      default: return false
       }
     }
     async let formChanges: Void = watch(formEvents) { event in
@@ -49,75 +62,62 @@ final class UnsavedChanges {
   }
 
   private func watch<Event: Sendable>(
-    _ events: AsyncStream<Event>?, isChange: @Sendable (Event) -> Bool
+    _ events: AsyncStream<Event>?, isChange: @MainActor @Sendable (Event) -> Bool
   ) async {
     guard let events else { return }
-    for await event in events where isChange(event) { hasChanges = true }
+    for await event in events where isChange(event) { noteChange() }
   }
 
   /// Call it after a change that sends no change event, such as `FormCapability.repair()`.
-  func noteChange() { hasChanges = true }
+  func noteChange() {
+    revision += 1
+    hasChanges = true
+  }
 
-  /// Finishes what's still being typed or drawn, which no event has reported yet, and looks again.
-  /// Throws `permissionDenied` where the document can't be saved.
+  /// Call only after the editor has stopped accepting input and pending writes have settled.
   func needsSaving(_ session: PDFReaderModel.Session) async throws -> Bool {
-    if hasChanges { return true }
-    await session.form?.commitDrafts()
-    // The bytes aren't used. A save waits for an edit that's still running, the last pen stroke and the
-    // text of a text box.
-    _ = try await session.viewer.save(session.document)
+    if observedID != session.document.id || saving || hasChanges || writeFailed { return true }
     if try await isUnfinished(session) { return true }
-    let isSame = try await contents(of: session) == saved
-    // What the save waited for can have set the flag by now, so answer with that.
-    if !isSame { hasChanges = true }
-    return hasChanges
+    if try await contents(of: session) != saved { hasChanges = true }
+    return hasChanges || observedID != session.document.id
   }
 
-  /// `false` when the file is written without something: form text that didn't get in, or a callout or
-  /// distance line that waits for its next click. Tell the user before you close.
-  ///
-  /// Saves run one after another, so an older one can't finish last and replace a newer file. One that has
-  /// been asked for runs to its end, even when the task that asked is cancelled.
-  func save(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
-    let earlier = lastSave
-    let save = Task {
-      _ = await earlier?.result
-      return try await write(session, to: url)
-    }
-    lastSave = save
-    return try await save.value
-  }
+  /// Pause editing until this returns. Only this path can clear the change indicator.
+  func save(_ session: PDFReaderModel.Session, mode: SaveMode = .incremental) async throws -> Bool {
+    guard observedID == session.document.id, !saving, !writeFailed else { return false }
+    saving = true
+    defer { saving = false }
+    // Keep the flag set until both the write and the final checks succeed.
+    hasChanges = true
+    let startingRevision = revision
+    try Task.checkCancellation()
 
-  private func write(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
-    // A save leaves out the text in an open form field and a polygon still being clicked.
     await session.form?.commitDrafts()
-    // Keep drawing paused until the save ends. Only a polygon or polyline has this anchor.
-    if let drafts = await plugins(of: session).annotations?.drafts,
+    if let drafts = try await plugins(of: session).annotations?.drafts,
       let shape = try await drafts.creationDraft()
     {
       struct Shape: Decodable { let canFinish: Bool }
       let state = try JSONDecoder().decode(Shape.self, from: Data(shape.draftJson.utf8))
-      if state.canFinish { _ = try await drafts.finishCreationDraft() }
+      guard state.canFinish, try await drafts.finishCreationDraft() != nil else { return false }
     }
-    let hadChanges = hasChanges
-    // Cleared first, so a change made while the save runs sets it again.
+    guard try await !isUnfinished(session), !writeFailed else { return false }
+    let before = try await contents(of: session)
+    try Task.checkCancellation()
+    guard case .saved = try await session.viewer.saveDocument(session.document, mode: mode),
+      try await !isUnfinished(session),
+      try await contents(of: session) == before,
+      observedID == session.document.id, revision == startingRevision,
+      !writeFailed, !Task.isCancelled
+    else { return false }
+    saved = before
     hasChanges = false
-    do {
-      // Read first too: a change that lands during the save may not be in the file.
-      let current = try await contents(of: session)
-      try await session.viewer.save(session.document).write(to: url, options: .atomic)
-      saved = current
-    } catch {
-      hasChanges = hasChanges || hadChanges
-      throw error
-    }
-    return try await !isUnfinished(session)
+    return true
   }
 
   private func isUnfinished(_ session: PDFReaderModel.Session) async throws -> Bool {
+    if writeFailed { return true }
     if let form = session.form {
-      // Text that was refused, or whose write failed, goes back in its box. It's dropped when its page
-      // has scrolled away, and then only these two still tell. `session.pages` lacks pages added since the open.
+      // A scrolled-off draft may leave only a rejection or error. Include newly added pages.
       let pages = try await session.viewer.pages(of: session.document)
       let drafts = pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
       if form.lastRejection != nil || form.error != nil || !drafts.isEmpty { return true }
@@ -128,7 +128,7 @@ final class UnsavedChanges {
   /// The whole form, not only its events: a change to a field's box or the calculation order, and an undo or
   /// redo that brings a field back, send no change event.
   private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
-    let (annotations, form) = await plugins(of: session)
+    let (annotations, form) = try await plugins(of: session)
     let snapshot = try await form?.snapshot()
     let fields = (snapshot?.fields.map(\.fieldsJson) ?? []) + [snapshot?.widgetsJson ?? ""]
     let order = snapshot?.calculationOrder.map { String(describing: $0) } ?? []
@@ -140,61 +140,29 @@ final class UnsavedChanges {
   /// `nil` for a plugin that isn't installed.
   private func plugins(
     of session: PDFReaderModel.Session
-  ) async -> (annotations: AnnotationCapability?, form: FormCapability?) {
-    let annotations = try? await session.viewer.annotations(for: session.document)
-    let form = try? await session.viewer.form(for: session.document)
+  ) async throws -> (annotations: AnnotationCapability?, form: FormCapability?) {
+    let annotations: AnnotationCapability?
+    let form: FormCapability?
+    do { annotations = try await session.viewer.annotations(for: session.document) }
+    catch PDFError.Code.unsupported { annotations = nil }
+    do { form = try await session.viewer.form(for: session.document) }
+    catch PDFError.Code.unsupported { form = nil }
+
     return (annotations, form)
   }
 }
 
-/// Clears the flag for `saveDocument(_:mode:)` and the `document:download` command too. Set it with
-/// `setPlatform(_:)`, and set `open` back to `nil` before you close: a session holds the viewer.
-@MainActor
-final class TrackedSaver: ViewerFileSaver {
-  var open: (session: PDFReaderModel.Session, url: URL, changes: UnsavedChanges)?
+/// Install once for this document. Commands and direct saveDocument calls also use it.
+/// The callback has no edit snapshot, so it never clears the app's change indicator.
+struct TrackedSaver: ViewerFileSaver {
+  let documentID: String
+  let destination: URL
 
   func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
-    guard context.kind == .document, let open, context.documentId == open.session.document.id else {
-      throw PDFError(.unsupported, detail: "Only the open document is saved here")
+    guard context.kind == .document, context.documentId == documentID else {
+      throw PDFError(.unsupported, detail: "Expected this document")
     }
-    // Not `file.bytes`: a change can land after they were made and before this call, and the flag
-    // couldn't tell. `save(_:to:)` looks at the document first and then makes the bytes again.
-    guard try await open.changes.save(open.session, to: open.url) else {
-      // The file is written, but without something the user typed or drew, so it doesn't count as saved.
-      throw PDFError(.operationFailed, detail: "Saved without a drawing or some text that isn't finished")
-    }
+    try file.bytes.write(to: destination, options: .atomic)
     return .saved
   }
 }
-// snippet.hide
-
-let reader = PDFReaderModel(configure: {
-  $0.form(FormConfig()).commands().standardCommands([.document])
-})
-await reader.open(try Data(contentsOf: URL(fileURLWithPath: "Form.pdf")))
-guard case let .ready(session) = reader.phase else { fatalError("not open") }
-let changes = UnsavedChanges()
-let watching = Task { try await changes.observe(session) }
-let saver = TrackedSaver()
-let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
-saver.open = (session, url, changes)
-try session.viewer.setPlatform(saver)
-try await Task.sleep(for: .milliseconds(300))
-let form = try await session.viewer.form(for: session.document)
-guard let text = try await form.fields().first(where: { $0.name == "billing.name" }) else {
-  throw PDFError(.notFound, detail: "Missing billing.name")
-}
-for (value, viaCommand) in [("One", false), ("Two", true)] {
-  _ = try await form.setValue(.value(value: value), for: text.fieldRef)
-  try await Task.sleep(for: .milliseconds(100))
-  print("changed:", changes.hasChanges)
-  if viaCommand {
-    _ = try await session.viewer.commands().execute("document:download", document: session.document)
-  } else {
-    print(try await session.viewer.saveDocument(session.document))
-  }
-  print("after the save:", changes.hasChanges, try await changes.needsSaving(session))
-}
-watching.cancel()
-saver.open = nil
-try await session.viewer.destroy()

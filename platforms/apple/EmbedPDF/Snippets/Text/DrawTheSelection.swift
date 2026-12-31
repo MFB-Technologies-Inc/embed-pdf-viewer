@@ -11,6 +11,9 @@ func selectWord(
   at point: Point, on page: PageRef, with selection: SelectionCapability
 ) async throws -> [Rect] {
   try await selection.ensureLoaded(page)
+  guard try await selection.isLoaded(page) else {
+    throw PDFError(.operationFailed, detail: "Page text unavailable.")
+  }
   guard try await selection.selectWord(at: point, on: page) else { return [] }
   return try await selection.rects(on: page)
 }
@@ -38,7 +41,7 @@ struct UnderlinedSelection: View {
 // snippet.end
 
 // snippet.load
-struct TextReadyPage<Content: View>: View {
+struct TextReadyTool<Content: View>: View {
   let page: PageRef
   let selection: SelectionCapability
   let content: Content
@@ -48,12 +51,16 @@ struct TextReadyPage<Content: View>: View {
   var body: some View {
     content
       .allowsHitTesting(ready == page)
-      .overlay { if !failure.isEmpty { Text(failure) } }
+      .overlay { if !failure.isEmpty { Text(failure).allowsHitTesting(false) } }
       .task(id: page) {
+        ready = nil
         failure = ""
         do {
           try await selection.ensureLoaded(page)
-          if !Task.isCancelled { ready = page }
+          try Task.checkCancellation()
+          let loaded = try await selection.isLoaded(page)
+          try Task.checkCancellation()
+          if loaded { ready = page } else { failure = "Page text unavailable." }
         } catch {
           if !Task.isCancelled { failure = error.localizedDescription }
         }

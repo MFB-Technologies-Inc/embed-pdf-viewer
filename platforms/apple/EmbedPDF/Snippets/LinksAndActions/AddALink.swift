@@ -9,9 +9,15 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().link())
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notReady, detail: "No page available.")
+}
 
 let annotations = try await viewer.annotations(for: document)
+try await annotations.whenSynced()
+guard try await annotations.canCreate() else {
+  throw PDFError(.permissionDenied, detail: "Can't create a link.")
+}
 let link = try await annotations.create(
   LinkAnnotationDraft(
     rect: Rect(x: 72, y: 300, width: 200, height: 24), target: .uri("https://example.com/")),

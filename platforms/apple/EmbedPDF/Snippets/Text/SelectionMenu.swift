@@ -7,6 +7,7 @@ import SwiftUI
 struct ReaderWithSelectionMenu: View {
   let model: PDFReaderModel
   let copy: (String) -> Void
+  @State private var failure = ""
   @State private var anchor: SelectionAnchor?
 
   var body: some View {
@@ -29,15 +30,20 @@ struct ReaderWithSelectionMenu: View {
         // Only while the selection is in view: otherwise the menu would leave the reader with it.
         if let bounds, let session, geometry.frame(in: .local).intersects(geometry[bounds]) {
           let frame = geometry[bounds]
-          SelectionMenu(session: session, copy: copy)
+          SelectionMenu(session: session, copy: copy, failure: $failure)
             .position(x: frame.midX, y: max(24, frame.minY - 28))
         }
       }
     }
+    .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
     .task(id: session?.selection?.rects) {
       guard let session else { return anchor = nil }
-      let selection = try? await session.viewer.selection(for: session.document)
-      anchor = try? await selection?.anchor()
+      do {
+        let next = try await session.viewer.selection(for: session.document).anchor()
+        if !Task.isCancelled { anchor = next }
+      } catch {
+        if !Task.isCancelled { anchor = nil; failure = error.localizedDescription }
+      }
     }
   }
 
@@ -49,6 +55,7 @@ struct ReaderWithSelectionMenu: View {
 struct SelectionMenu: View {
   let session: PDFReaderModel.Session
   let copy: (String) -> Void
+  @Binding var failure: String
 
   var body: some View {
     HStack {
@@ -63,16 +70,23 @@ struct SelectionMenu: View {
 
   private func copyText() async {
     // Throws `permission-denied` when the document forbids copying.
-    guard let selection = try? await session.viewer.selection(for: session.document),
-      let text = try? await selection.readText()
-    else { return }
-    copy(text)
+    failure = ""
+    do {
+      let selection = try await session.viewer.selection(for: session.document)
+      let text = try await selection.readText()
+      guard !text.isEmpty else { failure = "Select text to copy."; return }
+      copy(text)
+    } catch { failure = error.localizedDescription }
   }
 
   private func highlight() async {
-    let annotations = try? await session.viewer.annotations(for: session.document)
-    // One highlight per page the selection covers. It clears the selection afterwards.
-    _ = try? await annotations?.drafts.createFromSelection(tool: .highlight)
+    failure = ""
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      guard try await annotations.canCreate() else { failure = "Highlighting isn't allowed."; return }
+      let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
+      if marks.isEmpty { failure = "Check the page for a highlight." }
+    } catch { failure = error.localizedDescription }
   }
 }
 

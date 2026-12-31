@@ -68,13 +68,15 @@ All five options default to `false`.
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchWithOptions", slice: "pattern")
 
-A regular expression uses JavaScript's syntax in Unicode mode, without lookaround and
-backreferences, in at most 512 characters. `^` and `$` match line boundaries. A match of zero
-characters gives no hit. Use `due\s+date` to find "due date" across a line break.
-`\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
-`matchDiacritics` and `ignoreWhitespace` don't. Any of these that search can't run, and a pattern
-with a mistake in it, throws ``PDFError/Code/invalidInput`` with the reason in `detail`. There's
-no call that checks a pattern first, so run the search and show the error.
+Regular expressions use JavaScript's Unicode syntax without lookaround or backreferences.
+Check `pattern.utf16.count` against the limit of 512 UTF-16 code units. `^` and `$` match
+line boundaries. A zero-length match gives no hit. Use `due\s+date` to find "due date"
+across a line break.
+
+`\d`, `\w` and `\b` recognize only ASCII. You can use `matchCase` and `wholeWord` with a
+pattern. Using `matchDiacritics` or `ignoreWhitespace`, or giving an invalid pattern,
+throws ``PDFError/Code/invalidInput``. There's no separate check. Run the search and
+show the reason in `detail`.
 
 ### Progress and results
 
@@ -101,8 +103,8 @@ count and the arrows suits such a document better. `SearchBar` is one. Return in
 
 `SearchModel` searches with the default options. For the others, call
 ``SearchCapability/search(_:from:)`` on the same document, and the model follows the session.
-In your own find bar, submit a changed query with its options. For the same query, use
-Return to advance and Shift-Return to go back.
+In your own find bar, submit a changed query with its options. Compare all the options, treating omitted flags as `false`.
+For the same query, use Find or Return to advance and Shift-Return to go back.
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchResults", slice: "bar")
 
@@ -157,10 +159,10 @@ put the button over the reader, as the menu over selected text below does.
 
 ### Where a match lands
 
-Moving to a hit scrolls it to 35% from the top of the view, animated, and leaves the zoom alone.
+By default, moving to a hit with a stage scrolls it to 35% from the top of the view, animated, and leaves the zoom alone.
 `SearchConfig(reveal:)` changes that for every move, and the `reveal` argument for one: `SearchRevealOptions(behavior: .instant)` jumps. The `reveal`
 and `highlight` settings can also change later, with ``SearchCapability/updateSettings(_:)``. The
-highlight's colors are `#ffd500`, and `#ff9632` for the active hit.
+default highlight colors are `#ffd500`, and `#ff9632` for the active hit.
 
 To keep the horizontal position and center the hit vertically, pass
 `SearchRevealOptions(anchor: SearchRevealAnchor(x: .keep, y: .center))`. An anchor replaces
@@ -213,8 +215,8 @@ page first. ``SelectionCapability/readText()`` doesn't need that. It reads the s
 a newline. Reading text needs `doc.text.copy`; selecting needs `doc.text.select`. Without the second, a drag selects
 nothing and the select calls throw ``PDFError/Code/permissionDenied``.
 
-A page's text stays loaded, so calling ``SelectionCapability/ensureLoaded(_:)`` again costs nothing. It's read again when
-the page's content changes. ``SelectionCapability/isLoaded(_:)`` tells.
+``SelectionCapability/ensureLoaded(_:)`` reuses loaded text until the page content changes.
+Check ``SelectionCapability/isLoaded(_:)`` before relying on the geometry.
 
 A selection, a search hit and a text mark have the same segments for the same characters, so a highlight made from a
 hit covers exactly what selecting it covers.
@@ -301,8 +303,9 @@ With none it returns `nil`.
 Load text as each page appears, before you accept a drag with a text tool. Until it loads,
 a highlight drag can make no mark and the redaction tool can draw a rectangle over text.
 Pointer movement can start loading for a later drag, but some tools take the gesture first.
-In a custom reader, wrap the page and its gestures in this view. It waits for
-``SelectionCapability/ensureLoaded(_:)`` before accepting touches.
+In a custom reader, wrap just the text tool so scrolling still works. Enable it only when
+``SelectionCapability/isLoaded(_:)`` returns `true`. ``SelectionCapability/ensureLoaded(_:)``
+can return without loading text if selection is forbidden or the read fails.
 
 @Snippet(path: "EmbedPDF/Snippets/Text/DrawTheSelection", slice: "load")
 
@@ -310,8 +313,8 @@ A selection or a search match is only drawn on screen. To write it into the PDF,
 annotation, with the annotation plugin installed.
 ``AnnotationDraftsCapability/createFromSelection(tool:clear:)`` marks the selection, as the menu
 above does, with one annotation per page. It skips pages whose text isn't loaded, so after `selectAll()` or another
-select in code, call ``SelectionCapability/ensureLoaded(_:)`` for each page first. On a long document, the list it
-returns can miss some of the new annotations (<doc:Annotations>). It takes the other text markup tools too, such as
+select in code, load each page and check ``SelectionCapability/isLoaded(_:)`` first.
+On a long document, the list `createFromSelection` returns can miss some new annotations (<doc:Annotations>). It takes the other text markup tools too, such as
 ``ToolID/underline``. For search matches, build the highlight from the segments:
 
 @Snippet(path: "EmbedPDF/Snippets/Text/ReadPageText", slice: "highlight")

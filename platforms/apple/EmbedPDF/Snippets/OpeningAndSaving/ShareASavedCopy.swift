@@ -14,11 +14,23 @@ struct EditedPDF: Transferable {
   let form: FormLayerModel?
   let fileName: String
 
+  @MainActor
+  func bytes() async throws -> Data {
+    if let form {
+      await form.commitDrafts()
+      let pages = try await viewer.pages(of: document)
+      let drafts = pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
+      guard form.lastRejection == nil, form.error == nil, drafts.isEmpty else {
+        throw PDFError(.operationFailed, detail: "Check the form for missing answers.")
+      }
+    }
+    try Task.checkCancellation()
+    return try await viewer.save(document)
+  }
+
   static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      // Text in an open form field isn't in the document yet.
-      await pdf.form?.commitDrafts()
-      return try await pdf.viewer.save(pdf.document)
+      try await pdf.bytes()
     }
     .suggestedFileName { $0.fileName }
   }
@@ -32,17 +44,27 @@ struct SaveButtons: View {
   @State private var isExporting = false
   @State private var failure: String?
 
+  private var copy: EditedPDF {
+    EditedPDF(viewer: session.viewer, document: session.document, form: session.form, fileName: fileName)
+  }
+
   var body: some View {
     HStack {
-      ShareLink(
-        item: EditedPDF(
-          viewer: session.viewer, document: session.document, form: session.form, fileName: fileName),
-        preview: SharePreview(fileName))
+      ShareLink(item: copy, preview: SharePreview(fileName))
       Button("Export") { Task { await prepareExport() } }
       if let failure { Text(failure) }
     }
     .disabled(!canDownload)
-    .task { canDownload = (try? await session.viewer.canDownload(session.document)) ?? false }
+    .task(id: session.document.id) {
+      canDownload = false
+      failure = nil
+      do {
+        let allowed = try await session.viewer.canDownload(session.document)
+        if !Task.isCancelled { canDownload = allowed }
+      } catch {
+        if !Task.isCancelled { failure = error.localizedDescription }
+      }
+    }
     .fileExporter(
       isPresented: $isExporting, document: export, contentType: .pdf, defaultFilename: fileName
     ) { result in
@@ -53,18 +75,11 @@ struct SaveButtons: View {
 
   private func prepareExport() async {
     do {
-      await session.form?.commitDrafts()
-      export = SavedFile(data: try await session.viewer.save(session.document))
-      // A value that isn't in the document goes back in its box, or is dropped when its page has scrolled away.
-      // `session.pages` lacks pages added since the open.
-      let isInBox = try await session.viewer.pages(of: session.document).contains { page in
-        session.form?.items(on: page.page).contains { session.form?.draft(for: $0) != nil } ?? false
-      }
-      let didFail = session.form?.lastRejection != nil || session.form?.error != nil
-      failure = isInBox || didFail ? "An answer may be missing from the file. Check the form." : nil
+      failure = nil
+      export = SavedFile(data: try await copy.bytes())
       isExporting = true
     } catch {
-      failure = error.detail
+      failure = error.localizedDescription
     }
   }
 }

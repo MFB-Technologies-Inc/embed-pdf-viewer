@@ -13,6 +13,7 @@ final class PanesModel {
   private(set) var documents: [String: DocumentInfo] = [:]
   /// One for each document a pane shows, by the document's id.
   private(set) var readers: [String: StageReaderModel] = [:]
+  private(set) var failure = ""
   @ObservationIgnored let viewer: PDFViewer
 
   init(viewer: PDFViewer) { self.viewer = viewer }
@@ -20,16 +21,26 @@ final class PanesModel {
   func observe() async {
     // Also covers a switch of tab, which has no event.
     let revisions = viewer.observeStateRevisions()
-    try? await refresh()
-    for await _ in revisions { try? await refresh() }
+    await refreshOrReport()
+    for await _ in revisions { await refreshOrReport() }
+  }
+
+  private func refreshOrReport() async {
+    do { try await refresh() }
+    catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 
   func show(_ tab: DocumentInfo, in pane: PaneInfo) async {
-    let manager = try? await viewer.viewManager()
-    try? await manager?.setActiveDocument(tab, in: pane.id)
-    try? await manager?.setFocusedPane(pane.id)
-    // Calls that take no document go to the active one, which panes don't change.
-    try? await viewer.setActive(tab)
+    failure = ""
+    do {
+      let manager = try await viewer.viewManager()
+      guard try await viewer.hasDocument(id: tab.id),
+        try await manager.pane(pane.id)?.documentIds.contains(tab.id) == true
+      else { failure = "Tab no longer in this pane."; return }
+      try await manager.setActiveDocument(tab, in: pane.id)
+      try await manager.setFocusedPane(pane.id)
+      try await viewer.setActive(tab)
+    } catch { failure = error.localizedDescription }
   }
 
   private func refresh() async throws {
@@ -71,6 +82,7 @@ struct PanesView: View {
         }
       }
     }
+    .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
     .task { await model.observe() }
   }
 }

@@ -89,6 +89,7 @@ struct FindBar: View {
           Task { await submit(backwards: backwards) }
           return .handled
         }
+      Button("Find") { Task { await submit(backwards: false) } }
       Toggle("Match case", isOn: $matchCase)
       Toggle("Whole words", isOn: $wholeWord)
       Text(failure)
@@ -99,12 +100,20 @@ struct FindBar: View {
     failure = ""
     do {
       let current = try await search.query()
-      if current?.text != text || current?.matchCase != matchCase || current?.wholeWord != wholeWord {
-        _ = try await search.search(SearchQuery(text: text, matchCase: matchCase, wholeWord: wholeWord))
-      } else if backwards {
-        _ = try await search.previousHit()
+      let sameQuery = current?.text == text
+        && (current?.matchCase ?? false) == matchCase
+        && (current?.wholeWord ?? false) == wholeWord
+        && !(current?.regex ?? false)
+        && !(current?.matchDiacritics ?? false)
+        && !(current?.ignoreWhitespace ?? false)
+      if !sameQuery || text.isEmpty {
+        let query = SearchQuery(text: text, matchCase: matchCase, wholeWord: wholeWord)
+        let result = try await search.search(query)
+        if result.status == .cancelled { failure = "Search stopped." }
+        if result.status == .complete && result.hitCount == 0 && !text.isEmpty { failure = "No matches." }
       } else {
-        _ = try await search.nextHit()
+        let hit = backwards ? try await search.previousHit() : try await search.nextHit()
+        if hit == nil { failure = "No match available." }
       }
     } catch {
       failure = error.localizedDescription

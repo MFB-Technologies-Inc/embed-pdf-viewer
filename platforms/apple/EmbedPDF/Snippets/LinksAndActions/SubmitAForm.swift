@@ -5,12 +5,17 @@ import Foundation
 
 final class SubmitHandler: ActionSubmitHandler {
   struct Refused: Error {}
+  let validate: @Sendable () async throws -> FormValidationResult
+
+  init(validate: @escaping @Sendable () async throws -> FormValidationResult) {
+    self.validate = validate
+  }
 
   // Called on the viewer's kernel thread. Returning accepts the submit; throwing fails it.
   func submit(request: ActionSubmitRequest) throws {
     // The PDF wrote the address. Send only to a server you chose.
     guard let address = request.url, let url = URL(string: address),
-      url.scheme?.lowercased() == "https", url.host() == "forms.example.com"
+      url.absoluteString == "https://forms.example.com/submit"
     else { throw Refused() }
 
     var fields = URLComponents()
@@ -28,13 +33,27 @@ final class SubmitHandler: ActionSubmitHandler {
     post.httpBody = Data(
       (fields.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
     let request = post
-    Task {
-      do { print("Sent", try await URLSession.shared.data(for: request).1) } catch { print(error) }
+    Task { [validate] in
+      do {
+        let check = try await validate()
+        guard check.valid else {
+          print("Fill these required fields:", check.missing.map(\.fieldRef))
+          return
+        }
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
+        else { throw Refused() }
+        print("Server accepted the request.")
+      } catch { print("Submission failed:", error) }
     }
   }
 }
 
 /// Installs the handler for one document. Keep the result to take it out again.
 func installSubmit(in viewer: PDFViewer, for document: DocumentInfo) async throws -> Registration {
-  try await viewer.actions(for: document).setSubmitHandler(SubmitHandler())
+  let handler = SubmitHandler { [weak viewer] in
+    guard let viewer else { throw SubmitHandler.Refused() }
+    return try await viewer.form(for: document).validate()
+  }
+  return try await viewer.actions(for: document).setSubmitHandler(handler)
 }

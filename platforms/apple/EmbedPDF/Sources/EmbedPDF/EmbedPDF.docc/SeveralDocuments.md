@@ -27,6 +27,8 @@ The viewer also shares one file saver across tabs. For a one-off destination, ca
 
 ## A tab bar
 
+Supply `requestClose` to ask about unsaved changes before calling ``PDFViewer/close(_:)``
+(<doc:OpeningAndSaving>).
 @Snippet(path: "EmbedPDF/Snippets/SeveralDocuments/ShowTabs")
 
 | To | Call |
@@ -88,17 +90,19 @@ Creating or splitting a pane returns the new pane's id and gives it focus.
 - ``ViewManagerCapability/createPane(documents:)`` makes a pane, empty or with documents moved in.
 - ``ViewManagerCapability/moveDocument(_:from:to:at:)`` drags a tab to another pane, which then shows it.
 - ``ViewManagerCapability/removePane(_:movingDocumentsTo:)`` closes a pane and keeps its documents open
-  in another: the one you name, or else the focused pane, or the last one left when you close the focused pane.
+  in the pane you name. Omit the target to use the focused pane or the last remaining pane.
+  With an unknown target or no panes left, the documents have no pane.
 - ``ViewManagerCapability/addDocument(_:to:at:)`` puts an open document in a pane, out of the one it was in.
 - ``ViewManagerCapability/removeDocument(_:from:)`` takes a tab out of its pane. The document stays open, in no pane, until the
-  next open, close or tab reorder puts it in the focused one.
+  next open, close or tab reorder.
 - ``ViewManagerCapability/moveDocument(_:within:to:)`` and ``ViewManagerCapability/movePane(_:to:)`` change the order of a pane's tabs, and
   of the panes. A pane index past the last pane moves it to the end. A negative index or one
   above `UInt32.max` throws ``PDFError/Code/invalidInput``.
 
-A document is in one pane at a time, so this doesn't show one document twice. The first document you
-open makes the first pane. A new one lands in the focused pane, which
-``ViewManagerCapability/setFocusedPane(_:)`` picks and ``ViewManagerCapability/focusedPaneId()`` names. Pass `nil` to leave none focused.
+A document appears in at most one pane. On an open, close or tab reorder, the viewer puts
+unassigned documents, including new ones, in the focused pane. With no focus, it uses
+the first pane. It creates one if needed. ``ViewManagerCapability/focusedPaneId()`` gives
+the focus. Use ``ViewManagerCapability/setFocusedPane(_:)`` to change it or pass `nil` to clear it.
 
 In `.paneCreated` and `.paneRemoved`, `paneId` identifies the pane. In `.focusChanged`, it's
 the new focus or `nil`. A `.documentMoved` event identifies the document and the panes it

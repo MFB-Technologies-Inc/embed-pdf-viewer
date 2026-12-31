@@ -3,33 +3,70 @@
 import SwiftUI
 
 struct CloseButton: View {
-  /// `needsSaving(_:)` and `save(_:to:)` of the sample that tracks unsaved changes.
+  /// The parent uses this binding to pause the editor and other edit commands.
+  @Binding var editingPaused: Bool
   let needsSaving: () async throws -> Bool
   let save: () async throws -> Bool
-  let close: () async -> Void
+  let close: () async throws -> Void
   @State private var isAsking = false
   @State private var failure: String?
 
   var body: some View {
-    Button("Close") { Task { await closeTapped() } }
-      .confirmationDialog("Save your changes before you close?", isPresented: $isAsking) {
-        Button("Save") { Task { await saveAndClose() } }
-        Button("Don't Save", role: .destructive) { Task { await close() } }
-        Button("Cancel", role: .cancel) {}
+    Button("Close") {
+      editingPaused = true
+      Task {
+        do {
+          failure = try await needsSaving() ? "There may be unsaved changes." : nil
+        } catch {
+          failure = "Could not check changes: \(error.localizedDescription)"
+        }
+        // Even a clear indicator can miss an edit. Never discard it automatically.
+        isAsking = true
       }
-    if let failure { Text(failure) }
+    }
+    .disabled(editingPaused)
+    .sheet(isPresented: $isAsking, onDismiss: { editingPaused = false }) {
+      CloseChoices(message: failure, save: save, close: close)
+    }
+  }
+}
+
+private struct CloseChoices: View {
+  let message: String?
+  let save: () async throws -> Bool
+  let close: () async throws -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var busy = false
+  @State private var failure: String?
+
+  var body: some View {
+    VStack {
+      Text("Save before closing?")
+      if let detail = failure ?? message { Text(detail) }
+      Button("Save and Close") { finish(saving: true) }
+      Button("Discard Changes", role: .destructive) { finish(saving: false) }
+      Button("Cancel") { dismiss() }
+    }
+    .padding()
+    .disabled(busy)
+    .interactiveDismissDisabled(busy)
   }
 
-  private func closeTapped() async {
-    // When it can't tell, as without the right to save, it asks.
-    if (try? await needsSaving()) ?? true { isAsking = true } else { await close() }
-  }
-
-  private func saveAndClose() async {
-    do {
-      if try await save() { await close() } else { failure = "Something couldn't be saved. Check the form." }
-    } catch {
-      failure = "The file wasn't saved."
+  private func finish(saving: Bool) {
+    guard !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        if saving {
+          guard try await save() else {
+            failure = "Check for new edits, failed writes or unfinished input and save again."
+            return
+          }
+        }
+        try await close()
+        dismiss()
+      } catch { failure = error.localizedDescription }
     }
   }
 }

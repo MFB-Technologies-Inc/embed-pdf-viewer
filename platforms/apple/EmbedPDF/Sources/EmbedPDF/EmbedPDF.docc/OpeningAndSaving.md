@@ -119,13 +119,15 @@ throws ``PDFError/Code/invalidInput``.
 > `invalidationPredicted` (<doc:Signatures>). A forbidden edit can invalidate a signature even
 > with an incremental save. Offer undo and check again. Keep the signed original.
 
-``PDFViewer/save(_:mode:)`` returns a complete PDF for you to store. Choose the ``SaveMode``
-according to what you need to keep.
+``PDFViewer/save(_:mode:)`` returns a complete PDF for you to store. The ``SaveMode`` controls what goes into it.
 
 | Mode | What the file contains | Signed PDF |
 | --- | --- | --- |
 | `.incremental` (default) | Original bytes with edits appended | Retains signed revisions |
 | `.rewrite` | Fresh PDF without revision history. No guarantee of a smaller file | Throws ``PDFError/Code/permissionDenied`` |
+
+Choose `.incremental` to keep the original bytes and append your edits. Choose `.rewrite`
+for a fresh file without its revision history. Check what remains before you share it.
 
 > Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
 > page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
@@ -146,14 +148,18 @@ Saving needs the ``DocumentPermission/download`` permission, which
 ``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
 ``PDFError/Code/operationCancelled``.
 
-``PDFViewer/saveLayer(_:)`` is the other way out: an artifact that holds only your edits, which
-needs its original PDF to open again. It's smaller to store than a full save when the base PDF
-is kept elsewhere anyway. The cost is that the artifact is useless without that exact base. It works on any open document,
-changed or not, so there's no special way to start one. Two documents over the same base each keep it in memory.
+> Warning: Signing makes the signed PDF the new base. Save the whole signed PDF before
+> storing another layer. A layer made after signing won't open over the earlier base.
+> Reopen the saved PDF before making more edits so the layer matches the file you kept.
+> See <doc:Signatures>.
 
-A save doesn't end the editing. The document stays open with its undo history, and every save writes
-the document as it stands then. A second `.incremental` save holds the first one's edits too: it
-appends everything changed since the open to the bytes you opened, not to the file you saved last.
+``PDFViewer/saveLayer(_:)`` stores just your edits. Keep the exact base PDF with the layer.
+This can save storage if you already keep the base. The size depends on your edits.
+You can save a layer for any ready document, even before the first edit. Two documents
+over the same base each keep a copy in memory.
+
+Saving leaves the document and its undo history open. Each incremental save appends all
+edits since the base to that base. It doesn't build on the last file you wrote.
 
 ``PDFViewer/save(_:mode:)`` and ``PDFViewer/saveLayer(_:)`` return the whole result as one `Data`, and a ``ViewerFileSaver`` gets it as one; there's no streaming to a file. For a large PDF, count
 on memory for the open document and the saved copy at the same time.
@@ -170,14 +176,17 @@ them to your ``ViewerFileSaver`` and returns its answer, `.saved` or `.cancelled
 > It waits for your method to return. Neither save can finish, and later saves through the
 > saver wait behind them. You can call `save` or `saveLayer` directly inside the saver.
 
-The saver below writes PDFs and exports snapshots. For a layer instead, use `LayerFile` with
-a separate destination and keep the base PDF unchanged. The viewer still prepares the full
-PDF before calling your saver.
+Install `DocumentFiles` with ``PDFViewer/setPlatform(_:)`` before opening documents. After
+each open, call `await files.remember(fileURL, for: document)`. A missing destination
+fails the save. Snapshots go to the exports folder.
+
+For an app that edits without signing and stores only layers, install `LayerFile` after
+opening the document. Give the layer a separate destination and keep the base PDF.
+The viewer still prepares a complete PDF. The callback can't tell which mode you asked
+for, so use a saver that writes `file.bytes` unchanged whenever you need a PDF.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SaveThroughTheApp")
 
-Install `DocumentFiles` with ``PDFViewer/setPlatform(_:)`` before opening documents.
-For `LayerFile`, set it after opening its document and before saving.
 The `document:download` and `snapshot:save` commands use that saver too (<doc:Commands>).
 If your commands platform also saves files, both commands go there and `saveDocument` still
 uses your saver. Pass `savesFiles: false` to ``PDFViewer/setCommandsPlatform(_:savesFiles:)``
@@ -208,7 +217,10 @@ It finishes ink waiting for another stroke and text box drafts.
 Three things aren't in the file unless you commit them first:
 
 - Text in a form layer's open editor. Call `commitDrafts()` on the `FormLayerModel`, which is
-  `session.form` in a `PDFReaderModel` reader.
+  `session.form` in a `PDFReaderModel` reader. It can return even when a write failed.
+  Check each answer as the user enters it. A refused value can disappear when its page
+  scrolls away. The form remembers only the last rejection or error until it accepts
+  another value. A field action or choosing a signature or image box can clear an error too.
 - A polygon or polyline you haven't finished. A callout or distance line needs its last click.
   ``AnnotationDraftsCapability/hasCreationAwaitingClick()`` tells you when a shape awaits a click.
 - Text in an editor of your own that you haven't sent to
@@ -225,46 +237,46 @@ save. Keep a flag of your own from the change events of the plugins you install.
 > ``SignatureCapability/addValidationInfo(_:)`` succeeds too. The sample compares only pages,
 > annotations and form data, so it can miss outline and signature changes.
 
-This sample treats unavailable annotation, form and history plugins as absent. If your app
-requires one, propagate its lookup error before letting the user close.
+Use one `UnsavedChanges` per document. Start `observe(_:)` before editing and keep it running.
+The sample skips missing annotation, form and history plugins. If you require one, check
+for it first. Call `noteChange()` for edits to the outline, attachments, metadata,
+redactions and signatures, or follow their `events`. Wait for the edit and its notification.
+
+Some form edits, such as moving a field, send no event (<doc:FormsAndSignatures>).
+`needsSaving(_:)` compares pages, annotations and form data when the flag is clear.
+Call `noteChange()` to update the flag immediately and always after
+``FormCapability/repair(bakeAppearances:)``, which the comparison can miss.
+
+For a single document, install `TrackedSaver(documentID: document.id, destination: fileURL)`
+with ``PDFViewer/setPlatform(_:)``. Call `changes.save(session, mode: .rewrite)` for a rewrite
+or omit the mode for an incremental save. Only this call checks for changes across the
+write and clears the flag on success. Direct `saveDocument` calls and `document:download`
+can use the same saver but leave the flag alone.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/TrackUnsavedChanges")
 
-Add a stream for each other plugin that edits: outline, attachments, metadata, redaction and
-signatures each have their own `events`. Changes to those count once their event has arrived, so await your
-own calls before you ask. The annotation, form and history plugins count when they're installed.
+### Ask before closing
 
-A few form changes send no event, such as moving a field's box: <doc:FormsAndSignatures> lists them. The flag shows
-those only after you ask `needsSaving(_:)`, which compares. Call `noteChange()` after one to show it at once, and
-always after ``FormCapability/repair(bakeAppearances:)``, which the comparison can miss.
+> Warning: On iOS, save as the app enters the background. On macOS, ask before closing a
+> window or quitting as well as before closing a tab. Closing discards unsaved edits.
 
-After the pen lifts, send any text from your own editor and ask `needsSaving(_:)` before
-closing. If the flag is clear, it commits form drafts, waits for pending edits and checks
-for unfinished input. It makes a PDF to do this, so it needs the
-``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
-
-A save has to clear the flag whoever asks for it. The sample's `save(_:to:)` does, and its `TrackedSaver` passes ``PDFViewer/saveDocument(_:mode:)`` and
-the `document:download` command through it. The cost is that those two make the PDF twice. When something couldn't be finished, the file is written without it and the saver throws, so the save counts as failed. Without such a saver the flag stays set after them.
-
-> Warning: Save on iOS as the app enters the background. On macOS, ask before closing the
-> window or quitting as well as before closing a tab. Neither the tab nor the app keeps
-> unsaved edits after it closes.
-
-Use the answer in your close dialog:
+Let the user finish drawing. Pause editing and other commands, send any text your editor
+holds and wait for pending writes. Keep input paused through the close decision. Bind
+`editingPaused` to the editor and pass `needsSaving(_:)` and `save(_:mode:)` as closures.
+Checking alone neither makes a PDF nor runs save actions. Even without download permission
+you can check and ask before discarding.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/AskBeforeClosing")
 
-Run the saves of one document one after another, as the sample does. Two that overlap can finish in either
-order, and then the older bytes replace the newer ones. An upload to your server needs the same queue.
+If the check or save fails, or `save` returns `false`, keep the document open unless the user
+chooses to discard. A file may already have been written. Check for new edits and unfinished
+input before trying again. A draft finished by saving, an undo back to the saved state
+or a form error as small as a failed cursor move can also prompt the question.
+After `.writeFailed`, the tracker refuses further saves. Recover the edit, start a new
+tracker and call `noteChange()` so the recovered work still counts as unsaved.
 
-When `save(_:to:)` answers `false`, something couldn't be finished and isn't in the file. Say so before you
-close, because closing drops it. Of the form values that were refused or whose write failed, only the last
-is remembered, and only until the form takes another. A failed one is also forgotten when any box's action
-runs, or when a signature or image box is chosen. So one from a page that has scrolled away can be missed.
-The sample also asks after a form error that lost nothing, such as a failed cursor move.
-
-The sample errs on the side of asking. A drawing or text that the save itself finishes, or anything that changes
-while it runs, still counts as unsaved afterwards, and so does an undo back to the saved state.
+Run writes to one destination in order, including uploads. Otherwise an older copy can
+replace a newer one. The sample declines a second tracked save while the first runs.
 
 ### Send the bytes back
 
@@ -282,10 +294,10 @@ as this `PUT` does, so a second attempt doesn't create another document.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
 
-In the sample that tracks unsaved changes, call it where `write(_:to:)` writes the file. When it throws, the
-sample sets the unsaved flag again, so a failed upload still counts as unsaved. The next save waits until this
-one ends. That's why the request has a `timeoutInterval`, which ends an upload that has stopped moving. For a limit on the
-whole upload, use a session with a `timeoutIntervalForResource`.
+In `TrackedSaver.saveFile(_:context:)`, upload `file.bytes` in place of the disk write.
+Let failures throw so the flag stays set. The next `saveDocument` waits for this one.
+`timeoutInterval` limits a stall. To limit the whole upload, set `timeoutIntervalForResource`
+on the session configuration.
 
 ### Share or export it
 
@@ -296,15 +308,16 @@ The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop
 
 You choose the file name. ``DocumentInfo``'s `name` is a good start when you passed one to the open, but
 it can be `nil`, and nothing adds `.pdf` to it. When the user cancels the export, nothing was written, so clear an unsaved flag only
-in its success result.
+after success and only if no newer edits arrived.
 
-Text the form refuses, or can't write, isn't in the copy. The export button says so, except for one from a
-page that has scrolled away that the form has since forgotten, as above. A share sheet has no place for a message, so check the
-form before you offer it if the answers matter.
+Both buttons stop if the form still reports a draft, rejection or error. A share sheet has
+no place for your message. Check the answers before offering it, including any the form
+may have forgotten.
 
 ### Print it
 
-Your app handles printing. With the actions plugin, prepare the bytes before
+For a toolbar button, call `preparePrint(in:)` and pass its result to `presentPDF(_:jobName:)`.
+With the actions plugin, prepare the bytes before
 ``ActionsCapability/runDocumentVerb(_:operation:)`` and present the print dialog inside it with
 `.print`. Saving inside the operation waits forever. The copy you prepared won't include changes
 from a before-print action, such as a print date.
@@ -327,8 +340,10 @@ reports that printing is restricted.
 A `scale` of the DPI divided by 72 gives a print resolution, so 150 DPI is about 2.08 and 300 DPI about 4.17. An A4 page at 300 DPI
 takes about 35 MB, and a large drawing far more, so limit the `width` to the paper's.
 
-For a short document, this version keeps every page image until the print dialog opens.
-The Cancel button stops preparation between pages. Once the dialog opens, cancel there.
+Both paths check only drafts and failures the form remembers. Check answers as the user
+enters them if every refusal matters. For a short document, reuse the imports, `PrintFailure`
+and `commitPrintableForm(in:)` above. This version keeps every image until the dialog opens.
+Cancel preparation between pages. Once the dialog opens, cancel there.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy", slice: "images")
 
@@ -363,9 +378,11 @@ then on. Closing a tab that's already closed does nothing. ``PDFViewer/closeAll(
 
 For custom headers, cookies or authentication, use
 `PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
-The session's headers are fixed at creation.
+The session's headers are fixed at creation. The viewer keeps its fetcher for life.
+Create another viewer to change fetchers or switch to another user's session.
 For a token that expires, ask for one on each request. One fetcher serves every URL, so check
-the HTTPS host before adding credentials.
+the HTTPS host before adding credentials. Make the token provider respond to task
+cancellation too.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SendABearerToken")
 
