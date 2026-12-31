@@ -18,7 +18,7 @@ Four settings decide the arrangement, and a fifth the zoom that suits it:
 | `layout` | `.vertical` | `.vertical`, `.horizontal` or `.grid`. No effect when paged |
 | `spread` | `.none` | `.odd` pairs pages 1 and 2, `.even` keeps the cover alone and pairs 2 and 3 |
 | `columns` | `.square` | For a grid: `.square`, `.auto` for as many as fit, or `.count(count:)` |
-| `sizing` | `.intrinsic` | `.intrinsic` keeps true sizes, `.uniform` makes every page equally wide |
+| `sizing` | `.intrinsic` | `.intrinsic` keeps true sizes. `.uniform` gives pages or spreads the same width in a vertical list or grid and the same height in a horizontal list. In paged flow `sizing` has no effect |
 
 > Note: Write `StageSpreadMode.none` in full. In a patch a bare `.none` is Swift's
 > `Optional.none`, which leaves the setting as it was.
@@ -37,7 +37,7 @@ as much as a short one.
 
 ### One page at a time
 
-In `.paged` flow a swipe past the page's edge turns it, and one swipe turns one page. On a page
+In `.paged` flow, push 60 view points past an edge or flick quickly to turn one page or spread. On a page
 zoomed past the view, the swipe has to start at the edge; otherwise it scrolls. Turning back lands
 at the end of the previous page. A sideways swipe turns the page as an up or down one does, and so does a wheel or
 trackpad scroll past the edge on the Mac. Set `turnGestures` to `false` to leave turning to your buttons.
@@ -55,13 +55,23 @@ doesn't, and the default is `.world(units: 16)`. A fit keeps the padding free ar
 Controls that float over the pages need room, or they cover the first and last lines. Raise `padding` to the height
 of the bar. At 600 points wide or less the default `compact` rule sets it back to 4, so also pass `responsive: []`, or a rule
 of your own with the padding you need. The sides get the same space, which costs width on a phone, so a bar beside the reader is often better.
-Nothing hides your controls while someone reads. Do that yourself: hide them on `.cameraChanged`, but not on
-the one that comes as the document is first placed, and show them again on a tap.
+
+Show a floating bar on movement and hide it after a pause. In this example, increment
+`activity` on a tap or pointer movement and set `keepVisible` while a menu is open, someone is
+typing or the bar has keyboard focus. The bar stays visible for VoiceOver. The first camera
+event can come from placing the document, so the example skips it.
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/ReadingBar")
 
 `pageFrame` keeps room around each page for a label, in view points that don't grow with the zoom. The room counts as
 part of the page, so a fit leaves space for it, and going to a page shows its label:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "numbers")
+
+For a button below the paper, reserve a bottom inset and put the button in an `.overlay` on the
+whole `StageReaderView`. Position it below `page.screenY + page.transform.viewHeight`, within
+that inset. The reader checks `overlayTakesTap` only inside a page. It won't ask about a tap
+in the margin.
 
 ### Move past the pages
 
@@ -88,7 +98,8 @@ by name. Your own layout can follow the same rule:
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/FollowTheView", slice: "rule")
 
 A `StageBoxQuery` can test `minWidth`, `maxWidth`, `minHeight`, `maxHeight` and `orientation`, and every
-one you set has to match. A rule can't be a function of yours. For anything else, watch `.viewportChanged`
+one you set has to match. The bounds include their endpoints. A square counts as portrait.
+A rule can't be a function of yours. For anything else, watch `.viewportChanged`
 and call ``StageCapability/updateSettings(_:)``, or replace the rules with
 ``StageCapability/setResponsiveRules(_:)``, which applies the new ones at once.
 
@@ -102,33 +113,42 @@ offer the control.
 ### Right-to-left documents
 
 Set `direction` to `.rtl` and spreads and horizontal layouts run from right to left, as do the
-swipes that turn a page. The file's own reading direction isn't applied for you. Nor do the
+swipes that turn a page. In a three-column grid, a full row that read 1, 2, 3 from the left
+now reads 3, 2, 1. The file's own reading direction isn't applied for you. Nor do the
 standard arrow-key commands flip, so swap them yourself, as the keyboard sample below does.
 
 ## Zoom
 
-``StageCapability/zoomIn()`` and ``StageCapability/zoomOut()`` step through round levels, between
-the `minZoom` and `maxZoom` settings (0.05 and 64): 5, 10, 15, 20, 25, 33, 50, 67, 75, 100, 125, 150, 200, 300, 400, 600
-and 800%, and on to 6400%. You can't change the steps. ``StageCapability/zoomTo(_:around:)`` sets a
-level, where 1 is 100%, or a `.spec(spec:)` as below, and ``StageCapability/zoomBy(_:around:)`` multiplies the level, for
-steps of your own. `around` is the view point that stays put. The two step calls take none and hold the `zoomAlign` point.
+``StageCapability/zoomIn()`` and ``StageCapability/zoomOut()`` step through fixed levels from
+5% to 6400%. The steps are 5, 10, 15, 20, 25, 33⅓, 50, 66⅔, 75, 100, 125, 150, 200, 300, 400,
+600, 800, 1200, 1600, 2400, 3200, 4800 and 6400%. Zooming in picks the first level above the
+current zoom times 1.05, so 98% goes to 125%. Zooming out picks the first below the current
+zoom divided by 1.05.
 
-`minZoom` and `maxZoom` hold for a pinch, a destination and the fits too, so a fit can come out smaller or larger than
-the view.
+``StageCapability/zoomTo(_:around:)`` sets a level, where 1 is 100%, or a `.spec(spec:)` as
+below. For steps of your own, ``StageCapability/zoomBy(_:around:)`` multiplies the level.
+`around` is the view point that stays put. The two step calls use the `zoomAlign` point.
 
-The fit calls set a mode that keeps applying when the view is resized or turned, until the reader
-zooms:
+`minZoom` and `maxZoom` default to 0.05 and 64. The stage clamps both to that range. If the
+minimum exceeds the maximum, the maximum wins. The limits apply to steps, pinches, destinations
+and fits, so a fit can come out smaller or larger than the view.
+
+Steps, fixed levels and fits take effect without animation, even with `scrollBehavior` set to
+`.smooth`. A fit stays in effect across resizes and turns until the reader zooms. In continuous
+flow with mixed sizes, width and page fits use the widest page or spread and, for height, the
+tallest. Those can be different pages.
 
 | Call | Fits |
 | --- | --- |
 | ``StageCapability/fitAutomatic()`` | The width, but never past 100%. The default |
 | ``StageCapability/fitWidth()`` | The width |
 | ``StageCapability/fitPage()`` | The whole page or spread |
-| ``StageCapability/fitAll()`` | Every page |
+| ``StageCapability/fitAll()`` | The whole layout in continuous flow. In paged flow, only the current page or spread |
 
 The `zoom` setting takes the same modes as a `ZoomSpec`, so `StageConfig` can set the opening zoom. A spec can also be a
 `.level(level:)`, or `.pageWidth(pageWidth:)` or `.pageHeight(pageHeight:)`: the size in view points of a page, or of a spread,
-whatever the size of the view. In a continuous flow of several sizes it's the largest that gets it. That suits a grid of small pages.
+whatever the size of the view. In a continuous flow of several sizes it's the largest that gets it. For a grid of single pages,
+pair `.pageWidth(pageWidth: 150)` with `sizing: .uniform` to give each page the same width.
 
 ``StageCapability/zoomLevel()`` and ``StageCapability/zoomMode()`` read them back.
 ``StageCapability/canZoomIn()`` and ``StageCapability/canZoomOut()`` are `false` at `maxZoom` and `minZoom`,
@@ -145,13 +165,21 @@ supply that.
 
 To zoom into a box the user drags, call ``StageCapability/beginZoomDrag(at:)``,
 ``StageCapability/moveZoomDrag(to:)`` and ``StageCapability/endZoomDrag(zoomOut:)`` from a gesture of your own, with
-points in the reader's view, and ``StageCapability/cancelZoomDrag()`` when it's interrupted. A drag that didn't move
-zooms one step around the point: in, or out with `endZoomDrag(zoomOut: true)`, which suits a held Option key. The box grows
+points in the reader's view, and ``StageCapability/cancelZoomDrag()`` when it's interrupted.
+A drag shorter than 4 view points on both axes zooms in one step around the point. Use
+`endZoomDrag(zoomOut: true)` to step out instead, for example with Option held. The box grows
 until it fits the view inside the padding, centered as far as the edge of the pages allows, and the move glides unless
 `scrollBehavior` is `.instant`. A box ignores `minZoom` and `maxZoom` and stops only at 0.05 and 64, so a small one can zoom past your
 limit. No view draws the box: read it with ``StageCapability/zoomBox()``, in view points, and draw it over
 the reader. The `zoomBox` setting only stores a `fill` and a `stroke` for that drawing. Each is `nil` by default, which
-means the accent, and setting one without the other makes the other `nil` again.
+means the accent for the dashed edge and the accent at 8% opacity for the fill. Set both together to
+keep custom colors. Supplying just one resets the other.
+
+For a separate zoom mode, place `ZoomBox(stage:)` over the stage in the same frame. Give it the
+drag instead of forwarding the same gesture to a tool. Remove it when the mode ends and give
+each document its own view identity.
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/ZoomBox")
 
 The zoom tool (``ToolID/zoom``) doesn't make those calls by itself, so it does nothing as it comes. To make it work,
 register a handler for tools that enable `zoom-box`, as the pin tool in <doc:PanelsAndToolbars> does for `pin`.
@@ -166,6 +194,10 @@ cancel. Skip a repeated tap, as that sample does, or one quick tap can zoom two 
 tap. The reader's pinch has none. Setting `minZoom` and `maxZoom` to the same level holds the zoom
 there, and it stops your zoom buttons too. The `interaction`, `zoomGestures` and `panFallback`
 stage settings are stored but don't change what the reader views do.
+
+The reader doesn't follow Reduce Motion on its own. When SwiftUI's
+`accessibilityReduceMotion` is on, apply `StageSettingsPatch(scrollBehavior: .instant)` and
+turn off double-tap zoom. The default double tap animates even with `.instant`.
 
 ### Inside a view that scrolls
 
@@ -186,29 +218,46 @@ pass the event to the view around yours.
 ``StageCapability/nextPage(options:)``, ``StageCapability/previousPage(options:)``,
 ``StageCapability/goToFirstPage(options:)``, ``StageCapability/goToLastPage(options:)``,
 ``StageCapability/goToPageIndex(_:options:)`` and ``StageCapability/goToPage(_:options:)`` move the
-stage. Next and previous step a whole spread when it fits the view. An index past the end goes to
-the last page, and a ``PageRef`` that isn't in the document does nothing.
+stage. Next and previous step a whole spread when it fits the view. A ``PageRef`` that isn't
+in the document does nothing. Both `goToPageIndex` and ``StageCapability/revealIndex(_:options:)``
+take a zero-based index. Below zero or above `UInt32.max` they throw ``PDFError/Code/invalidInput``. Within
+that range, an index past the end targets the last page. Check the current page list first
+if a deletion or move could change what the index means.
 
 You can make any of these moves as soon as the document is open. Before the first layout the last one waits,
 and the document opens at that place, without a glide.
 
-To move by an amount instead, use ``StageCapability/scrollBy(_:)``, or ``StageCapability/scrollTo(_:)`` for a place in the
-whole content. Both jump unless their options say `.smooth`. ``StageCapability/panBy(dx:dy:)`` drags the view by view points
-and returns at once, with any error on ``PDFViewer/observeReportedErrors()``. ``StageCapability/stopMotion()`` stops a glide or a
-fling where it is. ``StageCapability/resetView()`` goes back to the first page and keeps the zoom.
-``StageCapability/camera()`` and ``StageCapability/setCamera(_:)`` read and set the exact position and zoom.
+Use ``StageCapability/scrollTo(_:)`` for a position in the content and
+``StageCapability/scrollBy(_:)`` for a relative offset. Both jump unless you pass `.smooth`.
+With ``StageCapability/panBy(dx:dy:)`` and `wheelBy(dx:dy:timeMs:)`, the deltas describe the
+pages' movement in view points. Positive moves them right or down. Use negative `dy` to read
+further down.
 
-The page moves animate. Pass `StageGoToOptions(behavior: .instant)` for one jump, or set `scrollBehavior`
+``StageCapability/stopMotion()`` stops a glide or fling. ``StageCapability/resetView()`` returns
+to the first page at the same zoom. ``StageCapability/camera()`` and ``StageCapability/setCamera(_:)``
+read and set the exact position and zoom. The camera depends on the viewport size. Save a
+``StageCapability/viewpoint()`` for a different window.
+
+`panBy`, `scrollBy`, `setCamera` and ``StageCapability/zoomAround(_:factor:)`` return immediately.
+Watch ``PDFViewer/observeReportedErrors()`` for failures and read the camera to check the result.
+After the document closes these four calls do nothing and report no error.
+
+Page navigation animates by default. Pass `StageGoToOptions(behavior: .instant)` for one jump, or set `scrollBehavior`
 to `.instant` for all of them.
 
 ### Bring a place into view
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/GoToAPlace")
 
-``StageCapability/reveal(_:options:)`` with only a `rect` scrolls just enough to show it, and
-doesn't move at all when it's already in view. With no options it does the same for a whole page, and in `.continuous` flow leaves the
-current page as it was until the next scroll. An `anchor` says where in the view it lands, as a word or a
-fraction, and a `zoom` how large:
+Use ``StageCapability/reveal(_:options:)`` with a page reference or `revealIndex(_:options:)`
+with its index. In continuous flow a bare reveal moves just enough to show the page and leaves
+the current page alone until the next scroll. On an axis where the page is too large, it aligns
+the left or top edge instead. In paged flow it goes to that page.
+
+Pass a `rect` to make the page current and bring that spot into view. For each axis, choose
+`.start`, `.center` or `.end`, as in `StageRevealAnchor(y: .word(word: .center))`, or use a
+fraction as above. Use `.word(word: .keep)` to hold an axis still. Omit the axis to move only as far as
+needed at the current zoom, or to center the target when you request a new zoom.
 
 | `zoom` | Use it for |
 | --- | --- |
@@ -224,6 +273,9 @@ A list beside the reader can go to a place and mark it on the page:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PlacesBesideTheReader", slice: "places")
 
+That list reveals on a change of selection. A second tap on the same row won't bring the spot
+back after a scroll. To do that, call `reveal` from each row's button action.
+
 ``StageCapability/goToDestination(_:behavior:)`` takes a `StagePageDestination`, the form PDF links
 and outlines use: `.xyz(page:x:y:zoom:)` for a point, `.fit(page:)`, `.fitH(page:y:)` and
 `.fitR(page:x:y:width:height:)` for a fit. `.fitV(page:x:)` fits the page's height. `.fitB`, `.fitBh` and `.fitBv` name the
@@ -231,10 +283,15 @@ page's content in a PDF, and work here as `.fit`, `.fitH` and `.fitV`. A content
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PlacesBesideTheReader", slice: "contents")
 
-``StageCapability/currentDestination()`` gives the
-place the reader is at, or `nil` before any page is laid out. To store one, save its page's
-`pageObjectNumber` with `x` and `y`; `RestoreAPosition` in the `EmbedPDFUI` reader guide saves the
-zoom too.
+In `.xyz`, pass `nil` for `x` or `y` to keep that axis in place. A `nil` zoom keeps the current zoom.
+
+``StageCapability/currentDestination()`` returns an `.xyz` with no zoom, or `nil` if it can't
+find a page. It maps the padded top-left corner of the view onto a page, clamping the point
+to its edges. It picks the first page in index order from `visiblePages()` whose bottom and
+right edges both extend past that corner. This can differ from the current page.
+During a glide you get a point along the way, so wait for the view to settle before storing
+`pageObjectNumber`, `x` and `y`. Returning keeps the zoom you have then. The `RestoreAPosition`
+example in the `EmbedPDFUI` reader guide saves the zoom too.
 
 To put back everything, the layout and zoom settings included, read ``StageCapability/viewState()`` and pass
 it to ``StageCapability/applyViewState(_:)``. That's for as long as your app runs, such as when a tab comes
@@ -248,7 +305,9 @@ A provider picks the place before anything is drawn, so the reader never sees a 
 
 The viewer asks when the document is first placed, the highest `priority` first, and a thrown error counts as
 `nil`. The call blocks the viewer's thread, so never wait in it for the viewer or the network. `settings` in the answer replaces
-every setting of the stage, which is why the sample passes the current ones. In a `PDFReaderView` the stage may be
+every setting of the stage, which is why the sample passes the current ones. If you already asked
+to go to a page before the stage had a size, your last request runs after the provider's view
+is applied and decides where you land. In a `PDFReaderView` the stage may be
 placed before you can register, so there restore a place with `goToPageIndex(_:options:)` as the `EmbedPDFUI`
 reader guide shows.
 
@@ -259,7 +318,7 @@ reader guide shows.
 | `arrivalAlign` | start, start | Which part of a page shows when you go to it. `.keep` on an axis leaves that axis where it was |
 | `fitAlign` | center, center | Where pages sit when they're smaller than the view |
 | `zoomAlign` | center, center | The point that holds still in a zoom without `around` |
-| `anchorAlign` | start, start | The point that holds still when the view is resized |
+| `anchorAlign` | start, start | The point that holds still when you resize the view or change the layout |
 
 `StageGoToOptions(arrivalAlign:)` overrides the first for one call.
 
@@ -269,8 +328,10 @@ page to page.
 
 ## Rotate the view
 
-``StageCapability/rotateViewBy(_:)`` with 90 turns every page clockwise on screen, and
-``StageCapability/setViewRotation(_:)`` sets 0, 90, 180 or 270. The file doesn't change, so a saved
+Pass `90` to ``StageCapability/rotateViewBy(_:)`` for one clockwise turn or `-90` for one
+counterclockwise turn. The standard `view:rotate-counterclockwise` command makes the latter
+call for you. For an absolute angle, pass 0, 90, 180 or 270 to
+``StageCapability/setViewRotation(_:)``. The file doesn't change, so a saved
 copy opens the way it did before. ``StageCapability/viewRotation()`` reads the turn, and as the `viewRotation` setting in
 `StageConfig` it opens every document turned. To turn a page in the file, see <doc:Pages>.
 
@@ -278,20 +339,24 @@ copy opens the way it did before. ``StageCapability/viewRotation()`` reads the t
 
 ``StageCapability/visiblePages()`` has the pages on screen, each with its origin in the view (`screenX`, `screenY`)
 and `visibleRect`, the part that shows, in page points. In a vertical or horizontal layout it also has up to two pages or spreads past
-each edge, and ``StageCapability/isPageVisible(_:)`` is `true` for those too. For what a person really sees,
-check that `visibleRect` isn't empty.
+each edge, and ``StageCapability/isPageVisible(_:)`` is `true` for those too. A grid can include neighboring cells, and a grid or paged
+view can include the other half of a spread. Check for a nonempty `visibleRect` in every layout.
 
 ``StageCapability/pageFrame(_:)`` says the same of any page, on screen or not. ``StageCapability/viewportSize()``
-is the size of the view. To turn a place on a page into view points, use
-``StageCapability/pageToViewport(_:_:)`` or ``StageCapability/pageRectToViewport(_:_:)``, and for the way back
-``StageCapability/viewportToPage(_:_:)`` or ``StageCapability/page(at:)``. The way back answers `nil` for a page that
-isn't in `visiblePages()`. In `.paged` flow only the page or spread you're on is laid out, so all of them answer `nil`
-for any other.
+is the size of the view. ``StageCapability/page(at:)`` finds the page under a viewport point and
+the point on that page, or returns `nil` in a gap.
+
+``StageCapability/pageToViewport(_:_:)`` and ``StageCapability/pageRectToViewport(_:_:)`` can
+give coordinates outside the viewport for a distant page in continuous flow. Convert again on
+each `.cameraChanged`. In reverse, ``StageCapability/viewportToPage(_:_:)`` needs a page in
+`visiblePages()` and can return a point beyond its edges. In paged flow only the current page
+or spread has a frame to convert.
 
 ## Follow the page and the zoom
 
 `StageReaderModel.pageIndex` is observable, which is all a page label needs. Stage events carry
-the rest:
+the rest. Read the initial index from the model. Opening at index zero sends no
+`.pageChanged`, while starting on a different page changes the index.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "controls")
 
@@ -300,7 +365,9 @@ To let people type a page number instead of reading a label:
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "field")
 
 If your app adds or removes pages while the reader is open, these controls need two more things: the count from
-``StageCapability/pageCount()``, and another read when `viewer.documentEvents` sends `.pagesChanged`. See <doc:Pages>.
+``StageCapability/pageCount()``, and another read when `viewer.documentEvents` sends `.pagesChanged`. After a deletion,
+hide the label if the index is outside the new count. It can take another scroll to catch up.
+See <doc:Pages>.
 
 ``StageCapability/currentPage()`` is the current page's ref, and `nil` in a document without pages. It's the page at the center of
 the view, and it changes while a scroll is still moving, not once it stops. In a spread it's the page nearest the center, and the first
@@ -314,10 +381,10 @@ across the view, and the current page alone once you zoom in past that.
 | --- | --- |
 | `.pageChanged` | The current page changes. It carries `page`, `pageIndex` and `previousPageIndex` |
 | `.zoomChanged` | The level changes. It carries `level`, `previousLevel` and `mode` |
-| `.cameraChanged` | The view moves at all, many times a second in a scroll |
-| `.motionEnded` | An animated move or a fling stops. ``StageCapability/isMoving()`` asks at any time |
+| `.cameraChanged` | Carries the new `camera` on each camera write, often many times a second |
+| `.motionEnded` | Carries the final `camera` when a glide or fling settles. A new move can interrupt it without this event. ``StageCapability/isMoving()`` asks at any time |
 | `.settingsChanged` | A setting changes, from code or a responsive rule, or the zoom mode does. Read ``StageCapability/zoomMode()`` then, not the mode in `.zoomChanged`. It carries all the `settings` now, and in `changed` the ones that differ |
-| `.viewportChanged` | The view's size changes |
+| `.viewportChanged` | Carries the new `size` when the view resizes |
 
 Put cheap work that follows the view on `.cameraChanged`, and costly work on `.motionEnded`. A wheel, or a drag that ends
 without a fling, sends no `.motionEnded`, so also start the costly work after a short pause in `.cameraChanged`.
@@ -334,11 +401,31 @@ press above or below the thumb moves by one view:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/Scrollbar")
 
+To jump to a press on the track, subtract half the thumb length from the press position,
+divide by the thumb's travel and clamp the fraction to 0 through 1. Multiply by the scroll
+range and pass that offset to `scrollTo`. Skip the calculation when travel or range is zero
+or negative.
+
+For horizontal layouts or zoomed pages, check `scrollableX`. Use `scrollLeft` for the offset,
+`scrollWidth - clientWidth` for the range and `StageScrollToOptions(left: target)` to move.
+For a vertical progress bar, use `scrollTop / (scrollHeight - clientHeight)` when the range
+is positive. For example, 200 points into 1,000 with 600 visible gives 50%. Clamp the fraction
+during elastic scrolling and hide the bar when everything fits.
+
 ## A quiet reader
 
-Put together, a screen for reading and nothing else: facing pages, search, copy, and one bar.
+This reader shows facing pages with search, copy and zoom in one screen.
+To prevent edits through its viewer, apply the reading scope from <doc:Permissions> to the
+builder before calling `stage`. Leaving tools out only changes the interface.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/QuietReader")
+
+`PDFReaderView` supplies the search bar. Add the previous and next buttons from `PageControls`
+beside the label in `QuietBar`, keeping its copy and zoom buttons. To add a contents panel, install
+`outline()` in the builder and follow <doc:Outline>. Place the panel or the thumbnail strip from
+<doc:Rendering> beside the reader. For a night switch, apply
+`preferredColorScheme(_:)` to the screen as in <doc:Theming>. The paper keeps its own colors.
+See <doc:Text> for search and copy permissions.
 
 ## Keyboard
 
@@ -400,7 +487,8 @@ A card placed by the annotation's `rect` moves with the annotation after a move 
 
 A document has one stage, so two reader views on it would share a zoom and a position. For a second
 view beside the first, use thumbnails or `PageImageView` (<doc:Rendering>). For two independent
-readers, open the file twice, and note that an edit in one doesn't appear in the other.
+readers, open the file twice. Budget memory for two documents and their separate render caches.
+Edits in one don't appear in the other.
 
 ## Without a reader view
 

@@ -21,7 +21,10 @@ shows under its field. The screens for nothing open and for a failure have no bu
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/ScreensPerPhase")
 
-A call made while an earlier open is still loading supersedes it.
+The model creates its own viewer. To use an existing viewer, start with <doc:Components>.
+Save any edits you need before another open or `close()`. A new open supersedes a pending open.
+`close()` returns the model to `.idle` and destroys the viewer unless a new open supersedes
+the close before it runs.
 
 The bar and the screens around it are fixed. ``PDFReaderView`` has no parameter that adds, removes or
 moves a control, and none for colors; the `EmbedPDF` article on theming has what you can recolor. Put
@@ -32,6 +35,11 @@ No setting changes the size of the search bar's buttons: they're SwiftUI control
 
 It looks the same at every width. There's no size class or breakpoint in it, so arrange your toolbar and
 panels for iPhone and iPad yourself. It stays inside the safe area unless you tell SwiftUI otherwise.
+
+On a phone, put the main tools within thumb's reach. This example moves the same bar above the
+pages at 600 points, a breakpoint you choose. Pass the reader as `pages` and your controls as `bar`.
+
+@Snippet(path: "EmbedPDF/Snippets/ReaderView/AdaptiveBar")
 
 ## Pick the features
 
@@ -47,11 +55,14 @@ panels for iPhone and iPad yourself. It stays inside the safe area unless you te
 | `.links` | interaction, link | none: taps reach `onLinkActivation` |
 | `.forms` | interaction, form, signature | `form` |
 
-Every reader also installs the render and stage plugins. With `.tools`, the interaction plugin
-registers the `pointer`, `pan` and `zoom` tools and the annotation plugin registers its drawing
-and markup tools, such as `ink`, `highlight`, `square`, `freeText` and `note`. The annotation
-plugin is already there, so `configure:` doesn't need to add it. Without `.tools` nobody can draw or edit, but the annotations in
-the file still show.
+Every reader installs render and stage. With `.tools`, interaction registers `pointer`, `pan` and
+`zoom`, and annotation adds tools such as `ink`, `square`, `freeText` and `note`. You can omit
+`annotation()` in `configure:`. For `highlight`, `underline`, `strikeout`, `squiggly`, `insertText`,
+`replaceText` and `redact`, include `.selection` too. Without the selection plugin those tools
+aren't registered, even for a redaction you draw as a box.
+
+Without `.tools` the reader has no annotation editor. The page image still shows annotations
+the session may read.
 
 `features` and `configure` are fixed once the model is made. To add tools while the app runs, such as after an upgrade, make a new
 model and open the document in it.
@@ -97,7 +108,15 @@ moves it, a drag from an edge or corner of a selected one resizes it, and a drag
 
 Most tools that draw or place annotations do the same with a drag that starts on an annotation: it
 moves that annotation, and nothing is drawn. An ink stroke begun on top of a square drags the square.
-The ink eraser is an exception. `pan` is the tool for editing because it never draws.
+Use `pan` for edits without drawing.
+The ink eraser and the calibration line (`calibrate`) work over annotations. Like `zoom` and
+`snapshot`, they leave `annotation-edit` off.
+
+If you route touches yourself, call `try await interaction.wouldClaimTouch(sample)` on the
+document's `InteractionCapability` with the initial `PointerSample` before starting a scroll.
+Give the tool the gesture if it answers `true`. With annotation editing active, a handle
+qualifies, as does a hit on a selected annotation when the whole selection can move.
+If the check fails, cancel the gesture.
 
 A selected annotation that can turn has one more handle, 32 points out from its edge, and a drag that
 starts there rotates it. The reader doesn't draw that handle either, so a pan begun at that spot turns the
@@ -149,6 +168,8 @@ It restores correctly in a window of another size, because it's a spot on the pa
 The snippet keeps one position. Key yours by document. A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
 store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
+The fractions across and down the page refer to the way it's turned. Save `viewRotation()` too
+and call `setViewRotation(_:)` before returning to that spot.
 
 ## Search and tools
 
@@ -166,8 +187,11 @@ disabled button.
 
 With `.tools`, `session.overlay` is an `AnnotationOverlayModel`. The view runs its `start()` and
 lays an ``AnnotationOverlay`` over each page, above the form layer and below your page overlay. It
-draws a stroke or shape while you make it. After a commit it keeps drawing it until the page image
-shows the new render, so the mark never blinks out. In a ``StageReaderView`` of your own, lay
+draws a stroke or shape while you make it. After a commit it holds the drawing until the displayed
+revision changes or a two-second timer expires. Another hold on that page restarts the timer.
+If the timer expires first, the mark disappears until the page redraws.
+
+In a ``StageReaderView`` of your own, lay
 `AnnotationOverlay(info:model:visiblePage:)` over each page with `session.overlay` and run its
 `start()` once yourself. A model you build yourself takes
 `revision: { reader.presentedRevision(for: $0) }`, the revision each page image shows, which
@@ -273,13 +297,16 @@ move, a signature or image target, or a press whose action couldn't be started, 
 `session.form?.lastRejection` the latest value the form's validation refused.
 
 > Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
-> `await session.form?.commitDrafts()` before you save or export; it writes every pending draft
-> and returns once the writes land. The reader does the same before its next open or `close()`.
+> `await session.form?.commitDrafts()` with input paused before you save or export. It waits for
+> writes to finish. Check `draft(for:)` on each edited box for text that hasn't landed.
+> Resolve failures before continuing. A later write can clear `error` or `lastRejection`.
+> The reader attempts a commit before its next open or `close()`, even though neither saves the file.
 > Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
 > rather than through the signature capability directly. A draft that doesn't land stops the
 > signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
 > `lastRejection`, and a write that fails throws its own error and shows in `error`. Either way
-> the text stays as the draft, except in a disabled box or on an unloaded page.
+> the next `sign` or `finish` tries the retained draft again. A newer draft takes its place.
+> The layer can't restore the failed text to a disabled box or an unloaded page.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll

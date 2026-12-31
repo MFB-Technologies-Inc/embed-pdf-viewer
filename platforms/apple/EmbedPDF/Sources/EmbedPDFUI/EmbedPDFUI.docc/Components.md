@@ -50,6 +50,9 @@ and the outcome reaches `onLinkActivation`. A link to a place in the document mo
 there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you. With a
 `ViewerURIOpener` set on the viewer it reports `.openedUri` instead, and the opener has the address.
 
+On a Mac, adding Control or Command to a scroll wheel event doesn't make the reader zoom.
+Offer a pinch, a double tap or zoom buttons.
+
 ``StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`` lays your view over
 each visible page, above the page image. The overlay gets the page's frame, origin at the page's
 top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in
@@ -71,7 +74,8 @@ stage's ladder: the automatic fit, the page's width, 2.5 times the automatic fit
 
 ``StageReaderView/pageBackground(_:)`` draws your view under each page image, in the same frame
 as the overlay. While a page renders the background shows in place of the spinner, so a white
-page with a shadow can stand in for paper. ``StageReaderView/onPagePhase(_:)`` reports each page
+page with a shadow can stand in for paper. Read `@Environment(\.colorScheme)` to choose a shadow
+for each appearance, such as a lighter shadow in dark mode. ``StageReaderView/onPagePhase(_:)`` reports each page
 render's ``PageImageView/Phase``, the same `.began`, `.painted` and `.settled` that
 ``TiledPageImage`` reports.
 
@@ -107,6 +111,9 @@ for layouts of your own, such as an adaptive grid, and takes a `size`. Neither d
 `Text` under your own cells:
 
 @Snippet(path: "EmbedPDF/Snippets/Components/PagePicker")
+
+For a label with words, put `Text("Page \(page.index + 1)")` in the same place and translate
+it in your app's string catalog.
 
 Beside a reader, give the strip the session's pages and go to the page that's tapped:
 
@@ -217,7 +224,15 @@ model drops what was pending.
 - ``HistoryControls`` clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
 
-None of them takes a button of yours inside, so put yours above or below the panel.
+Put extra buttons outside the panel, above or below it. To indent a bookmark, move it to the
+end of the previous sibling's children and expand that sibling. To outdent it, move it up one
+level, immediately after its parent. Disable these buttons while a change is underway, when
+the outline is incomplete or when editing is forbidden.
+
+@Snippet(path: "EmbedPDF/Snippets/Components/OutlineLevel")
+
+Run one action at a time. A move and an expansion are separate. After cancellation or an
+error, read the tree again before retrying. The move may already have succeeded.
 
 These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
 and measurement have capabilities in `EmbedPDF` and no view here.
@@ -228,8 +243,9 @@ passwords.
 ## Haptics
 
 ``HapticFeedback`` adapts the viewer's feedback requests to the platform's haptics. Install it
-with `ViewerConfigBuilder().feedback(FeedbackConfig(provider: HapticFeedback()))`. On macOS it
-needs a haptic trackpad, and it doesn't distinguish impact weights or outcomes.
+with `ViewerConfigBuilder().feedback(FeedbackConfig(provider: HapticFeedback()))`. You can leave the provider installed.
+Output depends on device support and settings. A request can return without any vibration.
+On macOS it needs a haptic trackpad, and it doesn't distinguish impact weights or outcomes.
 
 Installing it doesn't make the reader play any: no view here and no model in `EmbedPDFModels` asks
 for one. Ask from your own code, with `selection()`, `impact(_:)` or `notify(_:)` on the capability

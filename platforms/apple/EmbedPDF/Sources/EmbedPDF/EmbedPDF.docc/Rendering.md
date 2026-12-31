@@ -30,6 +30,7 @@ rounded to whole pixels, at least 1, so the scale down the page can differ from 
 its image arrives: ``PageGeometry/displayCGSize`` and ``PageGeometry/toDisplay(_:)-(CGRect)`` need no render. The engine here draws any size you ask
 for, so ``RenderCapability/renderPolicy()`` always answers `.continuous`.
 
+The `CGImage` uses sRGB with 8 bits per component in RGBA order and straight alpha.
 A ``RenderedPage`` owns its pixels, at 4 bytes each, so it stays valid after the document closes.
 A 1200 by 1600 image takes 7.7 MB, and doubling the width makes that four times as much. An image
 whose pixels pass 2 GiB fails with ``PDFError/Code/operationFailed``.
@@ -71,6 +72,11 @@ A reader view always draws the annotations and form fields the session may read:
 without `doc.annotate.read` and `doc.forms.read`, which also ends editing them, or draw the pages yourself with
 `includeAnnotations: false`.
 
+For a form kiosk, include `doc.annotate.read` alongside `doc.render`, `doc.forms.read` and
+`doc.forms.fill` to show instructions in notes and free-text boxes. Without that read permission, those
+annotations disappear from the page even though the user can still fill in the form.
+See <doc:FormData>.
+
 ## Render several pages
 
 ``RenderCapability/renderPages(_:options:concurrency:)`` renders up to `concurrency` pages at a
@@ -82,14 +88,15 @@ Cancelling the task throws ``PDFError/Code/operationCancelled``, and you get no 
 
 ## What's cached
 
-Whole unturned pages are cached for each open document, up to about 128 MiB, so asking for the same page at the
-same width again is quick. That's memory of your app's, once per document you keep open. A part of a page and a
-turned page aren't cached, so keep those images yourself.
+Views and direct calls can reuse the same cached image for a whole, unturned page in one
+open document. Match the pixel width, included layers, epoch, format and explicit quality.
+Budget about 128 MiB of cache per open document. Crops and turned images bypass the cache,
+so keep your own copies if you need them again.
 
 ## Save as PNG or JPEG
 
 The package has no image encoder. Hand the `CGImage` to ImageIO, as `pngData` does above, or pass
-`UTType.jpeg` for a JPEG. The `format` and `quality` render settings change nothing here.
+`UTType.jpeg` for a JPEG. The `format` and `quality` render settings don't encode the image.
 
 Unpainted paper renders as opaque white. There's no option for another background or for
 transparency.
@@ -98,7 +105,9 @@ transparency.
 
 ``RenderCapability/renderThumbnail(_:includeAnnotations:includeFormFields:)`` draws the whole page
 with its long side at 512 pixels. It needs only `doc.render.thumbnail`, so a document that forbids
-full rendering can still show its thumbnails. Check with ``RenderCapability/canRenderThumbnail()``.
+full rendering can still show its thumbnails. That lets someone find a page by its layout.
+Ordinary text may be hard to read, but large type can still be legible. Only grant thumbnail
+access to pages the user may see. Check with ``RenderCapability/canRenderThumbnail()``.
 
 `ThumbnailModel` in `EmbedPDFModels` caches them, turned to the way each page shows. `EmbedPDFUI`
 draws a `ThumbnailStrip` or single `ThumbnailCell`s from it. The strip highlights the page you
@@ -106,6 +115,9 @@ pass as `current` but doesn't scroll to it. This one is built from cells so that
 moves the reader:
 
 @Snippet(path: "EmbedPDF/Snippets/Rendering/ShowPageImages", slice: "strip")
+
+The sample centers the current thumbnail. Omit `anchor: .center` from `proxy.scrollTo` to
+scroll only as far as needed and leave a visible thumbnail where it is.
 
 > Note: Page labels such as "iv" or "A-1" aren't available. ``PageInfo`` has only the zero-based
 > `index`, so show `index + 1`.
@@ -122,6 +134,12 @@ A page whose first render fails shows "Page unavailable". `onPhase` reports `.be
 and `.settled`. A render that ends without `.painted` has failed, and the phase doesn't carry the
 error; call ``RenderCapability/renderPage(_:options:)`` yourself when you need it.
 
+Apply `.background(.white)` and `.shadow(radius: 3)` to the fitted view for a paper edge.
+The picture has no search highlights. To draw your own, turn each hit rectangle with
+`info.geometry.toDisplay(_:)` and scale it to the fitted width as in the pixel example above.
+`SearchHighlightOverlay` needs a reader's `StageVisiblePage` as well as the page info and search
+model.
+
 It's a picture and takes no touches: links, text selection, form fields and annotation tools don't work in it. Use a
 `StageReaderView` where they should.
 
@@ -131,8 +149,9 @@ want to say so.
 
 ## Redraw after a change
 
-An edit made through the package invalidates the pages it touches, and the reader views and
-thumbnails redraw them. Rotating a page doesn't, so after you rotate, insert or delete pages, make a new
+Edits that change page content, annotations or fields invalidate the affected pages, including
+edits received through sync. The reader and thumbnails redraw them. Rotating a page doesn't
+invalidate it, so after you rotate, insert or delete pages, make a new
 `ThumbnailModel` from ``PDFViewer/pages(of:)``. For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
 page's invalidations, or follow `.invalidated` in ``RenderCapability/events``.
 ``RenderCapability/renderEpoch(_:includeAnnotations:includeFormFields:)`` is a number that rises
@@ -142,7 +161,8 @@ when a page's pixels change, which makes it a good cache key.
 The scope is `.content` unless you pass `.annotations` or `.fields`, which leave alone the renders
 that don't draw that layer.
 
-This keeps previews of your own current. `.invalidated` carries the pages and the scope:
+For previews of your own, subscribe before the first render. Write results don't give you a
+general list of pages to redraw. Use the pages and scope in `.invalidated` instead.
 
 @Snippet(path: "EmbedPDF/Snippets/Rendering/KeepPreviewsCurrent")
 
@@ -154,12 +174,17 @@ the boxes that look different now. Nor can you read a form box's stored pictures
 
 The snapshot tool turns a box dragged on a page into an image, and a click takes the whole page.
 It needs the interaction plugin, and both `doc.render` and `doc.content.copy`; check with
-``RenderCapability/canSnapshot()``.
+``RenderCapability/canSnapshot()``. For a registered snapshot tool, `canUseTool(_:)` can
+return `true` even when the session may not take a snapshot.
 
 @Snippet(path: "EmbedPDF/Snippets/Rendering/TakeASnapshot")
 
 Activate ``ToolID/snapshot``, and ``RenderCapability/snapshotChanges`` delivers a
 ``RenderSnapshot`` for each box, or `nil` when it's cleared. Picking another tool clears it.
+A box stays on the page where the drag began. If you cross onto another page, the reader
+keeps the last point it received on the first one. Use the snapshot's `page` and `rect` in
+page points to label the capture.
+
 The picture starts rendering when the box is taken, whether you use it or not, and
 ``RenderSnapshot/image()`` waits for it. It's turned as the page is shown, at 2 pixels per point unless you
 change the `snapshot.scale` setting, and made smaller when it would pass 16 million pixels. It holds the annotations and
@@ -170,17 +195,22 @@ form fields the user may read, edits made just before included. Get the image be
 them under.
 
 No view draws the box, which is why the sample does. ``RenderCapability/snapshotBox(on:)`` has it
-in page points while it's dragged and after.
+in page points while it's dragged and after. The sample uses the accent for the dashed edge
+and the accent at 8% opacity for the fill. To follow `snapshot.boxLook`, parse and validate
+the `#rrggbb` strings in your drawing code. A box replaces both colors. Supply both `fill` and
+`stroke` to retain custom colors. An omitted color goes back to its accent default.
 
 ## Change the settings
 
-``RenderCapability/updateSettings(_:)`` changes how the on-screen views spend memory, for every
-open document. `RenderConfig` takes the same settings when you make the viewer. ``RenderCapability/renderPage(_:options:)`` ignores them.
+At startup, `RenderConfig` accepts only `fullPage` and `debug`. Once a document is open, use
+``RenderCapability/updateSettings(_:)`` for tiles, snapshot scale or any other setting below.
+The change applies to every open document in the viewer. A direct
+``RenderCapability/renderPage(_:options:)`` still uses the size you request.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `fullPage.maxWidth` | 640 | Widest whole-page image under the tiles, in pixels, in `TiledPageImage` and surfaces of your own. Higher is sharper before tiles arrive and needs them later, but the first picture takes longer, and it costs memory for every visible page |
-| `fullPage.quantize` | `.exact` | `.ladder(widths:)` rounds the width to a few sizes, so that images are reused |
+| `fullPage.maxWidth` | 640 | Width budget for the whole-page image under the tiles, in pixels, in `TiledPageImage` and surfaces of your own. Higher is sharper before tiles arrive and needs them later, but the first picture takes longer, and it costs memory for every visible page |
+| `fullPage.quantize` | `.exact` | `.ladder(widths:)` rounds up to the next available width, stopping at the largest. The budget filters the list. If every width exceeds it, the smallest survives |
 | `tiles` | on | Sharp detail over the visible part. `.off` saves memory and leaves zoomed pages soft |
 | `tiles` `size` | 512 | Side of a tile, in pixels |
 | `tiles` `maxScale` | 128 | Sharpest scale a tile is drawn at |
@@ -207,7 +237,9 @@ neither fits, ``RenderCapability/viewDemand(_:)`` gives you the plan they work f
 ``RenderViewDemand`` what's visible with
 ``RenderViewDemand/setDemand(_:_:includeAnnotations:includeFormFields:)``, ask
 ``RenderViewDemand/plan(_:)`` which tiles to paint, and fetch each with
-``RenderViewDemand/tileImage(_:key:)``. Call ``RenderViewDemand/markPainted(_:key:)`` once a tile
+``RenderViewDemand/tileImage(_:key:)``. Each tile's `rect` is in unturned page points.
+Apply the same turn and scale to the page image, tiles and overlay.
+Call ``RenderViewDemand/markPainted(_:key:)`` once a tile
 is on screen, so that the plan can retire what it replaces, and ``RenderViewDemand/dispose()`` when
 the surface goes away. The memory stays held if you don't.
 

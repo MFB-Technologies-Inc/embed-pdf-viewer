@@ -41,6 +41,9 @@ In a `Package.swift`:
 > repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
 > rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
 
+Check any command, tool, category or panel IDs you store when you upgrade. They're strings, so a
+renamed ID can break a saved toolbar even when the app still compiles.
+
 The package runs on iOS 17 and macOS 14 or later, and has three products:
 
 - `EmbedPDF`, the viewer and its typed capabilities. Every app imports it.
@@ -80,6 +83,9 @@ Signing & Capabilities, App Sandbox:
   Folder for a file in `~/Downloads`. User Selected File alone doesn't reach it.
 - Outgoing Connections (Client) to open a remote URL.
 
+Use HTTPS for remote documents. With the standard URL session, App Transport Security can block
+a plain HTTP request unless your app has an exception for that host in `Info.plist`.
+
 On iOS there's no entitlement to add, but a file the user picks needs security-scoped access around
 the open. <doc:OpeningAndSaving> shows it.
 
@@ -88,10 +94,10 @@ the read was refused.
 
 ## Show a PDF
 
-The snippet above is a whole reader. `PDFReaderModel` starts a viewer, opens one document at a
-time and builds the models a reader shows. `PDFReaderView` draws whatever the model's `phase`
-is: a progress view while the document loads, a password prompt for a protected one, the error
-after a failure, and the pages once it's ready.
+`PDFReaderModel` starts its own viewer on the first open. You can't start it earlier through the
+model. It reuses the viewer for one document at a time and builds the models a reader shows.
+`PDFReaderView` follows the model's `phase`. It shows progress while loading, a password prompt
+for a locked PDF, the error after a failure and the pages once the document is ready.
 
 `open` never throws. The outcome is the model's `phase`, so there's nothing to catch. To open
 bytes you already hold, call `open(data, name:)` instead of `open(url)`.
@@ -111,10 +117,14 @@ already has a `ToolModel`, so give it to a `ToolPicker`:
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAToolPicker")
 
-`.tools` installs the interaction and annotation plugins. Together they register the
-`pointer`, `pan` and `zoom` tools and the annotation tools, such as `ink`, `highlight`,
-`square`, `freeText` and `note`. You don't make a `ToolModel` or an `InteractionCapability`
-yourself.
+`.tools` installs interaction (`pointer`, `pan`, `zoom`) and annotation (`ink`, `square`, `freeText`
+and `note`, among others). You don't make a `ToolModel` or an `InteractionCapability` yourself.
+
+For the highlighter, keep `.selection` alongside `.tools`, as the default reader does. Without
+the selection plugin, annotation skips `highlight`, `underline`, `strikeout`, `squiggly`,
+`insertText`, `replaceText` and `redact`, even for area redaction. Their buttons stay disabled.
+Calling `activateTool(_:)` for a missing tool throws ``PDFError/Code/notFound`` even if the redaction plugin's
+`canMark()` says you may mark the page.
 
 `ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
 registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
@@ -181,8 +191,13 @@ The search bar's place and its buttons are fixed. To move them, leave `.search` 
 signatures. `.forms` isn't part of `.all`. The reader lays its form layer over each page, so
 there's no view to add.
 
-Text still open in a field's editor isn't in the document yet. Before you save, call
-`await session.form?.commitDrafts()`.
+A field can take another edit while a write is pending. In your own controls, call
+``FormCapability/setValue(_:for:)`` for one change at a time in the order you received them.
+Handle errors and check the result's `status`. A form can return `.rejected` without throwing.
+
+Before saving, pause input and call `await session.form?.commitDrafts()` to write text still in
+open editors. Check for remaining drafts with `draft(for:)` and resolve any failures before saving.
+The layer's `error` and `lastRejection` can change on the next write. See <doc:FormsAndSignatures>.
 
 ## Work with the viewer directly
 
@@ -190,14 +205,16 @@ Under the reader is ``PDFViewer``, your handle to the engine. It isn't a view. U
 with no interface, such as reading or searching a document on a background task, or to reach a
 capability the reader's models don't wrap. A reader's viewer is the session's `viewer`.
 
-Here `url` is the file URL of the PDF to open:
+Here `url` is the file URL of an unlocked PDF.
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/SearchADocument")
 
 You build a viewer from a ``ViewerConfigBuilder`` that names the plugins you want, then call
 ``PDFViewer/start()`` once before you open anything.
 
-`open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` gives you a ``DocumentInfo``, a tab in the viewer. You pass it
+`open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` gives you a ``DocumentInfo``, a tab in the viewer.
+Check `document.status` before using it. A locked file can return `.locked` without throwing.
+<doc:OpeningAndSaving> shows how to unlock it and check for `.ready`. Pass the ready document
 to every call that works on one document, including each plugin's accessor, such as
 ``PDFViewer/search(for:)``. The accessor returns a capability, here a
 ``SearchCapability``, that keeps the viewer alive for as long as you hold it.
@@ -227,7 +244,8 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 ## From a PDF to a saved copy
 
 Here is one document without a view, from opening it to saving a copy. `url` is the PDF and `output` is where
-the copy goes:
+the copy goes. Use a new output URL so the write can't overwrite the original or an earlier copy.
+This example assumes an unlocked PDF.
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/WalkThroughADocument")
 
@@ -238,7 +256,7 @@ Each step has a guide: <doc:OpeningAndSaving>, <doc:Rendering>, <doc:Text> for r
 
 | You see | The mistake | The fix |
 |---|---|---|
-| Making the ``PDFViewer`` throws ``PDFError/Code/operationFailed``, with `requires capability "interaction"` | A plugin is missing that another one needs | Add the one it names. <doc:Plugins> has the list. The advice in the message about `interactionPlugin()` is for JavaScript |
+| Making the ``PDFViewer`` throws ``PDFError/Code/operationFailed``, with `requires capability "interaction"` | A plugin is missing that another one needs | Add the one it names. <doc:Plugins> has the list. Use `interaction()` for the `interactionPlugin()` named in the message |
 | An accessor throws ``PDFError/Code/unsupported``, with `No capability "search"` | The plugin isn't in the configuration | Add its builder method |
 | A failed tab, or `.failed` in a reader, for a file that's there | On macOS, no sandbox entitlement. On iOS, no security-scoped access | The section on macOS above, or <doc:OpeningAndSaving> |
 | Tool buttons that stay disabled, or a panel that stays empty | Nothing runs the model's `task()` | Run it in a `.task` of your view. The package's own views do it for their model |
