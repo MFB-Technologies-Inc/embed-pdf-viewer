@@ -207,9 +207,9 @@ renamed ID can break a saved toolbar even when the app still compiles.
 
 ## Take form input
 
-`PDFReaderModel(features: [.all, .forms])` gives a reader that fills form fields and takes
-signatures. `.forms` isn't part of `.all`. The reader lays its form layer over each page, so
-there's no view to add.
+Use `PDFReaderModel(features: [.all, .forms])` to show form controls on each page.
+`.forms` isn't part of `.all`. Tapping an enabled signature box sets a target.
+Your app supplies the signing step (see <doc:Signatures>).
 
 A field can take another edit while a write is pending. In your own controls, call
 ``FormCapability/setValue(_:for:)`` for one change at a time in the order you received them.
@@ -221,8 +221,9 @@ every button or choice action.
 
 Check `draft(for:)` for text the layer kept. A failed write can leave no draft if its
 page unloaded or its box became disabled. Keep the answers you need and compare them with
-`FormCapability.value(of:)` before saving. Resolve any differences first. A later write can
-clear `error` or `lastRejection`. See <doc:FormsAndSignatures>.
+`FormCapability.value(of:)` before saving. For a checkbox with several boxes, check each
+widget's `toggle?.checked` against the intended answer. Resolve any differences first.
+A later write can clear `error` or `lastRejection`. See <doc:FormsAndSignatures>.
 
 ## Work with the viewer directly
 

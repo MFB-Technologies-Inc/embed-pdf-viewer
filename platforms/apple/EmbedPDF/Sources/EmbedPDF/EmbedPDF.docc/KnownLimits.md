@@ -61,12 +61,12 @@ Check the limits that affect your app before you choose a reader or editing work
 | Limit | What to do instead |
 |---|---|
 | You can't replace individual `FormLayer` controls. Only text boxes take the cursor | Build your own input UI with the calls in <doc:FormsAndSignatures>. |
-| Some field settings require JSON. No helper converts a `Date` to field text | Supply JSON and format dates in your app. See <doc:BuildingForms>. |
+| Some field settings require JSON. No helper converts a `Date` to field text | Supply JSON as in <doc:BuildingForms>. For date patterns, see <doc:FieldFormats>. |
 | Box changes can go unreported | Refresh the form and read the boxes again. See <doc:FormsAndSignatures>. |
 | A multi-box checkbox can turn “No” into “Yes” on a tap or value transfer | Use a radio group. See <doc:FormData>. |
 | No FDF or XFDF exchange, and XFA forms don't run | Exchange values as JSON and request an AcroForm PDF. See <doc:FormData>. |
 | No signature pad, test certificate authority or standalone document timestamp | Supply your own input and test credentials. Arrange standalone timestamping separately. See <doc:Signatures>. |
-| No on-device EU or Adobe trust list reader. iOS can't list system root certificates | Supply your own trust anchors. See <doc:Signatures>. |
+| No on-device EU or Adobe trust list reader. iOS can't list system root certificates | Supply your own trust anchors or check the lists on your server. See <doc:TrustLists>. |
 | Signature protection can't be disabled | Make restricted edits before signing. See <doc:Permissions>. |
 
 ## Permissions and sync

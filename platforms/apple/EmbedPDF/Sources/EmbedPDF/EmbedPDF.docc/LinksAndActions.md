@@ -364,6 +364,10 @@ focus events. ``ActionsCapability/canDispatch(_:)`` says whether `triggers` has 
 
 The viewer never sends a form anywhere. A Submit action hands the values and the address to your
 ``ActionSubmitHandler``, and the request is yours to make. Set a handler for each document.
+Pause input and finish pending edits before submission. Keep the form unchanged until the
+check finishes. For a known form, pass the entries you expect in submission order as `expected`.
+Use the answers the user confirmed, including the selected checkbox's state name. The sample
+refuses any difference, including a change in order.
 Supply `enqueue` from your app to schedule work for that document and return immediately.
 Wait for the work to finish before closing the document.
 
@@ -379,9 +383,9 @@ request needn't follow them, and turning the entries into that format is part of
 When you install a handler and listen to ``FormCapability/submissions``, both receive the
 same submission. Send it from only one of them.
 
-Keep the form unchanged while you check it. ``FormCapability/validate()`` checks the current
-fields. The request holds the values from the click. Show any missing required fields
-instead of sending.
+See <doc:FormsAndSignatures> for why a submission arrives outside `form.events`, how a
+checkbox can submit its stored state instead of its export value and how `validateValues()`
+checks the current form separately from the entries captured at the click.
 
 The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, set
 `submitForm` to `.block` in the policy or leave both the handler and the stream unused.

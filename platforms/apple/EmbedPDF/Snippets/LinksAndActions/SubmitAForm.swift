@@ -6,10 +6,15 @@ import Foundation
 final class SubmitHandler: ActionSubmitHandler {
   struct Refused: Error {}
   typealias Enqueue = @Sendable (@escaping @Sendable () async -> Void) -> Void
+  let expected: [FormSubmissionEntry]
   let enqueue: Enqueue
-  let validate: @Sendable () async throws -> FormValidationResult
+  let validate: @Sendable () async throws -> FormValuesValidation
 
-  init(enqueue: @escaping Enqueue, validate: @escaping @Sendable () async throws -> FormValidationResult) {
+  init(
+    expected: [FormSubmissionEntry], enqueue: @escaping Enqueue,
+    validate: @escaping @Sendable () async throws -> FormValuesValidation
+  ) {
+    self.expected = expected
     self.enqueue = enqueue
     self.validate = validate
   }
@@ -17,7 +22,8 @@ final class SubmitHandler: ActionSubmitHandler {
   // Called on the viewer's kernel thread. Returning accepts the submit; throwing fails it.
   func submit(request: ActionSubmitRequest) throws {
     // The PDF wrote the address. Send only to a server you chose.
-    guard let address = request.url, let url = URL(string: address),
+    guard request.entries == expected,
+      let address = request.url, let url = URL(string: address),
       url.absoluteString == "https://forms.example.com/submit"
     else { throw Refused() }
 
@@ -41,7 +47,10 @@ final class SubmitHandler: ActionSubmitHandler {
         try Task.checkCancellation()
         let check = try await validate()
         guard check.valid else {
-          print("Fill these required fields:", check.missing.map(\.fieldRef))
+          for field in check.missing { print(field.name, "is required.") }
+          for issue in check.invalid {
+            print(issue.field.name, issue.message ?? "Check this answer.")
+          }
           return
         }
         try Task.checkCancellation()
@@ -56,13 +65,14 @@ final class SubmitHandler: ActionSubmitHandler {
 
 /// Installs the handler for one document. Keep the result to take it out again.
 func installSubmit(
-  in viewer: PDFViewer, for document: DocumentInfo, enqueue: @escaping SubmitHandler.Enqueue
+  in viewer: PDFViewer, for document: DocumentInfo,
+  expected: [FormSubmissionEntry], enqueue: @escaping SubmitHandler.Enqueue
 ) async throws -> Registration {
-  let handler = SubmitHandler(enqueue: enqueue) { [weak viewer] in
+  let handler = SubmitHandler(expected: expected, enqueue: enqueue) { [weak viewer] in
     guard let viewer else { throw SubmitHandler.Refused() }
     let form = try await viewer.form(for: document)
     guard try await form.status() == .ready else { throw SubmitHandler.Refused() }
-    return try await form.validate()
+    return try await form.validateValues()
   }
   return try await viewer.actions(for: document).setSubmitHandler(handler)
 }

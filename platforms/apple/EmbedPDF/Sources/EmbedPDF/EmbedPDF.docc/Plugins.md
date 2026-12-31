@@ -59,8 +59,9 @@ user has to unlock the file first. If text is selected, choosing Highlight can m
 
 Each plugin has an accessor on ``PDFViewer``. A per-document plugin takes the document, as
 ``PDFViewer/search(for:)`` does; a workspace plugin takes nothing, as ``PDFViewer/stamps()``
-does. The capability it returns keeps the viewer alive, and after its document closes every
-call throws ``PDFError/Code/instanceClosed``.
+does. The capability it returns keeps the viewer alive. After its document closes,
+calls on a document capability generally throw ``PDFError/Code/instanceClosed``.
+The stage's `setCamera`, `panBy`, `scrollBy` and `zoomAround` do nothing after close.
 
 A plugin you left out is refused at its accessor with ``PDFError/Code/unsupported``, even for a
 document that's closed or still loading. So a capability you hold always has its plugin.

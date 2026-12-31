@@ -16,7 +16,8 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 | undo and redo changes | ``HistoryCapability`` | <doc:UndoAndRedo> |
 
 None of these plugins needs another beside it. Each works on one document and keeps its viewer
-alive, and after the document closes every call throws ``PDFError/Code/instanceClosed``.
+alive. Release its capabilities when you close the document. Calls on them can throw
+``PDFError/Code/instanceClosed``.
 
 The outline, the attachments and the metadata are read on demand: opening a document reads none of
 them. Call the capability's `ensureLoaded()` before you read, or the outline and the file list come

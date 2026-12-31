@@ -19,7 +19,8 @@ In a `Package.swift`:
 // In the package's dependencies
 .package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.23")
 // In the target's dependencies
-.product(name: "EmbedPDF", package: "embed-pdf-swift")
+.product(name: "EmbedPDF", package: "embed-pdf-swift"),
+.product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
 
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
@@ -30,7 +31,9 @@ or later.
 
 ## Quick start
 
-Here `url` is the PDF to open. [Getting started](/docs/native/apple/getting-started)
+Give each PDF its own screen with `ReaderScreen(url: url).id(url)`, using the file URL.
+Open only while the model is idle so the screen keeps your edits when it reappears.
+Save before changing the URL. [Getting started](/docs/native/apple/getting-started)
 builds on this reader with a tool picker, an outline and form input.
 
 ```swift
@@ -44,16 +47,18 @@ struct ReaderScreen: View {
 
   var body: some View {
     PDFReaderView(model: model)
-      .task { await model.open(url) }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
   }
 }
 ```
 
 ## Documentation
 
-The full documentation, with the API reference, is at
-[https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/](/docs/native/apple). Its source is the three DocC
-catalogs under `EmbedPDF/Sources/`. Start with these articles:
+The [Apple guides and API reference](/docs/native/apple) come from the three DocC
+catalogs under `EmbedPDF/Sources/`. Start with these articles.
 
 * [Getting started](/docs/native/apple/getting-started)
 * [Opening and saving documents](/docs/native/apple/opening-and-saving)
@@ -63,7 +68,10 @@ catalogs under `EmbedPDF/Sources/`. Start with these articles:
 * [Text](/docs/native/apple/text): search and selection
 * [Annotations](/docs/native/apple/annotations): drafts and
   links, and from there tools, comments, stamps, measurements and redaction
-* [Forms and signatures](/docs/native/apple/forms-and-signatures)
+* [Forms](/docs/native/apple/forms-and-signatures), [Copying fields](/docs/native/apple/copying-fields)
+  and [Field formats](/docs/native/apple/field-formats)
+* [Signatures](/docs/native/apple/signatures), [Read and show signature verdicts](/docs/native/apple/signature-verdicts)
+  and [Check signatures with your server and trusted lists](/docs/native/apple/trust-lists)
 * [Pages, outline, attachments, metadata and history](/docs/native/apple/document-structure)
 * [Using the models with UIKit and AppKit](/docs/native/apple/embed-pdf-models/using-models-with-ui-kit-and-app-kit)
 * [The reader in one view](/docs/native/apple/embed-pdf-ui/reader-view)
@@ -141,8 +149,9 @@ The package exports three products, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI
 capabilities. For a field the typed layer doesn't cover, use the JSON-string entry points, which
 take the engine's own payload: `ViewerConfigBuilder.annotation(settingsJSON:)`, the annotation
 `update(_:_:)` field bag (`patchJSON`), and the form `create(draftJSON:)`, `update(_:patchJSON:)`
-and `addWidget(to:placementJSON:)` overloads. Needing the raw generated API means asking us for a
-typed member, not importing the bindings.
+and `addWidget(to:placementJSON:)` overloads. Ask for a typed member if you need another operation.
+If you enable `MemberImportVisibility`, see [Getting started](/docs/native/apple/getting-started)
+for the import needed to use members of re-exported types.
 
 We decided against an `EmbedPDFBindings` library product, on 2026-11-10. It would make every
 public generated type API. Every Rust change to a record, method or callback interface would then
@@ -331,16 +340,11 @@ declares `public struct DocumentInfo: Equatable, Hashable` and
 and enum in the three generated files has the same shape, so the facade needs
 no `@retroactive @unchecked Sendable` lines.
 
-Cancelling a Swift `Task` does not cancel the Rust call. The generated
-`uniffiRustCallAsync` awaits each poll in a bare `withUnsafeContinuation`, with
-no `withTaskCancellationHandler` around it, and only calls `freeFunc(rustFuture)`
-from a `defer` once the future reports ready. The headers declare the
-`ffi_*_rust_future_cancel_*` functions, but the generated Swift never calls
-them. So the Rust future runs to completion, and abort-on-drop in `epdf-ffi`
-never fires from Swift. Task 7's `searchCancelsWhenTheTaskIsCancelled` therefore
-needs the plan's fallback: a `CancelToken` object passed to every
-promise-returning export and cancelled from `withTaskCancellationHandler` in the
-facade's `bridged`. The cost is one extra parameter on every such export.
+UniFFI doesn't cancel a Rust call when you cancel a Swift task. For operations such as
+search, `bridgedCancellable` in `Sources/EmbedPDF/PDFError.swift` passes a `CancelToken`
+and cancels it from the task's cancellation handler. The operation can still finish before
+it checks the token. See [Concepts](/docs/native/apple/concepts) for which calls support
+cancellation.
 
 ### The smoke test
 

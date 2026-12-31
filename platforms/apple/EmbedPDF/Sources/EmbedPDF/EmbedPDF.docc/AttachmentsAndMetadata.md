@@ -138,7 +138,7 @@ if it needs one (<doc:OpeningAndSaving>).
 
 | Call | Needs | Ask with |
 |---|---|---|
-| ``AttachmentCapability/files()`` | `doc.open`; `doc.annotate.read` for the pages' files, which are left out without it | ``AnnotationCapability/canRead()`` for the pages' files |
+| ``AttachmentCapability/files()`` | No grant for document files. Without `doc.annotate.read`, the list omits page files. | ``AnnotationCapability/canRead()`` for the pages' files |
 | ``AttachmentCapability/download(_:)`` | `doc.download` | ``AttachmentCapability/canDownload()`` |
 | ``AttachmentCapability/add(_:)`` | `doc.attachments.modify` | ``AttachmentCapability/canAdd()`` |
 | ``AttachmentCapability/remove(_:)`` | `doc.attachments.modify` for a document file, the right to delete the annotation for a page file | ``AttachmentCapability/canRemove(_:)`` |
@@ -166,9 +166,9 @@ This example appends a keyword to the current snapshot and sends the changed fie
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/EditMetadata")
 
-``MetadataCapability`` needs `metadata()` in the viewer's configuration. Reading needs only
-`doc.open`. Changing anything needs `doc.metadata.modify`, which ``MetadataCapability/canUpdate()`` asks
-about.
+``MetadataCapability`` needs `metadata()` in the viewer's configuration. Reading needs no
+document permission. To change metadata you need `doc.metadata.modify`. Check
+``MetadataCapability/canUpdate()`` first.
 
 ### The standard fields
 

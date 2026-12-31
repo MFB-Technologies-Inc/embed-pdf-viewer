@@ -99,7 +99,7 @@ an arbitrary earlier edit. `undo()` takes the newest step.
 |---|---|
 | metadata, standard fields and your own keys | not a step; earlier steps stay |
 | ``FormCapability/setButtonImage(_:image:)`` | not a step; earlier steps stay |
-| ``SignatureCapability/addValidationInfo(_:)`` | not a step; earlier steps stay, unless `documentTimestamp` is set, which signs the file and ends it |
+| ``SignatureCapability/addValidationInfo(_:)`` | No undo step. Earlier steps stay unless the call adds a document timestamp, which ends the history. |
 | an annotation change made with `history: false` | not a step; earlier steps stay |
 | applying redactions | ends it: every earlier step is gone |
 | completing a signature | ends it |

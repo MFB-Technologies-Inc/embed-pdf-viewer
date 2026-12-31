@@ -176,9 +176,10 @@ with ``PDFError/Code/permissionDenied``. Ask ``FormCapability/canFill(_:)`` firs
 
 ### Handle Submit
 
-With the actions plugin, receive a permitted submission through `form.submissions` or
-``ActionSubmitHandler``. Both can receive it, so send from one place only. A listener can
-make the action count as executed even if you send nothing. See <doc:LinksAndActions>.
+A submission doesn't appear in `form.events`. With the actions plugin, receive a permitted
+submission through `form.submissions` or ``ActionSubmitHandler``. Both can receive it,
+so send from one place only. A listener can make the action count as executed even if
+you send nothing. See <doc:LinksAndActions>.
 
 The `entries` are a copy taken for that submission. Later edits don't update them.
 Check the names and values before sending. A checkbox can submit its stored state name
@@ -665,5 +666,6 @@ Name only the other fields and check the result.
 
 A signature field is a form field, and the signature plugin sits on top of the form plugin.
 <doc:Signatures> covers signing a field with a key in the Keychain or a service, drawing a mark
-without a certificate, timestamps, and telling a reader which signatures hold.
+without a certificate and adding timestamps. See <doc:SignatureVerdicts> to show readers
+which signatures hold and <doc:TrustLists> to check trusted lists on your server.
 <doc:SigningFlow> covers a document that several people fill in and sign in turn.

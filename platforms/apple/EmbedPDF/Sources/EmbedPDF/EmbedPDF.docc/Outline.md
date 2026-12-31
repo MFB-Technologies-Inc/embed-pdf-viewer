@@ -12,7 +12,9 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 Opening a document doesn't read its outline. Call ``OutlineCapability/ensureLoaded()`` in each
 view that needs it. The calls share a read in progress and skip a read that's already succeeded.
-An `OutlineModel` calls it for you. You need only `doc.open` to read and follow bookmark targets.
+An `OutlineModel` calls it for you. Reading the outline and following a bookmark's
+target directly need no document permission. If the actions plugin runs the bookmark's
+action instead, the rules for that action apply.
 
 Check ``OutlineCapability/status()`` and `isIncomplete()` before treating an empty list as final.
 `.idle` means no read yet, `.loading` means it's in progress and `.ready` means you can use the

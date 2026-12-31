@@ -69,7 +69,8 @@ A scale change and the measurements it recalculates undo together. Pass `recalcu
 keep the old values, at the cost of mixing scales. To catch up, set the same scale again with
 recalculation on.
 
-Read each ``ScaleChangeReport`` before you show the new values. A missing page throws `.notFound`
+Read each ``ScaleChangeReport`` before you show the new values. Reports follow the order
+of the pages you supplied, or document order for `.all`. A missing page throws `.notFound`
 before any write. A scale error on a single page throws too. With multiple pages or `.all`
 (even in a one-page document), check each result even when the call returns normally.
 

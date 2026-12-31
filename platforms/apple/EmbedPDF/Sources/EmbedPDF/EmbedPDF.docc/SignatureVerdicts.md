@@ -146,9 +146,9 @@ invalidates existing verdicts. Use the first matching row below.
 | `status()` is `.loading` or `hasPendingVerdicts()` is true | “Checking” while you wait. |
 | No snapshot or status other than `.ready` | “Unknown”. Retry the read. |
 | `chainValid` is false | “Unknown”. The revision chain is broken or rebuilt. Each signature's `summary` is `.indeterminate`. |
-| A complete, current snapshot has no signed fields and there are no verdict rows | “No signatures”. |
+| A complete, current snapshot has no signed fields, no verdict rows and no document verdict | “No signatures”. |
 | Signed fields but no `documentVerdict()` | “Checking” during validation, otherwise “Not checked”. The pending flag starts out false. The document verdict is `nil` before the first check and stays `nil` if it fails. |
-| Missing, duplicate or unexpected verdict rows | “Unknown”. Refresh and check again. |
+| A document verdict without rows, or missing, duplicate or unexpected rows | “Unknown”. Refresh and check again. |
 | `invalidationPredicted` is true | Warn before saving, even if `shownSummary` is `.valid`. |
 
 Check each row for predicted invalidation too. One already invalid signature can leave

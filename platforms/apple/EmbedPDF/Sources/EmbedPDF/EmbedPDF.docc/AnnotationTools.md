@@ -632,8 +632,9 @@ selected and the selection gesture has ended, activating the tool can highlight 
 clear the selection immediately. Clear the text selection first if you want the tool only for
 the next gesture.
 
-To mark selected text without switching tools, call `drafts.createFromSelection(tool: .highlight)`.
-Install the selection plugin and call `ensureLoaded(_:)` for each page you select in code.
+To mark selected text without switching tools, install the selection plugin.
+For each page you select in code, call `ensureLoaded(_:)` and check `isLoaded(_:)`.
+Pages without loaded text are skipped. Call `drafts.createFromSelection(tool: .highlight)`.
 Check the returned references and the marks on the pages before retrying.
 
 Group and Duplicate have no standard commands. Call `selection.group()` and

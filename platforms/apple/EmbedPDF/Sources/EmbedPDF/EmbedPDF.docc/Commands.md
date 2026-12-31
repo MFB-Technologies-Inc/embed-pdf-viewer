@@ -319,7 +319,7 @@ For <doc:Measurements>, call `measurement.startCalibration()`. After two points,
 
 For <doc:Signatures>, `signatures.refresh()` reads the snapshot and `signatures.signatures()`
 lists signed fields. `verdicts()` gives the last results or `nil` before validation.
-Call `validate()` for a new assessment.
+Call `validate()` for a new assessment. See <doc:SignatureVerdicts> before displaying the results.
 
 > Warning: Applying redactions is irreversible. Confirm the pending marks and their pages
 > before calling `redaction.apply(_:)` for approved references or `applyAll()` for all pending

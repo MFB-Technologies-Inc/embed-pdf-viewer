@@ -140,8 +140,12 @@ can't, like the network transport and the signer.
 
 - <doc:FormsAndSignatures>
 - <doc:BuildingForms>
+- <doc:CopyingFields>
+- <doc:FieldFormats>
 - <doc:FormData>
 - <doc:Signatures>
+- <doc:SignatureVerdicts>
+- <doc:TrustLists>
 - <doc:SigningFlow>
 - ``FormCapability``
 - ``SignatureCapability``

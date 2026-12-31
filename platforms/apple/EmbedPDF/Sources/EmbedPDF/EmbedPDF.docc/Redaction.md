@@ -77,13 +77,17 @@ element of ``SelectionCapability/events``. A "Mark this page" button takes its p
 > `Rect(x: -36, y: -36, width: 612, height: 792)`. If you don't know the margins, share pictures.
 
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
-> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't
-> rely on the list you get back either: with dozens of pages it can leave out marks that were made. Read
+> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first
+> and stop if `isLoaded(_:)` returns `false`. With dozens of pages the result can omit marks you made. Read
 > ``RedactionCapability/pending(on:)`` instead, compare its pages with the ones you expect, and review those marks before applying:
 >
 > ```swift
+> struct TextUnavailable: Error { let page: PageRef }
 > for info in try await viewer.pages(of: document) {
 >   try await selection.ensureLoaded(info.page)
+>   guard try await selection.isLoaded(info.page) else {
+>     throw TextUnavailable(page: info.page)
+>   }
 > }
 > try await selection.selectAll()
 > _ = try await redaction.markSelection()

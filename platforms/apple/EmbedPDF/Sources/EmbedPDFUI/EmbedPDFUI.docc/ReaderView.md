@@ -313,7 +313,8 @@ move, a signature or image target, or a press whose action couldn't be started, 
 > `FormCapability.setValue(_:for:)` result.
 >
 > A disabled box or an unloaded page can lose the failed text. Keep the answers you need and
-> compare them with `FormCapability.value(of:)` before you proceed. Resolve any differences first.
+> compare them with `FormCapability.value(of:)`. For a checkbox with several boxes, check
+> each widget's `toggle?.checked` against the intended answer. Resolve any differences first.
 > Another open or `close()` attempts a commit but doesn't save the file.
 >
 > Sign through `session.form?.sign(_:with:)` or `finish(_:with:)` to commit drafts before signing.

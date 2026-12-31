@@ -300,7 +300,7 @@ The authority and the routes are data. Set them on ``SignatureConfig``, or the a
 |---|---|
 | `timestampAuthority` | Timestamps each signature you make. |
 | `revocation` | Fetches the revocation answers stored in the file right after each signing. |
-| `documentTimestamp` | Timestamps the whole document after those answers are stored. Needs `timestampAuthority`. |
+| `documentTimestamp` | Requests a document timestamp when new evidence was stored or a selected signature lacks document timestamp coverage. Needs `timestampAuthority`. |
 | `validationRevocation` | Looks up revocation answers and missing issuer certificates whenever signatures are checked, including when a signed document opens. The answers serve that check only. |
 
 You can use the same `SignatureRevocationRoute` for both settings.
@@ -794,7 +794,7 @@ including document timestamps. Apply the first matching row below.
 | ``SignatureCapability/documentVerdict()`` is `nil` | Show “Not checked”. |
 | A document verdict has no rows, or a verdict is missing, duplicated or has no matching signed field | Show “Unknown”. Refresh and check again. |
 | The document's `invalidationPredicted` is true | Warn that saving would invalidate a signature, even if `shownSummary` says `.valid`. |
-| Otherwise | Use `shownSummary` and identify the deciding signature with `decidedBy`, subject to the evidence checks below. |
+| Otherwise | Use `shownSummary` and identify the deciding signature with `decidedBy`, subject to the evidence checks in <doc:SignatureVerdicts>. |
 
 Apply the failure and pending checks to each row. Hide old verdicts until the new check
 succeeds. Check each row's `invalidationPredicted` before its `shownSummary`. When one

@@ -124,7 +124,7 @@ throws ``PDFError/Code/invalidInput``.
 ## Save
 
 > Warning: Before saving a signed PDF, wait for validation and check each verdict for
-> `invalidationPredicted` (<doc:Signatures>). A forbidden edit can invalidate a signature even
+> `invalidationPredicted` (<doc:SignatureVerdicts>). A forbidden edit can invalidate a signature even
 > with an incremental save. Offer undo and check again. Keep the signed original.
 
 ``PDFViewer/save(_:mode:)`` returns a complete PDF for you to store. The ``SaveMode`` controls what goes into it.
@@ -413,8 +413,9 @@ If your sync connector is still setting up, its task is cancelled too. Leave any
 joined and release the connection on cancellation.
 A ``PDFViewer/save(_:mode:)`` or ``PDFViewer/saveLayer(_:)`` that still runs finishes and returns its bytes. So does a
 ``PDFViewer/saveDocument(_:mode:)`` whose file your saver already has; one that still waits its turn is cancelled.
-Unsaved edits are gone, and the tab's capabilities throw ``PDFError/Code/instanceClosed`` from
-then on. Closing a tab that's already closed does nothing. ``PDFViewer/closeAll()`` closes every tab in order.
+Unsaved edits are gone. Stop using the tab's capabilities. Most calls throw
+``PDFError/Code/instanceClosed``, but immediate stage movements do nothing (see <doc:ViewingPages>).
+Closing a tab that's already closed does nothing. ``PDFViewer/closeAll()`` closes every tab in order.
 
 ## Fetch documents yourself
 

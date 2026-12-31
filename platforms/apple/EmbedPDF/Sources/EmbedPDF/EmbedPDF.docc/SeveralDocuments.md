@@ -124,8 +124,9 @@ it doesn't know.
 
 Each open document holds its whole file in memory, plus your edits. Close the ones your reader is done
 with, large ones first. ``PDFViewer/close(_:)`` drops unsaved edits without asking, so save before it
-(<doc:OpeningAndSaving>). Capabilities and models you still hold for that document throw
-``PDFError/Code/instanceClosed``.
+(<doc:OpeningAndSaving>). Stop using that document's capabilities and models after closing it.
+Calls on its capabilities generally throw ``PDFError/Code/instanceClosed``.
+The stage's `setCamera`, `panBy`, `scrollBy` and `zoomAround` do nothing.
 
 When you close the active tab, the preceding tab becomes active. If you closed the first, the
 next becomes active. Close the last remaining tab and there's no active document.
