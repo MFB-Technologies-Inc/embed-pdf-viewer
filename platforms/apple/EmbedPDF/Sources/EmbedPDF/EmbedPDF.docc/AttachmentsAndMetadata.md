@@ -16,30 +16,50 @@ and keys of your own.
 
 ## Attachments
 
-Here `data` holds the bytes of a PDF you've read and `folder` is a folder you can write to:
+``AttachmentCapability`` needs `attachment()` in the viewer's configuration.
+
+> Warning: Treat every attachment as untrusted. A harmless name or declared type doesn't make
+> a file safe. Save it to a folder you choose. The package never opens or runs it. Let the user
+> decide whether to open it outside your app.
+>
+> Two attachments can have the same name. Saving by name can overwrite the first file or one
+> already on disk. Use `.withoutOverwriting` and try a numbered name on a collision. If the file
+> system refuses a long name, shorten the part before the extension.
+
+Here `data` holds the PDF bytes and `folder` is a writable directory. The example exports only
+the file it adds, under a name you control.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/AttachAndDownload")
 
-``AttachmentCapability`` needs `attachment()` in the viewer's configuration.
-
 ### List the files
 
-``AttachmentCapability/files()`` is empty until ``AttachmentCapability/ensureLoaded()`` returns.
-Listing doesn't decode the files, so it's quick however large they are. The document's own files come first, by name, and then
-those on pages, in page order. ``AttachmentCapability/status()`` tells no files, `.ready`, from not read yet,
-`.idle` or `.loading`, and ``AttachmentCapability/refresh()`` reads the list again. An ``AttachedFile`` has:
+Call ``AttachmentCapability/ensureLoaded()`` to read the document's list. Calls share a read
+in progress and reuse a loaded list. ``AttachmentCapability/refresh()`` reads it again.
+``AttachmentCapability/status()`` covers only this list. `.idle` means no read yet, `.loading`
+means it's underway, `.ready` means it loaded, `.forbidden` means access was denied and `.error`
+means the read failed.
+
+``AttachmentCapability/files()`` lists document files by name, then page attachments in page
+order. Listing doesn't decode the files. A page attachment is an annotation pinned to a spot on
+a page. Those files can appear independently of the document list. They're silently omitted
+without `annotation()` or `doc.annotate.read`. Before saying there are no files, check
+``AnnotationCapability/canRead()`` and that both the annotation and attachment statuses are
+`.ready`. If you only list document files, label the list that way.
+
+An ``AttachedFile`` has no index. Count rows yourself and use `id` for identity, since adding
+or removing a file can shift later rows.
 
 | Field | What it is |
 |---|---|
-| `id` | what ``AttachmentCapability/file(_:)`` takes |
+| `id` | what ``AttachmentCapability/file(_:)`` takes. It returns `nil` for a missing ID |
 | `home` | where the file lives: `.document(file:)` or `.page(annotation:)` |
 | `name` | the name, as the PDF gives it |
 | `mimeType`, `description` | what the PDF declares; nothing checks that the type is true |
-| `sizeBytes`, `md5` | the size and checksum the PDF states |
+| `sizeBytes`, `md5` | the declared size and checksum. Hexadecimal MD5 reads in lowercase. Nonhex text passes through unchanged |
 | `createdAt`, `modifiedAt` | ISO 8601 text |
 
 Everything after `name` is `nil` when the PDF doesn't say. Don't use `sizeBytes` as a limit: it's only what the file claims, and a small
-compressed file can decode to gigabytes. The 256 MB check on a download, below, counts the real bytes.
+compressed file can decode to gigabytes. The download limit counts decoded bytes.
 
 Pass a file or its `id` to a call, never its `name`, which can differ from the name the PDF lists it under. That listed name is
 the `key` in a `.document` home. Store it to find the file again after a save:
@@ -49,26 +69,25 @@ let key = "invoice.xml"
 let file = try await attachments.files().first { $0.home == .document(file: AttachmentRef(key: key)) }
 ```
 
-A file with the `.document` home belongs to the whole document. One with the `.page` home is a file
-attachment annotation, pinned to a spot on a page. Those are listed after the others, and only with the
-annotation plugin installed. ``AttachmentCapability/reveal(_:)`` selects a page's file and scrolls to
-it, and does nothing for a document's.
+``AttachmentCapability/reveal(_:)`` selects the page attachment's annotation. With the stage
+plugin it also scrolls there. It does nothing for a document file or a missing annotation.
 
-``AttachmentCapability/select(_:)`` and ``AttachmentCapability/selectedFiles()`` keep a selection for
-you to show.
+``AttachmentCapability/select(_:)`` replaces the file selection. Pass `[]` to clear it.
+``AttachmentCapability/selectedFiles()`` returns files in selection order, omitting missing IDs.
 
 > Important: `name` is whatever the PDF says. It can hold control characters, and direction overrides
 > that make one extension read as another. The `name` on a downloaded ``AttachmentContent`` has both
 > taken out. It can still hold a path, so take its last component and choose the folder yourself.
 
-Only ``AttachmentCapability/download(_:)`` cleans it, so clean a name before you list it too. Otherwise a program can
-read as `invoiceexe.pdf`:
+Clean names yourself before listing them. Otherwise a program can read as `invoiceexe.pdf`.
+For display only, wrap the cleaned name in U+2068 and U+2069 so a different writing direction
+doesn't reorder the rest of the row.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/CleanAFileName")
 
 ### Add, download and remove
 
-``AttachmentCapability/add(_:)`` takes your bytes as `Data`, with a `name` for each file. A name the
+``AttachmentCapability/add(_:)`` takes your bytes as `Data`, with a `name` for each file. A key the
 document already has gets a number, such as `notes (2).txt`, so nothing is replaced. The engine
 records the size, the checksum and the time. It doesn't guess a type: without a `mimeType`, the file
 has none. This adds to the document. To pin a file to a page, create an annotation
@@ -76,22 +95,29 @@ has none. This adds to the document. To pin a file to a page, create an annotati
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/AttachAPickedFile")
 
-An added file is in ``AttachmentCapability/files()`` at once. ``AttachmentCapability/isPending(_:)`` is `true` for it until the
-engine has it, for a progress mark on its row.
+An addition appears in `files()` at once. Use ``AttachmentCapability/isPending(_:)`` for a
+progress mark on that row. For a document file it checks whether the confirmed list lacks
+the key. Don't use it to track removal. It stays `false` until the removal lands, then `true`
+while the key is absent.
 
-``AttachmentCapability/download(_:)`` returns the bytes, the cleaned name and the declared type, all
-in memory. A file that decodes to more than 256 MB (268,435,456 bytes) throws
-``PDFError/Code/invalidInput``. Adding has no such check, so you can attach a file this package won't
-read back.
+``AttachmentCapability/download(_:)`` returns the bytes, cleaned name and declared type in memory.
+It and ``AnnotationDraftsCapability/readAttachment(_:)`` throw ``PDFError/Code/invalidInput``
+above 256 MiB (268,435,456 decoded bytes). The same code can mean an entry names a file but contains
+no stream. `PDFError` has no separate limit field. Report that file and continue with the others.
+Adding has no such check, so you can attach a file the package won't read back.
 
-``AttachmentCapability/remove(_:)`` removes either kind. For a page's file that means deleting its
-annotation, comment included.
+``AttachmentCapability/remove(_:)`` takes one file. For a page attachment it deletes the
+annotation, comment included. To remove a selection, check each file and stop if it no longer
+matches what the reader confirmed. Pause other edits while removing files. A replacement can
+have the same ID and properties. Earlier removals stand if a later one fails.
 
-Adding and removing are undo steps, one for each call however many files it takes (<doc:UndoAndRedo>). An undone
-removal brings back the same file, with its bytes, description and dates.
+@Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/RemoveFiles")
 
-> Note: The package never opens or runs a downloaded file. What you do with the bytes is up to
-> your app.
+Adding a batch takes one undo step. Removing five files takes five (<doc:UndoAndRedo>).
+Undo removes an added document file only if it still matches what you added. It restores a
+removed one with its bytes, description and dates only if its key is free. Reopening a saved
+editing layer starts a new undo history. Supply the original PDF's opening password again
+if it needs one (<doc:OpeningAndSaving>).
 
 ### Permissions and events
 
@@ -100,19 +126,28 @@ removal brings back the same file, with its bytes, description and dates.
 | ``AttachmentCapability/files()`` | `doc.open`; `doc.annotate.read` for the pages' files, which are left out without it | ``AnnotationCapability/canRead()`` for the pages' files |
 | ``AttachmentCapability/download(_:)`` | `doc.download` | ``AttachmentCapability/canDownload()`` |
 | ``AttachmentCapability/add(_:)`` | `doc.attachments.modify` | ``AttachmentCapability/canAdd()`` |
-| ``AttachmentCapability/remove(_:)`` | `doc.attachments.modify`; for a page's file, the right to delete the annotation | ``AttachmentCapability/canRemove(_:)`` |
+| ``AttachmentCapability/remove(_:)`` | `doc.attachments.modify` for a document file, the right to delete the annotation for a page file | ``AttachmentCapability/canRemove(_:)`` |
 
 A refused call throws ``PDFError/Code/permissionDenied``.
 
-``AttachmentCapability/events`` delivers `.changed(kind:files:origin:)` for a confirmed change, with a
+Load the list and check for `.ready` before relying on ``AttachmentCapability/events``.
+Adding files loads it too. Before the first load even your own changes can go unreported.
+The stream delivers `.changed(kind:files:origin:)` for a confirmed change, with a
 `kind` of `created`, `deleted`, or `restored` when an undo brought a file back. A deletion's `files` are as they were before it.
 `.resynced(files:)` means the list was read, first or again. A page's file is an annotation, so its
 changes arrive on ``AnnotationCapability/events`` instead.
 
 In a reader, `EmbedPDFUI`'s `AttachmentPanel` lists, imports, exports and removes files over an
-`AttachmentModel`.
+`AttachmentModel`. Once the lists you show are ready, leave out the panel button if
+`files()` is empty and `canAdd()` is `false`.
 
 ## Metadata
+
+This example appends a keyword to the current snapshot and sends the changed fields together.
+
+> Important: Metadata changes aren't undo steps. ``HistoryCapability/undo()`` steps past them to the
+> change before. To offer an undo, keep the old values and write them back if nobody has changed
+> them since.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/EditMetadata")
 
@@ -122,9 +157,11 @@ about.
 
 ### The standard fields
 
-``MetadataCapability/snapshot()`` is `nil` until ``MetadataCapability/ensureLoaded()`` returns, which
-reads the standard fields and your own keys together. ``MetadataCapability/status()`` is `.idle`, `.loading`, `.ready`,
-`.forbidden` or `.error` meanwhile, and ``MetadataCapability/customStatus()`` says the same for your own keys.
+``MetadataCapability/ensureLoaded()`` asks for standard fields and custom keys together.
+Each read shares work in progress and skips data already loaded. Check
+``MetadataCapability/status()`` for standard fields and ``MetadataCapability/customStatus()``
+for custom keys. Each can be `.idle`, `.loading`, `.ready`, `.forbidden` or `.error`.
+``MetadataCapability/snapshot()`` is `nil` before you have standard fields.
 ``MetadataCapability/refresh()`` and ``MetadataCapability/refreshCustom()`` read them again. ``DocumentMetadata`` has:
 
 | Field | What it is |
@@ -138,22 +175,26 @@ reads the standard fields and your own keys together. ``MetadataCapability/statu
 
 The others are `nil` when the file doesn't set them.
 
-``MetadataCapability/update(_:)`` takes a ``MetadataPatch``. A value sets a field and `nil` leaves it
-alone. To remove a field, name it in `clear`. An empty string is a value, not a removal. Setting and
-clearing the same field throws ``PDFError/Code/invalidInput``. The call returns the fields as they are
-after the change.
+Pass a ``MetadataPatch`` to ``MetadataCapability/update(_:)``. You can't pass the snapshot
+itself. Copy only the fields you're changing. A value sets a field and `nil` leaves it alone.
+An empty string sets an empty text value. To remove a text or date field, name it in `clear`.
+Setting and clearing the same field throws ``PDFError/Code/invalidInput``. The call returns
+the fields as they are after the change.
 
-> Important: Metadata changes aren't undo steps. ``HistoryCapability/undo()`` steps past them to the
-> change before. To offer an undo, keep the old values and write them back.
-
-The package has no metadata view. A field for the title takes this much:
+The package has no metadata view. This properties form lists every standard field and shows
+the changes before you apply them. Erasing a value clears that field. Dates without a known
+offset stay as text. Pass the document's metadata capability and give the view
+`.id(document.id)` so a different document gets a fresh form. The example assumes one editor
+at a time. If another writer can edit the same fields, serialize writes and reload before
+applying a draft. A snapshot check alone can't prevent a simultaneous write.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/TitleField")
 
 ### Dates
 
 Dates are strings, such as `2026-01-04T09:00:00+01:00`, with the offset the PDF gives and none when it
-gives none. A date you write needs a day and a time. `Date.now.formatted(.iso8601)` is one, in UTC. PDF
+gives none. To write one back, pass the original string, even without an offset. A supplied
+offset survives the write. A date you write needs a day and a time. `Date.now.formatted(.iso8601)` is one, in UTC. PDF
 dates have whole seconds, so fractions are dropped, and text that isn't such a date throws
 ``PDFError/Code/operationFailed``.
 
@@ -161,18 +202,31 @@ To compute with one, make it a `Date`. One without an offset needs a time zone f
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/ReadAPDFDate")
 
+For display, use Foundation formatters for dates and counts, including comment dates and
+page counts. If you installed the translation plugin, get its code with
+``I18nCapability/locale()``. Pass `Locale(identifier: code)` to the formatters or set the
+SwiftUI view's `locale` environment value. Otherwise use the app's locale.
+Keep the formatted text out of the patch.
+
 Nothing updates `modifiedAt` for you, neither an edit nor a save. Set it before you save when your app
 wants it right.
 
 ### Keys of your own
 
 ``MetadataCapability/customSnapshot()`` has every other key in the Info dictionary, yours and other
-apps', and is `nil` until ``MetadataCapability/ensureLoaded()`` returns. PDF apps show them as custom properties, so put nothing
-private in them. ``MetadataCapability/updateCustom(_:)`` takes `[String: String?]`: a value sets a key, `nil`
-removes it, and a key you leave out stays.
+apps'. Before loading you get `nil`. An empty dictionary with `.ready` means there are no custom keys.
+PDF apps show them as custom properties, so put nothing private in them.
+
+``MetadataCapability/updateCustom(_:)`` takes `[String: String?]`. A value sets a key, `nil`
+removes it, and a key you leave out stays. You get the full dictionary back. Writing an existing
+value again won't add a second key, but it can still update the XMP copy.
 
 A key is 1 to 127 printable ASCII characters, doesn't start with `/`, and isn't a standard one such as
 `Title` or `ModDate`. One bad key throws ``PDFError/Code/invalidInput``, names the key in `detail`, and nothing is written.
+
+This list shows the error beside the input. Use `.id(document.id)` here too.
+
+@Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/CustomProperties")
 
 ### The XMP copy
 
@@ -196,9 +250,15 @@ A field you set is added to XMP that lacks it, because PDF/A wants the two copie
 `nil`, and naming it in `clear` still takes it out.
 
 > Warning: Everything else in the XMP stays, also after a `.rewrite`. An editing history in it can still name
-> people and apps, so clearing `author` and `creator` doesn't make a file anonymous.
+> people and apps. A damaged packet can keep the old author too. Clearing `author` and `creator`
+> doesn't make a file anonymous.
 
 ### Events
+
+Call `ensureLoaded()` and check both statuses for `.ready` before tracking changes. Without a previous
+snapshot, the first update has `nil` for `previous` and lists every key in the new snapshot
+in `changedKeys`. Subscribe before taking your initial snapshots so you don't miss an update
+between reading and listening.
 
 ``MetadataCapability/events`` delivers `.updated(event:)` for the standard fields and
 `.customUpdated(event:)` for your own keys, each with the values before and after and the

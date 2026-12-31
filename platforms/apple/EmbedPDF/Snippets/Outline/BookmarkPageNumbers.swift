@@ -1,6 +1,9 @@
 // List the bookmarks with the page each goes to, and filter them by a word.
 
 import EmbedPDF
+import Foundation
+
+enum BookmarkReadError: Error { case unavailable }
 
 struct BookmarkRow: Identifiable {
   let id: OutlineItemRef
@@ -14,6 +17,7 @@ func bookmarks(
 ) async throws -> [BookmarkRow] {
   let outline = try await viewer.outline(for: document)
   try await outline.ensureLoaded()
+  guard try await outline.status() == .ready else { throw BookmarkReadError.unavailable }
   let pages = try await viewer.pages(of: document).map(\.page)
   return try await outline.list()
     .filter { word.isEmpty || $0.title.localizedStandardContains(word) }
@@ -36,7 +40,6 @@ extension PageDestination {
   }
 }
 // snippet.hide
-import Foundation
 
 let viewer = try PDFViewer(ViewerConfigBuilder().outline())
 try await viewer.start()

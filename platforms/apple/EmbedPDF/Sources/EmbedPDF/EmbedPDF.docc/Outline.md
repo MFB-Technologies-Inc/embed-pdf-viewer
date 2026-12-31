@@ -10,9 +10,13 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 ## Read the outline
 
-Opening a document doesn't read its outline. ``OutlineCapability/ensureLoaded()`` does, and until it
-returns every read is empty. An `OutlineModel` calls it for you. ``OutlineCapability/status()`` tells an outline that isn't
-read yet, `.idle` or `.loading`, from one that's empty, `.ready`, or that failed, `.error`. Reading and following it needs only `doc.open`.
+Opening a document doesn't read its outline. Call ``OutlineCapability/ensureLoaded()`` in each
+view that needs it. The calls share a read in progress and skip a read that's already succeeded.
+An `OutlineModel` calls it for you. You need only `doc.open` to read and follow bookmark targets.
+
+Check ``OutlineCapability/status()`` before treating an empty list as an empty outline.
+`.idle` means no read yet, `.loading` means it's in progress and `.ready` means you can use the
+list. `.forbidden` means access was denied. After `.error`, call `ensureLoaded()` again to retry.
 
 ``OutlineCapability/list()`` gives every ``OutlineItem``, depth first. To build a tree of your own,
 start with ``OutlineCapability/children(of:)`` for `nil`, the top level, and call it again for each
@@ -26,10 +30,12 @@ item. ``OutlineCapability/item(_:)`` reads one by its ref, and is `nil` once it'
 | `target` | where it goes, `nil` when it goes nowhere |
 | `action` | its action, `nil` when it has none |
 | `open` | whether the file says its children show at first, always `false` without children |
-| `color` | `#rrggbb`, `nil` when the file sets none |
+| `color` | `#rrggbb` or `nil`. Use your own text color for `nil`. |
 | `bold`, `italic` | the title's style |
 
-A `target` reads as one of these. Look at it before `action`, which is `nil` for an item that only names a place:
+Use `target` to show where a bookmark goes. A destination stored directly in `/Dest` can
+have a `nil` action. A target you create or replace here is stored as an action in `/A`, so you
+get both `target` and `action`.
 
 | Target | Where it goes |
 |---|---|
@@ -51,6 +57,12 @@ got, and ``OutlineCapability/isIncomplete()`` answers `true`. Say so in your int
 
 ## Show it as a list
 
+### Check which branches are open
+
+The first read expands items the file marks `open`. Ask ``OutlineCapability/isExpanded(_:)``
+about any item by ref, even under a collapsed parent. It returns `false` for a leaf or a missing
+item.
+
 ``OutlineCapability/rows()`` gives only the rows that show, each with its `depth`, whether it
 `hasChildren` and whether it's `expanded`, which is what a list view draws. Items under a collapsed
 one are left out. Change that with ``OutlineCapability/expand(_:)``,
@@ -58,51 +70,57 @@ one are left out. Change that with ``OutlineCapability/expand(_:)``,
 ``OutlineCapability/expandAll()`` and ``OutlineCapability/collapseAll()``, or open the way to one
 item with ``OutlineCapability/reveal(_:)``.
 
-Expanding changes what your reader sees, not the file. An item's `open` is the other way round: it's
-stored in the PDF, for the next app that opens it, and you change it with an update.
+Expanding changes the session's rows without changing the file. To set what the next reader sees when opening
+the PDF, update `open` on the item.
+
+### Select items
 
 ``OutlineCapability/currentItem()`` is the item for where the main view is reading, to highlight as
 the reader scrolls: the last one, in page order, that goes to a place at or above the top of the view. It needs the stage plugin, and
 is `nil` without it or before the first item.
-``OutlineCapability/select(_:)`` and ``OutlineCapability/selectedItems()`` keep a selection for you
-to show.
+``OutlineCapability/select(_:)`` and ``OutlineCapability/selectedItems()`` keep refs in selection
+order and omit items that are gone. Pass `select([])` to clear the selection.
 
 `EmbedPDFUI`'s `OutlinePanel` lists the items, opens and closes them, marks the current one and edits
 them, over an `OutlineModel`. <doc:GettingStarted> adds one
-to a reader. Leave its button out when ``OutlineCapability/list()`` is empty after the load and
+to a reader. Leave its button out when ``OutlineCapability/list()`` is empty, the status is `.ready` and
 ``OutlineCapability/canEdit()`` is `false`: there's nothing to see or do in it.
 
 ## Follow an item
+
+> Important: The PDF supplies web addresses. Check the scheme before opening one, including
+> in your ``ViewerURIOpener``.
 
 ``OutlineCapability/activate(_:)`` follows an item as a click does, and its ``LinkActivation`` says
 what happened, or what's left for you:
 
 @Snippet(path: "EmbedPDF/Snippets/Outline/FollowAnOutlineItem")
 
-With the stage plugin installed, a page target moves the view and answers `.revealed`. Without it you
-get `.destination`, and moving is up to you. Names such as `NextPage` are yours to act on, unless the actions
-plugin is installed. An item whose page was deleted answers `.reported`, and nothing moves.
+If the item has an action and you installed the actions plugin, activation returns `.dispatched`
+even for a page or web address. That means the plugin took the action. It doesn't confirm that
+the view moved (<doc:LinksAndActions>).
 
-With the actions plugin installed, an item that has an action answers `.dispatched`, web addresses and
-page targets included, and the plugin takes it from there (<doc:LinksAndActions>).
-
-With a ``ViewerURIOpener`` set, a web address goes there and the item answers `.openedUri`, so don't open it again.
-
-> Important: The address comes from the PDF, so check its scheme before you open it.
+Otherwise the viewer follows the target. A link or bookmark to a missing page returns `.reported`
+and doesn't move. A missing bookmark itself throws ``PDFError/Code/notFound``. A valid page
+target moves the view with the stage plugin (`.revealed`). Without it you get `.destination`
+and move the view yourself. Handle names such as `NextPage` in your app. If your `ViewerURIOpener`
+accepts a web address, you get `.openedUri`. Don't open it again.
 
 ## Edit the outline
 
 Every edit needs `doc.outline.modify`, which ``OutlineCapability/canEdit()`` asks about, and throws
 ``PDFError/Code/permissionDenied`` without it. A certified document can forbid outline edits whatever
-your scope says. Each call is one undo step (<doc:UndoAndRedo>).
+your scope says. Each edit is one undo step (<doc:UndoAndRedo>).
 
 ``OutlineCapability/create(_:options:)`` takes an ``OutlineItemInput``. `parent` and `position` say
-where the item goes: `.start`, `.end`, or `.before(item:)` or `.after(item:)` a sibling. Two defaults
-are worth knowing. Without a `title`, the item takes the selected text, or else "Untitled", in the viewer's language with the
-translation plugin installed. Without a
-`target`, it goes to where the main view is, and nowhere when there's no stage. Set `clearTarget` for
-a heading that should go nowhere. Without a `position` the item goes last, and without a `parent` to the top level. A parent or
-sibling that the outline doesn't have throws ``PDFError/Code/notFound``.
+where the item goes. Use `.start` or `.end`, or name a sibling with `.before(item:)` or
+`.after(item:)`. The default is last at the top level. A missing parent or sibling throws
+``PDFError/Code/notFound``.
+
+Set `bold: true, italic: true` together for a bold italic title. Without a `title`, the item
+takes the selected text or else “Untitled”, in the viewer's language with the translation plugin
+installed. Without a `target`, it goes to the current view, or nowhere if there's no stage or
+the stage has no page yet. Set `clearTarget` for a heading that should go nowhere.
 
 Pass `options: OutlineCreateOptions(select: true)` to select the new item and expand the ones above it, so
 that you can open your rename field on it.
@@ -110,19 +128,26 @@ that you can open your rename field on it.
 A `target` you write is a page (`.goto`), a web address (`.uri`) or one of the names `NextPage`,
 `PrevPage`, `FirstPage` and `LastPage` (`.named`). The engine reads the other kinds and refuses to
 write them, with ``PDFError/Code/invalidInput``. The same goes for a color that isn't `#rrggbb` and a
-title past 32,767 characters.
+title past 32,767 UTF-16 code units.
 
 ``OutlineCapability/update(_:_:)`` takes an ``OutlineItemPatch``, which changes only what it sets: a
 `nil` field keeps its value. To remove an item's target or color, name it in `clear`, as
 `clear: [.target, .color]`. `open` holds only on an item with children, so set it after you've added
-them.
+them. To rename a bookmark, set only `title`. This preserves even an action the viewer can't
+interpret.
+
+The PDF stores bookmarks in a tree under `/Outlines`. The engine writes the fields you change
+and maintains the links between parents, children and siblings. For example, `/Count` of
+`-3` marks a closed branch that would show three descendants if opened. An open branch has a
+positive count, and a leaf has none.
 
 ``OutlineCapability/currentViewTarget()`` is the place the main view shows now, as a target. Write it to an item for
 a "Point here" button. It's `nil` without the stage plugin.
 
-``OutlineCapability/move(_:to:position:)`` moves items together, each with the items under it. An item
-can't go under itself, be placed beside itself, be listed twice, or be listed together with one under it. Each of those throws
-``PDFError/Code/invalidInput``.
+``OutlineCapability/move(_:to:position:)`` moves items in the order you pass
+them, each with its descendants. You can't put an item under itself or any descendant, use a
+moving item as the neighbor, name an item twice or move a parent and its descendant together.
+Each throws ``PDFError/Code/invalidInput``.
 
 A create returns only the new item, and a move returns nothing. Read ``OutlineCapability/rows()`` or
 ``OutlineCapability/children(of:)`` again for the new order.
@@ -130,12 +155,17 @@ A create returns only the new item, and a move returns nothing. Read ``OutlineCa
 > Warning: ``OutlineCapability/delete(_:)`` takes everything under an item too. Undo brings it all
 > back, in the same place and with the same refs.
 
+Show the reader the whole branch before asking them to confirm deletion. Keep other edits
+paused from confirmation through deletion. Checking the selected ref won't detect a new child.
+
+@Snippet(path: "EmbedPDF/Snippets/Outline/DeleteBookmark")
+
 ## Bookmarks to deleted pages
 
-Deleting a page keeps the items that went to it. Their `target` reads `.unsupported` once the outline
-has been read again, a moment after the deletion, so call ``OutlineCapability/refresh()`` before you
-look for them. It goes back to the page if you undo the deletion. That's also what a target the engine can't
-interpret reads as, so treat these as broken, not as proof of a deleted page:
+Deleting a page keeps its bookmarks. Call ``OutlineCapability/refresh()`` and check for
+`.ready` before inspecting them. A target can read as `.unsupported` or be absent if the
+destination is gone. Undoing the deletion restores the page. Other unreadable targets also
+give `.unsupported`, so this finds possible broken bookmarks without identifying the cause.
 
 ```swift
 let broken = try await outline.list().filter { $0.target == .unsupported }
@@ -143,7 +173,9 @@ let broken = try await outline.list().filter { $0.target == .unsupported }
 
 ## Follow changes
 
-``OutlineCapability/events`` delivers `.changed(kind:items:origin:)` for each confirmed change, with a
+Load the outline and check for `.ready` before relying on ``OutlineCapability/events``.
+Changes before the first read, even your own, can go unreported. The stream delivers
+`.changed(kind:items:origin:)` for each confirmed change, with a
 `kind` of `created`, `updated`, `moved`, `deleted` or `restored`, the last for a deletion that was
 undone. For a deletion, `items` has the deleted item first and then all that was under it. `.resynced(outline:)` means the whole outline was read, first or again. An edit of yours shows
 in ``OutlineCapability/rows()`` before its event, and goes again if the engine refuses it.

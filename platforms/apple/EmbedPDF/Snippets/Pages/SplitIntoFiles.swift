@@ -11,13 +11,15 @@ let folder = URL.temporaryDirectory
 let viewer = try PDFViewer(ViewerConfigBuilder().pageEdit())
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else { throw PDFError(.notReady, detail: "PDF isn't ready") }
 let pageEdit = try await viewer.pageEdit(for: document)
 
 if try await pageEdit.canExtract() {
   for info in try await viewer.pages(of: document) {
     let bytes = try await pageEdit.extract([info.page])
     let file = folder.appending(path: "Page \(info.index + 1).pdf")
-    try bytes.write(to: file)
+    try Task.checkCancellation()
+    try bytes.write(to: file, options: .withoutOverwriting)
     print(file.lastPathComponent, bytes.count, "bytes")
   }
 }

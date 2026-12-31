@@ -16,6 +16,7 @@ struct PageOrganizer: View {
     ScrollView {
       if let failure { Text(failure) }
       if let thumbnails {
+        Text("\(pages.count) pages")
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], spacing: 16) {
           ForEach(pages, id: \.page) { page in
             ThumbnailCell(
@@ -39,7 +40,10 @@ struct PageOrganizer: View {
       }
     }
     .toolbar {
-      Button("Delete", systemImage: "trash") { edit { _ = try await $0.deletePages(selected) } }
+      Button("Delete", systemImage: "trash") {
+        let removing = selected
+        edit { _ = try await $0.deletePages(removing) }
+      }
         .disabled(selected.isEmpty || selected.count == pages.count)
     }
     .task(id: document.id) { await follow() }
@@ -47,6 +51,9 @@ struct PageOrganizer: View {
 
   /// The pages as they are now, and again after every page edit.
   private func follow() async {
+    thumbnails = nil
+    pages = []
+    selected = []
     let events = viewer.documentEvents
     await read()
     for await event in events {
@@ -55,19 +62,26 @@ struct PageOrganizer: View {
   }
 
   private func read() async {
-    guard let render = try? await viewer.render(for: document),
-      let current = try? await viewer.pages(of: document)
-    else { return }
-    pages = current
-    // A thumbnail model has the pages it was made with.
-    thumbnails = ThumbnailModel(render: render, pages: current)
-    selected = (try? await viewer.pageEdit(for: document).selectedPages()) ?? []
+    do {
+      let render = try await viewer.render(for: document)
+      let current = try await viewer.pages(of: document)
+      let selection = try await viewer.pageEdit(for: document).selectedPages()
+      guard !Task.isCancelled else { return }
+      pages = current
+      thumbnails = ThumbnailModel(render: render, pages: current)
+      selected = selection
+      failure = nil
+    } catch {
+      guard !Task.isCancelled else { return }
+      thumbnails = nil
+      failure = "Couldn't read the pages."
+    }
   }
 
   private func toggle(_ page: PageRef) {
     if selected.contains(page) { selected.removeAll { $0 == page } } else { selected.append(page) }
     let selected = selected
-    Task { try? await viewer.pageEdit(for: document).select(selected) }
+    edit { try await $0.select(selected) }
   }
 
   private func drop(_ item: Dropped, to placement: PageEditPlacement) -> Bool {

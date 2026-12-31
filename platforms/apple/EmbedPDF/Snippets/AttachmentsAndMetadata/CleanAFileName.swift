@@ -11,7 +11,8 @@ func displayName(of file: AttachedFile) -> String {
     $0.properties.generalCategory != .control && !$0.properties.isBidiControl
   }
   let name = String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespaces)
-  return name.isEmpty ? "attachment" : name
+  let label = name.isEmpty ? "attachment" : name
+  return "\u{2068}\(label)\u{2069}"
 }
 
 // snippet.hide

@@ -10,8 +10,10 @@ let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let viewer = try PDFViewer(ViewerConfigBuilder().outline())
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else { throw PDFError(.notReady, detail: "PDF isn't ready") }
 let outline = try await viewer.outline(for: document)
 try await outline.ensureLoaded()
+guard try await outline.status() == .ready else { throw ReadError.outlineUnavailable }
 
 if let page = try await viewer.page(at: 0, in: document)?.page, try await outline.canEdit() {
   let chapter = try await outline.create(
@@ -39,3 +41,5 @@ if try await outline.isIncomplete() {
 }
 
 try await viewer.destroy()
+
+enum ReadError: Error { case outlineUnavailable }

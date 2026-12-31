@@ -14,6 +14,7 @@ let output = URL.temporaryDirectory.appending(path: "Merged.pdf")
 let viewer = try PDFViewer(ViewerConfigBuilder().pageEdit())
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else { throw PDFError(.notReady, detail: "PDF isn't ready") }
 let pageEdit = try await viewer.pageEdit(for: document)
 
 for (number, other) in others.enumerated() {
@@ -29,5 +30,8 @@ for (number, other) in others.enumerated() {
   }
 }
 
-try await viewer.save(document).write(to: output)
+try Task.checkCancellation()
+let merged = try await viewer.save(document)
+try Task.checkCancellation()
+try merged.write(to: output, options: .withoutOverwriting)
 try await viewer.destroy()
