@@ -29,7 +29,7 @@ if document.status == .locked {
 if document.status == .ready {
   // .incremental appends your changes to the original bytes; .rewrite writes a fresh file.
   let bytes = try await viewer.save(document, mode: .incremental)
-  try bytes.write(to: output)
+  try bytes.write(to: output, options: .withoutOverwriting)
 }
 
 try await viewer.close(document)

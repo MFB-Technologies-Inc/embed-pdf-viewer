@@ -5,13 +5,12 @@ import EmbedPDFUI
 import SwiftUI
 
 struct AccessibleLinksScreen: View {
-  let url: URL
-  // Without `.links` the reader doesn't follow taps on links itself, so each link is followed once.
-  @State private var model = PDFReaderModel(
-    features: [.search, .selection, .tools], configure: { $0.link() })
+  /// The parent opens the document and asks before replacing it.
+  let model: PDFReaderModel
   @State private var links: [PageRef: [LinkItem]] = [:]
   @State private var labels: [String: String] = [:]
   let askToOpen: (URL) -> Void
+  @State private var activation: Task<Void, Never>?
   @State private var failure = ""
 
   var body: some View {
@@ -23,7 +22,10 @@ struct AccessibleLinksScreen: View {
             Color.clear.allowsHitTesting(false)
             ForEach(links[page.page] ?? [], id: \.id) { item in
               let frame = page.localRect(item.bounds, info: info)
-              Button { Task { await follow(item, in: session) } } label: {
+              Button {
+                activation?.cancel()
+                activation = Task { await follow(item, in: session) }
+              } label: {
                 Rectangle().fill(.blue.opacity(0.08)).border(.blue.opacity(0.4))
               }
               .buttonStyle(.plain)
@@ -35,31 +37,46 @@ struct AccessibleLinksScreen: View {
             }
           }
           .task(id: page.page) { await load(page.page, in: session) }
+          .id(session.document.id)
         }
       }
     )
     .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
-    .task(id: url) {
-      links = [:]
-      labels = [:]
-      failure = ""
-      await model.open(url)
-    }
+    .onDisappear { reset() }
+    .onChange(of: documentID) { reset() }
+  }
+
+  private func reset() {
+    activation?.cancel()
+    links = [:]
+    labels = [:]
+    failure = ""
+  }
+
+  private var documentID: String? {
+    if case let .ready(session) = model.phase { return session.document.id }
+    return nil
   }
 
   private func load(_ page: PageRef, in session: PDFReaderModel.Session) async {
-    // The reader's annotation plugin holds the links, and they aren't there until it has read the file.
+    guard !Task.isCancelled, documentID == session.document.id else { return }
     do {
-      try await session.viewer.annotations(for: session.document).whenSynced()
+      let annotations = try await session.viewer.annotations(for: session.document)
+      try await annotations.whenSynced()
+      guard try await annotations.status() == .ready else {
+        throw PDFError(.operationFailed, detail: "The document's annotations are unavailable.")
+      }
       let link = try await session.viewer.link(for: session.document)
       try await link.ensureLoaded(page)
       let items = try await link.links(on: page)
+      var names: [String: String] = [:]
       for item in items {
-        let label = try await link.label(for: item)
         try Task.checkCancellation()
-        labels[item.id] = label
+        names[item.id] = try await link.label(for: item)
       }
       try Task.checkCancellation()
+      guard documentID == session.document.id else { return }
+      labels.merge(names) { _, new in new }
       links[page] = items
     } catch {
       if !Task.isCancelled { failure = error.localizedDescription }
@@ -67,9 +84,12 @@ struct AccessibleLinksScreen: View {
   }
 
   private func follow(_ item: LinkItem, in session: PDFReaderModel.Session) async {
+    guard !Task.isCancelled, documentID == session.document.id else { return }
     failure = ""
     do {
-      switch try await session.viewer.link(for: session.document).activate(item) {
+      let result = try await session.viewer.link(for: session.document).activate(item)
+      guard !Task.isCancelled, documentID == session.document.id else { return }
+      switch result {
       case let .uri(uri):
         guard let url = URL(string: uri), let scheme = url.scheme?.lowercased(),
           ["http", "https", "mailto", "tel"].contains(scheme)
@@ -78,6 +98,6 @@ struct AccessibleLinksScreen: View {
       case .revealed, .openedUri, .dispatched: break
       default: failure = "This reader can't follow that link."
       }
-    } catch { failure = error.localizedDescription }
+    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 }

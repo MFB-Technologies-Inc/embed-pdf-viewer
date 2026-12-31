@@ -15,6 +15,9 @@ guard let page = try await viewer.pages(of: document).first?.page else {
 
 let annotations = try await viewer.annotations(for: document)
 try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.operationFailed, detail: "The document's annotations are unavailable.")
+}
 guard try await annotations.canCreate() else {
   throw PDFError(.permissionDenied, detail: "Can't create a link.")
 }

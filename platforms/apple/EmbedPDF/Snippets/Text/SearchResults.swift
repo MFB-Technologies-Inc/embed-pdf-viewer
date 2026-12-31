@@ -79,6 +79,7 @@ struct FindBar: View {
   @State private var text = ""
   @State private var matchCase = false
   @State private var wholeWord = false
+  @State private var work: Task<Void, Never>?
   @State private var failure = ""
 
   var body: some View {
@@ -86,13 +87,23 @@ struct FindBar: View {
       TextField("Find", text: $text)
         .onKeyPress(keys: [.return]) { press in
           let backwards = press.modifiers.contains(.shift)
-          Task { await submit(backwards: backwards) }
+          find(backwards: backwards)
           return .handled
         }
-      Button("Find") { Task { await submit(backwards: false) } }
+      Button("Find") { find(backwards: false) }
       Toggle("Match case", isOn: $matchCase)
       Toggle("Whole words", isOn: $wholeWord)
       Text(failure)
+    }
+    .onDisappear { work?.cancel() }
+  }
+
+  private func find(backwards: Bool) {
+    work?.cancel()
+    let previous = work
+    work = Task {
+      await previous?.value
+      if !Task.isCancelled { await submit(backwards: backwards) }
     }
   }
 
@@ -100,23 +111,27 @@ struct FindBar: View {
     failure = ""
     do {
       let current = try await search.query()
+      guard !Task.isCancelled else { return }
       let sameQuery = current?.text == text
         && (current?.matchCase ?? false) == matchCase
         && (current?.wholeWord ?? false) == wholeWord
         && !(current?.regex ?? false)
         && !(current?.matchDiacritics ?? false)
         && !(current?.ignoreWhitespace ?? false)
-      if !sameQuery || text.isEmpty {
+      let status = try await search.status()
+      guard !Task.isCancelled else { return }
+      if !sameQuery || text.isEmpty || status == .cancelled || status == .error {
         let query = SearchQuery(text: text, matchCase: matchCase, wholeWord: wholeWord)
         let result = try await search.search(query)
+        guard !Task.isCancelled else { return }
         if result.status == .cancelled { failure = "Search stopped." }
         if result.status == .complete && result.hitCount == 0 && !text.isEmpty { failure = "No matches." }
       } else {
         let hit = backwards ? try await search.previousHit() : try await search.nextHit()
-        if hit == nil { failure = "No match available." }
+        if !Task.isCancelled, hit == nil { failure = "No match available." }
       }
     } catch {
-      failure = error.localizedDescription
+      if !Task.isCancelled { failure = error.localizedDescription }
     }
   }
 }

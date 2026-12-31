@@ -103,8 +103,13 @@ count and the arrows suits such a document better. `SearchBar` is one. Return in
 
 `SearchModel` searches with the default options. For the others, call
 ``SearchCapability/search(_:from:)`` on the same document, and the model follows the session.
+Give the find bar and selection controls below `.id(session.document.id)` on their parent.
+Page references and selection boxes can match across documents. Cancel work for the old
+document when the controls disappear.
+
 In your own find bar, submit a changed query with its options. Compare all the options, treating omitted flags as `false`.
-For the same query, use Find or Return to advance and Shift-Return to go back.
+Retry a cancelled or failed scan. Otherwise, for the same query, use Find or Return to advance
+and Shift-Return to go back.
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchResults", slice: "bar")
 

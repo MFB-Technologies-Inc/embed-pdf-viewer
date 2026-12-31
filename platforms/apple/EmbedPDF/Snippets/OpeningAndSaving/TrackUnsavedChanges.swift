@@ -51,14 +51,15 @@ final class UnsavedChanges {
       default: false
       }
     }
-    async let pageChanges: Void = watch(documentEvents) { event in
-      if case .pagesChanged(id) = event { true } else { false }
-    }
     // An undo or redo doesn't always send the event the edit sent.
     async let undoneChanges: Void = watch(historyEvents) { event in
       if case .undone = event { true } else { false }
     }
-    _ = await (annotationChanges, formChanges, pageChanges, undoneChanges)
+    for await event in documentEvents {
+      if case .closed(id) = event { break }
+      if case .pagesChanged(id) = event { noteChange() }
+    }
+    _ = await (annotationChanges, formChanges, undoneChanges)
   }
 
   private func watch<Event: Sendable>(
@@ -129,6 +130,12 @@ final class UnsavedChanges {
   /// redo that brings a field back, send no change event.
   private func contents(of session: PDFReaderModel.Session) async throws -> [String] {
     let (annotations, form) = try await plugins(of: session)
+    if let annotations, try await annotations.status() != .ready {
+      throw PDFError(.operationFailed, detail: "Annotations unavailable.")
+    }
+    if let form, try await form.status() != .ready {
+      throw PDFError(.operationFailed, detail: "Form unavailable.")
+    }
     let snapshot = try await form?.snapshot()
     let fields = (snapshot?.fields.map(\.fieldsJson) ?? []) + [snapshot?.widgetsJson ?? ""]
     let order = snapshot?.calculationOrder.map { String(describing: $0) } ?? []
@@ -152,8 +159,9 @@ final class UnsavedChanges {
   }
 }
 
-/// Install once for this document. Commands and direct saveDocument calls also use it.
-/// The callback has no edit snapshot, so it never clears the app's change indicator.
+/// For one document and one destination. Writes the supplied PDF unchanged.
+/// The standard download command supplies an incremental PDF.
+/// Only UnsavedChanges.save can clear the app's change indicator.
 struct TrackedSaver: ViewerFileSaver {
   let documentID: String
   let destination: URL

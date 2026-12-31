@@ -5,9 +5,12 @@ import Foundation
 
 final class SubmitHandler: ActionSubmitHandler {
   struct Refused: Error {}
+  typealias Enqueue = @Sendable (@escaping @Sendable () async -> Void) -> Void
+  let enqueue: Enqueue
   let validate: @Sendable () async throws -> FormValidationResult
 
-  init(validate: @escaping @Sendable () async throws -> FormValidationResult) {
+  init(enqueue: @escaping Enqueue, validate: @escaping @Sendable () async throws -> FormValidationResult) {
+    self.enqueue = enqueue
     self.validate = validate
   }
 
@@ -33,13 +36,15 @@ final class SubmitHandler: ActionSubmitHandler {
     post.httpBody = Data(
       (fields.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
     let request = post
-    Task { [validate] in
+    enqueue { [validate] in
       do {
+        try Task.checkCancellation()
         let check = try await validate()
         guard check.valid else {
           print("Fill these required fields:", check.missing.map(\.fieldRef))
           return
         }
+        try Task.checkCancellation()
         let (_, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
         else { throw Refused() }
@@ -50,10 +55,14 @@ final class SubmitHandler: ActionSubmitHandler {
 }
 
 /// Installs the handler for one document. Keep the result to take it out again.
-func installSubmit(in viewer: PDFViewer, for document: DocumentInfo) async throws -> Registration {
-  let handler = SubmitHandler { [weak viewer] in
+func installSubmit(
+  in viewer: PDFViewer, for document: DocumentInfo, enqueue: @escaping SubmitHandler.Enqueue
+) async throws -> Registration {
+  let handler = SubmitHandler(enqueue: enqueue) { [weak viewer] in
     guard let viewer else { throw SubmitHandler.Refused() }
-    return try await viewer.form(for: document).validate()
+    let form = try await viewer.form(for: document)
+    guard try await form.status() == .ready else { throw SubmitHandler.Refused() }
+    return try await form.validate()
   }
   return try await viewer.actions(for: document).setSubmitHandler(handler)
 }

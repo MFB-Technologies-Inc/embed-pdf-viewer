@@ -20,9 +20,11 @@ The `kind` in `targetJson` says where the link goes. `goto` is a place in this d
 PDF file), `launch` (a program), `javascript`, and `unsupported` for other kinds or
 a damaged action the engine can't read completely.
 
-With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features` without
-`.tools`, the links come from its list instead, and neither call waits for it. Wait for
-``AnnotationCapability/whenSynced()`` there, or a page can read as having no links just after opening.
+With the annotation plugin installed, links come from its records. `PDFReaderModel` installs
+it with `.tools`. Wait for ``AnnotationCapability/whenSynced()`` and check that
+``AnnotationCapability/status()`` is `.ready` before reading the links. A failed or forbidden
+read can otherwise look like a page with no links. The link plugin's own readiness checks
+don't report that failure.
 
 Where links overlap, ``LinkCapability/link(at:on:)`` gives the smallest, and it's `nil` where there's none.
 ``LinkCapability/link(_:on:)`` finds a link again by its `id`. ``LinkCapability/status(for:)`` is `idle`, `loading`, `ready`,
@@ -33,7 +35,8 @@ Without the annotation plugin, refresh your list or overlay on `.loaded` in ``Li
 It arrives when a page loads, including a reload after an edit. With the annotation plugin
 there's no link load event. Follow ``AnnotationCapability/events`` for edits instead.
 
-This list uses a reader with `.tools` and `.links` enabled. It takes a snapshot at open.
+This list uses a reader with `.tools` and `.links` enabled. Give it `.id(session.document.id)`
+so each document starts with an empty list. It takes a snapshot at open.
 Reload after edits using the events above. It reads one page at a time because
 cancelling the task that awaits ``LinkCapability/allLinks()`` doesn't stop the reading:
 
@@ -118,8 +121,8 @@ fallback when it's `nil`. Requests arrive one at a time. The next address waits 
 method to return, including any wait for the user.
 
 The viewer retains the platform. Hold the viewer weakly if you need it there. Calling
-`setPlatform(nil)` removes the opener, alert presenter and saver together. Replacing the
-platform drops queued addresses and messages. A file already handed to a saver stays with it.
+`setPlatform(nil)` removes the opener, alert presenter, file picker and saver together. Replacing
+the platform drops queued addresses and messages. A file already handed to a saver stays with it.
 To change the document fetcher, create another viewer (<doc:OpeningAndSaving>).
 
 ### Choose which taps follow links
@@ -146,14 +149,16 @@ you keep of it.
 
 ## Show where links are
 
-The reader doesn't mark links. It follows a tap on one, but gives VoiceOver and the keyboard nothing
-to land on. Lay buttons over the pages. In `askToOpen`, show the address and ask for
-confirmation. Refresh visible buttons after link edits as you would the list above.
+The reader doesn't mark links. Give this view an open `PDFReaderModel` made with
+`features: [.search, .selection, .tools]` and `configure: { $0.link() }`. Ask about unsaved
+changes before opening another document (<doc:OpeningAndSaving>). Lay buttons over the links
+so VoiceOver and the keyboard can reach them. In `askToOpen`, show the address and ask for
+confirmation. Refresh the buttons after link edits.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/LinkButtons")
 
 A tap on a button reaches the reader too. With the `.links` feature the reader would follow the link as well, and
-the address would open twice, or a Submit link would submit twice. So the snippet leaves `.links` out of `features` and
+the address would open twice, or a Submit link would submit twice. So the parent leaves `.links` out of `features` and
 adds the link plugin by itself. When you list `features`, add `.forms` if you show forms.
 
 `label` is the address, the name of the action, "Go to destination", or "Link" for another file, a program or
@@ -185,6 +190,8 @@ Use an ``ActionUiHandler`` for addresses, printing, alerts and page requests fro
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/HandleActions")
 
 The handler's methods run on the viewer's kernel thread. Hand the work to the main actor and return.
+Before showing a dialog or printing, check that the requesting document is still open.
+Use that document even if another tab is now active.
 Set it for each document you open. `ActionUiSupport` says which of `openUri`, `alert` and `gotoPage` you
 implement, all of them unless you say otherwise. What you leave out goes to the handler you set before this one, and then the viewer's own
 way: a page change to the stage, an address or an alert to the platform you set with ``PDFViewer/setPlatform(_:)``. Say
@@ -351,7 +358,9 @@ focus events. ``ActionsCapability/canDispatch(_:)`` says whether `triggers` has 
 ### Submit
 
 The viewer never sends a form anywhere. A Submit action hands the values and the address to your
-``ActionSubmitHandler``, and the request is yours to make. The handler belongs to one document, so set it for each one you open:
+``ActionSubmitHandler``, and the request is yours to make. Set a handler for each document.
+Supply `enqueue` from your app to schedule work for that document and return immediately.
+Wait for the work to finish before closing the document.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
@@ -360,6 +369,9 @@ report delivery failures to the user. The form plugin collects the values.
 Without a handler or a reader of ``FormCapability/submissions``, the action is `.blocked`
 with a `noSubmitSink` diagnostic. `url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
 request needn't follow them, and turning the entries into that format is part of it.
+
+When you install a handler and listen to ``FormCapability/submissions``, both receive the
+same submission. Send it from only one of them.
 
 Keep the form unchanged while you check it. ``FormCapability/validate()`` checks the current
 fields. The request holds the values from the click. Show any missing required fields
@@ -378,9 +390,9 @@ Hand the request to the main actor and return immediately. Don't wait for a save
 start another print action inside the handler. Work in a task may finish after the
 after-print actions.
 
-For your toolbar or `document:print` command (<doc:Commands>), prepare the PDF before
-``ActionsCapability/runDocumentVerb(_:operation:)`` and present the dialog inside its operation.
-See <doc:OpeningAndSaving> for permissions and what the prepared copy leaves out.
+For your toolbar or a replacement you register for `document:print` (<doc:Commands>), prepare
+the PDF before ``ActionsCapability/runDocumentVerb(_:operation:)`` and present the dialog inside
+its operation. See <doc:OpeningAndSaving> for permissions and what the prepared copy leaves out.
 
 ### Run, preview or replace an action
 
@@ -442,7 +454,7 @@ This logs what didn't run. An action stopped by `.block` isn't in it, so look fo
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadSubmissions")
 
 While something reads it, a submit counts as taken: the action is `.executed`, and no `noSubmitSink` tells you that nobody
-sent it. An ``ActionSubmitHandler`` still gets every submit too, so send from one of the two.
+sent it.
 
 ## Scripts
 

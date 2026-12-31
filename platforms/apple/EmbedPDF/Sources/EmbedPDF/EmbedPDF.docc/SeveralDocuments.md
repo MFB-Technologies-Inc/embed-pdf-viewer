@@ -29,6 +29,7 @@ The viewer also shares one file saver across tabs. For a one-off destination, ca
 
 Supply `requestClose` to ask about unsaved changes before calling ``PDFViewer/close(_:)``
 (<doc:OpeningAndSaving>).
+
 @Snippet(path: "EmbedPDF/Snippets/SeveralDocuments/ShowTabs")
 
 | To | Call |

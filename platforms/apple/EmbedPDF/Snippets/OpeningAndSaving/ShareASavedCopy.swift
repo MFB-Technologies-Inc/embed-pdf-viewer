@@ -40,6 +40,7 @@ struct SaveButtons: View {
   let session: PDFReaderModel.Session
   let fileName: String
   @State private var canDownload = false
+  @State private var preparation: Task<Void, Never>?
   @State private var export: SavedFile?
   @State private var isExporting = false
   @State private var failure: String?
@@ -51,11 +52,19 @@ struct SaveButtons: View {
   var body: some View {
     HStack {
       ShareLink(item: copy, preview: SharePreview(fileName))
-      Button("Export") { Task { await prepareExport() } }
+      Button("Export") {
+        preparation?.cancel()
+        preparation = Task { await prepareExport() }
+      }
+      .disabled(preparation != nil || isExporting)
       if let failure { Text(failure) }
     }
     .disabled(!canDownload)
     .task(id: session.document.id) {
+      preparation?.cancel()
+      preparation = nil
+      isExporting = false
+      export = nil
       canDownload = false
       failure = nil
       do {
@@ -65,6 +74,7 @@ struct SaveButtons: View {
         if !Task.isCancelled { failure = error.localizedDescription }
       }
     }
+    .onDisappear { preparation?.cancel() }
     .fileExporter(
       isPresented: $isExporting, document: export, contentType: .pdf, defaultFilename: fileName
     ) { result in
@@ -74,12 +84,15 @@ struct SaveButtons: View {
   }
 
   private func prepareExport() async {
+    defer { if !Task.isCancelled { preparation = nil } }
     do {
       failure = nil
-      export = SavedFile(data: try await copy.bytes())
+      let bytes = try await copy.bytes()
+      try Task.checkCancellation()
+      export = SavedFile(data: bytes)
       isExporting = true
     } catch {
-      failure = error.localizedDescription
+      if !Task.isCancelled { failure = error.localizedDescription }
     }
   }
 }

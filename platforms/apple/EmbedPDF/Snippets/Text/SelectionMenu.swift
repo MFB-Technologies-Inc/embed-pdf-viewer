@@ -56,12 +56,15 @@ struct SelectionMenu: View {
   let session: PDFReaderModel.Session
   let copy: (String) -> Void
   @Binding var failure: String
+  @State private var work: Task<Void, Never>?
 
   var body: some View {
     HStack {
-      Button("Copy") { Task { await copyText() } }
-      Button("Highlight") { Task { await highlight() } }
+      Button("Copy") { work = Task { await copyText() } }
+      Button("Highlight") { work = Task { await highlight() } }
     }
+    .disabled(work != nil)
+    .onDisappear { work?.cancel(); work = nil }
     .buttonStyle(.bordered)
     .padding(6)
     .background(.regularMaterial, in: .capsule)
@@ -69,24 +72,28 @@ struct SelectionMenu: View {
   }
 
   private func copyText() async {
+    defer { if !Task.isCancelled { work = nil } }
     // Throws `permission-denied` when the document forbids copying.
     failure = ""
     do {
       let selection = try await session.viewer.selection(for: session.document)
       let text = try await selection.readText()
+      guard !Task.isCancelled else { return }
       guard !text.isEmpty else { failure = "Select text to copy."; return }
       copy(text)
-    } catch { failure = error.localizedDescription }
+    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 
   private func highlight() async {
+    defer { if !Task.isCancelled { work = nil } }
     failure = ""
     do {
       let annotations = try await session.viewer.annotations(for: session.document)
       guard try await annotations.canCreate() else { failure = "Highlighting isn't allowed."; return }
+      guard !Task.isCancelled else { return }
       let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
-      if marks.isEmpty { failure = "Check the page for a highlight." }
-    } catch { failure = error.localizedDescription }
+      if !Task.isCancelled, marks.isEmpty { failure = "Check the page for a highlight." }
+    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 }
 
