@@ -2,9 +2,10 @@
 
 Read a PDF's form fields, fill them in, check them, and add your own interface to them.
 
-Start a ``PDFViewer`` with `ViewerConfigBuilder().interaction().form(FormConfig())`.
-This example fills an empty `billing.name` in a fresh copy of a known PDF. Use a dedicated
-viewer and destroy it when done. Keep the original until you've checked the returned bytes.
+Import `EmbedPDF` and `Foundation`. Supply the PDF bytes as `data`. This example starts a
+dedicated ``PDFViewer``, fills an empty `billing.name` in a fresh copy of a known form and
+destroys the viewer when done. If you restrict permissions, allow `doc.download` to save.
+Keep the original until you've checked the new PDF bytes.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillAForm", slice: "fill")
 
@@ -21,6 +22,10 @@ still reflect an earlier read. Look for `.ready`, an empty list and `formKind` o
 
 See <doc:BuildingForms> to create or change fields and <doc:CopyingFields> to copy or
 repeat them. <doc:FormData> moves answers or whole forms between documents.
+
+To show an existing form in a reader, start with “Show the form in your app”. To fill it
+from your own data, continue with “Read the form”. Before saving either one, follow
+“Check what's filled in”.
 
 ## Read the form
 
@@ -55,18 +60,19 @@ Besides the value, `detail` holds what a control has to know:
 | Family | Also in `detail` |
 |---|---|
 | Text | `defaultValue`, `maxLength` (`nil` for no limit), `multiline`, `password`, and `comb` for one character per cell |
-| Radio group | `noToggleToOff`, and `radiosInUnison`: buttons with the same `onState` turn on together. Otherwise only the chosen button turns on |
+| Radio group | `noToggleToOff` prevents clearing the group. With `radiosInUnison`, buttons with the same export value and `onState` turn on together. Otherwise a write selects one button. |
 | Dropdown | `defaultValue`, and `edit`: people may type a value that isn't an option |
 | List | `multiSelect`. `selectedValues` come in the order of the options, not in the order people chose them. `defaultValue` and `topIndex`, the first row in view, are only in `fieldsJson` |
 | Push button | `takesImage` marks an image field, one people put a picture in. `hasImage` says whether there's a picture, which an ordinary button can have too |
 
 An option has a `label` to show, a `value` to store, and `selected` when it's chosen now.
 
-For a checkbox or radio button, write the widget's `toggle.exportValue`. Its `onState`
-names the checked appearance and can differ from the export value. The annotation's
-`appearanceState` (`/AS`) selects an appearance. A value write sets the PDF's `valueEntry`
-to the checked state name or `Off`. Read `toggle.checked` instead of comparing raw names.
-`hasValuesList` says only that the PDF keeps the boxes' values in a list.
+Write a checkbox or radio button's `toggle.exportValue`. Its `onState` names the checked
+appearance and can differ from the export value. The viewer looks up the first box with that
+export value, then selects the first box with its `onState`. The annotation's `appearanceState`
+(`/AS`) selects an appearance. A write stores the checked state name or `Off` in `valueEntry`.
+An imported PDF can use a different convention. Read each widget's `toggle.checked` to find
+the selected boxes. `hasValuesList` says whether the PDF lists the export values separately.
 
 Read the creator from `fieldsJson`. When the viewer has a ``SyncIdentity`` with a `userId`,
 `createdBy` and `createdAt` can tell you who created a field and when. They can be null,
@@ -89,7 +95,8 @@ the page, as a `FormWidgetHit` with the `field`, `bounds`, `frame` and `rotation
 Render the page to see the current appearances (<doc:Rendering>). There's no single call
 for every widget image in every state.
 
-What you read and write depends on the family.
+What you read and write depends on the family. Run the read, batch and validation examples
+inside an `async throws` function with the ready `FormCapability` as `form`.
 
 | Family | Read in `detail` | Write | Clear |
 |---|---|---|---|
@@ -136,7 +143,10 @@ checked. Moving such values takes care too: <doc:FormData>.
 the call returns. `applied` includes accepted entries that already held the value.
 `skipped` is empty here, but an import can skip entries. Check all three lists and compare
 the stored answers. This example uses a fresh test form with a single subscribe
-box. It expects `en` before `fr` in the list's option order.
+box. It expects `en` before `fr` in the list's option order. Declare this error once for
+both the batch and the validation example.
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "errors")
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "write")
 
@@ -210,9 +220,10 @@ separate engine. Rules in that check can share variables. The next edit keeps it
 script state. The check writes nothing, recalculates nothing and can return a rule's
 alert as a message instead of showing it.
 
-To show the first missing field, reveal a box before asking it to take focus. This helper
-needs the stage plugin. A `nil` result says only that the current list of missing fields
-is empty. Keep a record of failed writes as the kiosk in <doc:FormData> does.
+To show the first missing field, reveal a box before asking it to take focus. Import `EmbedPDFModels`
+for `PDFReaderModel.Session`. This helper needs the stage plugin. A `nil` result says only
+that the current list of missing fields is empty. Keep a record of failed writes as the
+kiosk in <doc:FormData> does.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "goToMissing")
 
@@ -253,11 +264,12 @@ take focus. Have a mounted target decline with `takesCursor()` when it should be
 
 ### Move through a radio group
 
-Use ``FormCapability/moveInGroup(_:backward:)`` for arrow keys. It wraps in Tab order,
-the same order `inGroup.position` counts from 1. A group needs at least two buttons.
-A `true` result queues the selection and the new button's click action. Don't call
-`activate` again. The action can run even if the write fails. Observe the action result
-and check the selected value separately.
+Use ``FormCapability/moveInGroup(_:backward:)`` for arrow keys. It wraps through the visible
+buttons in Tab order, the same order `inGroup.position` counts from 1. A group needs at least
+two buttons. A `true` result starts the move. The viewer attempts the selection and calls
+the button's click action when the write settles, even if it fails. Don't call `activate`
+again. Check the selected value separately and follow the actions plugin's events where
+available.
 
 ## Calculations, formats and rules
 
@@ -307,7 +319,9 @@ an empty result. Check the stored fields before continuing.
 A text field or dropdown can have a `format` of `.date(pattern:)` or `.time(pattern:)`.
 See <doc:FieldFormats> for the pattern letters and how the viewer recognizes the PDF's
 format scripts. A calendar day carries no time zone. Use the picker's zone to turn a
-`Date` into text. For the PDF pattern `dd/mm/yyyy`, use this `DateFormatter`.
+`Date` into text. The PDF uses lowercase `m` for months and uppercase `M` for minutes.
+`DateFormatter` uses the reverse. Translate the pattern before formatting, as this
+helper does for `dd/mm/yyyy`.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "pattern")
 
@@ -328,8 +342,9 @@ the other contains `Jun`. Parse the complete answer yourself when you need an ex
 `PDFReaderModel(features: [.all, .forms])` puts a `FormLayer` on every page of a `PDFReaderView`.
 Name `.forms` yourself, since `.all` leaves it out. In a `StageReaderView` you add the layer to the
 page overlay. It draws a placeholder in empty fields, and a tint and an edge where the settings ask
-for them. A tap opens a text editor, a menu or a list. A text editor holds a draft until it commits.
-Follow “Check what's filled in” before leaving the document.
+for them. A tap opens a text editor, a menu or a list. A text editor keeps a draft
+until you leave the box, tap Done or press Return in a single-line field. Leaving the page
+can also start a write. Follow “Check what's filled in” before saving or closing the document.
 
 ``FormCapability/updateSettings(_:)`` changes how it looks. `FormConfig` takes `validation` alone, so make the other
 changes once the first document is open. No event reports them: tell the rest of your app yourself.
@@ -388,18 +403,23 @@ A `PDFReaderView` page overlay sits above the form. Tags keep their size as you 
 so leave room at page edges. You can show a signer's name from `groupId`, a check mark
 for a filled field or a tag on each empty required box.
 
-This overlay offers a calendar for an empty delivery date. Give it the current page,
-session and delivery field. Its `propose` closure gives the document owner a
-`DeliveryProposal` for that session, box and day. Keep it until accepted or discarded.
+For these views, import `SwiftUI`, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI`.
+This calendar accepts an empty text field with the exact date pattern `dd/mm/yyyy`.
+It opens on today's date in the supplied time zone. Set proposes the displayed day. Close
+hides the picker until focus returns and leaves the field alone.
 
-@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "overlay")
-
-Close hides the picker until focus returns. On Set, pause input, finish pending drafts
-and check the answers before calling `apply()` once in the same session. Run one write at
-a time. `commitText(_:for:)` updates the editor too. Keep the proposal on cancellation,
-error or mismatch and ask the user to review the field.
+Keep at most one `DeliveryProposal` for the field with its original session until the
+person accepts or discards it. On acceptance, pause input, finish pending drafts and check
+the answers before calling `apply()` once. Run one write at a time. `commitText(_:for:)`
+updates the editor too. On cancellation, error or mismatch, keep the proposal for review.
+Read the field again before creating a new proposal.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "commit")
+
+Use that proposal and `deliveryText(_:in:)` from “Dates” in the overlay. Pass the current
+page, session and delivery field. Use `propose` to pass the choice to the document owner.
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "overlay")
 
 For a single Next tag, pass the first field from `validate().missing`. Refresh the choice
 after edits. Key the view by document session and field, so requests can't carry over.
@@ -410,7 +430,9 @@ as in “Check what's filled in”.
 
 For a Clear button, confirm the exact box and current answer, retain the original and
 commit an empty string with `commitText(_:for:)`. Verify the empty text before restoring
-focus. Keep helper buttons outside the toolkit's Tab order and the form's focus targets.
+focus. Keep helper buttons out of the form's focus targets. Use `.focusable(false)`
+for a button that should also stay out of keyboard navigation. Keep an accessible way to
+perform its action.
 
 ``FormCapability/widgetAnchor(_:)`` works without `FormLayer`. It gives one box's page
 and bounds at that moment. Ask again after a move in design mode and remove the tag if
@@ -423,18 +445,32 @@ install the form plugin with `interaction()` and `form(FormConfig())` and omit t
 built-in `.forms` layer. A view changes only the screen. The PDF supplies the appearance
 for print and saved copies.
 
-Keep a `TextEdit` per field in the document owner, outside the page view. Supply its
-binding and the control's focus binding to this view. The example uses the system font
-and a 12-point fallback for automatic sizing. It leaves comb layout to your app.
+Import `SwiftUI`, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI`. This example edits one text
+box. Create a `TextEdit` from a fresh item and keep it with its session when the page leaves
+the screen. Identify the session by both viewer and document. Finish or resolve outstanding
+work before switching documents or viewers, even when the document IDs match.
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawATextField", slice: "write")
+
+Add this extension to `TextEdit`. Pass the matching visible page, its page information and
+the box's focus binding. The control uses a system font and a 12-point fallback for automatic
+sizing. Supply your own comb layout. For repeated fields, share the draft by field and keep
+a separate page, item and focus binding for each box.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawATextField", slice: "control")
 
-Finish one write at a time, with input paused. Keep the draft until the answer matches.
-If another box, a script or undo changed the field, show both answers for review.
-Recreate the editor from fresh items after success. On document change, finish or
-resolve outstanding edits before removing the old session's controls and drafts.
+Have `reportFocus` queue changes as in “Report focus changes”. Return in a single-line box
+ends focus. On focus loss, pause input and other edits, await `write()` once, then report
+blur. Queue the same transition if a focused page disappears. Skip duplicate transitions.
+An accepted answer needs no second write. On failure or cancellation, keep the draft and
+compare it with a fresh read before retrying with a new editor.
 
-@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawATextField", slice: "write")
+Read the visible items again when a page returns and after `.valueChanged`, `.fieldUpdated`,
+`.fieldDeleted`, `.groupsChanged` or `.resynced`. Wait for pending writes. After a successful
+write, recreate the editor from the fresh item before resuming input. For other updates,
+replace the editor only if both `hasChanges` and `needsReview` are false. If a script, undo
+or another box changed the field during editing, preserve both answers for review.
+If the box disappeared, keep the draft off the page.
 
 Use these members to decide which controls to show and what input to accept.
 
@@ -505,6 +541,9 @@ state from its widget's `toggle`, in the `widgets` of ``FormCapability/field(_:)
 > sees the stored answer. Wait for each notification before sending the next. Keep control
 > of printing and submission in your app.
 
+Awaiting the notification tells you that the form received it. Follow the actions plugin's
+events for the outcome of an action it starts.
+
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AttachAFormControl", slice: "cursor")
 
 Run `mount` in a view task for each visible control, keyed by session and widget.
@@ -520,11 +559,20 @@ focus changes back to the form and use ``FormCapability/isWidgetFocused(_:)`` fo
 > initials and can lose which checkbox was chosen (<doc:FormData>). Watch `.fieldUpdated`
 > as well as `.valueChanged`. Finish writes and check the answers before saving.
 
-Use `form.events` to request an autosave. Start one listener per document and stop it
-before closing. Have `requestCheckpoint` mark that document as needing a save. Combine
-requests into one save after a batch. Compare with your last saved snapshot so a refresh
-alone doesn't start another save. Keep work pending on error or cancellation. Check once
-more before closing even if no event arrived.
+Read `form.events` before accepting edits and pass that stream to one listener per document.
+Have `requestCheckpoint` immediately mark the document as needing a save and increment an
+edit counter. A replacement picture or drawn mark can leave the form snapshot unchanged.
+Count every `.fieldUpdated`, even when the snapshots match.
+
+Save separately, one copy at a time. Combine requests after a batch. Record the counter
+before saving. Clear pending work only after you've stored and checked the PDF and the
+counter still matches. On failure, cancellation or another edit, keep the document open
+and save again.
+
+Use `requestReview` to check your edit counter. Don't refresh or save just for `.resynced`.
+A refresh can send that event itself. Request a checkpoint directly after undo, redo or any
+edit the listener might miss. Before closing, pause edits, save and check a final copy
+even if no event arrived, then stop the listener.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "autosave")
 
@@ -545,8 +593,9 @@ widget restoration send an update only when the event includes an owning field. 
 orphan has none. Keep the operation result and fetch current widget records separately,
 including after repeating boxes. Design events omit the result and changed widget rows.
 
-> Important: Compare snapshots after undo or redo. Restoring a field, changing a widget's
-> position, style, caption, actions or stacking, and ``FormCapability/reorderCalculations(_:to:)``
+> Important: Compare snapshots after undo or redo to update the controls. Restoring a field,
+> changing a widget's position, style, caption, actions or stacking, and
+> ``FormCapability/reorderCalculations(_:to:)``
 > can leave no matching form event. Refresh the affected controls yourself.
 
 ``PDFViewer/save(_:mode:)`` writes stored answers as ordinary PDF form values.

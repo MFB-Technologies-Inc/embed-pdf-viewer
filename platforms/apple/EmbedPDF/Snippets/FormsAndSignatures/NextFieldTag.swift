@@ -19,6 +19,7 @@ struct NextFieldTag: View {
     {
       let box = page.localRect(item.bounds, info: info)
       Button(failed ? "Retry" : "Next") { requested = item }
+        .focusable(false)
         .disabled(requested != nil)
         .buttonStyle(.borderedProminent)
         .fixedSize()

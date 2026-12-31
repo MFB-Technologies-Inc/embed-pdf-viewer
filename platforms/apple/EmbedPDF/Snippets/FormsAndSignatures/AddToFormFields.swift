@@ -34,13 +34,14 @@ struct DeliveryOverlay: View {
               text: deliveryText(date, in: zone)))
           }
           .id(widget)
+          .id(session.document.id)
+          .id(ObjectIdentifier(session.viewer))
           .position(x: box.midX, y: box.maxY + 24)
         }
       }
     }
   }
 }
-// snippet.end
 
 private struct DayPicker: View {
   let focused: Bool
@@ -60,7 +61,9 @@ private struct DayPicker: View {
             open = false
             picked(day)
           }
+          .focusable(false)
           Button("Close") { open = false }
+            .focusable(false)
         }
         .padding(4)
         .background(.regularMaterial, in: .rect(cornerRadius: 8))
@@ -72,6 +75,7 @@ private struct DayPicker: View {
     .onChange(of: focused, initial: true) { if focused { open = true } }
   }
 }
+// snippet.end
 
 // snippet.pattern
 func deliveryText(_ date: Date, in zone: TimeZone) -> String {
@@ -84,9 +88,9 @@ func deliveryText(_ date: Date, in zone: TimeZone) -> String {
 }
 // snippet.end
 
+// snippet.commit
 enum DeliveryError: Error { case changed, review }
 
-// snippet.commit
 @MainActor
 final class DeliveryProposal {
   let session: PDFReaderModel.Session

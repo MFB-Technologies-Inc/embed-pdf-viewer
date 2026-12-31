@@ -30,7 +30,6 @@ func fill(_ data: Data, using viewer: PDFViewer) async throws -> Data {
   try Task.checkCancellation()
   return try await viewer.save(document)
 }
-// snippet.end
 
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().form(FormConfig()))
 do {
@@ -42,3 +41,4 @@ do {
   throw error
 }
 try await viewer.destroy()
+// snippet.end

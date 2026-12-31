@@ -3,27 +3,29 @@
 import EmbedPDF
 import EmbedPDFModels
 
-enum FollowError: Error { case unreadable, unavailable }
-
 // snippet.autosave
+@MainActor
 func autosave(
-  _ form: FormCapability, requestCheckpoint: () async throws -> Void
-) async throws {
-  let events = form.events
+  _ events: AsyncStream<FormEvent>,
+  requestCheckpoint: () -> Void,
+  requestReview: () -> Void
+) async {
   for await event in events {
-    try Task.checkCancellation()
+    guard !Task.isCancelled else { return }
     switch event {
-    case .valueChanged, .fieldUpdated, .resynced:
-      guard try await form.status() == .ready else { throw FollowError.unreadable }
-      try await requestCheckpoint()
+    case .valueChanged, .fieldUpdated, .fieldCreated, .fieldDeleted:
+      requestCheckpoint()
+    case .resynced:
+      requestReview()
     default: break
     }
   }
-  try Task.checkCancellation()
 }
 // snippet.end
 
 // snippet.goToMissing
+enum FollowError: Error { case unreadable, unavailable }
+
 @MainActor
 func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> FormField? {
   let form = try await session.viewer.form(for: session.document)

@@ -3,7 +3,11 @@
 // snippet.hide
 import EmbedPDF
 
+// snippet.show
+// snippet.errors
 enum ExampleError: Error { case unavailable, reviewAnswers }
+// snippet.end
+// snippet.hide
 
 func example(_ form: FormCapability) async throws {
   try await form.refresh()

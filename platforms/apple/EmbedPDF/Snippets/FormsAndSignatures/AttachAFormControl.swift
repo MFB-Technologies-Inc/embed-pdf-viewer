@@ -30,9 +30,9 @@ func mount(
 }
 // snippet.end
 
+// snippet.cursor
 enum CursorError: Error { case noWidget }
 
-// snippet.cursor
 func cursorMoved(
   from left: FormFillItem?, to entered: FormFillItem?, in form: FormCapability
 ) async throws {
