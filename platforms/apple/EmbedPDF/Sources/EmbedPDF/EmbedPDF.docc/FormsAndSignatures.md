@@ -67,10 +67,13 @@ Besides the value, `detail` holds what a control has to know:
 
 An option has a `label` to show, a `value` to store, and `selected` when it's chosen now.
 
-Write a checkbox or radio button's `toggle.exportValue`. Its `onState` names the checked
-appearance and can differ from the export value. The viewer looks up the first box with that
-export value, then selects the first box with its `onState`. The annotation's `appearanceState`
-(`/AS`) selects an appearance. A write stores the checked state name or `Off` in `valueEntry`.
+A checkbox or radio button's `toggle.exportValue` identifies the answer. Its `onState` names
+the checked appearance and can differ from the export value. For a choice, the viewer finds
+the first box with that export value, then selects the first box with its `onState`. Different
+answers need distinct export values and distinct `onState` names.
+
+The annotation's `appearanceState` (`/AS`) selects an appearance. In the field's `fieldsJson`,
+a write stores the checked appearance name or `Off` in `valueEntry`.
 An imported PDF can use a different convention. Read each widget's `toggle.checked` to find
 the selected boxes. `hasValuesList` says whether the PDF lists the export values separately.
 
@@ -96,12 +99,24 @@ Render the page to see the current appearances (<doc:Rendering>). There's no sin
 for every widget image in every state.
 
 What you read and write depends on the family. Run the read, batch and validation examples
-inside an `async throws` function with the ready `FormCapability` as `form`.
+on a test form inside an `async throws` function with the ready `FormCapability` as `form`.
+They print answers and validation messages. Keep those out of production logs.
 
-| Family | Read in `detail` | Write | Clear |
+A checkbox field can have several boxes with different export values, such as "Yes" and "No".
+Check each box's `toggle` before offering a choice. Different answers need distinct export
+values and distinct `onState` names. If both boxes use the same `onState`, writing "No" can
+select "Yes". Correct the form before accepting answers.
+
+With distinct names, write `.value(value: "No")` to choose "No". Read the widgets again and
+check each `toggle.checked` against the intended answer. `.checked(checked: true)` selects the
+first box. The `exportValue` in the field's `detail` also describes the first box, even when
+another is checked. See <doc:FormData> before moving these answers.
+
+| Family | Read in `detail` unless noted | Write | Clear |
 |---|---|---|---|
 | Text | `value` | `.value(value:)` | `.value(value: nil)` |
-| Checkbox | `checked`, `exportValue`; with several boxes, each widget's `toggle` | `.checked(checked:)` | `.checked(checked: false)` |
+| Checkbox with one box | `checked`, `exportValue` | `.checked(checked:)` | `.checked(checked: false)` |
+| Checkbox with several boxes | Each widget's `toggle` | Check both names as above before writing an export value | `.value(value: nil)` |
 | Radio group | `value`, `"Off"` for none | `.value(value:)` with a button's export value | `.value(value: nil)` or `.value(value: "Off")` unless `noToggleToOff` |
 | Dropdown | `value`, `options` | `.value(value:)` with an option's `value` | `.value(value: nil)` |
 | List | `selectedValues`, `options` | `.selectedValues(values:)` | `.selectedValues(values: [])` |
@@ -128,14 +143,6 @@ The field's own limits still apply.
 - A list without `multiSelect` refuses two values.
 - A wrong value type or unknown radio option throws ``PDFError/Code/invalidInput``.
 - `readOnly` stops manual edits. Use permissions or groups to restrict writes from code.
-
-A checkbox field can have several boxes with different export values, such as "Yes" and "No".
-Write `.value(value: "No")` to check that one: `.checked(checked: true)` always checks the first box. Each box's `toggle` says what it stands for and
-whether it's checked. The field's `detail` doesn't: its `exportValue` is the first box's, also when "No" is
-checked. Moving such values takes care too: <doc:FormData>.
-
-> Warning: `FormLayer`, and so `PDFReaderView`, gets such a field wrong: a tap on "No" checks "Yes", and no tap
-> checks "No". Give people a radio group for a question with several answers, or draw the field yourself.
 
 ### Write several answers
 
@@ -175,15 +182,17 @@ make the action count as executed even if you send nothing. See <doc:LinksAndAct
 
 The `entries` are a copy taken for that submission. Later edits don't update them.
 Check the names and values before sending. A checkbox can submit its stored state name
-instead of the export value you wrote. A submission omits `noExport` fields, push buttons
-and signatures.
+instead of the export value you wrote. If the server expects export values, check the
+answer against the widget selected at submission time. A submission omits `noExport` fields,
+push buttons and signatures.
 
 ## Check what's filled in
 
 > Important: Pause input before you save, export, submit or sign. Keep the answers you need
 > outside the page view. Await `session.form?.commitDrafts()` and finish your own writes.
 > Inspect `draft(for:)` on each edited box and compare the stored answers with what the person
-> entered using ``FormCapability/value(of:)`` or the individual toggles. Resolve differences
+> entered using ``FormCapability/value(of:)``. For a checkbox this tells you only whether any
+> box is checked. With several boxes, check each widget's `toggle.checked`. Resolve differences
 > before proceeding. An unloaded page or disabled box can lose refused text. Later operations
 > can clear `error` or `lastRejection`. A completed commit or save can't tell you which edits landed.
 
@@ -339,6 +348,10 @@ the other contains `Jun`. Parse the complete answer yourself when you need an ex
 
 ## Show the form in your app
 
+> Warning: If one checkbox field offers several answers, `FormLayer`, and so `PDFReaderView`,
+> can check "Yes" when someone taps "No". Use a radio group for a question with several answers,
+> or draw the controls yourself after checking both names as described in “Fill in a field”.
+
 `PDFReaderModel(features: [.all, .forms])` puts a `FormLayer` on every page of a `PDFReaderView`.
 Name `.forms` yourself, since `.all` leaves it out. In a `StageReaderView` you add the layer to the
 page overlay. It draws a placeholder in empty fields, and a tint and an edge where the settings ask
@@ -405,8 +418,9 @@ for a filled field or a tag on each empty required box.
 
 For these views, import `SwiftUI`, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI`.
 This calendar accepts an empty text field with the exact date pattern `dd/mm/yyyy`.
-It opens on today's date in the supplied time zone. Set proposes the displayed day. Close
-hides the picker until focus returns and leaves the field alone.
+The picker starts on today's date in the supplied time zone. Set proposes the displayed day.
+Close hides the picker without changing the field. The picker can remember your choice when
+focus returns.
 
 Keep at most one `DeliveryProposal` for the field with its original session until the
 person accepts or discards it. On acceptance, pause input, finish pending drafts and check
@@ -514,8 +528,15 @@ use `inGroup` for "1 of 2" on a radio button.
 
 ### Handle a press
 
-For a checkbox or radio button, write the choice and inspect the result. Run the click
-action once with ``FormCapability/activate(_:)``. For `.form`, check the result's `status`.
+For a checkbox field with several boxes, `control` can report every box as checked when only
+one is. Read each widget's `toggle` from ``FormCapability/field(_:)``. Different answers need
+distinct export values and distinct `onState` names. If either is shared, correct the form
+first. Otherwise, write the chosen box's export value, or `.value(value: nil)` to clear it.
+Read the widgets again and verify the selection before accepting the answer.
+
+For a single checkbox or a radio button, write the choice and inspect the result.
+After a checkbox or radio press, run the click action once with ``FormCapability/activate(_:)``.
+For `.form`, check the result's `status`.
 For `.dispatched`, follow the actions plugin's events for blocking or failure.
 Activation omits press and release actions.
 Use ``FormCapability/notifyWidgetEvent(_:widget:event:)`` for `.mouseDown`, `.mouseUp`,
@@ -529,10 +550,6 @@ An enabled image box accepts a first or replacement picture. `FormLayer` targets
 through the signature plugin without running the button's click script. In your own
 picker, check the document, target and current picture again before calling `setFieldImage`.
 Offer removal when `hasImage` is true.
-
-In a checkbox field with several boxes, `control` says `checked` for all of them when one is. Take each box's
-state from its widget's `toggle`, in the `widgets` of ``FormCapability/field(_:)``. For a click, write
-`.value(value:)` with the `exportValue` in the box's `control`, or `.value(value: nil)` when that box is checked.
 
 ### Report focus changes
 
