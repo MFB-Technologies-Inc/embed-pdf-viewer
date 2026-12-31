@@ -81,8 +81,8 @@ and a different one is written as RGB.
 
 The engine names things by what survives an edit, and positions are a separate value.
 
-Keep tab state under ``DocumentInfo``'s `id`. A loading tab can have a temporary ID, including
-during ``PDFViewer/retry(_:)``. On `.idChanged(documentId:previousDocumentId:)`, move your state
+Within each viewer, keep tab state under ``DocumentInfo``'s `id`. A loading tab can have a temporary ID,
+even during ``PDFViewer/retry(_:)``. On `.idChanged(documentId:previousDocumentId:)`, move your state
 from the previous ID to the new one. A ``DocumentInfo`` is a snapshot. Read it again with
 ``PDFViewer/document(id:)`` after a ``DocumentEvent``.
 
@@ -195,17 +195,17 @@ sees only errors reported after it returns.
 
 ### What each capability reports
 
-Search, selection and stage events describe the screen. The ones that say something in the document
-changed come after the engine applied it, so an event is a confirmation. Reads are earlier: a list
-shows an edit at once, while ``AnnotationCapability/isPending(_:)`` is still `true`. If the engine then
-refuses, the edit is taken back and `.writeFailed` arrives. Your loop can read an edit's event before or after the call that
-made the edit returns, so don't rely on the order.
+Search, selection and stage events describe what the reader shows. Document edits can appear
+in a list before the engine accepts them. Check ``AnnotationCapability/isPending(_:)``.
+If the engine refuses an annotation edit, the view rolls it back and sends `.writeFailed`.
 
-Some form changes send no event at all: <doc:FormsAndSignatures> lists them. An undo or redo doesn't always send
-the event the edit sent, either. Undoing an annotation's deletion sends `.resynced` and no `.created`, and undoing
-a page's scale sends `.pagesChanged` on the document and no `.scaleChanged`. History's `.undone` arrives for every undo or
-redo that goes through, so read what you keep again on that and on `.resynced`: after a page edit is undone, the
-annotations and the form are read again a moment after `.undone`, and <doc:UndoAndRedo> says how to wait for them.
+A confirmed event can reach your loop before or after the editing call returns. Some form
+changes send no event. See <doc:FormsAndSignatures>.
+
+Undo and redo can send different events from the original edit. Undoing an annotation deletion
+sends `.resynced` instead of `.created`. Undoing a page scale sends `.pagesChanged` instead of
+`.scaleChanged`. Lists can still be stale when history sends `.undone`. See <doc:UndoAndRedo>
+for the lists to refresh.
 
 | Capability | Document changes | Everything else |
 |---|---|---|
@@ -249,9 +249,9 @@ subscribe to ``ClientDocumentSync/observeChanges()`` before editing. While sync 
 the engine publishes the local change before the confirmed edit returns. Your loop may
 process it later. Incoming sync changes stay out of that stream. See <doc:SyncingAnnotations>.
 
-The annotation's author and `userId` name the original creator. Look for `modifiedBy` in
-``AnnotationInfo/fieldsJSON`` for the last recorded editor. It can be absent. Verify identity
-separately before relying on those values.
+``AnnotationInfo/author`` is the displayed author. In ``AnnotationInfo/fieldsJSON``,
+`userId` identifies the recorded owner and `modifiedBy` the last recorded editor.
+Either can be absent. Verify identity separately.
 
 ## Errors
 
@@ -347,10 +347,13 @@ device pixels. Omit `fullPage` or `tiles` from a render patch to keep that setti
 
 @Snippet(path: "EmbedPDF/Snippets/Concepts/ChangeSettingsLater")
 
-Stage settings belong to one document. Later documents start from the config. Render and
-form settings are shared across documents. The viewer's ``PDFViewer/settings()`` gives your
-interface three colors. For a calm reading screen, keep the layout, leave `.tools` out of
-the reader's features and restore the last position as `EmbedPDFUI`'s reader guide shows.
+Stage settings belong to one document. Each new document starts with the stage configuration.
+Other plugins share settings across the viewer, including search colors, selection, interaction,
+history, rendering and forms. Changing them through one document affects the others too.
+
+The viewer's ``PDFViewer/settings()`` gives your interface three colors. For a calm reading
+screen, keep the layout, leave `.tools` out of the reader's features and restore the last
+position as `EmbedPDFUI`'s reader guide shows.
 
 With translations enabled, use ``PDFViewer/i18n()`` after startup, even on an empty screen,
 while loading or at a password prompt. If all you changed was the language with
@@ -365,8 +368,8 @@ To change them, create another viewer. Confirm pending edits and save your work 
 reopen the documents there. Undo history and reading position don't transfer.
 
 Changes to tool definitions in annotation or form settings and changes to JavaScript in
-``ActionsCapability/updateSettings(_:)`` affect documents you open afterwards. To register a tool
-in an open document, see <doc:Annotations>.
+``ActionsCapability/updateSettings(_:)`` affect documents you open afterwards. See <doc:Annotations>
+for how to register a tool in an open document and undo that registration.
 
 ## Your own additions
 
@@ -420,10 +423,10 @@ reports only the outcome. See <doc:Security>.
 
 ## Files your app saves
 
-A ``ViewerFileSaver`` gets a ``SaveFileContext``. The viewer currently sends `.document` and
-`.snapshot`. ``SaveFileKind`` also defines `.attachment`, `.pages`, `.signedRevision`,
-`.stampLibrary`, `.signature` and `.other(name:)`. Handle a missing `documentId`, especially
-for a stamp library or a saved signature. See <doc:OpeningAndSaving>.
+``ViewerFileSaver`` currently receives `.document` and `.snapshot`. Its ``SaveFileContext``
+can have no `documentId`. Handle that case and the other ``SaveFileKind`` values, including
+`.attachment`, `.pages`, `.signedRevision`, `.stampLibrary`, `.signature` and `.other(name:)`.
+See <doc:OpeningAndSaving>.
 
 ## Profiling
 

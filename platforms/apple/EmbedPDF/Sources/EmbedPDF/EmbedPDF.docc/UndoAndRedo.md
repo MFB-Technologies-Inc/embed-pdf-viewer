@@ -2,15 +2,16 @@
 
 Undo and redo a document's changes, and know which changes can't be undone.
 
-This example turns one page in a private copy and undoes the turn. Keep other edits and
-history commands paused while waiting. Events don't identify the caller. Even after
-`canUndo()` returns `true`, the original edit can be refused and no undo event sent.
-Limit the wait. If it expires, check the document and history before doing anything else.
-The undo can still finish.
+Turn a page in a private copy, undo the turn and check the page's rotation. Pause other edits
+and history commands while you wait. History events don't identify the caller.
 
-Here `data` holds the bytes of a PDF you've read, from a file or the network.
+Here `data` holds the bytes of a PDF you've read.
 
 @Snippet(path: "EmbedPDF/Snippets/UndoAndRedo/UndoAndWaitForIt")
+
+`canUndo()` includes pending changes. If the engine refuses the original edit, its undo can
+produce no event. Limit the wait. A timeout leaves the result unknown and the undo can still
+finish. Check the document and history before you try again.
 
 ``HistoryCapability`` needs `history()` in the viewer's configuration. All plugins share
 one history per document.
@@ -30,19 +31,28 @@ and check that `status()` is `.ready`. An insert or copy of pages can return bef
 form lists the new fields. Subscribe to the form's events before editing and read again on
 `.resynced`, or call ``FormCapability/refresh()`` before reading. Check for `.ready` on the form too.
 Refresh signatures with ``SignatureCapability/refresh()`` and bookmark destinations with
-``OutlineCapability/refresh()``. If a refresh fails, leave the list unavailable.
+``OutlineCapability/refresh()``. Check each capability's `status()` for `.ready`. If
+``OutlineCapability/isIncomplete()`` is `true`, tell the user that some bookmarks couldn't
+be read. Keep failed reads unavailable.
 
-Check `skipped` on `.undone` and tell the user when it's nonzero. It counts skipped operations
-or parts, so check the result itself for a multi-page edit. Undo compares current values with
-what the change left. A value changed and then set back can still be undone.
+Check `skipped` on `.undone` and tell the user when it's nonzero. An update to a missing
+annotation or field counts as a skipped operation. Restoring only some properties can count
+as one too. A zero count doesn't guarantee every page or field was restored. Check each one.
+
+Undo compares current values with what the change left. A value changed and then set back
+can still be undone.
 
 | What you undo | What can stay |
 |---|---|
 | An annotation or field update | A missing target stays gone. Where the engine can compare individual properties, later changes to those properties stay. |
+| An annotation reorder | Undo moves an annotation only if the same annotation is still immediately below it, or it was left at the bottom and is still there. It goes above the nearest surviving annotation that used to be below it, or to the bottom. |
 | A new annotation or field | An annotation changed or answered through sync or with `history: false` stays. A changed field or widget can also keep a new field in place. |
 | A new bookmark | It stays if someone changed it or added children. |
 | A page edit | Undo skips a different rotation or a move whose preceding page changed. An inserted page stays if its contents changed, including a new annotation, or removal would leave no pages. |
-| An attachment | A removed file stays out while another has its name. Undo removes an added file only if the file under that key still matches the one added. |
+| An attachment | A removed file stays out while another file occupies its key. Undo removes an added file only if the file under that key still matches the one added. The key can differ from the displayed name. |
+
+Undoing a field repeat can leave some copies behind even when `skipped` is zero.
+See <doc:CopyingFields>.
 
 When the captured objects still match, undo can restore the original annotation objects,
 including their appearance. Undoing a deletion brings back the same ref, replies and author.
@@ -134,12 +144,16 @@ still edit between the read and the write. After an uncertain result, check the 
 retrying or you may create a duplicate.
 
 For annotation and form field bundles, put a fresh `opId` of 1 to 255 visible ASCII characters
-in `optionsJSON` on the first attempt. Reuse it only for the same bundle and options. While the
-open document retains the outcome, a retry returns the earlier result or refusal. A different
-change under that ID throws ``PDFError/Code/invalidInput``. After 4,096 newer outcomes or a
-reopen, the import can run again.
+in `optionsJSON` on the first attempt. Reuse it only for the same bundle and options.
 
-Check the returned items and the current document. The original result can be partial or stale.
+Wait for the first attempt to settle. While it's pending, another call with that ID can throw
+``PDFError/Code/invalidInput``. While the open document retains the outcome, the same change
+gets its earlier result or refusal. A different change under that ID throws
+``PDFError/Code/invalidInput``. After 4,096 newer outcomes or a reopen, the import can run again.
+
+A retry can send events again. The original result can be partial or stale. Check the returned
+items and the current document before updating your records.
+
 Annotation events omit the ID. Check `droppedJson` for missing items or properties. A fresh
 import can duplicate unnamed or stamped annotations or report `name-conflict` for existing names.
 Form field creation events include the ID in the transaction. See <doc:ImportingAnnotations>

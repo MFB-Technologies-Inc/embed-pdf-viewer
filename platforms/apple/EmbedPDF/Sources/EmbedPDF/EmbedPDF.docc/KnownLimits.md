@@ -48,7 +48,7 @@ Check the limits that affect your app before you choose a reader or editing work
 | Limit | What to do instead |
 |---|---|
 | Separate calls can't be joined into one undo step | Prefer a batch call. See <doc:UndoAndRedo>. |
-| Most edits have no retry ID or check for an intervening change | Read again before retrying. Annotation and form field bundle imports accept `opId` for retries while the open document retains the outcome. See <doc:UndoAndRedo>. |
+| Most edits have no retry ID or check for an intervening change | Read again before retrying. For annotation and form field bundles, wait for the first import to settle. Reusing its `opId` can return a retained outcome and send events again. See <doc:UndoAndRedo>. |
 | Metadata edits, form repair and applied redactions can't be undone | Keep an original copy. See <doc:UndoAndRedo>. |
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
 | No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |

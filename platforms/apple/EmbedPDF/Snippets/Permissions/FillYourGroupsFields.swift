@@ -35,6 +35,7 @@ guard try await buyerForm.status() == .ready,
   let savedField = try await buyerForm.field(field.fieldRef), savedField.groupId == "buyer"
 else { throw AssignmentCheck.unconfirmed }
 for row in try await buyerForm.fields() {
-  print("\(row.name): \(try await buyerForm.canFill(row.fieldRef))")
+  let permitted = try await buyerForm.canFill(row.fieldRef)
+  print("\(row.name): fill permission \(permitted)")
 }
 try await buyer.destroy()

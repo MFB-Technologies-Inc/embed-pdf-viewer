@@ -24,10 +24,13 @@ the scheme, host and port before sending credentials, including on each redirect
 unapproved destinations. Test redirects both within and outside the original host before
 using real credentials.
 
+``URLSessionSignatureTransport`` sends timestamp and revocation requests by POST. Check
+redirect destinations for that session too.
+
 | Request | When | Turned on by |
 |---|---|---|
 | GET of a document | you call `open` with a remote URL | the default ``URLSessionDocumentFetcher`` |
-| Timestamp request containing a hash | you request a signature or document timestamp | `timestampAuthority` and ``PDFViewer/setSignatureTransport(_:)`` |
+| POST containing a hash of the data being timestamped | you request a signature or document timestamp | `timestampAuthority` and ``PDFViewer/setSignatureTransport(_:)`` |
 | POST to your revocation route | after you sign | `revocation`, trust anchors and the transport |
 | POST to your revocation route | you check signatures, on open included | `validationRevocation`, trust anchors and the transport |
 
