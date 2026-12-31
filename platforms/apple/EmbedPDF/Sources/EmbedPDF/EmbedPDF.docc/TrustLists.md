@@ -1,16 +1,22 @@
 # Check signatures with your server and trusted lists
 
-Use your own directory or the EU and Adobe lists to decide which certificates can vouch for a
-PDF signer. Your server checks the lists. Your app supplies the certificates and their limits
-to the viewer, which checks the signature.
+A trusted list names the services that can vouch for a certificate, what they can vouch
+for and any dates that limit that trust. Your server checks the lists. Your app supplies
+the certificates and their limits to the viewer, which checks the PDF signature.
+
+Use a directory if you already know which issuers to trust. Use the EU route to ask your
+server which national services can vouch for each signer. For offline checks, send the app
+checked certificates with their permitted uses and dates. Adobe's files need a separate
+reader and additional certificate limits.
 
 For signing and basic trust setup, see <doc:Signatures>. For the checks behind a verdict,
 see <doc:SignatureVerdicts>.
 
 ## See who vouched for a signer
 
-Pass a current ``SignatureVerdict`` to this formatter for a diagnostic view. Check `summary` before
-you identify a signer from `path`. A changed file can still have a trusted certificate path.
+Pass a current ``SignatureVerdict`` to this formatter for a diagnostic view. Before identifying
+a signer from `path`, require both `summary` and `persistedSummary` (the loaded file) to be
+`.valid`. A changed file can still have a trusted certificate path.
 Clear the old result when the document, edits or trust settings change. Show an unknown result
 while a check is pending or if it fails or is cancelled. Do the same if the signature plugin
 is missing or access is denied.
@@ -22,15 +28,17 @@ is missing or access is denied.
 Treat an unfamiliar `trustProblem` as `.other`. Do the same separately for each gap's `reason`.
 
 Withhold anchors from missing, stale, incomplete or unchecked lists. Name the affected
-sources in your answer's `missing`. Look for them in `trustGaps` even if another path works.
-Without a working path, a relevant gap normally means `.unknown`. A complete answer with no
-matching issuer means `.untrusted`. If your app requires a particular list, check its identity,
-dates and gaps before accepting the result.
+sources in your answer's `missing`. Check `trustGaps` even when another path works.
+If the search finishes without a working path for an otherwise eligible signer, a relevant
+gap gives `.unknown` and a complete answer gives `.untrusted`. A certificate whose usage
+forbids signing is `.untrusted` even with a gap. If you require a particular list, check
+its identity, dates and gaps before accepting the result.
 
 ## Choose what your server supplies
 
-> Important: Use an HTTPS address you control. The EU example sends your server the
-> signer's or timestamp authority's certificate and the other certificates at hand.
+> Important: Use an HTTPS address you control. The app trusts the reply. Anyone who can
+> change it decides whose signatures the viewer trusts. The EU example sends your server
+> the signer's or timestamp authority's certificate and the other certificates at hand.
 > For both examples, return only data you've checked. Fail the request if you can't tell
 > whether the reply is complete.
 
@@ -81,15 +89,16 @@ and doesn't count the anchors you supply as such. Look for `.unknown`, `trustPro
 ### Limit an issuer to your own seal
 
 If you rely on `claimedAttributes` your organization checks, use only your seal's issuer with
-`signers` limited to your seal, as in <doc:Signatures#Decide-whom-you-trust>. Require a
-`.valid` signature. The facts remain the key holder's statements. Each allowed certificate must
-match byte for byte. The viewer still checks the path to the issuer and checks for withdrawal
+`signers` limited to your seal, as in <doc:Signatures#Decide-whom-you-trust>. Require both
+`summary` and `persistedSummary` to be `.valid` before relying on those statements. They remain
+the key holder's statements. Each allowed certificate must match byte for byte.
+The viewer still checks the path to the issuer and checks for withdrawal
 using the evidence available. Set `validationRevocation` to ask for missing answers.
 
 With ``trustedCertificates(_:)``, an unreadable certificate throws ``PDFError``. Its `detail`
-numbers entries from zero. An unreadable anchor returned by a provider instead leaves a
-`.notUnderstood` gap. On its own it gives `.unknown`. Another working path can give `.trusted`
-with that gap.
+numbers entries from zero. An unreadable anchor returned by a provider leaves a
+`.notUnderstood` gap. An otherwise eligible signer with no working path reads `.unknown`.
+Another working path can give `.trusted` with that gap.
 
 A `SignatureTrustAnchor` can also carry `signers`, `policies` (OIDs the certificates must name) and
 `periods`, the times it counted. `policiesOn` says which certificates have to name one of the `policies`:
@@ -99,14 +108,22 @@ A `SignatureTrustAnchor` can also carry `signers`, `policies` (OIDs the certific
 | `.path`, the default | The signer's certificate and every one between it and the anchor. Those between may say "any policy" (`2.5.29.32.0`) instead |
 | `.signer` | The signer's certificate alone |
 
-The policy test skips the anchor unless it's also the signer. It doesn't follow policy mappings.
-An empty `policies` list matches nothing, so leave it `nil` for no
-limit. A signer who falls short reads `.untrusted`, with `trustProblem` `.outsideLimits`.
+The anchor's policy test skips the anchor unless it's also the signer. It doesn't follow
+policy mappings. Leave `policies` as `nil` for no limit. An empty list matches nothing.
+For `.path`, one policy must work all the way up.
 
-On a path through an issuer to a higher anchor, the issuer's limits follow its public key even
-when its name changes. For `.path`, choose one policy that works all the way up.
+A path that fails a limit can't establish trust. Another path may still work. If the failed
+limit decides the result, `trust` is `.untrusted` and `trustProblem` is `.outsideLimits`.
+
+On the way to a higher anchor, each certificate must meet the limits of every listing of
+its public key, even under another name. The ending anchor's key is exempt from those
+additional limits.
 
 ### Trusted lists
+
+This route refreshes the EU lists for Germany, Estonia and France once a day. For each
+request it returns the services that could vouch for the certificate. Omit `countries` to
+fetch every national list on each refresh. Restrict the countries to reduce the download.
 
 The server examples use `@embedpdf/core-trust-lists` 3.11.0. Keep the address checks in
 [`publisherFetch()`](https://www.embedpdf.com/docs/engine/forms/trust-lists.md#checked-on-your-server).
@@ -115,60 +132,141 @@ address. The defaults for `maxBytes` and `timeoutMs` are 16 MiB and 30,000 milli
 For a revocation route, connect only to checked public addresses and repeat the checks on
 redirects. See <doc:Signatures#Set-up-a-revocation-route>.
 
-Use the route and Swift decoder together for EU lists only. Run one refresh job. The route
-creates one source per refresh and reuses it across requests. `trustList` indexes your data.
-It doesn't verify the publisher's signature. If you use `euTrustedLists` directly, reuse
-that source to keep verified copies between checks.
+Use this route and the Swift decoder together for EU lists only. Run one server process
+with one refresh job. It creates one `trustList` source per refresh and reuses it across
+requests. The function indexes checked data. It doesn't verify publisher signatures.
+If you use `euTrustedLists` directly, reuse that source to keep verified copies between checks.
 
-On a single server, give the app the POST URL with the current `version` as a query parameter.
-Use that URL throughout a check. If a refresh intervenes, the route refuses the old URL.
-Replace the provider with one using the new URL. The snapshot's `version: 1` names its format.
+Give the app the POST URL with the current `version` as a query parameter. Use that URL
+throughout a check. The snapshot's `version: 1` names its format.
 
-The EU trusted lists and Adobe's AATL are not read on the device. Read them on your server, with
-`@embedpdf/core-trust-lists`. This JavaScript route reads the EU lists of three countries once a day, and answers which
-of their services could vouch for one certificate:
+The EU list of lists names each national list and its authorized publishers. The route
+compares every list, including the list of lists, with its last accepted copy.
+When both sequence numbers exist and differ, the higher one wins. Otherwise the later issue
+date wins. The EU reader requires a sequence number. If both values tie but the bytes differ,
+this example withholds the list until a newer one arrives. These checks can't detect a
+withdrawal you haven't fetched or tell you whether your first copy is the latest.
+
+Use a Node.js server with `node:sqlite`. Set `TRUST_DB` to the path of a private, persistent
+database. Run these statements once before the first refresh.
+
+```sql
+CREATE TABLE trust (id INTEGER PRIMARY KEY, records TEXT NOT NULL);
+INSERT INTO trust VALUES (1, '[]');
+```
+
+Protect the database against changes and rollback. Never reinitialize it on restart.
+The route saves the checked copies before publishing a version. If the database is lost,
+restore the latest committed state before serving requests. A failed refresh can leave
+you unaware of a withdrawal until the next successful check. If you require a complete
+refresh, withhold answers on any failure, including an older replacement.
 
 ```js
+import { createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { trustList } from '@embedpdf/core-trust-lists';
 import { readEuTrustedLists } from '@embedpdf/core-trust-lists/eu';
 import { publisherFetch } from '@embedpdf/core-trust-lists/server';
 
-let snapshot = { version: 1, lists: [], failed: [] };
+const db = new DatabaseSync(process.env.TRUST_DB);
+const load = db.prepare('SELECT records FROM trust WHERE id = 1');
+const save = db.prepare('UPDATE trust SET records = ? WHERE id = 1');
+const directory = 'eu/list-of-lists';
 let source;
 export let version;
 
-async function refresh() {
-  const next = await readEuTrustedLists({ fetch: publisherFetch(), countries: ['DE', 'EE', 'FR'] });
-  if (next.failed.length > 0) console.warn(next.failed);
-  // A list that didn't load this time keeps its last good copy, until its own next update.
-  const kept = snapshot.lists.filter((old) => !next.lists.some(({ list }) => list === old.list));
-  snapshot = { ...next, lists: [...next.lists, ...kept] };
-  // Require a deadline for each EU list before serving it.
-  const undated = snapshot.lists.filter((record) => record.nextUpdate === null);
-  source = trustList({
-    ...snapshot,
-    lists: snapshot.lists.filter((record) => record.nextUpdate !== null),
-    failed: [...snapshot.failed, ...undated.map(({ list }) => ({
-      list, reason: 'not-understood', detail: 'No next update',
-    }))],
-  });
-  version = crypto.randomUUID();
+function older(record, previous) {
+  if (record.sequence !== null && previous.sequence !== null &&
+      record.sequence !== previous.sequence) {
+    return record.sequence < previous.sequence;
+  }
+  return Date.parse(record.issuedAt) < Date.parse(previous.issuedAt);
 }
-await refresh();
-setInterval(refresh, 24 * 3600 * 1000);
+
+async function refresh() {
+  const records = new Map(JSON.parse(load.get().records));
+  const next = await readEuTrustedLists({
+    fetch: publisherFetch(),
+    countries: ['DE', 'EE', 'FR'],
+  });
+  const failed = [...next.failed];
+  // Check the directory before accepting any national list it authorized.
+  for (const record of next.lists) {
+    const { list } = record;
+    const previous = records.get(list);
+    if (previous && older(record, previous)) {
+      console.warn('Refused older list', list);
+      if (list === directory) break;
+      continue;
+    }
+    if (previous && !older(previous, record) &&
+        (previous.blocked || previous.sha256 !== record.sha256)) {
+      records.set(list, { ...previous, blocked: true });
+      if (list === directory) break;
+      continue;
+    }
+    records.set(list, record);
+  }
+
+  const pointers = records.get(directory)?.pointers ?? [];
+  const lists = [];
+  for (const [list, record] of records) {
+    if (list !== directory) {
+      const pointer = pointers.find(p => p.list === list);
+      if (!pointer?.signers.some(cert =>
+        createHash('sha256').update(Buffer.from(cert, 'base64')).digest('hex') ===
+          record.publisher.sha256
+      )) {
+        records.set(list, { ...record, blocked: true });
+        if (pointer) failed.unshift({ list, reason: 'not-authentic', detail: 'Publisher removed' });
+        continue;
+      }
+    }
+    if (record.blocked || record.nextUpdate === null) {
+      const detail = record.blocked ? 'Need a newer list' : 'No next update';
+      failed.push({ list, reason: 'not-understood', detail });
+    } else {
+      lists.push(record);
+    }
+  }
+  if (failed.length) console.warn(failed);
+  const nextSource = trustList({ version: 1, lists, failed });
+  const nextVersion = crypto.randomUUID();
+  if (save.run(JSON.stringify([...records])).changes !== 1) {
+    throw new Error('Missing trust state');
+  }
+  source = nextSource;
+  version = nextVersion;
+}
+
+async function scheduledRefresh() {
+  try {
+    await refresh();
+  } catch (error) {
+    source = undefined;
+    console.error('Trusted-list refresh failed', error);
+  } finally {
+    setTimeout(scheduledRefresh, 24 * 3600 * 1000);
+  }
+}
+
+await scheduledRefresh();
 
 const bytes = (base64) => new Uint8Array(Buffer.from(base64, 'base64'));
 
 export async function POST(request) {
   const { use, at, atKind, certificate, candidates } = await request.json();
-  if (new URL(request.url).searchParams.get('version') !== version) {
-    return new Response(null, { status: 409 });
-  }
+  if (!source) return new Response(null, { status: 503 });
+  const requested = new URL(request.url).searchParams.get('version');
+  if (requested !== version) return new Response(null, { status: 409 });
   const { anchors, missing } = await source.trustAnchors({
     use, at, atKind, check: {},
     certificate: bytes(certificate),
     candidates: candidates.map(bytes),
   });
+  if (!source || requested !== version) {
+    return new Response(null, { status: 409 });
+  }
   return Response.json({
     anchors: anchors.map((anchor) => ({
       ...anchor,
@@ -179,22 +277,20 @@ export async function POST(request) {
 }
 ```
 
-The Swift provider reports a non-200 status, including a version change, as a gap.
-
-In the app, a provider puts each question to it. Set it with
-`viewer.setTrust(foreignTrust(ServerListTrust(route: …)))`:
+Install the provider with `viewer.setTrust(foreignTrust(ServerListTrust(route: …)))`.
+It sends each request to your versioned HTTPS URL. A non-200 response, including a
+version change, becomes a gap. Get the current URL and replace the provider to start
+a fresh check.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TrustListsFromYourServer")
 
-A signer whose issuer's country is listed but left out gets a gap, so they read `.unknown`
-if no other path works. Without `countries` it reads them all, about
-33 MB. The same package's `trustListRoute` is no help here: it answers a list's raw XML, for a browser that reads it itself.
-Keep the package up to date, because it holds the certificates that may sign the EU's list of lists. The cost of
-asking is that your server sees the certificate of every signer checked, and that this source leaves a signer `.unknown`
-offline if no other source vouches.
+If the issuer's country is listed but you have no usable copy, the provider reports a gap.
+The same happens offline. An otherwise eligible signer with no working path reads
+`.unknown` in either case.
 
-> Important: The app trusts whatever this route sends. Serve it over HTTPS from an address only you control: whoever can
-> change the reply decides whose signatures read as trusted.
+Keep the package up to date because it holds the certificates that may sign the EU's
+list of lists. The package's `trustListRoute` serves raw XML to a browser that reads
+the list itself. The Swift provider needs the JSON answer above.
 
 `trustedThrough` in a verdict is the `source` you gave the anchor: here `.euTrustedList`, with the country, the provider
 and the service. `publisherChecked` is `false` because the device took your server's word for the list. The other
@@ -206,17 +302,24 @@ Reject missing dates if your policy requires them.
 
 ## Handle an EU list that didn't load
 
-Inspect `failed` after every refresh. The route keeps an earlier checked copy when a replacement
-is missing. A retained record takes precedence over a failure in the snapshot. Log the failure
-even if the copy still counts. If you require a complete refresh, refuse the batch on any
-failure and report a gap when you have no acceptable copy.
+Inspect `failed` after every refresh. The route keeps the last checked copy if a download
+fails or brings an older list. It ignores a batch based on an older list of lists.
+It remembers a list without a deadline but withholds it, so an older copy can't take
+its place. If the EU removes a list or its publisher, the route requires a newer
+national list before using that source again.
 
-| What the server finds | What to expect with EU trust alone |
+`trustList` checks both deadlines, both publishers' validity and the national publisher's
+authorization before using a national list. A retained record takes precedence over a
+failure in the snapshot. Log the failure even if the copy still counts.
+If no acceptable copy remains, report the gap. A refresh that throws makes the route
+return 503 until a refresh succeeds.
+
+| What the server finds | What to expect for an otherwise eligible signer with EU trust alone |
 |---|---|
 | No usable list of lists | Every country depends on it. Report the gap for all of them. |
 | No entry for the country | No national list applies. A signer with no path reads `.untrusted`. |
 | A country appears twice | A `.notUnderstood` gap for that country. The national check can also name it in `failed`. |
-| A listed country wasn't loaded | A `.notLoaded` gap for that country. |
+| A listed country was left out of `countries` and has no saved copy | A `.notLoaded` gap for that country. |
 | The current list of lists drops a national list's signing certificate | The cached national list stops counting immediately. Expect `.notAuthentic`. |
 
 An expired or not-yet-valid publisher certificate gives `.notAuthentic` for either list,
@@ -238,14 +341,17 @@ expire, return gaps until you can refresh them.
 To check without a connection, send the app the certificates instead, and answer from those. What you send decides
 what is trusted:
 
-- Send a granted `CA/QC` service for signatures or seals with `.signatures` and `.certification`,
-  and a granted `TSA/QTST` service with `.timestamps`. A service for website certificates vouches
-  for neither.
-- Send a withdrawn service too, with the `periods` it was granted for. Drop it, and signatures made
-  while it was good stop being trusted. Each of its records lasts until the next one starts. A period includes its `from`
-  and ends before its `until`, `nil` for no end. Before July 1, 2016 "under supervision", "supervision in cessation" and
-  "accredited" count as granted. A history out of order, or one you can't read, is a `.notUnderstood` gap and not an anchor.
-- Send every certificate the list gives a service that was reissued. An anchor stands for exactly the one you send.
+- From July 1, 2016 at midnight in Brussels, use a granted `CA/QC` service for signatures
+  or seals with `.signatures` and `.certification`. Use a granted `TSA/QTST` service with
+  `.timestamps`. A service for website certificates alone vouches for neither.
+- Before that instant, only “under supervision”, “supervision in cessation” and “accredited”
+  count. A `CA/QC` record from that time needs no signatures-or-seals filter. Split a period
+  that crosses the change and test each part under its own rule.
+- Keep earlier qualifying `periods` when a service is withdrawn. Each record lasts until
+  the next one starts. A period includes `from` and ends before `until`, with `nil` for no
+  end. Give each certificate only the periods that cover it. The current record covers its
+  own certificates. A historical record covers its own certificates and current certificates
+  whose key identifiers it names. Each anchor stands for the exact certificate you send.
 - Send the list's next update and its issue date with it. Look for a newer list every day, not only when the next update
   is due, since a copy on the device can miss a recent withdrawal. The device trusts what it was
   given until you replace it. When the list supplies a next update time, `readEuTrustedLists`
@@ -257,10 +363,11 @@ what is trusted:
   Greece as `EL` and the United Kingdom as `UK`, where certificates say `GR` and `GB`. A gap on every request can turn an unrelated
   `.untrusted` into `.unknown`.
 
-Apply the signatures-or-seals filter to `CA/QC` only from midnight in Brussels on July 1,
-2016. Earlier records don't distinguish those purposes. Split a period that crosses that
-instant. Read history newest first. If the current record and newest history start together,
-the current record wins. Two history records with the same start give a `.notUnderstood` gap.
+Read the current record first, followed by history from newest to oldest. When the current
+record and newest history start together, the current record wins. Two history records with
+the same start or a history out of order give a `.notUnderstood` gap for the affected use.
+Withhold that service's anchors. If you can't read a record's restrictions, skip that record
+and report the gap for its use.
 
 A `TSA/QTST` service must count both when it stamped and when its authority is checked.
 After withdrawal, even its earlier timestamps lose their force unless a trusted proof covers
@@ -289,20 +396,25 @@ anchors with `policies` and `policiesOn`. The route above leaves `candidates` an
 their certificates as base64 again: without them, a signer Adobe limits can read `.trusted`. In the provider, also give an
 anchor whose source has the `kind` `adobe-approved` the source `.adobeApproved`.
 
-To answer from the entries yourself instead, send them like this:
+If you answer from the entries yourself, start with the requested certificate and its
+`candidates`. In both files, look for entries with the same public key or a subject name
+matching the issuer's name. Repeat for each entry you understand, even past a root.
+Keep every relevant restriction. Sending the whole collection can exceed the viewer's
+candidate limit.
 
-- Only an entry marked `root` is an anchor. Put any other in `candidates` and `restrictions`.
+- Of the entries you reach and understand, use only those marked `root` as anchors.
+  Put each reachable, understood non-root entry in both `candidates` and `restrictions`.
 - Give each `.signatures` and `.timestamps`, and `.certification` only when it's marked `certifiedDocuments`.
 - Copy `certificatePolicies` into `policies`, unless it's empty, with `policiesOn: .signer` when the entry says
   `nonExplicitProcessing` and `.path` otherwise.
 - Leave `periods` out, since Adobe gives no history. Join the EU's lists with ``combineTrust(_:)`` if you need it.
-- Don't leave out an entry with anything in `notUnderstood`: it has a limit your server can't read, and without the entry a
-  signer it rules out can read `.trusted`. When the public key in its certificate is the signer's, or that of a certificate on the
-  signer's way up, answer with no anchors and a `.notUnderstood` gap, so the signer reads `.unknown`.
+- Check entries with unreadable limits (`notUnderstood`) or certificates before returning
+  anchors. If an entry's key matches the target, a request candidate or any understood
+  entry you reach, return no Adobe anchors and a `.notUnderstood` gap. If only the issuer
+  name matches, report the gap and omit that entry from anchors, candidates and restrictions.
+  If you can't read the key and name at all, report the gap on every answer.
 
-Report an unreadable limit even if only the issuer's name matches. Omit that entry from
-the anchors and candidates. If you can't read either key or name, report the gap on every
-answer. A different usable source can still vouch for the signer.
+Another usable source can still establish trust.
 
 An Adobe file names no next update. By default `trustList` stops using it 30 days after Adobe
 signed it (`issuedAt`). Set `maxAgeSeconds` to change this limit. The publisher certificate
@@ -319,8 +431,10 @@ must also be valid now. An expired certificate rules out even a recent file.
 Send the whole PDF only with permission. Supply a revocation source for missing evidence.
 A qualified result needs both `summary` and `persistedSummary` to be `valid`, and `revocation`
 to be `good`. The certificate and device must qualify too. Each timestamp used to establish
-the time needs good revocation evidence. Use the returned `qualification.signature`. Leave
-the label off for a missing, unknown or negative result.
+the time needs good revocation evidence. Show a qualified label only when
+`qualification.signature` is `qualified`. Use `qualification.kind` to distinguish a person's
+signature (`signature`) from an organization's seal (`seal`). Leave the label off for a
+missing, unknown or negative result.
 
 ## Explain why two paths give different answers
 

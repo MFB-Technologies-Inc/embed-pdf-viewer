@@ -5,8 +5,13 @@ func trustDetails(_ verdict: SignatureVerdict) -> [String] {
     "Couldn't check \(gap.source) (\(gap.reason))"
   }
 
-  guard verdict.summary == .valid, let source = verdict.trustedThrough else {
-    lines.append("Signature: \(verdict.summary), signer: \(verdict.trust)")
+  guard verdict.summary == .valid,
+        verdict.persistedSummary == .valid,
+        let source = verdict.trustedThrough
+  else {
+    lines.append("Signature: \(verdict.summary)")
+    lines.append("Loaded file: \(verdict.persistedSummary)")
+    lines.append("Certificate trust: \(verdict.trust)")
     if let problem = verdict.trustProblem {
       lines.append("Trust problem: \(problem)")
     }
