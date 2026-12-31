@@ -7,6 +7,12 @@ import SwiftUI
 // snippet.perform
 @MainActor @Observable
 final class StampActions {
+  private let viewer: PDFViewer
+
+  init(viewer: PDFViewer) {
+    self.viewer = viewer
+  }
+
   private(set) var paused = false
   private(set) var revision = 0
   private var pending: Task<Void, Never>?
@@ -16,7 +22,9 @@ final class StampActions {
     _ asset: StampAsset, in session: PDFReaderModel.Session, revision expected: Int,
     arm: Bool, width: Double? = nil
   ) {
-    guard !busy, expected == revision, asset.kind == .stamp else { return }
+    guard session.viewer === viewer, !busy,
+      expected == revision, asset.kind == .stamp
+    else { return }
     pending = Task {
       defer {
         revision += 1
@@ -48,6 +56,9 @@ extension StampActions {
     documents: [DocumentInfo], viewer: PDFViewer,
     change: @MainActor (StampCapability) async throws -> Void
   ) async throws {
+    guard viewer === self.viewer else {
+      throw ChangeError.unexpectedLibrary
+    }
     guard !paused else { throw ChangeError.busy }
     paused = true
     defer {

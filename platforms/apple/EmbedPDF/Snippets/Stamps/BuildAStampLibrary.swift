@@ -3,9 +3,14 @@
 import EmbedPDF
 import Foundation
 
-enum LibraryError: Error { case needsRecovery, unverified, cannotPlace }
-
 // snippet.restore
+enum LibraryError: Error {
+  case needsRecovery
+  case choosePaidStamp
+  case unverified
+  case cannotPlace
+}
+
 func reviewStore() throws -> FileStampLibraryStore {
   try FileStampLibraryStore(directory: URL.applicationSupportDirectory.appending(path: "Stamps"))
 }
@@ -21,7 +26,7 @@ func prepareLibrary(in viewer: PDFViewer) async throws -> String {
   if !stored.isEmpty {
     guard let id = UserDefaults.standard.string(forKey: "paidStamp"),
       let paid = try await stamps.asset(id), paid.kind == .stamp
-    else { throw LibraryError.needsRecovery }
+    else { throw LibraryError.choosePaidStamp }
     return id
   }
 
@@ -41,9 +46,10 @@ func createReviewLibrary(in stamps: StampCapability, store: FileStampLibraryStor
     StampAddAssetInput(
       libraryId: library, label: "Paid",
       mark: .text(text: "PAID", fontFamily: "helvetica", color: "#b91c1c", fontSize: 24)))
-  let pending = PendingLibrary(id: library, paidID: paidID)
+  let pending = PendingLibrary(
+    id: library, paidID: paidID, stamps: stamps, store: store)
   do {
-    return try await pending.save(from: stamps, to: store)
+    return try await pending.save()
   } catch {
     throw SaveFailure(pending: pending, cause: error)
   }
@@ -59,15 +65,24 @@ struct SaveFailure: Error {
 struct PendingLibrary {
   let id: String
   let paidID: String
+  let stamps: StampCapability
+  let store: FileStampLibraryStore
 
-  func save(from stamps: StampCapability, to store: FileStampLibraryStore) async throws -> String {
+  func save() async throws -> String {
     try Task.checkCancellation()
+    guard let paid = try await stamps.asset(paidID),
+      paid.libraryId == id, paid.kind == .stamp
+    else { throw LibraryError.choosePaidStamp }
+
     let bytes = try await stamps.exportLibrary(id)
     try Task.checkCancellation()
     try store.put(id: id, bytes: bytes)
-    guard let saved = try store.list().first(where: { $0.id == id }),
-      saved.bytes == bytes
-    else { throw LibraryError.unverified }
+
+    let matches = try store.list().filter { $0.id == id }
+    guard matches.count == 1, matches[0].bytes == bytes else {
+      throw LibraryError.unverified
+    }
+
     UserDefaults.standard.set(paidID, forKey: "paidStamp")
     return paidID
   }
@@ -76,7 +91,7 @@ struct PendingLibrary {
 
 // snippet.place
 func placePaid(_ paidID: String, in document: DocumentInfo, using stamps: StampCapability) async throws {
-  guard let paid = try await stamps.asset(paidID), paid.kind == .stamp else { throw LibraryError.needsRecovery }
+  guard let paid = try await stamps.asset(paidID), paid.kind == .stamp else { throw LibraryError.choosePaidStamp }
   guard try await stamps.canPlace(in: document) else { throw LibraryError.cannotPlace }
   try Task.checkCancellation()
   let placed = try await stamps.place(paid.id, in: document, onPages: nil, center: Point(x: 300, y: 80))

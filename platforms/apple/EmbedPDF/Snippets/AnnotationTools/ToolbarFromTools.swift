@@ -8,6 +8,7 @@ struct ToolBar: View {
   let annotations: AnnotationCapability
   let registrationRevision: Int
   let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
+  let report: @MainActor (String) -> Void
   @State private var revision = 0
   @State private var tools: [AnnotationTool] = []
   @State private var active: ToolID = .pointer
@@ -26,7 +27,13 @@ struct ToolBar: View {
       if let color = style.color {
         ColorPicker("Color", selection: Binding(
           get: { AnnotationColor(hex: color).map { Color(cgColor: $0.cgColor) } ?? .black },
-          set: { if let hex = $0.hex { write(toolID, ["color": .string(hex)]) } }), supportsOpacity: false)
+          set: {
+            guard let hex = $0.hex else {
+              report("Choose a color that converts to sRGB.")
+              return
+            }
+            write(toolID, ["color": .string(hex)])
+          }), supportsOpacity: false)
       }
       if let width = style.strokeWidth {
         Stepper("\(width.formatted()) pt", value: Binding(
@@ -63,7 +70,7 @@ struct ToolBar: View {
         try submit()
         if let id { try await interaction.activateTool(id) } else { try await interaction.activateDefaultTool() }
       } catch {
-        if !Task.isCancelled { print("Couldn't switch tools:", error) }
+        if !Task.isCancelled { report(error.localizedDescription) }
       }
       await read()
     }
@@ -90,9 +97,11 @@ struct ToolBar: View {
         if try await interaction.activeToolID() == tool {
           try submit()
           try await annotations.tools.updateDefaults(json, for: tool)
+        } else if !Task.isCancelled {
+          report("The active tool changed. Try the edit again.")
         }
       } catch {
-        if !Task.isCancelled { print("The tool didn't take it:", error) }
+        if !Task.isCancelled { report(error.localizedDescription) }
       }
       // No event reports a change of defaults.
       await read()

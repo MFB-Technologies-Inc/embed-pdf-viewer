@@ -8,6 +8,7 @@ import SwiftUI
 struct ShapeButtons: View {
   let session: PDFReaderModel.Session
   let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
+  let report: @MainActor (String) -> Void
   @State private var revision = 0
   @State private var draft: AnnotationCreationDraft?
 
@@ -21,7 +22,7 @@ struct ShapeButtons: View {
         if let details = try? JSONDecoder().decode(Details.self, from: Data(draft.draftJson.utf8)), details.canFinish {
           Button("Done") {
             run(draft) { drafts in
-              if try await drafts.finishCreationDraft() == nil { print("No shape created") }
+              if try await drafts.finishCreationDraft() == nil { report("No shape was created.") }
             }
           }
         }
@@ -65,7 +66,7 @@ struct ShapeButtons: View {
           try await action(drafts)
         }
       } catch {
-        if !Task.isCancelled { print("Couldn't change the shape:", error) }
+        if !Task.isCancelled { report(error.localizedDescription) }
       }
       await read(drafts)
     }

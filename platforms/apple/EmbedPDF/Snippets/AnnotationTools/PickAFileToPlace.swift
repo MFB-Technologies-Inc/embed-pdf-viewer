@@ -14,7 +14,6 @@ final class PlacedFilePicker: AnnotationFilePicker {
   private(set) var types: [UTType] = [.item]
   private var answer: CheckedContinuation<AnnotationPickedFile?, Never>?
 
-  // snippet.pick
   func pick(request: AnnotationFilePromptRequest) async -> AnnotationPickedFile? {
     guard active, answer == nil, !Task.isCancelled else { return nil }
     // The stamp tool accepts `image/png,image/jpeg,application/pdf`; an attachment takes any file.
@@ -35,7 +34,6 @@ final class PlacedFilePicker: AnnotationFilePicker {
     }
     return Task.isCancelled ? nil : file
   }
-  // snippet.end
 
   func stop() {
     active = false

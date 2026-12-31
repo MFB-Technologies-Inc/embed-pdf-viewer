@@ -12,17 +12,37 @@ final class ReaderEdits {
   init(url: URL) { self.url = url }
 
   private(set) var busy = false
+  private(set) var refreshRevision = 0
+  private(set) var problems: [String] = []
   private var pending: Task<Void, Never>?
   private var submitted = false
   var visible = false
 
-  func perform(_ edit: @escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) {
-    guard visible, !busy else { return }
+  func report(_ message: String) {
+    problems.append(message)
+  }
+
+  func dismissProblems() {
+    problems.removeAll()
+  }
+
+  func perform(
+    _ edit: @escaping @MainActor (
+      _ submit: @MainActor () throws -> Void
+    ) async -> Void
+  ) {
+    guard visible, !busy else {
+      report("The reader was unavailable. Try the edit again.")
+      refreshRevision += 1
+      return
+    }
     busy = true
     pending = Task {
       defer {
+        if Task.isCancelled && !submitted { report("The edit was cancelled before submission.") }
         pending = nil
         submitted = false
+        refreshRevision += 1
         busy = false
       }
       await edit {
@@ -103,7 +123,9 @@ private struct EditingReader<Controls: View>: View {
     }
     .safeAreaInset(edge: .bottom) {
       if let session {
-        controls(session).id(session.document.id).disabled(edits.busy)
+        controls(session)
+          .id(edits.refreshRevision)
+          .disabled(edits.busy)
       }
     }
     // snippet.end
@@ -111,32 +133,40 @@ private struct EditingReader<Controls: View>: View {
       guard case .idle = model.phase else { return }
       await model.open(edits.url)
     }
-    .task(id: session?.document.id) { await follow() }
+    .task(id: session.map { ObjectIdentifier($0.reader) }) {
+      await follow()
+    }
+    .task(id: edits.refreshRevision) {
+      if let session { await refresh(session) }
+    }
     .task(id: session?.document.id) { await followDrags() }
     .onAppear { edits.visible = true }
     .onDisappear { edits.cancelPending() }
+    .alert(
+      "Check the edit",
+      isPresented: Binding(
+        get: { !edits.problems.isEmpty },
+        set: { if !$0 { edits.dismissProblems() } }
+      )
+    ) {
+      Button("OK") { edits.dismissProblems() }
+    } message: {
+      Text(edits.problems.joined(separator: "\n"))
+    }
   }
 
   private func menu(for session: PDFReaderModel.Session) -> some View {
     let expected = selected.map(\.annotationRef)
     return HStack {
-      // Only text boxes take a text style.
-      if selected.allSatisfy({ $0.subtype == .freeText }) {
-        Button("Bold") { edit(session, expected) { try await $0.toggle(.bold) } }
-      }
       if offersDuplicate {
         Button("Duplicate") {
           edit(session, expected, duplicating: true) { selection in
             let result = try await selection.duplicate()
-            if result.annotations.count != expected.count { print("Check the copies") }
+            if result.annotations.count != expected.count { edits.report("Check the copies.") }
           }
         }
-          .keyboardShortcut("d")
-          // While someone types, the keys belong to the text.
           .disabled(!canDuplicate || isTyping)
       }
-      Button("Turn") { edit(session, expected) { try await $0.rotate(by: 90) } }
-        .disabled(!selected.contains(where: \.canUpdate))
     }
     .buttonStyle(.bordered)
     .fixedSize()
@@ -163,7 +193,7 @@ private struct EditingReader<Controls: View>: View {
           try await change(annotations.selection)
         }
       } catch {
-        if !Task.isCancelled { print("The edit failed:", error) }
+        if !Task.isCancelled { edits.report(error.localizedDescription) }
       }
       await refresh(session)
     }

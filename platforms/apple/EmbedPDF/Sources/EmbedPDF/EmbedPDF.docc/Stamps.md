@@ -97,6 +97,11 @@ per library atomically and adds no encryption.
 > Important: Keep user stamps in their own libraries. Changes to a bundled library excluded
 > from persistence disappear at the next launch.
 
+Give each stamp folder one owner in your app. Restore it into one viewer and let only that viewer
+save changes to it. Two viewers can restore the same library and overwrite each other's edits. If
+you need separate editable libraries, give each viewer its own folder and its own preference key.
+Keep the folder under the same ownership during Retry.
+
 1. With the file store, read the ids from `store.list()` before accepting edits and call
    ``StampCapability/restore(from:)`` once. Keep the folder unchanged during both reads.
 2. `restore(from:)` throws if the store can't list or read its files. It skips individual PDFs
@@ -113,9 +118,14 @@ it to the same store and checks the saved bytes. Pause edits to that library thr
 save. If the save fails, keep the viewer open and offer Retry or Save a Copy. Don't discard
 the only copy.
 
-Start a viewer with `interaction`, `annotation` and `stamp(StampConfig())`. Call `prepareLibrary`
-once before accepting edits. It saves the id returned by `createAsset` in your preferences.
-If the id is missing or invalid, ask the user to choose the stamp again. Labels can repeat.
+Start one viewer with `interaction`, `annotation` and `stamp(StampConfig())`. Call `prepareLibrary`
+once before accepting edits. `needsRecovery` means the stored libraries didn't restore as expected.
+Leave saving off and preserve the files. `choosePaidStamp` means the libraries restored but the
+saved choice is missing or invalid. Ask the user to choose a stamp and save its id under
+`paidStamp`. Labels can repeat.
+
+The next three examples belong in one Swift file. Import `EmbedPDF` and `Foundation`. The placement
+example below uses the same error type and the id that `prepareLibrary` returns.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "restore")
 
@@ -123,9 +133,10 @@ For an empty store, create both stamps and keep their library open until the sav
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "create")
 
-Catch `SaveFailure` and show its `cause`. Keep `pending` for Retry. In a fresh task, call
-`pending.save(from:to:)` with the same viewer's stamps and `reviewStore()`. The next launch
-reads that folder.
+Catch `SaveFailure` and show its `cause`. Keep `pending` and the viewer alive. For Retry, start a
+fresh task and call `try await pending.save()`. Keep the same `pending` if that call throws. Don't
+create another library or rerun restore. If Retry still fails, offer to export the library to a file
+the user chooses.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary", slice: "save")
 
@@ -214,9 +225,10 @@ To keep the stamp and its name, pause edits to both libraries and copy it first.
 2. Verify the new asset and save the destination library. Check the stored PDF against the
    export that contains the copy. With automatic persistence, wait for your store to confirm
    that version. If you can't confirm it, keep the original.
-3. Check that the original hasn't changed. Delete it and save the source library. Keep a backup
-   until you've verified both stored libraries. After an error or cancellation, inspect both
-   libraries before retrying.
+3. Check that the original hasn't changed. Delete it and save the source library. If it was the last
+   stamp, delete the empty library and verify removal from the store instead. Keep a backup until
+   you've checked both stored results. After an error or cancellation, inspect both libraries before
+   retrying.
 
 Use disposable libraries for this example. It moves a stamp without confirming a save.
 
@@ -284,17 +296,21 @@ It's all or nothing. One annotation that's hidden, on another page or without a 
 
 `assets(_:)` lists assets in picker order, by library and then in the library's own order.
 
-Keep one `StampActions` per viewer across view changes. Pass it to every picker and use it
-for every arm, disarm and library switch. Disable page taps and placement shortcuts while
-`actions.busy` is true. Wait for pending work before closing a document. The controller
-increments `revision` after each action so an old button can't arm a replacement picture.
+Create `StampActions(viewer: session.viewer)` once for each viewer. Keep it outside the picker. Pass
+only documents belonging to that viewer to its library operations.
+
+Keep it across view changes. Pass it to every picker and use it for every arm, disarm and library
+switch. Disable page taps and placement shortcuts while `actions.busy` is true. Wait for pending work
+before closing a document. The controller increments `revision` after each action so an old button
+can't arm a replacement picture.
 The extensions under Standard stamps add the library operations.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker", slice: "perform")
 
-Give `StampPickerView` a new identity with `.id(session.document.id)` for each document.
-It reads the armed stamp, listens for changes and clears cached previews on reload.
-It ignores taps until it has read the current list.
+Give the reader and its stamp controls a new identity for each session. Use
+`ObjectIdentifier(session.reader)`. Two viewers can give their documents the same id. The picker
+reads the armed stamp, listens for changes and clears its previews on reload. It ignores taps until
+it has read the current list.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker", slice: "picker")
 
@@ -318,12 +334,16 @@ PDFReaderView(model: model)
   .safeAreaInset(edge: .bottom) {
     HStack {
       StampPickerView(actions: actions, session: session)
-      ApprovedButton(session: session, revision: revision, busy: actions.busy) { asset, arm, width in
-        actions.perform(asset, in: session, revision: revision, arm: arm, width: width)
+      ApprovedButton(
+        session: session, revision: revision, busy: actions.busy
+      ) { asset, arm, width in
+        actions.perform(
+          asset, in: session, revision: revision,
+          arm: arm, width: width)
       }
     }
-    .id(session.document.id)
   }
+  .id(ObjectIdentifier(session.reader))
 ```
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/ApprovedButton", slice: "button")

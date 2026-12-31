@@ -6,6 +6,7 @@ import SwiftUI
 struct StylePanel: View {
   let annotations: AnnotationCapability
   let perform: (@escaping @MainActor (_ submit: @MainActor () throws -> Void) async -> Void) -> Void
+  let report: @MainActor (String) -> Void
   @State private var revision = 0
   @State private var controlRevision = 0
   @State private var targets: [AnnotationRef] = []
@@ -31,7 +32,7 @@ struct StylePanel: View {
     let value = values[property.key]
     switch property.control {
     case "color":
-      ColorField(hex: value?.text) { write(expected, [property.key: .string($0)]) }
+      ColorField(hex: value?.text, report: report) { write(expected, [property.key: .string($0)]) }
       if property.allowsNone == true {
         Button("None") { write(expected, [property.key: .null]) }
       }
@@ -94,7 +95,7 @@ struct StylePanel: View {
     edit(expected) { selection in
       let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
       let result = try await selection.update(json)
-      for failure in result.failed { print("Not changed:", failure.error) }
+      for failure in result.failed { report(String(describing: failure.error)) }
     }
   }
 
@@ -114,9 +115,11 @@ struct StylePanel: View {
         if !expected.isEmpty, try await selection.refs() == expected {
           try submit()
           try await change(selection)
+        } else if !Task.isCancelled {
+          report("The selection changed. Try the edit again.")
         }
       } catch {
-        if !Task.isCancelled { print("The change failed:", error) }
+        if !Task.isCancelled { report(error.localizedDescription) }
       }
       await read()
       controlRevision += 1
@@ -179,6 +182,7 @@ struct StyleProperty: Decodable, Identifiable {
 /// A color well that writes once the user stops, not at every step of a drag.
 private struct ColorField: View {
   let hex: String?
+  let report: @MainActor (String) -> Void
   let write: (String) -> Void
   @Environment(\.self) private var environment
   @State private var picked: Color?
@@ -189,12 +193,20 @@ private struct ColorField: View {
       .labelsHidden()
       .task(id: picked) {
         guard let picked, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, self.picked == picked else { return }
+        self.picked = nil
         let color = picked.resolve(in: environment)
         let bytes = [color.red, color.green, color.blue].map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
         write(AnnotationColor(red: bytes[0], green: bytes[1], blue: bytes[2]).hex)
       }
-      .onChange(of: hex) { picked = nil }
+      .onChange(of: hex) { discardPendingColor() }
+      .onDisappear { discardPendingColor() }
+  }
+
+  private func discardPendingColor() {
+    guard picked != nil else { return }
+    picked = nil
+    report("The color changed before it could be applied. Pick it again.")
   }
 }
 

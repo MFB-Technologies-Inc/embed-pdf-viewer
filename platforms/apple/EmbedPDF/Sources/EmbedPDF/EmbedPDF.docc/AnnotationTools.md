@@ -188,22 +188,30 @@ reader always sends 1, so there you need a Done button. It calls
 ``AnnotationDraftsCapability/finishCreationDraft()``. `.draftChanged` says when to show it: it comes with each corner, and
 with `nil` once the shape is finished or dropped.
 
-While Done or Cancel runs, disable drawing, tool changes and both buttons. Keep the same
-document open. Two different shapes can have the same bounds and point count.
+Finish the current gesture before using Done or Cancel. Disable drawing, tool changes and both
+buttons while either operation runs. Keep the same document open. Two different shapes can have the
+same bounds and point count.
 
-Keep one `ReaderEdits` in the parent for each open file. It takes the lock before starting
-a task. Each control calls `submit()` after checking its target, just before the write.
-When the reader disappears, `cancelPending()` cancels work that hasn't reached that point.
-A submitted edit finishes and reads back the result before input resumes.
+Keep one `ReaderEdits` in the parent for each open file. It runs one control action at a time and
+blocks new reader touches. A touch the reader already accepted can still reach the tool later. Use
+these controls only when earlier input has finished. If you forward gestures yourself, finish
+processing them before checking the draft.
+
+Each control calls `submit()` just before its write. When the reader disappears, `cancelPending()`
+cancels work that hasn't reached that point. Submitted work continues.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection", slice: "lock")
 
-Pass `edits.perform` to the controls in `EditingReaderScreen`. The screen disables the
-reader and its controls together and gives the controls a new identity for each document.
+The parent keeps errors until the user dismisses them. Each completed action also changes
+`refreshRevision`, so returning controls read the current state. Check the affected annotations
+before reporting that every requested change succeeded. A skipped change can have no failure entry.
+
+Pass `edits.perform` and `edits.report` to the controls in `EditingReaderScreen`. The screen
+disables the reader and its controls together.
 
 ```swift
 EditingReaderScreen(edits: edits) { session in
-  ShapeButtons(session: session, perform: edits.perform)
+  ShapeButtons(session: session, perform: edits.perform, report: edits.report)
 }
 ```
 
@@ -239,12 +247,15 @@ precedence. Keep the reader model alive in the parent while the document has uns
 Open the file once. Before opening another file or discarding the model, finish pending edits
 and save the document or ask the user whether to discard their changes.
 
-Give each file its own `PlacingDocument`. The screen opens only an idle model and installs
-a fresh picker when the document appears. Each importer captures its request id. On dismissal,
-cancellation or disappearance, `finish` checks that id before reading a file, clears the
-request and resumes the waiting task once.
+Give each file its own `PlacingDocument`. The screen opens only an idle model and installs a fresh
+picker when the document appears. On dismissal, cancellation or disappearance, `finish` checks the
+request id before reading a file, clears the request and resumes the waiting task once.
 
-@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/PickAFileToPlace", slice: "pick")
+The screen installs the picker. Give the session's `tools` to a `ToolPicker` with `.stamp` and
+`.attachment` so the user can choose which file to place. A prompt belongs to one request. The
+importer captures that request's id when it appears.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/PickAFileToPlace")
 
 Report picker errors in your UI. Throwing from `pickFile(_:)`, cancelling or returning `nil` places
 nothing. If the picker stays open across a tab switch, the file still goes to the original
@@ -379,10 +390,10 @@ other edits, sync and undo so targets, locks, replies and groups stay the same. 
 permissions fixed too. Show which replies and grouped children will go with each parent.
 Apply your app's `editable` rules first. Deleting by reference bypasses them.
 
-Pass the selection the user confirmed. `canDelete(_:)` checks permission and locks for each
-target and everything it takes with it. Once the references match, changing the selection
-can't redirect a delete. This example accepts only object numbers so it never reuses an
-index after a deletion. Delete form widgets through the form plugin instead.
+Pass the selection the user confirmed together with its original document's annotation capability.
+`canDelete(_:)` checks permission and locks for each target and everything it takes with it. Once
+the references match, changing the selection can't redirect a delete. This example accepts only
+object-number references. Delete form widgets through the form plugin instead.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/DeleteByReference")
 
@@ -408,23 +419,30 @@ Several annotations move together and keep their spacing.
 
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies it 10 points right and down, or the other
 way where the page ends, selects the copies, and undoes in one step, which selects the originals again. In design mode it
-copies the selected form boxes too, as ``FormCapability/duplicateWidgets(_:options:)`` does. Enable a Duplicate button with
-``AnnotationSelectionCapability/canDuplicate()``: it's `false` with nothing selected, without the right to create, and
-when something selected is locked, because the copy would be locked too. `duplicate` itself still copies that one. Hide
-the button for marks on text, where ``AnnotationCapability/isMovable(_:)`` is `false`: nobody could drag the copy off
-the original.
+copies the selected form boxes too, as ``FormCapability/duplicateWidgets(_:options:)`` does.
+
+`canDuplicate()` requires a nonempty selection with no locked items. You need permission to create
+annotations for selected annotations and `doc.forms.modify` for selected form boxes. See
+<doc:CopyingFields> for radio buttons and shared answers.
+
+Enable a Duplicate button with ``AnnotationSelectionCapability/canDuplicate()``. `duplicate` itself
+still copies a locked annotation, and the copy is locked too. Hide the button for marks on text,
+where ``AnnotationCapability/isMovable(_:)`` is `false`: nobody could drag the copy off the
+original.
 
 ## Show the selection, and a menu
 
-The reader draws no outline or handles. Draw outlines in the page overlay and put the menu
-over the reader. Capture the document and selection when the user starts an edit. Prevent
-gestures, shortcuts and other edits from changing either until the write finishes. Recheck
-the selection after taking control of input. If you can't do that, use an operation that takes
-explicit references. For Delete, see Delete by reference.
+Draw outlines in the page overlay and put the menu over the reader. Capture the document and
+selection when the user starts an edit.
 
-Keep `ReaderEdits` and its reader model alive in the parent while the file has unsaved edits.
-Open the file once. Wait for `busy` to clear and save or ask whether to discard the edits
-before switching files or discarding the model. Block your own shortcuts, sync and undo too.
+This example assumes earlier gestures have finished. Disabling hit testing stops new touches. It
+doesn't wait for touches the reader is still processing. A selection operation acts on whatever is
+selected when the engine receives it. If another gesture can still change that selection, use
+explicit references instead. See Delete by reference.
+
+Keep `ReaderEdits` and its model alive while the file has unsaved edits. Block your own shortcuts,
+sync and undo during an edit. Wait for `busy` to clear and save or ask whether to discard the edits
+before switching files or releasing the model.
 
 The page overlay marks the selected bounds. The menu reads the selection and typing state
 on appearance and listens for changes. Put it outside the reader's hit testing lock.
@@ -486,10 +504,10 @@ To write a value back, pass `{key: value}` as the patch of
 - `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing. Turn the box
   with `rotate(by:)`, or only what's inside it with `rotation` and `box` together, as <doc:BuildingForms> shows.
 
-This panel leaves out `link` and `orientation`. Put it in the same document's controls
-and pass `edits.perform` as for the shape buttons. Capture the references when you build each
-control, even for a color that writes after a delay. Rebuild the controls from a fresh read
-after each attempt so a refused change doesn't stay on the screen.
+This panel leaves out `link` and `orientation`. Use it after the reader has finished processing
+earlier gestures. Pass `edits.perform` as for the shape buttons. Capture the references when you
+build each control, including a color that writes after a delay. Read the selection again after each
+attempt and rebuild the temporary controls.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel", slice: "patch")
 
@@ -615,7 +633,7 @@ You can also call the capabilities directly from key handlers.
 
 | Key people expect | Call |
 |---|---|
-| Command-D | ``AnnotationSelectionCapability/duplicate(offset:)``, as the menu above binds it with `keyboardShortcut` |
+| Command-D | ``AnnotationSelectionCapability/duplicate(offset:)`` |
 | Escape, while drawing or dragging | ``AnnotationDraftsCapability/cancel()``, then ``InteractionCapability/activateDefaultTool()`` to leave the tool |
 | Escape, with a stamp armed | ``AnnotationDraftsCapability/disarmStamp()`` |
 
