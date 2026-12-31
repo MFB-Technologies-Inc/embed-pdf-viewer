@@ -3,6 +3,7 @@
 import EmbedPDF
 
 func describe(_ verdict: SignatureVerdict) -> [String] {
+  guard verdict.signature.kind == .signature else { return ["Document timestamp"] }
   var lines: [String] = []
 
   // What a save would invalidate, else the one summary to show.
@@ -18,19 +19,20 @@ func describe(_ verdict: SignatureVerdict) -> [String] {
     }
   }
 
-  // The certificate's name is a claim until the signature is valid, saved and unsaved.
+  // Label the certificate separately from any name supplied in the PDF.
   let isValid = verdict.summary == .valid && verdict.persistedSummary == .valid
-  let name = verdict.signerName ?? "unknown"
-  lines.append(isValid ? "Signed by \(name)" : "Certificate holder: \(name)")
+  if let name = verdict.signerName {
+    lines.append(isValid ? "Signed by \(name)" : "Certificate holder: \(name)")
+  }
 
-  if let stamp = verdict.timestamp, stamp.summary == .valid, let time = stamp.stampedAt {
+  if isValid, let stamp = verdict.timestamp, stamp.summary == .valid, let time = stamp.stampedAt {
     lines.append("Signed no later than \(time), says \(stamp.authorityName ?? "its authority")")
   } else if let claimed = verdict.signature.signer.signedAt {
-    lines.append("Signed at \(claimed), by the signer's own clock")
+    lines.append("Time stated in the PDF: \(claimed)")
   }
 
   if verdict.revocation == .good, verdict.revocationAnswered {
-    lines.append("Certificate not revoked")
+    lines.append("No revocation found at the time checked")
   }
   return lines
 }

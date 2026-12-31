@@ -1,38 +1,39 @@
-// Sign the first empty signature field with a key and its certificates, and save the signed file.
-
-// snippet.hide
+// Use a field from this open document's signature snapshot.
 import EmbedPDF
 import Foundation
 
-let data = try Data(contentsOf: URL(fileURLWithPath: "Unsigned.pdf"))
-let markBytes = try Data(contentsOf: URL(fileURLWithPath: "Mark.pdf"))
-let privateKey = try KeychainSigner.privateKey(
-  pkcs8PEM: String(contentsOfFile: "Key.pem", encoding: .utf8))
-let certificates = [
-  try KeychainSigner.certificate(pem: String(contentsOfFile: "Certificate.pem", encoding: .utf8))
-]
-// snippet.show
+func signField(
+  _ field: FormFieldRef, markBytes: Data, with signer: any SignatureSigner,
+  in document: DocumentInfo, viewer: PDFViewer
+) async throws -> SignatureCompletion {
+  let signatures = try await viewer.signatures(for: document)
+  let form = try await viewer.form(for: document)
+  try await form.refresh()
+  guard try await form.status() == .ready else {
+    throw PDFError(.notReady, detail: "Check the form before signing.")
+  }
+  guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+    try await signatures.status() == .ready,
+    snapshot.signatures.contains(where: { $0.field == field && !$0.signed })
+  else { throw PDFError(.notReady, detail: "Check the selected signature field.") }
 
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
-viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-try await viewer.start()
-let document = try await viewer.open(data)
-
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-if let field = try await signatures.unsignedFields().first?.field {
+  guard try await viewer.canDownload(document), try await signatures.canSign(field) else {
+    throw PDFError(.permissionDenied, detail: "Check signing and download access.")
+  }
+  try Task.checkCancellation()
   let result = try await signatures.sign(
     SignatureSignInput(
-      field: field,
-      mark: .source(bytes: markBytes),
-      signer: SignatureSignerInput(reason: "Approved", location: "Amsterdam")))
-  print("signed", result.signature.fieldName, "as", result.signature.signer.name ?? "nobody")
-
-  // The open document is now the signed file. Save it to keep the signature.
-  let signed = try await viewer.save(document)
-  print("\(signed.count) bytes")
+      field: field, mark: .source(bytes: markBytes),
+      signer: SignatureSignerInput(reason: "Approved", location: "Amsterdam")),
+    with: signer)
+  guard result.signature.signed, result.signature.field == field else {
+    throw PDFError(.operationFailed, detail: "Refresh and check the signing result.")
+  }
+  return result
 }
 
-try await viewer.destroy()
+// Retry this step separately if the save or write fails. Use a new destination.
+func storeSignedCopy(_ document: DocumentInfo, viewer: PDFViewer, at destination: URL) async throws {
+  let bytes = try await viewer.save(document)
+  try bytes.write(to: destination, options: .withoutOverwriting)
+}

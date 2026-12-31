@@ -13,9 +13,12 @@ try await viewer.start()
 let document = try await viewer.open(data)
 
 let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
+guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+  try await signatures.status() == .ready
+else { throw PDFError(.notReady, detail: "Signature history unavailable.") }
 
-for signature in try await signatures.signatures() {
+for signature in snapshot.signatures where signature.signed {
+  try Task.checkCancellation()
   let analysis = try await signatures.analyzeChanges(since: Int(signature.index), until: .persisted)
   print(signature.fieldName, analysis.verdict, "\(analysis.laterRevisions) later revisions")
   if analysis.verdict == .forbidden, let change = analysis.primary {

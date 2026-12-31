@@ -1,44 +1,23 @@
-// Certify a document so only form filling and signing may follow, and lock some of its fields.
-
-// snippet.hide
+// Configure SignatureConfig(allowCertify: true) and set the viewer's signer first.
 import EmbedPDF
-import Foundation
 
-let data = try Data(contentsOf: URL(fileURLWithPath: "Unsigned.pdf"))
-let privateKey = try KeychainSigner.privateKey(
-  pkcs8PEM: String(contentsOfFile: "Key.pem", encoding: .utf8))
-let certificates = [
-  try KeychainSigner.certificate(pem: String(contentsOfFile: "Certificate.pem", encoding: .utf8))
-]
-// snippet.show
-
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig())
-    .signature(SignatureConfig(allowCertify: true)))
-viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-try await viewer.start()
-let document = try await viewer.open(data)
-
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-if let field = try await signatures.unsignedFields().first?.field,
-  try await signatures.canSign(field),
-  try await signatures.canCertify(),
-  // Only the first signature can certify.
-  try await signatures.signatures().isEmpty
+func certifyInvoice(_ field: FormFieldRef, in signatures: SignatureCapability)
+  async throws -> SignatureCompletion
 {
+  guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+    try await signatures.status() == .ready,
+    !snapshot.signatures.contains(where: { $0.signed }),
+    snapshot.signatures.contains(where: { $0.field == field }),
+    try await signatures.canSign(field), try await signatures.canCertify()
+  else { throw PDFError(.notReady, detail: "Check the field and certification permissions.") }
+
+  try Task.checkCancellation()
   let result = try await signatures.sign(
     SignatureSignInput(
-      field: field,
-      certify: 2,
-      // "invoice" covers every field under it, such as "invoice.total".
+      field: field, certify: 2,
       lock: SignatureFieldLock(action: .include, fields: ["invoice"])))
-  print("level", result.protection.certification?.permission as Any)
-  print("locks", result.protection.fieldLocks.map(\.spec.fields))
+  guard result.signature.signed, result.signature.field == field,
+    result.protection.certification?.permission == 2
+  else { throw PDFError(.operationFailed, detail: "Review the signature and protection.") }
+  return result
 }
-
-// The certification took this away from everyone.
-print("may add fields:", try await viewer.allows(.formsModify, in: document))
-
-try await viewer.destroy()
