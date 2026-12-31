@@ -3,26 +3,45 @@
 Copy a question for a new answer, show the same initials in two places, or ask for fresh initials
 on each page. For copies between documents, use a bundle as in <doc:FormData>.
 
+Enable `interaction()` and `form(FormConfig())`, open the PDF and get its ``FormCapability``
+as in <doc:BuildingForms>.
+
 ## Copy a question below the original
 
 > Important: With no `offset`, both `duplicate` and `duplicateWidgets` move the copy zero points.
 > On the same page it covers the original exactly. Check the returned fields before you try again.
 
-Start with the open document's ``FormCapability`` from <doc:BuildingForms> and the text field
-you showed the user. Check that there's room below it. For a box 24 points high, moving down
-36 points leaves a 12-point gap. Positive `x` moves right and positive `y` moves down.
+If a call throws or you cancel it, the copy may already exist. Wait for pending edits to finish,
+call `refresh()` and check that `status()` is `.ready`. Inspect the page before trying again.
+If you can't read the form, stop. Keep the document open and serialize edits through the final
+check. Handle ``PDFError/Code/permissionDenied`` even after `canDesign()` passes.
 
-Keep the document open and serialize edits through the check and the write. A refresh can't
-prevent a later edit. Handle ``PDFError/Code/permissionDenied`` even after `canDesign()` passes.
-Use `widget(_:)` to check placement separately. The field record omits the bounds of its boxes.
+Refresh the text field you showed the user (`question`) and check that it hasn't changed.
+For its only box, read the annotation ref (`original`) and `page`. Call `widget(_:)` with that
+ref to get the `source` box and check its page. The field record omits the bounds.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/CopyAQuestion")
+Check that there's room below the box. For a box 24 points high, moving down 36 points leaves
+a 12-point gap. Positive `x` moves right and positive `y` moves down. The placement check allows
+0.01 point for rounding when the PDF stores the edges.
+
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/CopyAQuestion", slice: "place")
 
 On `.checkSource`, reload the field. On `.review`, inspect the result before making more copies.
 On `.made`, use the returned field's name. A copy stays under its parent, so `billing.name`
 becomes `billing.name_2` if that's free. It keeps the settings, including the assignment,
 purpose, placeholder and default. You need permission to give that assignment. A reset can bring
 back the original default even when you leave out the current answer.
+
+Each box stays on its own page unless you set `page` in `FormDuplicateOptions`. That puts them
+all on one page, at their original distances from its top left plus the offset. Check for overlap
+when copying from several pages. In design mode, `selection.canDuplicate()` also requires
+`doc.forms.modify` for selected form boxes. See <doc:AnnotationTools> for the selection's offset.
+
+By default the new fields start without answers. Before using `values: true`, see <doc:FormData>
+for the risk of changing a checkbox answer when several boxes have different values. That option
+brings current values and button pictures along. A signature field always arrives unsigned.
+
+### Copy a group or add a choice
 
 For a radio group, decide whether you want a new question or another choice.
 
@@ -36,27 +55,25 @@ For a specific radio value, use `addWidget` with `exportValue` instead. The form
 `onState`. It reuses the state for an existing value. For a new value it uses the lowest free
 number from zero when `hasValuesList` is true, otherwise the value itself.
 
-Each box stays on its own page unless you set `page` in `FormDuplicateOptions`. That puts them
-all on one page, at their original distances from its top left plus the offset. Check for overlap
-when copying from several pages. In design mode, `selection.canDuplicate()` also requires
-`doc.forms.modify` for selected form boxes. See <doc:AnnotationTools> for the selection's offset.
-
-By default the new fields start without answers. Before using `values: true`, see <doc:FormData>
-for the risk of changing a checkbox answer when several boxes have different values. That option
-brings current values and button pictures along. A signature field always arrives unsigned.
-
 ### Match the copies to the originals
 
-Check `droppedJson` even when the counts match. Copies and repeats keep each box's look, flags
-and supported actions. Without `doc.forms.script`, custom scripts, submissions and URI links
-are omitted. Built-in date and time formats still come along. See <doc:FormData> for the reasons,
-including unsupported actions. Show what was copied and what was left out.
+Before copying whole fields, check that each box has an annotation ref and that `widgets(of:)`
+returns every box with those refs. A box the form can't locate can be missing from the copy
+without an entry in `droppedJson`.
 
-`duplicate` returns the new `fields` in input order, with no map of old refs to new ones.
-Match by position only after checking the count and omissions. An unsupported field can drop
-out and shift the rest. For `duplicateWidgets`, match the returned `widgets` to the input boxes
-in the same way. Its `fields` also includes groups that gained buttons. A missing source ref
-throws ``PDFError/Code/notFound``.
+`duplicate` returns new `fields` in input order, without a map of old refs to new ones. Check
+`droppedJson`, the field count and each field's boxes before matching by position. An unsupported
+field can drop out and shift the rest.
+
+Give `duplicateWidgets` each annotation ref once. Repeating a ref can give you the same copy
+twice in the result. Check that the returned `widgets` are distinct and match the number and
+order you requested. Its `fields` also includes radio groups that gained buttons. A missing
+source ref throws ``PDFError/Code/notFound``.
+
+Copies and repeats keep each box's look, flags and supported actions. Without `doc.forms.script`,
+the form omits custom scripts, submissions and URI links. Built-in date and time formats still
+come along. See <doc:FormData> for the reasons, including unsupported actions. Show what was
+copied and what was left out.
 
 The default limit for `duplicate` is 10,000 input field refs per call. Even a repeated ref
 counts again. Swift has no setting to raise it. Exceeding it throws
@@ -64,13 +81,18 @@ counts again. Swift has no setting to raise it. Exceeding it throws
 
 ## Show the same initials in a second place
 
-Use ``FormCapability/addWidget(to:_:)`` when one mark should appear twice. Choose a clear spot on
-the second page. A new box inherits the last box's layout even on an ordinary push button. Ask
-for `.image` explicitly to show just the picture.
+Start with an image field whose only box displays its picture. A caption-only box can hold
+initials without showing them. Read the current field (`current`) and its box on the first page
+(`home`). Check that `layout` is present and isn't `.caption`. Keep the field's `hasImage` value.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/ShareInitials")
+Use ``FormCapability/addWidget(to:_:)`` to show the same picture on another page. Choose a clear
+spot on that page. A new box inherits the last box's layout even on an ordinary push button.
+Set `.image` to show the picture alone.
 
-If the placement check fails, inspect the page before retrying. The box may already be there.
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/ShareInitials", slice: "share")
+
+If the call throws or the placement check fails, wait for pending edits and refresh the form.
+Check both pages before retrying. The second box may already be there.
 
 If you later detach a box with `removeWidget(_:from:)`, its old appearance can still show on
 the page. It has no value of its own, takes no input and no longer follows the field. To remove
@@ -83,17 +105,23 @@ again. See <doc:BuildingForms> for fields that share a PDF object with their onl
 
 ## Ask for separate initials on each page
 
-Start with one image field in the footer. Pass the destination pages in the order you want the
-copies back. Leave out the original page. This example asks for one independent field per
-destination. If the original is required, each copy needs its own picture to satisfy that
-requirement.
+Start with an image field in the footer. Read the current field (`current`) and use its only
+box's ref (`sourceRef`) to check that the box has a `layout` other than `.caption`. Each copy
+inherits that layout. Check the space on every destination page. List each destination once
+in `pages`, in the order you want the copies back. Leave out the original page.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatInitials")
+Running this example twice makes two sets of independent fields. Each layout check
+costs one widget read per destination. If the original is required, each copy needs its own
+picture. `validate()` lists the empty required copies this session may fill. A copy assigned to
+someone else may still be empty.
+
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatInitials", slice: "batch")
 
 ``FormCapability/canRepeat(_:)`` checks design permission and looks for a field of a known kind
-with a box on a page. Signatures don't qualify. Repeating a signature, an unknown kind or a field
-with no box on a page throws ``PDFError/Code/invalidInput``. A missing field or destination
-page throws ``PDFError/Code/notFound`` before the repeat adds anything.
+with a box on a page. Repeating a signature, an existing field of unknown kind or a field with
+no box on a page throws ``PDFError/Code/invalidInput``. A missing field or destination page
+throws ``PDFError/Code/notFound`` before the repeat adds anything. If a ref no longer belongs
+to the form, `fieldSettings(_:)` returns `nil`. Reload the selection as in <doc:BuildingForms>.
 
 ### Choose which pages share an answer
 
@@ -133,17 +161,23 @@ It lists each omission once, even if it affects every page.
 into separate PDF objects, the first ref is the original box under its new identity. Replace
 the old box ref before you count the additions. `widgetsJson` has the rows in the same order.
 
-On `.checkRequest`, check the source field and page list. On `.review`, stop and show which
-pages got copies. Even if a call throws or you cancel, a write may have taken effect. Wait
-for pending changes to settle, call `refresh()` and check that `status()` is `.ready` before
-deciding which pages still need copies.
+For example, share a text field (`current`) with one other page. Start with one box on `home`
+and check its ref (`old`) with `widget(_:)`. Choose a different destination (`page`). Keep
+`original` as the current ref for the first box and count only `added` as new.
+
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatBoxes", slice: "boxes")
+
+On `.checkRequest` or `.checkSource`, check the source field and page list. On `.review`, stop
+and show which pages got copies. If a batch fails or you cancel it, wait for pending edits,
+refresh the form and confirm it's ready. Retry only pages you verified still need copies.
 
 ## Check which copies survived undo
 
-With history enabled, each batch that changes the form is one step. After the `.undone` event
-confirms the undo, check the refs you kept from a repeat as fields. Even a `skipped` count
-of zero can leave copies behind. The count includes a repeat only when the whole operation
-was left alone. See <doc:UndoAndRedo> for handling a failed undo.
+With history enabled, each batch that changes the form is one step. For `.fields`, keep the
+returned fields. After the matching `.undone` event, refresh the form and look for their refs.
+Even when `skipped` is zero, some copies can remain. The count includes a repeat only when the
+whole operation was left alone. For `.boxes`, keep the added widget refs instead and check which
+ones still belong to the original field. See <doc:UndoAndRedo> for handling a failed undo.
 
 @Snippet(path: "EmbedPDF/Snippets/CopyingFields/CheckRepeatUndo")
 
@@ -152,6 +186,3 @@ boxes, a change to the field or any new box can leave the whole set in place. Re
 field whose page is gone or whose name conflicts. The same name check applies when undoing a
 field deletion. A field named `billing.name` can't come back alongside another `billing.name`,
 its parent `billing` or a child such as `billing.name.first`.
-
-If a settings panel still points to a copy that undo removed, `fieldSettings(_:)` returns
-`nil`. Use the panel in <doc:BuildingForms> with a fresh selection.

@@ -17,14 +17,17 @@ func writeDeliveryDate(_ draft: String, to delivery: FormField, in form: FormCap
     !current.readOnly, try await form.canFill(current.fieldRef)
   else { return .checkField }
 
+  // snippet.write
   try Task.checkCancellation()
   let result = try await form.setValue(.value(value: draft), for: current.fieldRef)
   switch result.status {
   case .rejected: return .rejected
   case .applied, .unchanged:
-    guard case let .text(value, _, _, _, _, _) = result.field.detail,
+    guard result.field.fieldRef == current.fieldRef,
+      case let .text(value, _, _, _, _, _) = result.field.detail,
       value == draft, result.field.format == current.format
     else { return .review(result.field) }
     return .stored(result.field)
   }
+  // snippet.end
 }

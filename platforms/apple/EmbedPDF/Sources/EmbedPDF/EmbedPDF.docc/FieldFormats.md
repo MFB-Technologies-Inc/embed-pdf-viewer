@@ -3,6 +3,9 @@
 Find out which date or time a PDF asks for, give a delivery date a pattern, and check what
 the field actually stored before you send it on.
 
+Enable `interaction()` and `form(FormConfig())`, open the PDF and get its ``FormCapability``
+as in <doc:BuildingForms>.
+
 ## Choose a control for an existing field
 
 Read the field as in <doc:FormsAndSignatures>. Check that the form is ready and that `field(_:)`
@@ -11,11 +14,14 @@ dropdown that accepts the chosen value.
 
 @Snippet(path: "EmbedPDF/Snippets/FieldFormats/ReadFieldFormat")
 
-Use the pattern for a date or time picker. Keep the field's usual control for `.other` and
-for formats your app doesn't recognize. With `nil`, there's no format action. Text still
-has to fit the field's length and pass any rules that run. Neither a name ending in
-`_af_date` nor a keystroke script alone makes a date field.
+Use the pattern for a date or time picker. Keep the usual control for `.other` and formats
+your app doesn't recognize. On a text field or dropdown, `nil` means there's no format action.
+Other field families also return `nil`. Keep their usual controls. A text field without a format
+still has to fit its length limit and pass any rules that run.
 
+### Why a field has no picker
+
+Neither a name ending in `_af_date` nor a keystroke script alone makes a date field.
 If you expected a picker, look at `actions.format` in the field's `fieldsJson`. The script
 must be one call. Surrounding whitespace and one trailing semicolon are fine.
 
@@ -28,8 +34,10 @@ must be one call. Surrounding whitespace and one trailing semicolon are fine.
 
 ## Give a delivery date a pattern
 
-Use the form from <doc:BuildingForms> and a free spot on the page. Put a sample date in the
-placeholder so people know which number comes first.
+Choose a free field name and a free spot on the page. Put a sample date in the placeholder
+so people know which number comes first. Serialize edits through creation and the check.
+If creation throws, you cancel it or the check fails, wait for pending edits, refresh the form
+and look for `delivery` in a ready snapshot. Retry only if you confirm it's missing.
 
 @Snippet(path: "EmbedPDF/Snippets/FieldFormats/MakeDeliveryDate")
 
@@ -74,19 +82,19 @@ So does a non-script action on `keystroke`, `validate`, `format` or `calculate`.
 the scripts together. It leaves them alone if one has changed since, or if the old chain
 includes an action it can't rewrite, such as a jump to a page.
 
-See <doc:BuildingForms> for writing scripts and totals. Only `reorderCalculations(_:to:)`
-returns the calculation order directly. After adding or removing a calculation, check that
-the form is ready and read `calculationOrder` from `snapshot()`. A missing snapshot or a
-`nil` entry leaves you without a complete order.
-
 ## Check the date you wrote
 
-Keep the draft in your app until you've checked the result. Pass the delivery field as it
-was when editing began. If it has changed, show the current value alongside the draft and
-ask which to keep. Serialize edits to this document while writing. The check and the write
-are separate calls.
+Use this example when your app owns the draft. If a `FormLayer` text editor is open on this
+box, use `FormLayerModel.commitText(_:for:)` instead. Otherwise the editor can write its old
+draft over the date when it closes. Keep a separate copy of the draft until you've checked
+the field. After `commitText`, read the field again and compare its value with the draft.
 
-@Snippet(path: "EmbedPDF/Snippets/FieldFormats/WriteDeliveryDate")
+Refresh the delivery field and compare it with the field you showed when editing began. If it
+has changed, show the current value alongside the draft and ask which to keep. Check that the
+current field (`current`) still accepts input and uses `dd/mm/yyyy`. Serialize edits to this
+document through the check and the write. They're separate calls.
+
+@Snippet(path: "EmbedPDF/Snippets/FieldFormats/WriteDeliveryDate", slice: "write")
 
 On `.checkField`, check access and reload the field. On `.rejected`, offer the draft for
 correction. On `.review`, show the returned field beside the draft. A length limit can shorten
@@ -111,6 +119,16 @@ the format's own keystroke script. A custom dropdown keystroke script doesn't ru
 
 Bulk writes with `setValues(_:)` or `importValues(_:)` bypass this single-value check.
 Inspect the batch result and use `validateValues()` as in <doc:FormsAndSignatures> and
-<doc:FormData>. The form API has no parser that returns a Swift `Date`. If your server
-needs an exact date, parse the stored text using the order you accepted and ask about
-ambiguous dates before converting them.
+<doc:FormData>.
+
+The form API has no parser that returns a Swift `Date`. A form date has no time zone. Parse the
+stored text in the order you accepted. For a delivery day, keep the year, month and day together.
+If your server needs an instant, agree on a time and time zone before converting it. Ask about
+ambiguous or incomplete dates first.
+
+## Check the calculation order
+
+See <doc:BuildingForms> for scripts and totals. Only `reorderCalculations(_:to:)` returns the
+calculation order directly. After adding or removing a calculation, check that the form is ready
+and read `calculationOrder` from `snapshot()`. A missing snapshot or a `nil` entry leaves you
+without a complete order.
