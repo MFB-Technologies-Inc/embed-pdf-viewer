@@ -42,7 +42,7 @@ struct ApprovedButton: View {
     do {
       let stamps = try await session.viewer.stamps()
       if isOn {
-        try await stamps.arm(stamp.id, in: session.document)
+        try await stamps.arm(stamp.id, in: session.document, targetWidth: 120)
       } else {
         try await stamps.disarm(in: session.document)
       }

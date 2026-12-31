@@ -37,21 +37,28 @@ In JSON, and wherever a tool is a string, write its id with hyphens: `ink-highli
 and defaults, and ``AnnotationToolsCapability/tool(_:)`` gives one, or `nil`. `.pointer`, `.pan` and `.zoom` come from
 the interaction plugin and make nothing.
 
-A toolbar can come from that list. This one also has a color and a width for the active tool:
+Read ``InteractionCapability/activeTool()`` for the current tool's `id`, `cursor` and `enables`.
+
+The eraser requires `doc.annotate.modify` even over your own ink. If people can edit only their
+own drawings, offer Delete for those that pass `canDelete(_:)`.
+
+Build your toolbar from `tools()`. This one also has a color and a width for the active tool:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ToolbarFromTools")
 
 ## Make your own tool
 
-Write a tool as JSON, in the `tools` list of the annotation settings or later through
+Put a tool in the `tools` list of the annotation settings for every document. For one document,
+register it after each open through
 ``AnnotationToolsCapability/register(toolJSON:)``:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/RegisterYourOwnTools")
 
-`extends` copies a tool defined earlier, all but its `meta` and `preset`. The copy is of the tool as the entries above left
-it, and a later change to the original doesn't reach it. Without `extends`, an id that's taken
-changes that tool, and it keeps every member you leave out, those two included. With `extends`, the new tool replaces
-it. Unregistering takes either back.
+`extends` copies the definition as registered so far, except for `meta` and `preset`. It leaves
+out changes made with `updateDefaults`. Later changes to the base don't reach the copy.
+
+If you reuse an id, `extends` replaces the tool. Without `extends`, the tool keeps every member
+you omit, including `meta` and `preset`. Unregistering undoes either change.
 
 | Member | What it sets | When a new tool leaves it out |
 |---|---|---|
@@ -73,7 +80,10 @@ it. Unregistering takes either back.
 | `enables` | a list of behavior tags, which replaces the base's | the base's, or none, and then the tool does nothing |
 | `meta` | anything of yours. Read it back from `toolJson` | nothing |
 
-Extend a built-in tool rather than start from nothing, and you never need `enables`.
+Extending a built-in tool gives you its `enables`. Starting from scratch, include `annotation-edit`
+to select existing annotations. Pair it with `annotation-draw` to draw, `annotation-place` to place
+on a tap, or `text-select` to mark text. For markup, install the selection plugin and set
+`"selection":{"kind":"markup"}` too. In a custom view, send `clickCount: 2` to mark a word.
 
 `clickCreate` has one of two shapes, with lengths in points:
 
@@ -91,7 +101,9 @@ or an identity: `box`, `vertices` and `author` are refused.
 
 ### A stamp tool with its own picture
 
-Give a tool a `source` of kind `bytes`, and each tap places that picture without asking for a file:
+Check the picture before offering the tool. Registration doesn't decode it. A tap with unreadable
+bytes can place nothing without telling you. Use a PNG, JPEG or one-page PDF as the `source` of
+kind `bytes` to place it without asking for a file.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/AddAFixedStampTool")
 
@@ -105,6 +117,9 @@ kind:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StartingDefaults")
 
+For colors you write as `AnnotationColor` literals, use `#rrggbb`. An invalid literal stops the app.
+For text the user enters, `AnnotationColor(hex:)` returns `nil` if it can't read the color.
+
 A field the kind doesn't have, such as `fontSize` on a square, makes every open throw `operation-failed`, with the
 tool and the field in its detail.
 
@@ -114,6 +129,13 @@ back typed:
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/SetToolDefaults")
 
+A JSON patch can store keys that drawing ignores. For the `link` tool set `target`, and leave
+`link` and `textFormat` out of tool defaults. For bold or italic text, set `fontFamily` to a
+styled face such as `helvetica-bold`. A text box drawn by hand starts empty even with `contents`
+set. For fixed words, place a stamp or call `create` with the text in the draft and the tool in
+`tool:`. For a cloud border use `{"borderStyle":"solid","cloudyIntensity":1}`. Storing `cloudy`
+as the style can succeed but make the next drawing fail with `.writeFailed`.
+
 A change reaches only that tool and the tools that share its `preset`. It belongs to the open document: the next
 document starts from the settings again, the change is gone when this one closes, and sync never sends it to other
 people. There's no event for a change, so save the defaults where your own controls change them, or when the app
@@ -122,8 +144,16 @@ form of `updateDefaults` takes it back:
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/RememberToolDefaults")
 
-How long pen strokes wait for each other, and whether they straighten, isn't a default. Set it with
-``AnnotationToolsCapability/setInkBehavior(_:for:)``.
+Save other preferences, including the language, in your app too. The viewer doesn't keep them
+between launches. Register tools before restoring defaults. Replacing a tool, undoing that
+registration or changing ink behavior can put registered values back over the user's choices.
+Reapply their color and width afterwards.
+
+Set stroke grouping and straightening with ``AnnotationToolsCapability/setInkBehavior(_:for:)``.
+The ink highlighter uses `"ink":{"straighten":{"deviationThreshold":0.15,"axisSnapDegrees":15}}`.
+With at least three points and endpoints at least 3 points apart, it snaps to horizontal or vertical
+within 15 degrees if every point lies less than 15% of that distance from the line through the ends.
+Other strokes keep their shape.
 
 ## What happens after drawing
 
@@ -135,9 +165,12 @@ try await annotations.updateSettings(#"{"afterCreate":{"select":false,"tool":"de
 ```
 
 `"tool":"default"` goes back to the default tool after each annotation, and `"editText":false` leaves
-a new text box closed. An annotation your code creates isn't selected.
+a new text box closed. A call to `create` selects only if you pass `select: true`.
 
 ## Shapes with many points
+
+Finish the shape before switching tools. Even a temporary switch to pan drops an unfinished
+polygon, polyline, callout or distance line. A pen stroke waiting to join another finishes instead.
 
 A polygon or a polyline takes a tap per corner. Those taps belong to the shape, even where one lands
 on another annotation. A double-click ends it when your own view sends `clickCount: 2`; `EmbedPDFUI`'s
@@ -159,19 +192,34 @@ buttons over the reader, as the menu below does.
 
 ## Pick a file for a tap
 
-The `.stamp` and `.attachment` tools ask for a file when nothing is armed. The viewer has no file
-picker of its own: without yours, the tap does nothing. Install one for a document with
-``AnnotationCapability/setFilePicker(_:)``, or one for every document with a ``ViewerFilePicker``
-(<doc:LinksAndActions>). A document's own goes first:
+Without a picker, a tap that needs a file places nothing. Install one ``ViewerFilePicker`` for
+all documents with ``PDFViewer/setPlatform(_:)``. If you already have a platform for links or
+saving, add the conformance to that object. Setting another platform replaces it.
+
+Pass two choices from your UI. Each receives a `PickFileRequest` and returns a `ViewerFile` or
+`nil` on cancellation. Only `.stamp` and `.attachment` requests arrive here. The `kind` is required.
+The `documentId` and `tool` can be absent. A prompt without `accept` gives you `nil` for any file.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ViewerPicker")
+
+For a document that needs its own picker, ``AnnotationCapability/setFilePicker(_:)`` takes
+precedence.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/PickAFileToPlace")
 
-A `nil` answer places nothing, and so does a file that arrives after the user switched tools. The
-``AnnotationFilePromptRequest`` holds the `toolId`, the `subtype`, the types to `accept`, and the `page` and `point` of the
-tap, so you can answer each tool in its own way, such as with a picture library of yours for `stamp`.
+Report picker errors in your UI. Throwing from `pickFile(_:)`, cancelling or returning `nil` places
+nothing. Switching tabs still places the file in the original document at the original tap. Closing
+that document or switching tools discards the answer, even if you switch tools back.
+
+The document picker receives an ``AnnotationFilePromptRequest`` with `toolId`, `subtype`, `accept`
+and the `page` and `point` of the tap. You can offer a picture library for `stamp`.
 `setFilePicker(nil)` takes the document's picker away again, and the ``ViewerFilePicker`` is asked from then on, if you set one.
 
 ## Preview before placing
+
+Use a cursor to identify the tool, a preview to show where it will place something, or both.
+Set `ghost` opacity per tool. There's no global opacity setting. The preview disappears when a
+press becomes a drag.
 
 With a pointer that hovers, the `.note` and `.attachment` tools can show what a tap will place, at half
 opacity. ``AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`` puts it at a point, and it comes back from ``AnnotationDraftsCapability/overlayItems(on:view:)`` with the
@@ -196,7 +244,12 @@ try await interaction.setToolCursor(.ink, cursors: ["crosshair": "pen"])
 `cursors` replaces the `text` cursor over a page's text too, and `nil` brings the tool's own back.
 
 Turning a name into an `NSCursor` or a pointer style is yours to do. `EmbedPDFUI`'s reader doesn't
-change the pointer.
+change the pointer, even over working links. Send hover moves with no button down to track what's
+under the pointer. With the link plugin, show a hand for a link only when `link(at:on:)` finds it
+and `isNavigationEngaged()` returns `true`. Discard stale answers if the pointer moves meanwhile.
+
+If the pen cursor shows the ink color, rebuild its image and call `setToolCursor(_:cursors:)`
+again when you change the color. Swift sends no defaults event.
 
 | Name | When |
 |---|---|
@@ -206,13 +259,17 @@ change the pointer.
 | `move` | over one that's selected and can be moved |
 | `ns-resize`, `ew-resize`, `nwse-resize`, `nesw-resize` | over a resize handle |
 | `crosshair` | over a point of a line or a shape |
-| `grab` | over the rotation handle |
+| `grab`, `grabbing` | over the rotation handle (`grab`), or before and during a pan |
+| `copy` | stamp tool |
+| `zoom-in`, `zoom-out` | zoom tool, with Option for zooming out |
+| `not-allowed` | over a signature or image field that can't take the armed mark |
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/CursorOnTheMac")
 
 ## Select by hand
 
-What a hand can do depends on which view sends the pointer samples:
+In your own view, pass the keys held at the press in `sample.modifiers`. Use `shift`, `alt`
+(Option), `ctrl` and `meta` (Command). The gestures depend on the samples your view sends.
 
 | Gesture | `EmbedPDFUI`'s reader | A view of yours that sends modifiers and click counts |
 |---|---|---|
@@ -223,12 +280,21 @@ What a hand can do depends on which view sends the pointer samples:
 | Drag a selected annotation | moves it under `.pan`, but not under `.pointer` | moves it |
 | Double-tap a text box | no typing | starts typing |
 
-An annotation in a group brings the whole group. Markup on text, such as a highlight, can be selected
-but not moved; ``AnnotationCapability/isMovable(_:)`` tells you.
+Selecting a group member brings the whole group. A highlight, caret or either part of a suggested
+replacement can be selected but keeps the entire group from moving. ``AnnotationCapability/isMovable(_:)``
+checks the kind and its tie to text. Even a locked shape can pass. Before showing handles, also
+check `canUpdate` and your `editable` setting for each member.
 
 ## Select in code
 
-``AnnotationCapability/selection`` selects, and edits what's selected:
+> Important: Clear ``AnnotationCapability/selection`` with `clear()` before selecting a new set
+> to edit or delete. A box that hits nothing, a page with no selectable annotations or a nonempty
+> list of unselectable references can leave the old selection in place. `select([])` clears it.
+> Check `refs()` against your intended targets, including group members, just before the edit.
+> Keep other selection changes out of that sequence. Each `await` gives the user a chance to
+> change the selection. If you can't prevent that, edit by reference instead.
+
+This example works on a document without concurrent input.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/EditTheSelection")
 
@@ -250,21 +316,33 @@ for info in try await annotations.selected() where info.canUpdate {
 > Important: An annotation that's locked, that `editable` leaves out or that the user may not change is passed
 > over without an entry in `failed`, and still appears in `applied`. A lock doesn't stop everything: `update` still
 > changes the flags of a `locked` annotation, and its text unless `lockedContents` is set. Check ``AnnotationInfo/canUpdate`` or
-> ``AnnotationInfo/canDelete`` before you tell the user it worked.
+> ``AnnotationInfo/canDelete`` before the edit. Inspect `failed` and read the annotations back
+> before reporting success, including after cancellation if the edit may have started.
 >
 > `delete` still removes a locked reply or a locked member of a group along with what it belongs to. To keep
 > those, call ``AnnotationCapability/canDelete(_:)`` for every selected annotation first: it's `false` then.
 
+Deleting a comment by reference checks delete permission for every reply before removing any.
+If permission is missing, `canDelete(_:)` is `false` and `delete(_:history:)` throws
+`permissionDenied`, leaving the thread intact.
+
 ### Group, turn and duplicate
 
+Ungroup before regrouping members whose drawing order changed. Otherwise you can make them
+refer to one another, so deleting one can delete them all. Check `canUpdate` on each member if
+you honor locks. Both grouping checks can pass and both operations can proceed despite a lock.
+
 ``AnnotationSelectionCapability/group()`` needs two or more on one page, and
-``AnnotationSelectionCapability/canGroup()`` says whether it would work.
+``AnnotationSelectionCapability/canGroup()`` checks that and the right to update. Too few members
+or members on different pages make `group()` return without creating a group or throwing.
 ``AnnotationSelectionCapability/ungroup()`` breaks up every group the selection touches, and
 ``AnnotationSelectionCapability/canUngroup()`` says whether there's one to break up. The PDF stores a group the way Acrobat
 does, so it's a group there too.
 ``AnnotationSelectionCapability/rotate(by:)`` turns the selection clockwise by the degrees you pass, and
-``AnnotationSelectionCapability/resetRotation()`` puts it upright. What would stick out of the page after either is moved
-back in by the least that does it. Several move together and keep their spacing.
+``AnnotationSelectionCapability/resetRotation()`` puts it upright. A turn silently skips kinds that can't take it, including marks on text.
+After either operation, the plugin moves the result just far enough to fit on the page.
+Several annotations move together and keep their spacing.
+
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies it 10 points right and down, or the other
 way where the page ends, selects the copies, and undoes in one step, which selects the originals again. In design mode it
 copies the selected form boxes too, as ``FormCapability/duplicateWidgets(_:options:)`` does. Enable a Duplicate button with
@@ -275,10 +353,15 @@ the original.
 
 ## Show the selection, and a menu
 
-The reader draws no outline and no handles, so without yours a user can't see what's selected. This
-draws outlines in the page overlay, and a menu over the whole reader:
+The reader draws no outline or handles. Draw outlines in the page overlay and put the menu
+over the whole reader. The menu checks the selection again when you press a button. Keep other
+input from changing it during the edit, especially for Delete.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection")
+
+Compare `previousRefs` with `refs` in `.selectionChanged`. To draw several items in page points,
+apply `StageVisiblePage.pageToLocal(info:)` once to your canvas. Its transform includes zoom and
+rotation within the page's frame.
 
 Listen for `.updated` too: a move changes the box without changing the selection. No call gives the box around several
 annotations, so the sample unites theirs to place one menu.
@@ -295,7 +378,8 @@ you choose yourself.
 To build a panel from the engine's own list of controls, read
 ``AnnotationToolsCapability/properties(for:)`` for a tool or ``AnnotationSelectionCapability/props()``
 for the selection. With several kinds selected you get the controls they share, and `mixed` names the
-keys whose values differ. Each ``AnnotationProperty`` names a field and its `control`. Its
+keys whose values differ. Check `mixed` first. A mixed key can still show the first member's
+value in `valuesJson`. Each ``AnnotationProperty`` names a field and its `control`. Its
 `propertyJson` repeats `key`, `control`, `label` and `labelKey`, and adds what the control needs:
 
 | `control` | Added in `propertyJson` | Value in `valuesJson` |
@@ -320,7 +404,9 @@ it. Writing it changes the kind, as <doc:Annotations> describes. For `highlight`
 To write a value back, pass `{key: value}` as the patch of
 ``AnnotationSelectionCapability/update(_:)-(String)``, except for these:
 
-- `textFormat`: call ``AnnotationSelectionCapability/toggle(_:)``. The patch reports success and changes nothing.
+- `textFormat`: call ``AnnotationSelectionCapability/toggle(_:)``. A patch reports success and
+  changes nothing. Bold, italic and underline follow `lockedContents`, so `locked` alone lets
+  you change them.
 - `link`: call ``AnnotationSelectionCapability/updateLink(_:)``, for the same reason.
 - The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
   reads that way too, so look at `cloudyIntensity` before you show it as solid. Add
@@ -344,7 +430,18 @@ let title = try await i18n.t(property.labelKey ?? "", fallback: property.label)
 
 A `labelKey` stands for the wording, not the field. `color` is `annotation.style.stroke` on a shape,
 `annotation.style.border` on a text box, `annotation.style.outline` on a redaction mark and `annotation.style.color` on a
-text mark, a note or ink. Translate each one.
+text mark, a note or ink. Translate each one. Line ending choices have their own keys, such as
+`annotation.lineEndings.openArrow` for `open-arrow`.
+
+### Link the selection
+
+Pass a `PdfLinkTarget` to `updateLink(_:)`. Use `.uri(uri: "https://example.com")` for a website
+or `.goto(destination: .fit(page: page))` for a whole page. Avoid positional destinations here.
+Coordinates can be lost and a rectangle can be refused. Check `failed` and read the targets back.
+
+Pass `nil` to remove links throughout the selection. On a link annotation that clears only its
+target. To remove the area too, delete that annotation. The link edit skips locked annotations,
+kinds outside `editable` and kinds that take no link.
 
 ## Handles and snapping
 
@@ -363,8 +460,10 @@ draw, so only the sizes and switches below change how the plugin behaves. The co
 Sizes and distances are in points on screen, so handles and snapping feel the same at every zoom. Keep `hitSize` at 24 or
 more, or the handles get hard to hit.
 
-These keys change nothing by themselves. The package draws none of it, and keeps them so that your drawing and your
-settings have one place:
+Your renderer interprets these styles. The plugin doesn't validate the labels. Use `solid` or
+`dashed` for `outline.style` and `guides.style`, and `square` or `circle` for `handles.shape`.
+When `accent` is `null`, use the viewer's accent. Use that resolved accent for an unset marquee
+stroke, rotation guide or text outline, and at 8% opacity for an unset marquee fill.
 
 | Key under `chrome` | Members and defaults |
 |---|---|
@@ -376,6 +475,9 @@ settings have one place:
 | `marquee`, the box of a drag that selects | `fill` `null`, `stroke` `null` |
 | `textOutline`, around a text box being typed in | `null` |
 | `readout`, the angle beside the pointer during a turn | `enabled` `true`, `background` `"rgb(0 0 0 / 0.8)"`, `color` `"#ffffff"` |
+
+A handle moves by the distance the pointer travels. If the press starts beside it, keep that
+offset during the drag. Resizing and moving fixed-size icons don't snap to alignment guides.
 
 Where the plugin takes a drag depends on the kind:
 
@@ -415,8 +517,19 @@ guide lines or the angle while something snaps, so the user feels the snap but s
 
 ## The keyboard
 
-With the commands plugin, `annotation:delete` answers Delete and Backspace; <doc:Commands> shows how to run
-it from a key press. Nothing else here has a command. Call these from key handlers of your own:
+With the standard annotation commands, `annotation:delete` handles Delete and Backspace when
+you forward the key. With the interaction commands, `tool:highlight` prepares the next gesture.
+To mark the current text selection, use `drafts.createFromSelection(tool: .highlight)`. Install
+the selection plugin and call `ensureLoaded(_:)` for each page you select in code. Check the
+returned references and the marks on the pages before retrying.
+
+For Group and Duplicate, call `selection.group()` and `selection.duplicate(offset:)`.
+These edits and marking the current selection have no standard command.
+For a menu or palette, use `CommandsCapability.register(_:replace:)` with a `CommandDefinition`.
+Call the edit in its `CommandHandler` after checking the target document and selection.
+See the registration example in <doc:Commands>.
+
+You can also call the capabilities directly from key handlers.
 
 | Key people expect | Call |
 |---|---|
@@ -438,8 +551,9 @@ try await annotations.updateSettings(#"{"editable":["highlight","ink"]}"#)
 ```
 
 What's left out can still be selected and commented on, but it doesn't move or take typing, and a style
-panel gets no properties for it. A measurement goes by its intent, such as `line-dimension`, not `line`. To turn one kind
-into another by hand, both have to be in the list. `editable` is a setting of your app and changes nothing in the file, so
+panel gets no properties for it. List measurements by intent. Use `line-dimension` for distance,
+`polyline-dimension` for perimeter and `polygon-dimension` for area. To turn one kind into
+another by hand, both have to be in the list. `editable` is a setting of your app and changes nothing in the file, so
 another app still lets people edit everything.
 Swift has no call that answers whether one annotation is editable: keep the list you set.
 
@@ -464,7 +578,8 @@ A lock isn't protection. ``AnnotationInfo/canUpdate`` reads `false` for a locked
 
 On a page shown turned, a text box, a note, an attachment or a stamp is placed so it reads level for the
 person placing it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
-calls that take a point. Everything else, a drag with those three included, draws along the page.
+calls that accept it. For stamps placed by code, pass `rotation` as in <doc:Stamps>.
+Everything else, including a drag with the square, circle or line tool, draws along the page.
 
 A pointer sample from a view of your own carries the turn in the `rotation` of its `PointerPageHit`, which
 ``StageCapability/page(at:)`` gives you. Without it, the page counts as unturned.

@@ -35,6 +35,8 @@ struct StylePanel: View {
       }
     case "choice" where property.key == "orientation":
       EmptyView()  // Form boxes only, and `update` ignores it.
+    case "choice" where property.key == "lineEndings" && mixed.contains(property.key):
+      Text("Select one line to change its ending")
     case "choice":
       Picker(property.label, selection: choice(of: property)) {
         ForEach(property.options ?? []) { Text($0.label).tag($0.value) }
@@ -70,7 +72,7 @@ struct StylePanel: View {
           "cloudyIntensity": option == "cloudy" ? .number(2) : .null,
         ])
       case "lineEndings":
-        // With several lines selected, this gives them all the first one's start.
+        guard !mixed.contains("lineEndings") else { return }
         let start = values["lineEndings"]?.fields["start"] ?? .string("none")
         write(["lineEndings": .object(["start": start, "end": .string(option)])])
       case "subtype" where option == "highlight":

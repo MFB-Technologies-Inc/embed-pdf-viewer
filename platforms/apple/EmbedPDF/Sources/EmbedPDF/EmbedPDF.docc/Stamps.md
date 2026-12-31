@@ -8,6 +8,15 @@ user picks and you can keep between launches.
 
 ## Place an image or a PDF
 
+Convert HEIC or WebP photos to PNG or JPEG first. Turn the pixels upright before encoding.
+Placement ignores EXIF orientation. For a picture wider or taller than 14,400 pixels, the
+underlying drawing scales proportionally to fit 14,400 points per side. The box you place
+can have a different size.
+
+`placeStamp` and both library `place` calls work before the page turns. For an upright stamp,
+pass `rotation` in clockwise degrees. Use 0 for an unturned page and 360 minus the page turn
+otherwise. A page turned 90 degrees needs 270. Batch pages with the same turn together.
+
 @Snippet(path: "EmbedPDF/Snippets/Stamps/PlaceAnImageStamp")
 
 The bytes are a PNG, a JPEG or a one-page PDF. Anything else throws `invalid-input`, a PDF of several
@@ -22,10 +31,10 @@ clockwise. Annotations and form fields on the PDF's page don't come along.
 | On the stamp | What it is |
 |---|---|
 | `box` | the box before any turn, in points. `rect` on ``AnnotationInfo`` is the box around the turned stamp |
-| `rotation` | degrees clockwise. `.null` puts it upright |
+| `rotation` | degrees clockwise. `.null` removes its turn relative to the page |
 | `fit` | how the picture fills the box: `.contain` keeps it whole, `.cover` fills the box and crops, `.fill` stretches |
-| `opacity` | 0 to 1, for the picture as a whole: parts of it that overlap don't show through each other |
-| `name` | the name saved in the PDF, such as `Approved` |
+| `opacity` | 0 to 1, initially 1, for the picture as a whole: parts of it that overlap don't show through each other |
+| `name` | the name saved in the PDF, such as `Approved`. An empty string throws `invalid-input` |
 
 A placed stamp has the fit `.contain`. It keeps its fit and its whole picture, so a new `box` is filled the same way, and
 going from `.cover` back to `.contain` shows all of it again. A stamp from another app reads `nil` for `fit`: a new `box`
@@ -34,14 +43,20 @@ stretches its picture until you set one. It keeps the opacity it was saved with 
 A stamp turned in Acrobat reads its `box` and `rotation` here, and one you turn opens turned there.
 
 To let the user choose where it goes, arm it with ``AnnotationDraftsCapability/armStamp(_:targetWidth:)``.
-Each tap then places one, until you call ``AnnotationDraftsCapability/disarmStamp()`` or another tool
-becomes active. `disarmStamp()` goes back to the tool that was active before. Another tool the user picks stays active.
+Arming checks the format. A multipage or unreadable PDF may arm but fail when you tap.
+Watch for `.writeFailed` on the annotation events when the engine refuses a write. A tool that
+can't read its source may stop before any write. Check the page before reporting success.
+
+Tap an empty spot. A tap on a selectable annotation, even an earlier stamp, selects it instead.
+You can keep placing stamps until you call ``AnnotationDraftsCapability/disarmStamp()`` or another tool
+becomes active. `disarmStamp()` returns to the previous tool, or the default if that tool is gone.
+Another tool the user picks stays active.
 ``AnnotationDraftsCapability/hasArmedStamp()`` says whether one is armed, to show a stamp button as on.
 With nothing armed, the stamp tool asks your file picker; see <doc:AnnotationTools>.
 
 You can't create a stamp with a draft and `create(_:on:)`, because it needs its picture. Nor can you
-replace the picture of a stamp that's placed: delete it and place another in its `box`. No call gives the original
-picture back either, so keep the bytes you placed if you may need them.
+replace its picture in place. Place a new stamp in the same `box` and verify it before deleting
+the old one. Keep the original bytes if you need them. No call gives them back.
 
 A page of an open document works too:
 
@@ -52,7 +67,9 @@ stamp from another app, as long as the file holds the stamp's picture. A PDF can
 then the copy throws ``PDFError/Code/invalidInput``.
 
 Stamps with the same picture share one drawing in the file, copies or not, so a logo on 100 pages is stored
-once. Changing or deleting one leaves the others as they are.
+once. Changing or deleting one leaves the others as they are. In one copy operation, a shared
+stamp drawing counts once toward the default 50 MiB total for resources. An attached file counts
+for each copy. The default per-resource limit is also 50 MiB.
 
 > Note: `placeStamp` refuses a PDF whose page takes its size from the page tree, with "the appearance PDF could not be
 > opened". So do a signature's mark and a push button's image. An armed stamp, or a tool with the PDF as its `source`,
@@ -69,18 +86,42 @@ change. One you create without a name gets one in the form Acrobat gives its cus
 `stamp(StampConfig())` and get ``StampCapability`` from ``PDFViewer/stamps()``. Libraries belong to the viewer,
 not to a document, so every open document can use them.
 
+### Keep libraries between launches
+
+Choose a protected folder, especially for signatures. ``FileStampLibraryStore`` writes one PDF
+per library atomically and adds no encryption.
+
+> Important: Keep user stamps in their own libraries. Changes to a bundled library excluded from
+> persistence disappear at the next launch. Restore before you allow edits. A skipped file can
+> be overwritten if you reuse its id.
+
+1. Call ``StampCapability/restore(from:)`` once at launch. A PDF that can't be imported is
+   skipped. If listing or reading files throws, leave persistence off. Tell the user their stamps
+   may be missing and new ones won't be kept. You can still offer bundled stamps.
+2. Compare the ids returned with the ids in `store.list()`. The PDF supplies the imported id,
+   which can differ from the storage key. Reserve missing keys for recovery. Don't reuse them.
+3. Before you enable persistence, decide how to report write failures. If `put` or `delete`
+   throws, that write is lost. No call or event reports it to your app. Wrap the file store
+   and report errors inside those methods before rethrowing.
+4. Pass the reserved keys and bundled library ids in `except` to
+   ``StampCapability/persist(to:except:)``. It listens for future changes. Keep its registration
+   so you can stop listening.
+
+The sample uses the file store directly, so it can't confirm a save. If you need confirmation,
+export the library and check your own write before discarding the original.
+
 @Snippet(path: "EmbedPDF/Snippets/Stamps/BuildAStampLibrary")
 
-``StampCapability/persist(to:except:)`` writes each change to a ``StampLibraryStore``, and
-``StampCapability/restore(from:)`` reads them back at launch. ``FileStampLibraryStore`` keeps a file per
-library in a folder. Implement the protocol yourself to keep them elsewhere. A burst of changes is written once for each
-library, so your store needs no delay of its own. Persist after the restore,
-and list in `except` a library you ship with the app, so it isn't stored twice.
+The plugin combines pending changes to one library into a single write. `unregister()` stops
+new requests. It doesn't wait for work already queued. Keep the viewer alive while you need
+those writes.
 
-A stored file that isn't a usable library is skipped, but `restore` throws when the store can't list its libraries,
-such as when the folder or one of its files can't be read. Catch that on its own, so the stamps you ship still load. Don't persist to that store until a restore succeeds, and don't take the failure for an empty
-store: a library made again with the same `id` would replace the stored one. Tell the user their own stamps are missing, and
-that new ones won't be kept.
+In your own ``StampLibraryStore``, `list()` returns `StoredStampLibrary` values with an `id` and
+PDF `bytes`. `put(id:bytes:)` replaces one PDF and `delete(id:)` removes it. The engine waits
+for each call on its thread. Write locally and upload separately. For tests, implement the
+protocol with a synchronized dictionary. Swift ships no in-memory store.
+
+### Import and export libraries
 
 ``StampCapability/importLibrary(_:options:)`` takes any PDF that opens without a password. One made as a stamp library keeps its names, and
 in any other PDF each page becomes a stamp called `Stamp1`, `Stamp2` and so on. ``StampCapability/canImport()`` is
@@ -94,9 +135,8 @@ always `true` with the engine this package ships. ``StampImportOptions`` changes
 | `categories` | the library's categories |
 | `name` | the library's name, only when the PDF has no title |
 
-An imported id that's
-taken gets a new one, so importing the same file at every launch makes copies of a library you also persist. List
-its id in `except` to avoid that. Annotations on a page show in the preview but not on the placed stamp,
+If an imported id is taken, the library gets a new one. Importing a library you also persist
+makes copies at every launch. Check the id returned by `importLibrary`. Annotations on a page show in the preview but not on the placed stamp,
 unless the page also has form fields that are filled in as it's placed (see the dynamic stamps below).
 ``StampCapability/exportLibrary(_:)`` gives the PDF back.
 
@@ -105,17 +145,30 @@ unless the page also has form fields that are filled in as it's placed (see the 
 A stamp library is a plain PDF that follows Acrobat's rules, so Acrobat's own stamp files import as they are, and so does
 what you export here. The document's title is the library's name, and each page is one stamp, as large as the page. List the pages in the PDF's
 page names (`/Names /Pages` in the catalog) as `identifier=label`, such as `Approved=Goedgekeurd`. A placed stamp gets the
-identifier as its `name` and the label as its subject. An empty identifier, or one used twice, makes the import throw
+identifier as its `name`. Its comment uses `StampAddAssetInput.subject` if supplied, otherwise
+the label. An empty identifier, or one used twice, makes the import throw
 ``PDFError/Code/invalidInput``.
 
 ### Ship a library with the app
 
-Put the PDF in your app's bundle and import it at every launch under an id of your own. Name that id in `except`, and leave
-Rename and Delete out for it, because the next launch brings it back:
+Bundle the PDF and import it at launch under a stable id. Make it read-only in your UI,
+including as a destination for new or moved stamps. If an earlier version saved it, check for
+user changes after restore. Preserve those in a separate library and verify the saved copy first.
+Once it's safe to replace the old library, call `deleteLibrary(_:)` before importing under the
+same id. When persistence excludes that id, removing the in-memory copy leaves the old file in the
+store. Migrate that file separately. This example keeps a conflicting library for review.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/ShipYourStamps")
 
 ### Rename, copy, move and delete
+
+Ask before deleting a library. It removes every asset at once, without undo. Stamps already on
+pages stay put. Create a library with its first asset and remove the library with its last.
+An empty library can come back from export or storage with one blank stamp named `Stamp1`.
+
+Before moving an armed stamp, call `disarm(in:)` in each affected document. Moving removes
+the old asset, but the annotation tool can still hold its picture. Check `hasArmedStamp()`
+on the annotation drafts if you need to know whether a tap can still place it.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/ManageLibraries")
 
@@ -123,12 +176,21 @@ A patch changes only what you set. Categories, on a library or an asset, and an 
 `clearSubject` takes the subject away. ``StampCapability/library(_:)`` reads one library, and a ``StampAssetFilter`` with a
 `libraryId` or a `category` narrows ``StampCapability/assets(_:)``. An asset's ID carries its library, so a moved asset gets
 a new one: replace any you stored. It also gets a new generated `name`, as a duplicate does, so code that looks for
-`Approved` no longer finds it. Deleting a library deletes every stamp in it, at once and with no undo, so ask first.
-Stamps already placed on a page stay as they are.
+`Approved` no longer finds it.
+
+To keep the name, read `assetBytes(_:)` and use the bytes as `source` for `createAsset(_:)` in
+the destination. Copy `name`, `label`, `kind`, `subject` and `categories`. A name must be nonempty
+and unique in that library and can't contain `=`. A conflict throws `invalid-input`. Check the new
+asset and its saved copy, and confirm the original hasn't changed before calling `deleteAsset(_:)`.
+After cancellation, check both libraries before retrying.
+
+For an unknown id, `deleteAsset(_:)` and `deleteLibrary(_:)` do nothing. `asset(_:)`,
+`assetBytes(_:)` and `library(_:)` return `nil`. Updating a missing asset throws `not-found`.
 
 ### Kinds of library
 
 A library has a `kind`: `stamps` by default, `signatures`, or a name of your own such as `review`.
+Pass `StampCreateLibraryOptions(kind: "review")` at creation, as in the library example.
 ``StampCapability/libraries(kinds:)`` lists only the ones you name. Each asset also has a
 ``StampAssetKind``, `.stamp`, `.signature` or `.initials`. Saved signatures live here too, so filter by
 kind in a stamp picker; <doc:Signatures> uses the others.
@@ -142,9 +204,10 @@ kind in a stamp picker; <doc:Signatures> uses the others.
 | `.ink(strokes:color:strokeWidth:)` | a drawing, from points with y down |
 | `.text(text:fontFamily:color:fontSize:)` | a line of text |
 | `.image(bytes:)` | a picture |
-| `.pdf(bytes:pageIndex:)` | one page of a PDF |
+| `.pdf(bytes:pageIndex:)` | one page of a PDF. Count from 0. Omitting `pageIndex` for a multipage PDF throws `invalid-input` |
 
-Drawings and text are vectors, sharp at any size.
+Without a `libraryId`, `createAsset` makes a library named after the label, which defaults to the
+asset name. Drawings and text are vectors, sharp at any size.
 Colors are `#rrggbb`. `fontFamily` takes only the standard PDF fonts, such as `helvetica` or
 `times-italic`; any other name throws `invalid-input`. For a handwriting font, draw the text yourself with
 Core Text and pass the image or PDF.
@@ -154,11 +217,11 @@ Core Text and pass the image or PDF.
 ``StampCapability/createAsset(from:in:on:input:)`` turns annotations on one page into a stamp as they look.
 It needs the `doc.download` permission, which ``StampCapability/canCreateFromAnnotations(in:)`` checks. It's
 also how you get the drawing of a stamp that's already placed, if the file holds one: make an asset from it, then read
-``StampCapability/assetBytes(_:)``, a one-page PDF. That's the stamp as it looks, with its fit, turn and opacity. Without a
-`libraryId` in the input, each call makes a new
-library for its asset.
+``StampCapability/assetBytes(_:)``, a one-page PDF. That's the stamp as it looks, with its fit, turn and opacity.
+The export uses the selected PDF appearances, including any pictures they contain.
 
-This makes one from what the user selected:
+Use a fresh selection. If you select in code, clear and check it first as in <doc:AnnotationTools>.
+This makes one stamp from the selected annotations.
 
 ```swift
 let selected = try await annotations.selected()
@@ -173,6 +236,8 @@ It's all or nothing. One annotation that's hidden, on another page or without a 
 
 ## Show a picker
 
+`assets(_:)` lists assets in picker order, by library and then in the library's own order.
+
 @Snippet(path: "EmbedPDF/Snippets/Stamps/StampPicker")
 
 The cached preview is 256 pixels wide, which `previewWidth` in ``StampConfig`` changes.
@@ -180,7 +245,9 @@ The cached preview is 256 pixels wide, which `previewWidth` in ``StampConfig`` c
 
 For the reader, install the plugin with `PDFReaderModel(configure: { $0.stamp(StampConfig()) })`.
 
-A fixed button for one stamp finds it by its name:
+An asset id is `libraryId:name`. If you own the library id and know the name, pass
+`"house-stamps:Approved"` directly to `arm(_:in:targetWidth:)`. This button instead looks up
+the name and requests a width of 120 points.
 
 @Snippet(path: "EmbedPDF/Snippets/Stamps/ApprovedButton")
 
@@ -189,7 +256,10 @@ A fixed button for one stamp finds it by its name:
 ``StampCapability/place(_:in:on:center:targetWidth:rotation:)`` puts an asset on a page.
 ``StampCapability/place(_:in:onPages:center:targetWidth:rotation:)`` puts it on the pages you list, or on
 every page for `nil`, and answers which were applied, skipped and failed instead of throwing for one page.
-A page that isn't in the document throws `not-found`, and nothing is placed.
+A page missing at the initial check throws `not-found` before placement starts.
+Inspect `applied`, `skipped` and `failed`. If cancellation stops the batch, you get
+`operationCancelled` instead of a result. Completed placements stay. Refresh the annotations
+and check which pages still need a stamp before retrying.
 Without a `targetWidth` it takes the asset's own size, and it stays inside the page. Nothing is selected: pass the refs to
 ``AnnotationSelectionCapability/select(_:adding:)`` if the user should go on with them.
 Each page is its own undo step: <doc:UndoAndRedo>.
@@ -209,6 +279,10 @@ let language = Bundle.preferredLocalizations(from: shipped, forPreferences: Loca
 let url = Bundle.main.url(forResource: "Stamps-\(language)", withExtension: "pdf")
 ```
 
+To switch languages, load the replacement bytes first. For an unchanged, bundled library,
+delete the old library from the viewer before importing under the same id. Importing first
+assigns another id. Check the returned id and reload the picker.
+
 ## Dynamic stamps
 
 A stamp page can carry form fields that a script fills in, such as the user's name and today's date. That
@@ -227,6 +301,10 @@ One arming fills the fields once. Every stamp placed with it shows the same time
 library and asset created, updated or deleted, and `.armChanged` when a stamp is armed or dropped. `.libraryChanged` has the
 library's id and a reason: `.created`, `.imported`, `.updated`, `.deleted`, `.assetCreated`, `.assetUpdated` or
 `.assetDeleted`.
+
+Library events carry the library id. Asset events carry both ids. Creation and update can
+include the corresponding library or asset. It may already be gone, so handle `nil`.
+Deletion carries only ids. Match `.armChanged` to the document whose picker you're showing.
 
 ## Permissions
 

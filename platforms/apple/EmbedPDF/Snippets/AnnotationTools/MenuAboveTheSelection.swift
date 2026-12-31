@@ -70,19 +70,32 @@ struct EditingReaderScreen: View {
       }
       Button("Turn") { edit(session) { try await $0.rotate(by: 90) } }
         .disabled(!selected.contains(where: \.canUpdate))
-      Button("Delete", role: .destructive) { edit(session) { _ = try await $0.delete() } }
-        .disabled(!selected.contains(where: \.canDelete))
+      Button("Delete", role: .destructive) {
+        edit(session, deleting: true) { selection in
+          let result = try await selection.delete()
+          for failure in result.failed { print("Not deleted:", failure.error) }
+        }
+      }
+      .disabled(!selected.allSatisfy(\.canDelete))
     }
     .buttonStyle(.bordered)
     .fixedSize()
   }
 
   private func edit(
-    _ session: PDFReaderModel.Session, _ change: @escaping (AnnotationSelectionCapability) async throws -> Void
+    _ session: PDFReaderModel.Session, deleting: Bool = false,
+    _ change: @escaping (AnnotationSelectionCapability) async throws -> Void
   ) {
+    let expected = selected.map(\.annotationRef)
     Task {
       do {
-        try await change(session.viewer.annotations(for: session.document).selection)
+        let annotations = try await session.viewer.annotations(for: session.document)
+        let current = try await annotations.selected()
+        guard !expected.isEmpty, current.map(\.annotationRef) == expected else { return }
+        if deleting && !current.allSatisfy(\.canDelete) { return }
+        try Task.checkCancellation()
+        try await change(annotations.selection)
+        await read(annotations)
       } catch {
         print("The edit failed:", error)
       }

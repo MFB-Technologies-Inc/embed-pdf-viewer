@@ -15,11 +15,14 @@ let stamps = try await viewer.stamps()
 // `folder` is a directory in your app's container.
 let store = try FileStampLibraryStore(directory: folder)
 let restored = try await stamps.restore(from: store)
-// Every change from here on is written to the store, until you call `unregister()`.
-let persistence = try await stamps.persist(to: store)
+let stored = Set(try store.list().map(\.id))
+let missing = stored.subtracting(restored)
+if !missing.isEmpty { print("Couldn't restore:", missing) }
+try Task.checkCancellation()
+let persistence = try await stamps.persist(to: store, except: Array(missing))
 
-if restored.isEmpty {
-  let library = try await stamps.createLibrary("Review marks")
+if stored.isEmpty {
+  let library = try await stamps.createLibrary("Review marks", options: StampCreateLibraryOptions(kind: "review"))
   _ = try await stamps.createAsset(
     StampAddAssetInput(
       libraryId: library, label: "Tick",
@@ -32,13 +35,17 @@ if restored.isEmpty {
 }
 
 let document = try await viewer.open(data)
-if let paid = try await stamps.assets().first(where: { $0.label == "Paid" }) {
+let reviews = try await stamps.libraries(kinds: ["review"])
+if let library = reviews.first, try await stamps.canPlace(in: document),
+  let paid = try await stamps.assets(StampAssetFilter(libraryId: library.id)).first(where: { $0.label == "Paid" })
+{
   let placed = try await stamps.place(paid.id, in: document, onPages: nil, center: Point(x: 300, y: 80))
   print("Placed: \(placed.applied.count), skipped: \(placed.skipped.count), failed: \(placed.failed.count)")
 }
 
-try await persistence.unregister()
-try await viewer.destroy()
+// Stop listening when you're done. This doesn't confirm a save.
+persistence.unregister()
 // snippet.hide
+try await viewer.destroy()
 print("Stored:", try store.list().count)
 try FileManager.default.removeItem(at: folder)

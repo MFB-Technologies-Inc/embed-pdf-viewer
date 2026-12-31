@@ -43,7 +43,7 @@ print("Active:", try await interaction.activeToolID().rawValue)
 let redPen = try await annotations.tools.register(
   toolJSON: ##"{"id":"red-pen","extends":"ink","defaults":{"color":"#ff0000","strokeWidth":2}}"##)
 print("Has the pen:", try await interaction.hasTool("red-pen"))
-try await redPen.unregister()
+redPen.unregister()
 print("Has the pen:", try await interaction.hasTool("red-pen"))
 
 try await viewer.destroy()

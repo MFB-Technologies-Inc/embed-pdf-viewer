@@ -36,7 +36,7 @@ struct StampPickerView: View {
     await load(from: stamps)
     for await event in events {
       switch event {
-      case let .armChanged(_, asset): armed = asset?.id
+      case let .armChanged(document, asset) where document == session.document.id: armed = asset?.id
       case .libraryChanged: await load(from: stamps)
       default: break
       }
@@ -45,6 +45,7 @@ struct StampPickerView: View {
 
   private func load(from stamps: StampCapability) async {
     assets = (try? await stamps.assets(StampAssetFilter(kind: .stamp))) ?? []
+    armed = try? await stamps.armedAsset(in: session.document)?.id
     for asset in assets where previews[asset.id] == nil {
       previews[asset.id] = try? await stamps.assetPreview(asset.id)?.image
     }
