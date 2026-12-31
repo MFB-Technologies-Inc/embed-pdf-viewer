@@ -4,11 +4,20 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct ReviewScreen: View {
+@MainActor @Observable
+final class ReviewActions {
   let data: Data
-  @State private var model = PDFReaderModel(configure: {
+  var busy = false
+  var message = ""
+  init(data: Data) { self.data = data }
+  let model = PDFReaderModel(configure: {
     $0.identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
   })
+}
+
+struct ReviewScreen: View {
+  let actions: ReviewActions
+  private var model: PDFReaderModel { actions.model }
   @State private var comments: [ReviewComment] = []
   @State private var loadFailed = false
   @State private var isLoading = true
@@ -17,7 +26,9 @@ struct ReviewScreen: View {
     HStack(spacing: 0) {
       PDFReaderView(model: model)
       List(comments) { comment in
-        CommentRow(comment: comment) { await run($0, on: comment) }
+        if let session {
+          CommentRow(comment: comment) { start($0, on: comment, in: session) }
+        }
       }
       .frame(width: 320)
       .overlay {
@@ -31,9 +42,11 @@ struct ReviewScreen: View {
         }
       }
     }
+    .disabled(actions.busy)
+    .safeAreaInset(edge: .bottom) { Text(actions.message) }
     .task {
       guard case .idle = model.phase else { return }
-      await model.open(data)
+      await model.open(actions.data)
     }
     .task(id: session.map { ObjectIdentifier($0.reader) }) {
       comments = []
@@ -79,10 +92,25 @@ struct ReviewScreen: View {
     comments = loaded
   }
 
-  /// Whether it worked.
-  private func run(_ action: CommentAction, on comment: ReviewComment) async -> Bool {
-    guard let session,
-      let annotations = try? await session.viewer.annotations(for: session.document)
+  private func start(
+    _ action: CommentAction, on comment: ReviewComment, in owner: PDFReaderModel.Session
+  ) -> Task<Bool, Never>? {
+    guard !actions.busy, owner.reader === session?.reader else { return nil }
+    actions.busy = true
+    actions.message = ""
+    return Task {
+      defer { actions.busy = false }
+      let ok = await run(action, on: comment, in: owner)
+      actions.message = ok ? "Done." : "Check the comment before retrying."
+      return ok
+    }
+  }
+
+  private func run(
+    _ action: CommentAction, on comment: ReviewComment, in session: PDFReaderModel.Session
+  ) async -> Bool {
+    guard let annotations = try? await session.viewer.annotations(for: session.document),
+      self.session?.reader === session.reader
     else { return false }
     let root = comment.info.annotationRef
     do {
@@ -125,7 +153,7 @@ enum CommentAction {
 
 struct CommentRow: View {
   let comment: ReviewComment
-  let run: (CommentAction) async -> Bool
+  let run: (CommentAction) -> Task<Bool, Never>?
   @State private var answer = ""
   @State private var isSending = false
 
@@ -146,18 +174,18 @@ struct CommentRow: View {
       TextField("Reply", text: $answer)
         .disabled(!comment.permissions.canReply || isSending)
         .onSubmit {
-          guard !answer.isEmpty else { return }
+          guard !answer.isEmpty, let reply = run(.reply(answer)) else { return }
           isSending = true
           Task {
             // A refused reply stays in the box.
-            if await run(.reply(answer)) { answer = "" }
+            if await reply.value { answer = "" }
             isSending = false
           }
         }
       HStack {
-        Button("Show") { Task { await run(.show) } }
-        Button("Accept") { Task { await run(.accept) } }.disabled(!comment.permissions.canSetStatus)
-        Button("Delete", role: .destructive) { Task { await run(.delete) } }
+        Button("Show") { _ = run(.show) }
+        Button("Accept") { _ = run(.accept) }.disabled(!comment.permissions.canSetStatus)
+        Button("Delete", role: .destructive) { _ = run(.delete) }
           .disabled(!comment.permissions.canDeleteThread)
       }
       .buttonStyle(.borderless)

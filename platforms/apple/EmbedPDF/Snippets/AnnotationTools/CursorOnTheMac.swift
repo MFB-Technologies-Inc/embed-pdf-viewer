@@ -15,8 +15,11 @@
     func follow(_ interaction: InteractionCapability) async throws {
       let events = interaction.events
       try await interaction.setToolCursor(.ink, cursors: ["crosshair": "pen"])
-      cursor(named: try await interaction.cursor()).set()
+      let initial = try await interaction.cursor()
+      try Task.checkCancellation()
+      cursor(named: initial).set()
       for await event in events {
+        try Task.checkCancellation()
         if case let .cursorChanged(event) = event { cursor(named: event.cursor).set() }
       }
     }

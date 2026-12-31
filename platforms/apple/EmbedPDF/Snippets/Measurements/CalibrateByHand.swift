@@ -5,9 +5,27 @@ import EmbedPDFUI
 import Foundation
 import SwiftUI
 
-struct CalibrateButton: View {
+@MainActor @Observable
+final class Calibration {
+  let model: PDFReaderModel
   let session: PDFReaderModel.Session
-  @State private var operation: Task<Void, Never>?
+  var operation: Task<Void, Never>?
+  var message = ""
+
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+}
+
+struct CalibrateButton: View {
+  let work: Calibration
+  private var session: PDFReaderModel.Session { work.session }
   @State private var request: MeasurementCalibrationRequest?
   @State private var isAsking = false
   @State private var lengthText = ""
@@ -17,19 +35,19 @@ struct CalibrateButton: View {
     Button("Set scale") {
       run { measurement in
         let pending = try await measurement.calibrationRequest()
-        try Task.checkCancellation()
+        guard work.current else { throw CancellationError() }
         if let pending {
           request = pending
           isAsking = true
           return
         }
         try await measurement.startCalibration()
+        work.message = "Draw a line of known length."
       }
     }
-      .disabled(operation != nil)
+      .disabled(work.operation != nil || !work.current)
       .onDisappear { reset() }
-      .onChange(of: session.document.id) { reset() }
-      .task(id: session.document.id) { await follow() }
+      .task(id: ObjectIdentifier(session.reader)) { await follow() }
       .alert("How long is this line?", isPresented: $isAsking, presenting: request) { drawn in
         TextField("Length", text: $lengthText)
         TextField("Unit", text: $unit)
@@ -41,20 +59,20 @@ struct CalibrateButton: View {
               drawn, lengthText: enteredLength, unit: enteredUnit, with: $0)
           }
         }
-        .disabled(validLength(lengthText) == nil || operation != nil)
+        .disabled(validLength(lengthText) == nil || work.operation != nil || !work.current)
         Button("Cancel", role: .cancel) {
           run { measurement in
             guard try await measurement.calibrationRequest() == drawn else { return }
-            try Task.checkCancellation()
+            guard work.current else { throw CancellationError() }
             try await measurement.dismissCalibration()
+            work.message = "Calibration dismissed."
           }
         }
       }
+    if !work.message.isEmpty { Text(work.message) }
   }
 
   private func reset() {
-    operation?.cancel()
-    operation = nil
     isAsking = false
     request = nil
     lengthText = ""
@@ -64,17 +82,18 @@ struct CalibrateButton: View {
   private func run(
     _ action: @escaping @MainActor (MeasurementCapability) async throws -> Void
   ) {
-    guard operation == nil else { return }
-    operation = Task { @MainActor in
-      defer { if !Task.isCancelled { operation = nil } }
+    guard work.current, work.operation == nil else { return }
+    work.message = ""
+    work.operation = Task { @MainActor in
+      defer { work.operation = nil }
       do {
-        try Task.checkCancellation()
+        guard work.current else { throw CancellationError() }
         let measurement = try await session.viewer.measurement(for: session.document)
-        try Task.checkCancellation()
+        guard work.current else { throw CancellationError() }
         try await action(measurement)
       } catch {
         guard !Task.isCancelled else { return }
-        print("Check the scale:", error)
+        work.message = "Check the scale: \(error.localizedDescription)"
         if let measurement = try? await session.viewer.measurement(for: session.document) {
           try? await showRequest(from: measurement)
         }
@@ -85,6 +104,7 @@ struct CalibrateButton: View {
   private func showRequest(from measurement: MeasurementCapability) async throws {
     let pending = try await measurement.calibrationRequest()
     try Task.checkCancellation()
+    guard work.current else { return }
     request = pending
     isAsking = pending != nil
   }
@@ -102,7 +122,7 @@ struct CalibrateButton: View {
         }
       }
     } catch {
-      if !Task.isCancelled { print("Can't follow calibration:", error) }
+      if !Task.isCancelled { work.message = error.localizedDescription }
     }
   }
 
@@ -127,12 +147,13 @@ struct CalibrateButton: View {
     let availableUnits = try await measurement.units()
     try Task.checkCancellation()
     guard availableUnits.contains(unit) else {
+      work.message = "Choose a supported unit."
       try await showRequest(from: measurement)
       return
     }
 
     guard try await measurement.calibrationRequest() == request else { return }
-    try Task.checkCancellation()
+    guard work.current else { throw CancellationError() }
     let reports = try await measurement.calibrate(
       MeasurementCalibrateInput(
         page: request.page, from: request.from, to: request.to,
@@ -143,8 +164,9 @@ struct CalibrateButton: View {
     guard case let .recalibrated(report)? = reports.first,
       report.error == nil, report.skipped.isEmpty, report.failed.isEmpty
     else {
-      print("Check the page scale and existing labels:", reports)
+      work.message = "Check the page scale and existing labels: \(reports)"
       return
     }
+    work.message = "Scale set."
   }
 }

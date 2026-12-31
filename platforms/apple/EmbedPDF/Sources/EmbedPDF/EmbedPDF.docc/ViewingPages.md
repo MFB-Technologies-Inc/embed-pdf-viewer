@@ -495,7 +495,9 @@ stays in the file.
 ### Pin a button
 
 A tap on a button in the overlay also reaches the page, unless `overlayTakesTap` of a `StageReaderView` claims the place.
-Claim it only while the pointer tool is active, so that people can still edit the annotation with another tool:
+Claim it only while the pointer tool is active, so people can still edit with another tool.
+Load the stamps in a task keyed by `ObjectIdentifier(session.reader)` and clear the list when
+the reader changes.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PinToAnAnnotation", slice: "button")
 

@@ -169,6 +169,7 @@ true for a signed field.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "bar")
 
+Give `TaggedReader` the same identity as the signer screen below.
 Next and the tag on the page pass the displayed field's ref to the same action. Watch viewer
 revisions and remove the tag when the field is complete or a read fails.
 

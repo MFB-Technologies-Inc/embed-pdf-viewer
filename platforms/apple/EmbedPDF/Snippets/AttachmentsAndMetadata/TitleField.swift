@@ -3,20 +3,32 @@
 import EmbedPDF
 import SwiftUI
 
-struct DocumentProperties: View {
+@MainActor @Observable
+final class PropertyEdits {
   let viewer: PDFViewer
   let document: DocumentInfo
   let metadata: MetadataCapability
+  var operation: Task<Void, Never>?
+  var result: String?
+
+  init(viewer: PDFViewer, document: DocumentInfo, metadata: MetadataCapability) {
+    self.viewer = viewer
+    self.document = document
+    self.metadata = metadata
+  }
+}
+
+struct DocumentProperties: View {
+  let edits: PropertyEdits
 
   var body: some View {
-    PropertiesForm(metadata: metadata)
-      .id(document.id)
-      .id(ObjectIdentifier(viewer))
+    PropertiesForm(edits: edits).id(ObjectIdentifier(edits))
   }
 }
 
 private struct PropertiesForm: View {
-  let metadata: MetadataCapability
+  let edits: PropertyEdits
+  private var metadata: MetadataCapability { edits.metadata }
   @Environment(\.locale) private var locale
   @State private var original: DocumentMetadata?
   @State private var title = ""
@@ -26,12 +38,11 @@ private struct PropertiesForm: View {
   @State private var modified: String?
   @State private var editable = false
   @State private var source: MetadataCapability?
-  @State private var save: Task<Void, Never>?
   @State private var failure: String?
 
   var body: some View {
     Form {
-      if let failure { Text(failure) }
+      if let message = failure ?? edits.result { Text(message) }
       if let old = original {
         Section("Properties") {
           TextField("Title", text: $title, prompt: Text(old.title == nil ? "Not set" : "Empty"))
@@ -50,19 +61,17 @@ private struct PropertiesForm: View {
           Section("Changes") {
             ForEach(changes, id: \.self) { Text($0) }
             Button("Apply") {
-              guard let source, save == nil else { return }
-              save = Task { await apply(to: old, in: source) }
+              guard let source, edits.operation == nil else { return }
+              apply(to: old, in: source)
             }
           }
         }
       }
     }
-    .disabled(!editable || save != nil)
-    .onDisappear {
-      save?.cancel()
-      save = nil
-    }
+    .disabled(!editable || edits.operation != nil)
     .task {
+      await edits.operation?.value
+      guard !Task.isCancelled else { return }
       guard original == nil else { return }
       do {
         try await metadata.ensureLoaded()
@@ -112,8 +121,7 @@ private struct PropertiesForm: View {
     return result
   }
 
-  private func apply(to old: DocumentMetadata, in metadata: MetadataCapability) async {
-    defer { if !Task.isCancelled { save = nil } }
+  private func apply(to old: DocumentMetadata, in metadata: MetadataCapability) {
     var clear: [MetadataField] = []
     func value(_ field: MetadataField, _ text: String, _ previous: String?) -> String? {
       guard text != (previous ?? "") else { return nil }
@@ -127,19 +135,27 @@ private struct PropertiesForm: View {
       title: value(.title, title, old.title), author: value(.author, author, old.author),
       subject: value(.subject, subject, old.subject),
       keywords: value(.keywords, keywords, old.keywords), modifiedAt: modified, clear: clear)
+    failure = nil
+    edits.result = nil
+    edits.operation = Task { await write(patch, to: old, in: metadata) }
+  }
+
+  private func write(_ patch: MetadataPatch, to old: DocumentMetadata, in metadata: MetadataCapability) async {
+    defer { edits.operation = nil }
     do {
       guard try await metadata.status() == .ready, try await metadata.snapshot() == old else {
         guard !Task.isCancelled else { return }
-        failure = "Properties changed. Copy your edits before reloading the form."
+        edits.result = "Properties changed. Copy your edits before reloading the form."
         return
       }
-      try Task.checkCancellation()
+      guard try await edits.viewer.hasDocument(id: edits.document.id) else { throw CancellationError() }
       let updated = try await metadata.update(patch)
       try Task.checkCancellation()
       load(updated)
+      edits.result = "Properties updated."
     } catch {
       guard !Task.isCancelled else { return }
-      failure = "Check the document before retrying. \(error.localizedDescription)"
+      edits.result = "Check the document before retrying. \(error.localizedDescription)"
     }
   }
 }

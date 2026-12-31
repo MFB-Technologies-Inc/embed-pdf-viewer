@@ -356,7 +356,8 @@ while the editor is open. Each subsequent keystroke sends plain text and removes
 styles. For an editor that preserves those styles as the user types, use Save styled typing above.
 
 On iOS 18 or macOS 15 and later, replace the return expression in `editor(for:)` with the
-following.
+following. Keep the editor inside the view keyed by `ObjectIdentifier(store)` so a box
+with the same reference in another document starts with a fresh selection.
 
 ```swift
 return FormattingEditor(

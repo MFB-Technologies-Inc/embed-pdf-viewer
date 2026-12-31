@@ -8,14 +8,31 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The document as a PDF, saved only when the user picks where it goes.
-struct EditedPDF: Transferable {
-  let viewer: PDFViewer
-  let document: DocumentInfo
-  let form: FormLayerModel?
+@MainActor @Observable
+final class EditedPDF: Transferable {
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
   let fileName: String
 
-  @MainActor
-  func bytes() async throws -> Data {
+  private(set) var busy = false
+  var failure: String?
+
+  init(model: PDFReaderModel, session: PDFReaderModel.Session, fileName: String) {
+    self.model = model
+    self.session = session
+    self.fileName = fileName
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+
+  private func bytes() async throws -> Data {
+    let (viewer, document, form) = (session.viewer, session.document, session.form)
+    guard current, try await viewer.canDownload(document), current else {
+      throw PDFError(.permissionDenied, detail: "Can't export this document.")
+    }
     if let form {
       await form.commitDrafts()
       let pages = try await viewer.pages(of: document)
@@ -24,91 +41,63 @@ struct EditedPDF: Transferable {
         throw PDFError(.operationFailed, detail: "Check the form for missing answers.")
       }
     }
-    try Task.checkCancellation()
+    guard current else { throw CancellationError() }
     return try await viewer.save(document)
   }
 
-  static var transferRepresentation: some TransferRepresentation {
+  private func save() async throws -> Data {
+    try Task.checkCancellation()
+    guard current, !busy else {
+      throw PDFError(.invalidState, detail: "Check the open document and pending export.")
+    }
+    busy = true
+    failure = nil
+    defer { busy = false }
+    do {
+      let data = try await Task { try await self.bytes() }.value
+      try Task.checkCancellation()
+      guard current else { throw CancellationError() }
+      return data
+    } catch {
+      failure = error.localizedDescription
+      throw error
+    }
+  }
+
+  nonisolated static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      try await pdf.bytes()
+      try await pdf.save()
     }
     .suggestedFileName { $0.fileName }
   }
 }
 
 struct SaveButtons: View {
-  let session: PDFReaderModel.Session
-  let fileName: String
-  @State private var canDownload = false
-  @State private var preparation: Task<Void, Never>?
-  @State private var export: SavedFile?
+  let copy: EditedPDF
   @State private var isExporting = false
-  @State private var failure: String?
-
-  private var copy: EditedPDF {
-    EditedPDF(viewer: session.viewer, document: session.document, form: session.form, fileName: fileName)
-  }
+  @State private var canDownload = false
 
   var body: some View {
     HStack {
-      ShareLink(item: copy, preview: SharePreview(fileName))
-      Button("Export") {
-        preparation?.cancel()
-        preparation = Task { await prepareExport() }
-      }
-      .disabled(preparation != nil || isExporting)
-      if let failure { Text(failure) }
+      ShareLink(item: copy, preview: SharePreview(copy.fileName))
+      Button("Export") { isExporting = true }
+      if let failure = copy.failure { Text(failure) }
     }
-    .disabled(!canDownload)
-    .task(id: session.document.id) {
-      preparation?.cancel()
-      preparation = nil
-      isExporting = false
-      export = nil
+    .disabled(!canDownload || !copy.current || copy.busy || isExporting)
+    .task(id: ObjectIdentifier(copy.session.reader)) {
       canDownload = false
-      failure = nil
+      let session = copy.session
       do {
         let allowed = try await session.viewer.canDownload(session.document)
         if !Task.isCancelled { canDownload = allowed }
       } catch {
-        if !Task.isCancelled { failure = error.localizedDescription }
+        if !Task.isCancelled { copy.failure = error.localizedDescription }
       }
     }
-    .onDisappear { preparation?.cancel() }
     .fileExporter(
-      isPresented: $isExporting, document: export, contentType: .pdf, defaultFilename: fileName
+      isPresented: $isExporting, item: copy, contentTypes: [.pdf], defaultFilename: copy.fileName
     ) { result in
-      if case let .failure(error) = result { failure = error.localizedDescription }
-      export = nil
+      if case let .failure(error) = result { copy.failure = error.localizedDescription }
     }
-  }
-
-  private func prepareExport() async {
-    defer { if !Task.isCancelled { preparation = nil } }
-    do {
-      failure = nil
-      let bytes = try await copy.bytes()
-      try Task.checkCancellation()
-      export = SavedFile(data: bytes)
-      isExporting = true
-    } catch {
-      if !Task.isCancelled { failure = error.localizedDescription }
-    }
-  }
-}
-
-struct SavedFile: FileDocument {
-  static let readableContentTypes: [UTType] = [.pdf]
-  let data: Data
-
-  init(data: Data) { self.data = data }
-  init(configuration: ReadConfiguration) throws {
-    guard let data = configuration.file.regularFileContents else {
-      throw CocoaError(.fileReadCorruptFile)
-    }
-    self.data = data
-  }
-  func fileWrapper(configuration: WriteConfiguration) -> FileWrapper {
-    FileWrapper(regularFileWithContents: data)
   }
 }

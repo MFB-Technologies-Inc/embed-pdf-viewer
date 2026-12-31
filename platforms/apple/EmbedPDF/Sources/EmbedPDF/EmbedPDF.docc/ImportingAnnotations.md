@@ -163,9 +163,9 @@ and counts as one in `skipped` of `.undone`. After an import that restored the a
 refs.
 
 Keep editing paused while this menu exports. Give the menu `.id(ObjectIdentifier(session.reader))`
-and keep that session open until the import or export finishes. Allow one operation at a time. The
-menu offers the file only after `confirmEdits` succeeds. Importing makes copies each time because it
-uses `"stamp"`.
+and keep that session open until the import or export finishes. Keep one
+`CommentFiles(session: session)` with the document. The menu offers the file only after
+`confirmEdits` succeeds. Importing makes copies each time because it uses `"stamp"`.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/ExportAndImportButtons")
 

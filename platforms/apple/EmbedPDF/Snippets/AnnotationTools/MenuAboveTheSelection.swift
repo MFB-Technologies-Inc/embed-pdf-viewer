@@ -31,7 +31,7 @@ final class ReaderEdits {
       _ submit: @MainActor () throws -> Void
     ) async -> Void
   ) {
-    guard visible, !busy else {
+    guard visible, !busy, case let .ready(owner) = model.phase else {
       report("The reader was unavailable. Try the edit again.")
       refreshRevision += 1
       return
@@ -47,6 +47,9 @@ final class ReaderEdits {
       }
       await edit {
         try Task.checkCancellation()
+        guard case let .ready(now) = self.model.phase, now.reader === owner.reader else {
+          throw PDFError(.invalidState, detail: "The reader changed.")
+        }
         self.submitted = true
       }
     }
@@ -125,6 +128,7 @@ private struct EditingReader<Controls: View>: View {
       if let session {
         controls(session)
           .id(edits.refreshRevision)
+          .id(ObjectIdentifier(session.reader))
           .disabled(edits.busy)
       }
     }
@@ -139,7 +143,7 @@ private struct EditingReader<Controls: View>: View {
     .task(id: edits.refreshRevision) {
       if let session { await refresh(session) }
     }
-    .task(id: session?.document.id) { await followDrags() }
+    .task(id: session.map { ObjectIdentifier($0.reader) }) { await followDrags() }
     .onAppear { edits.visible = true }
     .onDisappear { edits.cancelPending() }
     .alert(
@@ -188,7 +192,7 @@ private struct EditingReader<Controls: View>: View {
             return
           }
         }
-        if try await annotations.selection.refs() == expected, self.session?.document.id == session.document.id {
+        if try await annotations.selection.refs() == expected, self.session?.reader === session.reader {
           try submit()
           try await change(annotations.selection)
         }
@@ -247,7 +251,7 @@ private struct EditingReader<Controls: View>: View {
     var isMovable = !selected.isEmpty
     for info in selected where isMovable { isMovable = (try? await annotations.isMovable(info.annotationRef)) ?? false }
     let typing = (try? await annotations.drafts.editingRef()) != nil
-    guard !Task.isCancelled, ticket == revision, self.session?.document.id == session.document.id else { return }
+    guard !Task.isCancelled, ticket == revision, self.session?.reader === session.reader else { return }
     self.selected = selected
     self.canDuplicate = canDuplicate
     isTyping = typing

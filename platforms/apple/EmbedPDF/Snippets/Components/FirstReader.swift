@@ -11,22 +11,28 @@ final class SmallReader {
   private(set) var pages: StageReaderModel?
   private(set) var failure: String?
 
+  private var opening = false
+
   func open(_ url: URL) async {
-    guard pages == nil, failure == nil else { return }
+    guard !opening, pages == nil, failure == nil else { return }
+    opening = true
+    await Task { await self.load(url) }.value
+    opening = false
+  }
+
+  private func load(_ url: URL) async {
     do {
       let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig()))
       try await viewer.start()
       let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
       guard document.status == .ready else {
-        if !Task.isCancelled { failure = "Open an unlocked PDF." }
+        failure = "Open an unlocked PDF."
         return
       }
       let pages = StageReaderModel(
         stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
-      try Task.checkCancellation()
       self.pages = pages
     } catch {
-      guard !Task.isCancelled else { return }
       failure = (error as? PDFError)?.detail ?? error.localizedDescription
     }
   }

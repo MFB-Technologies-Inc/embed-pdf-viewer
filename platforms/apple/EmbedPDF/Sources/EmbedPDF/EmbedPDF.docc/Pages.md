@@ -226,9 +226,11 @@ Install `.pageEdit().render(RenderConfig())` for this organizer. Put the next fo
 in one Swift file. The first draws the grid, the second confirms deletion, the third follows page
 changes and the fourth handles taps and drops.
 
-The grid starts fresh when the viewer or document changes. It shows the page count and selects with
-a tap. Before deleting, show every selected page number, including pages outside the visible grid,
-and ask for confirmation. Pause other edits during review and deletion.
+Keep one `PageEdits(viewer: viewer, document: document)` with each open document until
+its operation finishes. The grid starts fresh when the viewer or document changes.
+It shows the page count and selects with a tap. Before deleting, show every selected page number,
+including pages outside the visible grid, and ask for confirmation. Pause other edits during
+review and deletion.
 
 Drag a page onto another in the same grid to place it before that page. Dragging a selected page
 moves the selection. Drop a PDF on a page to insert it before that page, or drop below the grid to

@@ -334,6 +334,7 @@ Command-Z and Shift-Command-Z, and `AttachmentPanel` Shift-Command-O. Pass each 
 document. Give each shortcut one owner. For example, leave Command-Z to `HistoryControls`
 or handle it here. Follow history events for skipped changes and failures as in <doc:UndoAndRedo>.
 
+Give `KeyboardReaderScreen` the identity `.id(url)` and save edits before changing files.
 This reader takes every key on key-down, including keys it doesn't use. It ignores repeats
 and drops strokes while busy. Give each reader its own focus state. Leave typing to text
 fields. If you route their keys through the registry, pass `inTextField: true` so these

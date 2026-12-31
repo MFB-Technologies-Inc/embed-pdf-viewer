@@ -5,32 +5,42 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct PageOrganizer: View {
+@MainActor @Observable
+final class PageEdits {
   let viewer: PDFViewer
   let document: DocumentInfo
+  var operation: Task<Void, Never>?
+  var result: String?
+
+  init(viewer: PDFViewer, document: DocumentInfo) {
+    self.viewer = viewer
+    self.document = document
+  }
+}
+
+struct PageOrganizer: View {
+  let edits: PageEdits
 
   var body: some View {
-    PageGrid(viewer: viewer, document: document)
-      .id(document.id)
-      .id(ObjectIdentifier(viewer))
+    PageGrid(edits: edits).id(ObjectIdentifier(edits))
   }
 }
 
 private struct PageGrid: View {
-  let viewer: PDFViewer
-  let document: DocumentInfo
+  let edits: PageEdits
+  private var viewer: PDFViewer { edits.viewer }
+  private var document: DocumentInfo { edits.document }
   @State private var pages: [PageInfo] = []
   @State private var selected: [PageRef] = []
   @State private var thumbnails: ThumbnailModel?
   @State private var deletion: Deletion?
   @State private var dragID = UUID()
-  @State private var operation: Task<Void, Never>?
   @State private var failure: String?
-  private var editing: Bool { operation != nil }
+  private var editing: Bool { edits.operation != nil }
 
   var body: some View {
     ScrollView {
-      if let failure { Text(failure) }
+      if let message = failure ?? edits.result { Text(message) }
       if let thumbnails {
         Text("\(pages.count) pages")
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 110))], spacing: 16) {
@@ -65,8 +75,6 @@ private struct PageGrid: View {
     .sheet(item: $deletion) { review($0) }
     .task { await follow() }
     .onDisappear {
-      operation?.cancel()
-      operation = nil
       deletion = nil
     }
   }
@@ -118,6 +126,7 @@ extension PageGrid {
     pages = []
     selected = []
     let events = viewer.documentEvents
+    await edits.operation?.value
     await read()
     for await event in events {
       if case .pagesChanged(document.id) = event { await read() }
@@ -188,19 +197,19 @@ extension PageGrid {
 
   private func edit(_ work: @escaping (PageEditCapability) async throws -> Void) {
     guard !editing, deletion == nil else { return }
-    operation = Task {
-      defer { if !Task.isCancelled { operation = nil } }
+    edits.result = nil
+    edits.operation = Task {
+      defer { edits.operation = nil }
       do {
         let editor = try await viewer.pageEdit(for: document)
-        try Task.checkCancellation()
+        guard try await viewer.hasDocument(id: document.id) else { throw CancellationError() }
         try await work(editor)
-        try Task.checkCancellation()
+        edits.result = "Check the updated pages."
         await read()
       } catch {
         guard !Task.isCancelled else { return }
         await read()
-        guard !Task.isCancelled, thumbnails != nil else { return }
-        failure = "Couldn't complete the edit. Check the current pages."
+        edits.result = "Couldn't complete the edit. Check the current pages."
       }
     }
   }

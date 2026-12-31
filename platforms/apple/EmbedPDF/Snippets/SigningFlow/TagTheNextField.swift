@@ -13,11 +13,12 @@ struct TaggedReader: View {
   // snippet.tag
   var body: some View {
     PDFReaderView(model: model) { page, session in
-      if session.viewer === owner.viewer, session.document.id == owner.document.id,
+      if session.reader === owner.reader,
         let (field, box) = tag, box.page == page.page,
         let info = session.pageInfo(for: page) {
         let rect = page.localRect(box.bounds, info: info)
         Button(field.family == .signature ? "Sign here" : "Fill in") {
+          guard case let .ready(current) = model.phase, current.reader === owner.reader else { return }
           goToField(field.fieldRef)
         }
         .font(.caption)
@@ -25,18 +26,19 @@ struct TaggedReader: View {
         .position(x: rect.midX, y: max(16, rect.minY - 16))
       }
     }
-    .task { await follow() }
+    .task(id: ObjectIdentifier(owner.reader)) { await follow() }
   }
   // snippet.end
 
   private func follow() async {
+    tag = nil
     let changes = owner.viewer.observeStateRevisions()
     await update()
     for await _ in changes {
       if Task.isCancelled { return }
       await update()
     }
-    tag = nil
+    if !Task.isCancelled { tag = nil }
   }
 
   private func update() async {
@@ -46,9 +48,12 @@ struct TaggedReader: View {
         let field = try await form.validate().missing.first,
         let box = try await form.widgets(of: field.fieldRef).first,
         field.widgets.contains(where: { $0.annotationRef == box.annotationRef })
-      else { tag = nil; return }
+      else {
+        if !Task.isCancelled { tag = nil }
+        return
+      }
       try Task.checkCancellation()
       tag = (field, box)
-    } catch { tag = nil }
+    } catch { if !Task.isCancelled { tag = nil } }
   }
 }

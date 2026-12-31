@@ -37,13 +37,13 @@ struct AccessibleLinksScreen: View {
             }
           }
           .task(id: page.page) { await load(page.page, in: session) }
-          .id(session.document.id)
+          .id(ObjectIdentifier(session.reader))
         }
       }
     )
     .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
     .onDisappear { reset() }
-    .onChange(of: documentID) { reset() }
+    .onChange(of: currentReader.map(ObjectIdentifier.init)) { reset() }
   }
 
   private func reset() {
@@ -53,13 +53,13 @@ struct AccessibleLinksScreen: View {
     failure = ""
   }
 
-  private var documentID: String? {
-    if case let .ready(session) = model.phase { return session.document.id }
+  private var currentReader: StageReaderModel? {
+    if case let .ready(session) = model.phase { return session.reader }
     return nil
   }
 
   private func load(_ page: PageRef, in session: PDFReaderModel.Session) async {
-    guard !Task.isCancelled, documentID == session.document.id else { return }
+    guard !Task.isCancelled, currentReader === session.reader else { return }
     do {
       let annotations = try await session.viewer.annotations(for: session.document)
       try await annotations.whenSynced()
@@ -75,22 +75,22 @@ struct AccessibleLinksScreen: View {
         names[item.id] = try await link.label(for: item)
       }
       try Task.checkCancellation()
-      guard documentID == session.document.id else { return }
+      guard currentReader === session.reader else { return }
       labels.merge(names) { _, new in new }
       links[page] = items
     } catch {
-      if !Task.isCancelled { failure = error.localizedDescription }
+      if !Task.isCancelled, currentReader === session.reader { failure = error.localizedDescription }
     }
   }
 
   private func follow(_ item: LinkItem, in session: PDFReaderModel.Session) async {
-    guard !Task.isCancelled, documentID == session.document.id else { return }
+    guard !Task.isCancelled, currentReader === session.reader else { return }
     failure = ""
     do {
       let link = try await session.viewer.link(for: session.document)
-      guard !Task.isCancelled, documentID == session.document.id else { return }
+      guard !Task.isCancelled, currentReader === session.reader else { return }
       let result = try await link.activate(item)
-      guard !Task.isCancelled, documentID == session.document.id else { return }
+      guard !Task.isCancelled, currentReader === session.reader else { return }
       switch result {
       case let .uri(uri):
         guard let url = URL(string: uri), let scheme = url.scheme?.lowercased(),
@@ -100,6 +100,6 @@ struct AccessibleLinksScreen: View {
       case .revealed, .openedUri, .dispatched: break
       default: failure = "This reader can't follow that link."
       }
-    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+    } catch { if !Task.isCancelled, currentReader === session.reader { failure = error.localizedDescription } }
   }
 }

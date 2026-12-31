@@ -128,21 +128,22 @@ Each mark made or removed is its own undo step, so a long list takes as many und
 > Important: ``RedactionCapability/applyAll()`` also applies marks that were in the file when you
 > opened it, whichever app made them, and marks on pages nobody has looked at. Show the whole list first.
 
-Pass `annotationsUnder` for this document and `makeReviewCopy` as `makeCopy`. Your app supplies
-`reviewOnPages`. Follow the same approval rules as in the first example. Use the captured
-annotation records because the lines can change without changing the bounds. If any line
-has an empty box, show the whole rectangle for approval.
+Bind `annotationsUnder` to the captured session's viewer and document.
+Pass `makeReviewCopy` as `makeCopy`. Your app supplies `reviewOnPages`.
+Follow the same approval rules as in the first example. Use the captured annotation records
+because the lines can change without changing the bounds. If any line has an empty box, show
+the whole rectangle for approval.
 
 Return `true` only when the person approves every region. The sample checks that the
 records still match. It can't check what your app showed. If the task is cancelled,
 close your review interface without approving anything.
 
 The confirmation dialog warns about other annotations that will be lost. Only its confirmation
-button starts the export. If the marks change, review them again. Supply `present`
-to open the copy for inspection. Give the review a separate identity for each document with
-`.id(session.document.id)`. Keep the reader open and pause edits and sync through export.
-If the review closes, cancel its task and discard the working copy. An apply already in progress
-can still finish.
+button starts the export. If the marks change, review them again. Keep one
+`RedactionWork(model: model, session: session)` per ready session and give the review
+`.id(ObjectIdentifier(session.reader))`. Keep the document open and pause edits and sync
+until the operation finishes, even if the view goes away. Supply `present` to open the
+result when the user chooses Inspect copy. Discard the working copy on failure.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ReviewMarks")
 

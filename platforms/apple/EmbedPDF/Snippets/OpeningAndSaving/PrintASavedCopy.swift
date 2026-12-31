@@ -18,6 +18,7 @@ enum PrintFailure: Error { case notAllowed, notPrintable, cancelledOrFailed }
 private func commitPrintableForm(in session: PDFReaderModel.Session) async throws {
   let (viewer, document, form) = (session.viewer, session.document, session.form)
   if let form {
+    guard try await viewer.hasDocument(id: document.id) else { throw PrintFailure.notPrintable }
     await form.commitDrafts()
     let pages = try await viewer.pages(of: document)
     let drafts = pages.flatMap { form.items(on: $0.page) }.compactMap { form.draft(for: $0) }
@@ -37,6 +38,7 @@ func preparePrint(in session: PDFReaderModel.Session) async throws -> Data {
   else { throw PrintFailure.notAllowed }
   // Text in an open form field isn't in the document yet.
   try await commitPrintableForm(in: session)
+  guard try await viewer.hasDocument(id: document.id) else { throw PrintFailure.notPrintable }
   var bytes = try await viewer.save(document)
   guard let pdf = CGDataProvider(data: bytes as CFData).flatMap(CGPDFDocument.init) else {
     throw PrintFailure.notPrintable
@@ -77,35 +79,43 @@ func presentPDF(_ bytes: Data, jobName: String) throws {
 // snippet.images
 import SwiftUI
 
-struct PrintPages: View {
+@MainActor @Observable
+final class PagePrintJob {
   let session: PDFReaderModel.Session
-  @State private var work: Task<Void, Never>?
-  @State private var finished = 0
-  @State private var total = 1
-  @State private var failure = ""
+  var work: Task<Void, Never>?
+  var finished = 0
+  var total = 1
+  var failure = ""
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+}
+
+struct PrintPages: View {
+  let job: PagePrintJob
 
   var body: some View {
     VStack {
-      if let work {
-        ProgressView(value: Double(finished), total: Double(total))
+      if let work = job.work {
+        ProgressView(value: Double(job.finished), total: Double(job.total))
         Button("Cancel") { work.cancel() }
       } else {
         Button("Print") {
-          failure = ""
-          finished = 0
-          work = Task {
-            defer { work = nil }
+          guard job.work == nil else { return }
+          job.failure = ""
+          job.finished = 0
+          job.work = Task {
+            defer { job.work = nil }
             do {
-              try await printImages(in: session) { finished = $0; total = $1 }
+              try await printImages(in: job.session) { job.finished = $0; job.total = $1 }
             } catch {
-              failure = Task.isCancelled ? "Printing cancelled" : error.localizedDescription
+              job.failure = Task.isCancelled ? "Printing cancelled" : error.localizedDescription
             }
           }
         }
       }
-      if !failure.isEmpty { Text(failure) }
+      if !job.failure.isEmpty { Text(job.failure) }
     }
-    .onDisappear { work?.cancel() }
+    .onDisappear { job.work?.cancel() }
   }
 }
 
@@ -119,7 +129,9 @@ func printImages(
   guard high || standard, try await viewer.allows(.render, in: document) else {
     throw PrintFailure.notAllowed
   }
-  try await commitPrintableForm(in: session)
+  try Task.checkCancellation()
+  try await Task { try await commitPrintableForm(in: session) }.value
+  try Task.checkCancellation()
   let pages = try await viewer.pages(of: document)
   guard !pages.isEmpty else { throw PrintFailure.notPrintable }
   let render = try await viewer.render(for: document)
@@ -144,6 +156,7 @@ func printImages(
     #endif
     progress(index + 1, pages.count)
   }
+  guard try await viewer.hasDocument(id: document.id) else { throw PrintFailure.notPrintable }
   try Task.checkCancellation()
   #if canImport(UIKit)
     let controller = UIPrintInteractionController.shared

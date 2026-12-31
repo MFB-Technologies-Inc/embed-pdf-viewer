@@ -27,6 +27,9 @@ The viewer also shares one file saver across tabs. For a one-off destination, ca
 
 ## A tab bar
 
+Give `TabbedReader` and `PanesView` below `.id(ObjectIdentifier(model))` and keep each model
+with its viewer. Document IDs are unique only within that viewer.
+
 Supply `requestClose` to ask about unsaved changes before calling ``PDFViewer/close(_:)``
 (<doc:OpeningAndSaving>).
 

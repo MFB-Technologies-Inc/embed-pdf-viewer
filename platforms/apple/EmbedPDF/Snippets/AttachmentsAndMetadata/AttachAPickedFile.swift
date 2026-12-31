@@ -4,68 +4,74 @@ import EmbedPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct AttachButton: View {
+@MainActor @Observable
+final class AttachmentWrite {
   let viewer: PDFViewer
   let document: DocumentInfo
   let attachments: AttachmentCapability
+  var operation: Task<Void, Never>?
+  var result: String?
+
+  init(viewer: PDFViewer, document: DocumentInfo, attachments: AttachmentCapability) {
+    self.viewer = viewer
+    self.document = document
+    self.attachments = attachments
+  }
+}
+
+struct AttachButton: View {
+  let edits: AttachmentWrite
 
   var body: some View {
-    FilePickerButton(attachments: attachments)
-      .id(document.id)
-      .id(ObjectIdentifier(viewer))
+    FilePickerButton(edits: edits).id(ObjectIdentifier(edits))
   }
 }
 
 private struct FilePickerButton: View {
-  let attachments: AttachmentCapability
+  let edits: AttachmentWrite
+  private var attachments: AttachmentCapability { edits.attachments }
   @State private var destination: AttachmentCapability?
-  @State private var operation: Task<Void, Never>?
   @State private var isPicking = false
-  @State private var failure: String?
 
   var body: some View {
     Button("Attach a file") {
       destination = attachments
       isPicking = true
     }
-    .disabled(operation != nil)
+    .disabled(edits.operation != nil)
     .fileImporter(isPresented: $isPicking, allowedContentTypes: [.item]) { result in
-      guard let target = destination else { return }
+      guard edits.operation == nil, let target = destination else { return }
       destination = nil
       switch result {
       case let .success(url):
-        operation = Task { await attach(url, to: target) }
+        edits.result = nil
+        edits.operation = Task { await attach(url, to: target) }
       case let .failure(error):
         if (error as? CocoaError)?.code != .userCancelled {
-          failure = error.localizedDescription
+          edits.result = error.localizedDescription
         }
       }
     }
     .onDisappear {
       isPicking = false
       destination = nil
-      operation?.cancel()
-      operation = nil
     }
-    if let failure { Text(failure) }
+    if let failure = edits.result { Text(failure) }
   }
 
   private func attach(_ url: URL, to target: AttachmentCapability) async {
-    guard !Task.isCancelled else { return }
-    defer { if !Task.isCancelled { operation = nil } }
+    defer { edits.operation = nil }
     let hasAccess = url.startAccessingSecurityScopedResource()
     defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
     do {
       let file = AttachmentFileSource(
         data: try Data(contentsOf: url), name: url.lastPathComponent,
         mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType)
-      try Task.checkCancellation()
-      _ = try await target.add([file])
-      try Task.checkCancellation()
-      failure = nil
+      guard try await edits.viewer.hasDocument(id: edits.document.id) else { throw CancellationError() }
+      let added = try await target.add([file])
+      edits.result = added.count == 1 ? "Attachment added." : "Check the file list."
     } catch {
-      guard !Task.isCancelled else { return }
-      failure = "Couldn't confirm the attachment. Check the file list before retrying."
+      edits.result = "Couldn't confirm the attachment. Check the file list before retrying."
     }
   }
 }

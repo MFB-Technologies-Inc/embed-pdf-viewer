@@ -436,7 +436,8 @@ page, session and delivery field. Use `propose` to pass the choice to the docume
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "overlay")
 
 For a single Next tag, pass the first field from `validate().missing`. Refresh the choice
-after edits. Key the view by document session and field, so requests can't carry over.
+after edits. Key the view by `ObjectIdentifier(session.reader)` and field so
+requests can't carry over.
 The button appears for an eligible text box on its page. For other kinds, reveal the box
 as in “Check what's filled in”.
 
@@ -577,6 +578,8 @@ focus changes back to the form and use ``FormCapability/isWidgetFocused(_:)`` fo
 > as well as `.valueChanged`. Finish writes and check the answers before saving.
 
 Read `form.events` before accepting edits and pass that stream to one listener per document.
+Run the listener in `.task(id: ObjectIdentifier(session.reader))` and bind both callbacks
+to that reader.
 Have `requestCheckpoint` immediately mark the document as needing a save and increment an
 edit counter. A replacement picture or drawn mark can leave the form snapshot unchanged.
 Count every `.fieldUpdated`, even when the snapshots match.

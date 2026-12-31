@@ -91,12 +91,13 @@ before any write. A scale error on a single page throws too. With multiple pages
 ``MeasurementCapability/startCalibration()`` lets the user draw a temporary line. When they finish,
 the line disappears and the pointer becomes active again. Ask for the length on
 `.calibrationRequested`. If `calibrate` rejects the length, the request stays open. Ask again
-without starting a new line. Give the button a new identity for each document so the previous
-drawing's length and unit don't carry over.
+without starting a new line. Keep one `Calibration(model: model, session: session)` as `work`
+per ready session until its operation finishes. Key the button by reader to clear the old
+length and unit, even when two viewers use the same document ID.
 
 ```swift
-CalibrateButton(session: session)
-  .id(session.document.id)
+CalibrateButton(work: work)
+  .id(ObjectIdentifier(session.reader))
 ```
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/CalibrateByHand")
@@ -143,7 +144,7 @@ reference.
 
 ```swift
 ScaleBadge(measurement: measurement, history: history, page: page)
-  .id(session.document.id)
+  .id(ObjectIdentifier(session.reader))
 ```
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/ScaleBadge")
@@ -162,7 +163,7 @@ annotations and scale.
 
 ```swift
 SelectedMeasurement(annotations: annotations, measurement: measurement)
-  .id(session.document.id)
+  .id(ObjectIdentifier(session.reader))
 ```
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/ShowSelectedValue")

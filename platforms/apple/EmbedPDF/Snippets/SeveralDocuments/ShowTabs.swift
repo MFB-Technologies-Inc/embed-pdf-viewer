@@ -32,19 +32,25 @@ final class TabsModel {
 
   private func refresh() async {
     do {
-      tabs = try await viewer.documents()
-      activeID = try await viewer.activeDocumentID()
+      let open = try await viewer.documents()
+      let active = try await viewer.activeDocumentID()
+      try Task.checkCancellation()
+      tabs = open
+      activeID = active
       let ready = tabs.first { $0.id == activeID && $0.status == .ready }
       guard ready?.id != readerID else { return }
       reader = nil
       readerID = nil
       guard let ready else { return }
       // The stage keeps the tab's page and zoom, so a new model shows them again.
-      reader = StageReaderModel(
+      let next = StageReaderModel(
         stage: try await viewer.stage(for: ready), render: try await viewer.render(for: ready))
+      try Task.checkCancellation()
+      reader = next
       readerID = ready.id
     } catch {
-      if !Task.isCancelled { failure = error.localizedDescription }
+      guard !Task.isCancelled else { return }
+      failure = error.localizedDescription
       reader = nil
       readerID = nil
     }
@@ -78,6 +84,6 @@ struct TabbedReader: View {
       }
     }
     .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
-    .task { await model.observe() }
+    .task(id: ObjectIdentifier(model)) { await model.observe() }
   }
 }

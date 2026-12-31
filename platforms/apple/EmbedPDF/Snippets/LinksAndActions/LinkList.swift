@@ -20,7 +20,7 @@ struct LinkList: View {
     }
     .onDisappear { activation?.cancel() }
     .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
-    .task(id: session.document.id) {
+    .task(id: ObjectIdentifier(session.reader)) {
       activation?.cancel()
       failure = ""
       do { try await load() } catch {

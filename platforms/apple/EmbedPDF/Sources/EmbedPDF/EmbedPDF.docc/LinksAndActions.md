@@ -35,8 +35,9 @@ Without the annotation plugin, refresh your list or overlay on `.loaded` in ``Li
 It arrives when a page loads, including a reload after an edit. With the annotation plugin
 there's no link load event. Follow ``AnnotationCapability/events`` for edits instead.
 
-This list uses a reader with `.tools` and `.links` enabled. Give it `.id(session.document.id)`
-so each document starts with an empty list. It takes a snapshot at open.
+This list uses a reader with `.tools` and `.links` enabled.
+Give it `.id(ObjectIdentifier(session.reader))` so each document starts with an empty list.
+It takes a snapshot at open.
 Reload after edits using the events above. It reads one page at a time because
 cancelling the task that awaits ``LinkCapability/allLinks()`` doesn't stop the reading:
 
@@ -156,7 +157,8 @@ The reader doesn't mark links. Give this view an open `PDFReaderModel` made with
 `features: [.search, .selection, .tools]` and `configure: { $0.link() }`. Ask about unsaved
 changes before opening another document (<doc:OpeningAndSaving>). Lay buttons over the links
 so VoiceOver and the keyboard can reach them. In `askToOpen`, show the address and ask for
-confirmation. Refresh the buttons after link edits.
+confirmation. Give `AccessibleLinksScreen` the identity `.id(ObjectIdentifier(session.reader))`
+so old buttons disappear before a new page can accept a tap. Refresh after link edits.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/LinkButtons")
 

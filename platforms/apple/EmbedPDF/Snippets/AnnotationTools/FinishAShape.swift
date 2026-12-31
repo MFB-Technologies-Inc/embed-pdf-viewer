@@ -29,7 +29,7 @@ struct ShapeButtons: View {
       }
     }
     // snippet.end
-    .task(id: session.document.id) { await follow() }
+    .task(id: ObjectIdentifier(session.reader)) { await follow() }
   }
 
   private func follow() async {

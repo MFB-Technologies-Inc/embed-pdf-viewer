@@ -40,7 +40,7 @@ private struct PageGrid: View {
         .padding()
       }
     }
-    .task(id: document.id) {
+    .task {
       guard let render = try? await viewer.render(for: document),
         let pages = try? await viewer.pages(of: document), !Task.isCancelled
       else { return }

@@ -6,6 +6,8 @@ SwiftUI supplies the controls and their corner shapes. The reader has no theme o
 setting. Set the accent and font on the view, and choose the colors over a page through the
 plugins that draw there.
 
+Give both screens in this guide `.id(url)` where you present them. Save edits before changing files.
+
 @Snippet(path: "EmbedPDF/Snippets/Theming/ThemeTheReader")
 
 ## Every color

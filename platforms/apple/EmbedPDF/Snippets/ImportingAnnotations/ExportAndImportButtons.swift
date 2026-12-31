@@ -5,46 +5,70 @@ import EmbedPDFUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct CommentsMenu: View {
+@MainActor @Observable
+final class CommentFiles {
   let session: PDFReaderModel.Session
+  var busy = false
+  var message = ""
+  var bundle: CommentsFile?
+  var isExporting = false
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  func start(_ action: @escaping @MainActor () async -> Void) {
+    guard !busy, !isExporting else { return }
+    busy = true
+    message = ""
+    Task {
+      defer { busy = false }
+      await action()
+    }
+  }
+}
+
+struct CommentsMenu: View {
+  @Bindable var files: CommentFiles
+  private var session: PDFReaderModel.Session { files.session }
   /// Check writes tracked independently from the start of editing.
   /// Reject pending reads and throw on refusal, timeout or cancellation.
   let confirmEdits: @MainActor () async throws -> Void
-  @State private var bundle: CommentsFile?
-  @State private var isExporting = false
   @State private var isImporting = false
-  @State private var message = ""
 
   var body: some View {
     Menu("Comments") {
-      Button("Export…") { Task { await export() } }
+      Button("Export…") { files.start { await export() } }
       Button("Import…") { isImporting = true }
     }
+    .disabled(files.busy || files.isExporting || isImporting)
     .fileExporter(
-      isPresented: $isExporting, document: bundle, contentType: .json, defaultFilename: "Comments"
+      isPresented: $files.isExporting, document: files.bundle, contentType: .json, defaultFilename: "Comments"
     ) { result in
-      if case .failure = result { message = "Couldn't save the comments file." }
-      bundle = nil
+      switch result {
+      case .success: files.message = "Comments saved."
+      case .failure: files.message = "Couldn't save the comments file."
+      }
+      files.bundle = nil
     }
     .background {
       Color.clear.fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
-        Task { await importFile(result) }
+        files.start { await importFile(result) }
       }
     }
-    Text(message)
+    Text(files.message)
   }
 
   private func export() async {
     do {
       let annotations = try await session.viewer.annotations(for: session.document)
+      guard try await session.viewer.hasDocument(id: session.document.id) else { throw CancellationError() }
       try await annotations.drafts.finishInkDraft()
       let json = try await annotations.export()
       try await confirmEdits()
-      try Task.checkCancellation()
-      bundle = CommentsFile(json: json)
-      isExporting = true
+      guard try await session.viewer.hasDocument(id: session.document.id) else { throw CancellationError() }
+      files.bundle = CommentsFile(json: json)
+      files.isExporting = true
     } catch {
-      message = "Check the outstanding edits before exporting."
+      files.message = "Check the outstanding edits before exporting."
     }
   }
 
@@ -55,13 +79,14 @@ struct CommentsMenu: View {
       defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
       let json = try String(contentsOf: url, encoding: .utf8)
       let annotations = try await session.viewer.annotations(for: session.document)
+      guard try await session.viewer.hasDocument(id: session.document.id) else { throw CancellationError() }
       // `restore`, the default, would write other people's names from a file nobody checked.
       let result = try await annotations.import(
         json, optionsJSON: #"{"pages": "by-position", "attribution": "stamp"}"#)
       let left = result.droppedJson == "[]" ? "" : ". Some parts were left out."
-      message = "\(result.annotationInfos.count) imported\(left)"
+      files.message = "\(result.annotationInfos.count) imported\(left)"
     } catch {
-      message = "Import interrupted. Check the document before trying again."
+      files.message = "Import interrupted. Check the document before trying again."
     }
   }
 }

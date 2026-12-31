@@ -55,6 +55,7 @@ final class PanesModel {
     }
     // A scroll is a revision too, so assign only what changed.
     let byID = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
+    try Task.checkCancellation()
     if documents != byID { documents = byID }
     if readers.keys != next.keys { readers = next }
     if panes != current { panes = current }
@@ -83,6 +84,6 @@ struct PanesView: View {
       }
     }
     .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
-    .task { await model.observe() }
+    .task(id: ObjectIdentifier(model)) { await model.observe() }
   }
 }

@@ -4,8 +4,28 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct RedactionReview: View {
+@MainActor @Observable
+final class RedactionWork {
+  let model: PDFReaderModel
   let session: PDFReaderModel.Session
+  var operation: Task<Void, Never>?
+  var message: String?
+  var copy: Data?
+
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+}
+
+struct RedactionReview: View {
+  let work: RedactionWork
+  private var session: PDFReaderModel.Session { work.session }
   let reviewOnPages: @MainActor (
     DocumentInfo, PDFViewer, [RedactionMark], Set<AnnotationInfo>
   ) async throws -> Bool
@@ -25,9 +45,7 @@ struct RedactionReview: View {
   /// What the user is asked about, which is what gets applied.
   @State private var confirmed: Review?
   @State private var collateral = Set<AnnotationRef>()
-  @State private var failure: String?
   @State private var isConfirming = false
-  @State private var operation: Task<Void, Never>?
 
   var body: some View {
     List {
@@ -50,7 +68,7 @@ struct RedactionReview: View {
         run { redaction in
           let result = try await redaction.clearPending()
           try Task.checkCancellation()
-          if !result.failed.isEmpty || !result.skipped.isEmpty { failure = "Review remaining marks." }
+          work.message = result.failed.isEmpty && result.skipped.isEmpty ? "Removed." : "Review remaining marks."
         }
       }
         .disabled(marks.isEmpty)
@@ -59,15 +77,21 @@ struct RedactionReview: View {
         run { try await prepare(shown, with: $0) }
       }
         .disabled(marks.isEmpty)
-      if let failure { Text(failure) }
+      if let message = work.message { Text(message) }
+      if let copy = work.copy {
+        Button("Inspect copy") {
+          guard work.current else { return }
+          present(copy)
+          work.copy = nil
+        }
+      }
     }
     // A tap on a row with several buttons would press them all.
     .buttonStyle(.borderless)
-    .disabled(operation != nil || isConfirming)
+    .disabled(work.operation != nil || !work.current || isConfirming)
     .onDisappear { reset() }
-    .onChange(of: session.document.id) { reset() }
-    .task(id: session.document.id) { await follow() }
-    .task(id: session.document.id) {
+    .task(id: ObjectIdentifier(session.reader)) { await follow() }
+    .task(id: ObjectIdentifier(session.reader)) {
       for await event in session.viewer.documentEvents {
         if case .pagesChanged(session.document.id) = event { await reload() }
       }
@@ -77,7 +101,12 @@ struct RedactionReview: View {
       presenting: confirmed
     ) { approved in
       Button("Redact \(approved.marks.count) marks", role: .destructive) {
-        run { _ in try await apply(approved) }
+        guard work.current, review == approved else {
+          work.message = "Review the marks again."
+          return
+        }
+        let expected = collateral
+        run { _ in try await apply(approved, expected: expected) }
       }
     } message: { _ in
       Text(
@@ -90,19 +119,16 @@ struct RedactionReview: View {
   }
 
   private func reset() {
-    operation?.cancel()
-    operation = nil
     isConfirming = false
     confirmed = nil
     review = Review(marks: [], records: [])
-    failure = nil
     removable = []
     collateral = []
   }
 
   private func toggleMarking() async throws {
     let interaction = try await session.viewer.interaction(for: session.document)
-    try Task.checkCancellation()
+    guard work.current else { throw CancellationError() }
     try await interaction.activateTool(session.reader.activeToolID == .redact ? .pointer : .redact)
   }
 
@@ -118,7 +144,7 @@ struct RedactionReview: View {
         }
       }
     } catch {
-      if !Task.isCancelled { failure = error.localizedDescription }
+      if !Task.isCancelled { work.message = error.localizedDescription }
     }
   }
 
@@ -131,7 +157,7 @@ struct RedactionReview: View {
       try Task.checkCancellation()
       guard status == .ready else {
         review = Review(marks: [], records: [])
-        failure = "Can't load marks."
+        work.message = "Can't load marks."
         return
       }
       let current = try await redaction.pending()
@@ -148,7 +174,7 @@ struct RedactionReview: View {
     } catch {
       if Task.isCancelled { return }
       review = Review(marks: [], records: [])
-      failure = error.localizedDescription
+      work.message = error.localizedDescription
     }
   }
 
@@ -156,7 +182,7 @@ struct RedactionReview: View {
     // A mark that can't go is reported here, and not thrown.
     let result = try await redaction.unmark([mark.annotationRef])
     try Task.checkCancellation()
-    if !result.failed.isEmpty || !result.skipped.isEmpty { failure = "Review remaining marks." }
+    work.message = result.failed.isEmpty && result.skipped.isEmpty ? "Removed." : "Review remaining marks."
   }
 
   private func prepare(
@@ -165,16 +191,17 @@ struct RedactionReview: View {
     let allowed = try await redaction.canApply()
     try Task.checkCancellation()
     guard !shown.marks.isEmpty, allowed else {
-      failure = "You can't apply these marks."
+      work.message = "You can't apply these marks."
       return
     }
 
     let refs = Set(shown.marks.map(\.annotationRef))
     guard Set(shown.records.map(\.annotationRef)) == refs else {
-      failure = "Reload the marks and review them again."
+      work.message = "Reload the marks and review them again."
       return
     }
 
+    guard work.current else { throw CancellationError() }
     guard try await reviewOnPages(
       session.document, session.viewer, shown.marks, shown.records
     ) else { return }
@@ -185,8 +212,8 @@ struct RedactionReview: View {
     let pending = try await redaction.pending()
     try Task.checkCancellation()
 
-    guard review == shown, pending == shown.marks else {
-      failure = "The marks changed. Review them again."
+    guard work.current, review == shown, pending == shown.marks else {
+      work.message = "The marks changed. Review them again."
       await reload()
       return
     }
@@ -196,37 +223,39 @@ struct RedactionReview: View {
     isConfirming = true
   }
 
-  private func apply(_ approved: Review) async throws {
+  private func apply(_ approved: Review, expected: Set<AnnotationRef>) async throws {
     let refs = approved.marks.map(\.annotationRef)
     let affected = try await annotationsUnder(refs)
     try Task.checkCancellation()
-    guard !refs.isEmpty, Set(affected) == collateral, review == approved else {
-      failure = "Review the marks again."
+    guard work.current, !refs.isEmpty, Set(affected) == expected else {
+      work.message = "Review the marks again."
       await reload()
       return
     }
     let copy = try await makeCopy(session.document, session.viewer) { marks, records in
-      marks == approved.marks && records == approved.records
+      work.current && marks == approved.marks && records == approved.records
     }
-    try Task.checkCancellation()
-    present(copy)
+    guard work.current else { throw CancellationError() }
+    work.copy = copy
+    work.message = "Copy ready for inspection."
   }
 
   private func run(
     _ action: @escaping @MainActor (RedactionCapability) async throws -> Void
   ) {
-    guard operation == nil else { return }
-    operation = Task { @MainActor in
-      defer { if !Task.isCancelled { operation = nil } }
+    guard work.current, work.operation == nil else { return }
+    guard work.copy == nil else { work.message = "Inspect the copy first."; return }
+    work.message = nil
+    work.operation = Task { @MainActor in
+      defer { work.operation = nil }
       do {
         try Task.checkCancellation()
-        failure = nil
         let redaction = try await session.viewer.redaction(for: session.document)
-        try Task.checkCancellation()
+        guard work.current else { throw CancellationError() }
         try await action(redaction)
       } catch {
         guard !Task.isCancelled else { return }
-        failure = "That didn't work: \(error.localizedDescription)"
+        work.message = "That didn't work: \(error.localizedDescription)"
       }
     }
   }

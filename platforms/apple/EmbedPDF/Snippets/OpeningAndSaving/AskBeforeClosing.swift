@@ -2,7 +2,14 @@
 
 import SwiftUI
 
+@MainActor @Observable
+final class CloseDecision {
+  var busy = false
+  var failure: String?
+}
+
 struct CloseButton: View {
+  let decision: CloseDecision
   /// The parent uses this binding to pause the editor and other edit commands.
   @Binding var editingPaused: Bool
   /// Wait for saves started outside this dialog, including toolbar commands.
@@ -17,10 +24,11 @@ struct CloseButton: View {
 
   var body: some View {
     Button("Close") {
+      decision.failure = nil
       editingPaused = true
       checking = true
     }
-    .disabled(editingPaused)
+    .disabled(editingPaused || decision.busy)
     .task(id: checking) {
       guard checking else { return }
       await waitForSaves()
@@ -45,51 +53,51 @@ struct CloseButton: View {
     }
     .sheet(isPresented: $isAsking, onDismiss: { editingPaused = false }) {
       CloseChoices(
-        message: failure, canSave: !checkFailed,
+        decision: decision, message: failure, canSave: !checkFailed,
         save: save, close: close)
     }
   }
 }
 
 private struct CloseChoices: View {
+  let decision: CloseDecision
   let message: String?
   let canSave: Bool
   let save: () async throws -> Bool
   let close: () async throws -> Void
   @Environment(\.dismiss) private var dismiss
-  @State private var busy = false
-  @State private var failure: String?
 
   var body: some View {
     VStack {
       Text("Save before closing?")
-      if let detail = failure ?? message { Text(detail) }
+      if let detail = decision.failure ?? message { Text(detail) }
       Button("Save and Close") { finish(saving: true) }
         .disabled(!canSave)
       Button("Discard Changes", role: .destructive) { finish(saving: false) }
       Button("Cancel") { dismiss() }
     }
     .padding()
-    .disabled(busy)
-    .interactiveDismissDisabled(busy)
+    .disabled(decision.busy)
+    .interactiveDismissDisabled(decision.busy)
   }
 
   private func finish(saving: Bool) {
-    guard !busy else { return }
-    busy = true
+    guard !decision.busy else { return }
+    decision.busy = true
+    decision.failure = nil
     Task {
-      defer { busy = false }
+      defer { decision.busy = false }
       do {
         if saving {
           guard try await save() else {
-            failure = "Check for new edits, failed writes or unfinished input and save again."
+            decision.failure = "Check for new edits, failed writes or unfinished input and save again."
             return
           }
         }
         try Task.checkCancellation()
         try await close()
         dismiss()
-      } catch { failure = error.localizedDescription }
+      } catch { decision.failure = error.localizedDescription }
     }
   }
 }

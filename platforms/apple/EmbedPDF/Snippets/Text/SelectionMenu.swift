@@ -4,7 +4,36 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
+@MainActor @Observable
+final class Highlights {
+  let session: PDFReaderModel.Session
+  private(set) var busy = false
+  private(set) var message = ""
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  func highlight(in model: PDFReaderModel) {
+    guard !busy else { return }
+    busy = true
+    message = ""
+    Task {
+      defer { busy = false }
+      do {
+        let annotations = try await session.viewer.annotations(for: session.document)
+        guard try await annotations.canCreate() else { message = "Highlighting isn't allowed."; return }
+        guard case let .ready(now) = model.phase, now.reader === session.reader else {
+          message = "The document changed."
+          return
+        }
+        let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
+        message = marks.isEmpty ? "Check the page for a highlight." : "Highlighted."
+      } catch { message = error.localizedDescription }
+    }
+  }
+}
+
 struct ReaderWithSelectionMenu: View {
+  let highlights: Highlights
   let model: PDFReaderModel
   let copy: (String) -> Void
   @State private var failure = ""
@@ -30,12 +59,18 @@ struct ReaderWithSelectionMenu: View {
         // Only while the selection is in view: otherwise the menu would leave the reader with it.
         if let bounds, let session, geometry.frame(in: .local).intersects(geometry[bounds]) {
           let frame = geometry[bounds]
-          SelectionMenu(session: session, copy: copy, failure: $failure)
+          SelectionMenu(session: session, copy: copy, failure: $failure) {
+            failure = ""
+            highlights.highlight(in: model)
+          }
             .position(x: frame.midX, y: max(24, frame.minY - 28))
         }
       }
     }
-    .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
+    .disabled(highlights.busy)
+    .safeAreaInset(edge: .bottom) {
+      if !failure.isEmpty { Text(failure) } else { Text(highlights.message) }
+    }
     .task(id: session?.selection?.rects) {
       guard let session else { return anchor = nil }
       do {
@@ -48,7 +83,7 @@ struct ReaderWithSelectionMenu: View {
   }
 
   private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    if case let .ready(session) = model.phase, session.reader === highlights.session.reader { session } else { nil }
   }
 }
 
@@ -56,12 +91,13 @@ struct SelectionMenu: View {
   let session: PDFReaderModel.Session
   let copy: (String) -> Void
   @Binding var failure: String
+  let highlight: () -> Void
   @State private var work: Task<Void, Never>?
 
   var body: some View {
     HStack {
       Button("Copy") { work = Task { await copyText() } }
-      Button("Highlight") { work = Task { await highlight() } }
+      Button("Highlight", action: highlight)
     }
     .disabled(work != nil)
     .onDisappear { work?.cancel(); work = nil }
@@ -81,18 +117,6 @@ struct SelectionMenu: View {
       guard !Task.isCancelled else { return }
       guard !text.isEmpty else { failure = "Select text to copy."; return }
       copy(text)
-    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
-  }
-
-  private func highlight() async {
-    defer { if !Task.isCancelled { work = nil } }
-    failure = ""
-    do {
-      let annotations = try await session.viewer.annotations(for: session.document)
-      guard try await annotations.canCreate() else { failure = "Highlighting isn't allowed."; return }
-      guard !Task.isCancelled else { return }
-      let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
-      if !Task.isCancelled, marks.isEmpty { failure = "Check the page for a highlight." }
     } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 }

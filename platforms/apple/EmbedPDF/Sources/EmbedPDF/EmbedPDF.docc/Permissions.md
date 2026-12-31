@@ -65,8 +65,8 @@ field's `readOnly` flag and the form's `fillable` setting.
 Check again on each element of ``PDFViewer/observeStateRevisions()``. Selection, locks and
 signatures can change the answer. Handle a refusal even after a successful check.
 
-This view needs a reader session with the interaction and annotation plugins. The Delete button
-acts on one selected annotation.
+Enable interaction and annotations. Keep one `AnnotationActions(session: session)` per
+ready session until its action finishes. Delete acts on one selected annotation.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/FollowTheChecks")
 

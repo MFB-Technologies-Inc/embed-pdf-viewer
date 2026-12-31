@@ -13,17 +13,28 @@ final class UnsavedChanges {
   private(set) var hasChanges = false
   /// The pages, annotations and form at the last save.
   private var saved: [String] = []
-  private var saving = false
-  private var observedID: String?
+  private var pending: Task<Bool, Error>?
+  private let session: PDFReaderModel.Session
+  private var observing = false
+  private var ready = false
   private var revision = 0
   private(set) var writeFailed = false
 
+  init(session: PDFReaderModel.Session) { self.session = session }
+
   // Run it in one task for as long as the document is open.
-  func observe(_ session: PDFReaderModel.Session) async throws {
+  func observe() async throws {
+    guard !observing else {
+      throw PDFError(.invalidState, detail: "Check the reader and any work in progress.")
+    }
+    observing = true
     defer {
-      observedID = nil
+      observing = false
+      ready = false
       hasChanges = true
     }
+    _ = await pending?.result
+    try Task.checkCancellation()
     let id = session.document.id
     let (annotations, form) = try await plugins(of: session)
     let (annotationEvents, formEvents) = (annotations?.events, form?.events)
@@ -34,8 +45,10 @@ final class UnsavedChanges {
     let historyEvents = history?.events
     try await annotations?.refresh()
     try await form?.refresh()
-    saved = try await contents(of: session)
-    observedID = id
+    let baseline = try await contents(of: session)
+    try Task.checkCancellation()
+    if saved.isEmpty { saved = baseline }
+    ready = true
     async let annotationChanges: Void = watch(annotationEvents) { [self] event in
       switch event {
       case .created, .updated, .deleted, .reordered: return true
@@ -56,7 +69,7 @@ final class UnsavedChanges {
       if case .undone = event { true } else { false }
     }
     for await event in documentEvents {
-      if case .closed(id) = event { break }
+      if case .closed(id) = event { return }
       if case .pagesChanged(id) = event { noteChange() }
     }
     _ = await (annotationChanges, formChanges, undoneChanges)
@@ -77,17 +90,24 @@ final class UnsavedChanges {
 
   /// Call only after the editor has stopped accepting input and pending writes have settled.
   func needsSaving(_ session: PDFReaderModel.Session) async throws -> Bool {
-    if observedID != session.document.id || saving || hasChanges || writeFailed { return true }
+    if !ready || self.session.reader !== session.reader || pending != nil || hasChanges || writeFailed { return true }
     if try await isUnfinished(session) { return true }
     if try await contents(of: session) != saved { hasChanges = true }
-    return hasChanges || observedID != session.document.id
+    return hasChanges || !ready || pending != nil
   }
 
   /// Pause editing until this returns. Only this path can clear the change indicator.
   func save(_ session: PDFReaderModel.Session, mode: SaveMode = .incremental) async throws -> Bool {
-    guard observedID == session.document.id, !saving, !writeFailed else { return false }
-    saving = true
-    defer { saving = false }
+    guard ready, self.session.reader === session.reader, pending == nil, !writeFailed else { return false }
+    try Task.checkCancellation()
+    let task = Task { try await self.write(mode) }
+    pending = task
+    defer { pending = nil }
+    return try await task.value
+  }
+
+  private func write(_ mode: SaveMode) async throws -> Bool {
+    guard try await session.viewer.hasDocument(id: session.document.id) else { return false }
     // Keep the flag set until both the write and the final checks succeed.
     hasChanges = true
     let startingRevision = revision
@@ -104,10 +124,11 @@ final class UnsavedChanges {
     guard try await !isUnfinished(session), !writeFailed else { return false }
     let before = try await contents(of: session)
     try Task.checkCancellation()
-    guard case .saved = try await session.viewer.saveDocument(session.document, mode: mode),
+    guard try await session.viewer.hasDocument(id: session.document.id),
+      case .saved = try await session.viewer.saveDocument(session.document, mode: mode),
       try await !isUnfinished(session),
       try await contents(of: session) == before,
-      observedID == session.document.id, revision == startingRevision,
+      ready, revision == startingRevision,
       !writeFailed, !Task.isCancelled
     else { return false }
     saved = before

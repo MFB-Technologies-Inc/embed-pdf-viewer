@@ -3,26 +3,37 @@
 import EmbedPDF
 import SwiftUI
 
-struct CustomProperties: View {
+@MainActor @Observable
+final class CustomEdits {
   let viewer: PDFViewer
   let document: DocumentInfo
   let metadata: MetadataCapability
+  var operation: Task<Void, Never>?
+  var result: String?
+
+  init(viewer: PDFViewer, document: DocumentInfo, metadata: MetadataCapability) {
+    self.viewer = viewer
+    self.document = document
+    self.metadata = metadata
+  }
+}
+
+struct CustomProperties: View {
+  let edits: CustomEdits
 
   var body: some View {
-    CustomFieldsForm(metadata: metadata)
-      .id(document.id)
-      .id(ObjectIdentifier(viewer))
+    CustomFieldsForm(edits: edits).id(ObjectIdentifier(edits))
   }
 }
 
 private struct CustomFieldsForm: View {
-  let metadata: MetadataCapability
+  let edits: CustomEdits
+  private var metadata: MetadataCapability { edits.metadata }
   @State private var fields: CustomMetadata = [:]
   @State private var key = ""
   @State private var value = ""
   @State private var editable = false
   @State private var source: MetadataCapability?
-  @State private var save: Task<Void, Never>?
   @State private var failure: String?
 
   var body: some View {
@@ -37,14 +48,12 @@ private struct CustomFieldsForm: View {
       TextField("Value", text: $value)
       Button("Add") { write(key, value) }
         .disabled(key.isEmpty || fields[key] != nil)
-      if let failure { Text(failure) }
+      if let message = failure ?? edits.result { Text(message) }
     }
-    .disabled(!editable || save != nil)
-    .onDisappear {
-      save?.cancel()
-      save = nil
-    }
+    .disabled(!editable || edits.operation != nil)
     .task {
+      await edits.operation?.value
+      guard !Task.isCancelled else { return }
       editable = false
       do {
         try await metadata.ensureLoaded()
@@ -68,16 +77,19 @@ private struct CustomFieldsForm: View {
   }
 
   private func write(_ name: String, _ text: String?) {
-    guard let metadata = source, save == nil else { return }
-    save = Task {
-      defer { if !Task.isCancelled { save = nil } }
+    guard let metadata = source, edits.operation == nil else { return }
+    let expected = fields
+    failure = nil
+    edits.result = nil
+    edits.operation = Task {
+      defer { edits.operation = nil }
       do {
-        guard try await metadata.customStatus() == .ready, try await metadata.customSnapshot() == fields else {
+        guard try await metadata.customStatus() == .ready, try await metadata.customSnapshot() == expected else {
           guard !Task.isCancelled else { return }
-          failure = "Properties changed. Reopen the form."
+          edits.result = "Properties changed. Reopen the form."
           return
         }
-        guard !Task.isCancelled else { return }
+        guard try await edits.viewer.hasDocument(id: edits.document.id) else { throw CancellationError() }
         let updated = try await metadata.updateCustom([name: text])
         try Task.checkCancellation()
         fields = updated
@@ -85,10 +97,9 @@ private struct CustomFieldsForm: View {
           key = ""
           value = ""
         }
-        failure = nil
+        edits.result = "Properties updated."
       } catch {
-        guard !Task.isCancelled else { return }
-        failure = error.localizedDescription
+        edits.result = error.localizedDescription
       }
     }
   }

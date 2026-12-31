@@ -48,6 +48,8 @@ Both accept a file only when the reader is idle or the last open failed. Opening
 closes the current document. Ask before replacing it and call `await model.close()` after the user
 saves or agrees to discard edits.
 
+Give the picker screen `.id(ObjectIdentifier(model))` so a file choice stays with its reader.
+
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenAPickedFile")
 
 This drop target accepts local PDF files. For a dropped web address, check the scheme and
@@ -181,8 +183,8 @@ them to your ``ViewerFileSaver`` and returns its answer, `.saved` or `.cancelled
 > It waits for your method to return. Neither save can finish, and later saves through the
 > saver wait behind them. You can call `save` or `saveLayer` directly inside the saver.
 
-Install `DocumentFiles` with ``PDFViewer/setPlatform(_:)`` before opening documents. After
-each open, choose a separate destination for that document and call
+Install a separate `DocumentFiles` on each viewer with ``PDFViewer/setPlatform(_:)``.
+After each open, choose a separate destination for that document and call
 `await files.remember(fileURL, for: document)`. A missing destination fails the save.
 Snapshots go to the exports folder. Reserve incremental downloads for destinations where
 you want the original revisions.
@@ -245,8 +247,9 @@ save. Keep a flag of your own from the change events of the plugins you install.
 > The sample compares only pages, annotations and form data, so it can miss outline and
 > signature changes.
 
-Use one `UnsavedChanges` per document. Start `observe(_:)` before editing.
-Have the document owner keep that task running across view changes and cancel it on close.
+Keep one `UnsavedChanges(session: session)` per reader. Run `observe()` in a
+`.task(id: ObjectIdentifier(session.reader))` on the document screen before editing.
+Keep that screen mounted across panel changes. If observation stops, check for unsaved edits.
 If an installed plugin can't read its data, resolve the error before saving.
 The sample skips missing annotation, form and history plugins. If you require one, check
 for it first. Call `noteChange()` for edits to the outline, attachments, metadata,
@@ -257,7 +260,8 @@ Some form edits, such as moving a field, send no event (<doc:FormsAndSignatures>
 Call `noteChange()` to update the flag immediately and always after
 ``FormCapability/repair(bakeAppearances:)``, which the comparison can miss.
 
-For a single document, install `TrackedSaver(documentID: document.id, destination: fileURL)`
+For one document, install a separate saver on its viewer.
+Use `TrackedSaver(documentID: document.id, destination: fileURL)`
 with ``PDFViewer/setPlatform(_:)``. Call `changes.save(session, mode: .rewrite)` for a rewrite
 or omit the mode for an incremental save. Only this call checks for edits across the write
 and clears the flag on success.
@@ -282,8 +286,10 @@ Have one part of your app keep track of all saves, including toolbar downloads a
 Supply `waitForSaves` from there. Return when every earlier save has finished. Run writes
 to the same destination in order. Closing can't stop a file your saver already has.
 
-Give each document its own `CloseButton` with `.id(session.document.id)`. Keep the button
-and document alive until the decision finishes.
+Keep one `CloseDecision` per reader. Give `CloseButton` the identity
+`.id(ObjectIdentifier(session.reader))`. Bind the pause and all four callbacks to that session.
+Keep the button and document alive until the decision finishes.
+Check that the same reader is ready before saving and again before closing.
 
 In `needsSaving`, send any text your editor holds and wait for pending edits and their
 notifications. Then call `changes.needsSaving(session)`. The check needs no download
@@ -332,8 +338,9 @@ on the session configuration.
 The bytes go through the system's own controls. `ShareLink` covers mail, AirDrop and other apps, and
 `fileExporter` lets the user pick a folder.
 
-Give each document its own export controls with `.id(session.document.id)`. Keep that document
-open until its share or export finishes. Cancel preparation when the controls disappear.
+Keep one `EditedPDF(model: model, session: session, fileName: fileName)` per ready session.
+Give `SaveButtons(copy: copy)` the identity `.id(ObjectIdentifier(session.reader))`.
+Two viewers can assign the same document ID. Keep the document open through the transfer.
 These copies are incremental. Choose a separate destination to preserve a rewrite.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/ShareASavedCopy")
@@ -349,7 +356,9 @@ may have forgotten.
 
 ### Print it
 
-For a toolbar button, call `preparePrint(in:)` and pass its result to `presentPDF(_:jobName:)`.
+Have the document model run one print job at a time and report errors. Capture the session
+on tap, keep it open and check its reader before calling `preparePrint(in:)` and again
+before passing the result to `presentPDF(_:jobName:)`.
 With the actions plugin, prepare the bytes before
 ``ActionsCapability/runDocumentVerb(_:operation:)`` and present the print dialog inside it with
 `.print`. Saving inside the operation waits forever. The copy you prepared won't include changes
@@ -376,7 +385,9 @@ takes about 35 MB, and a large drawing far more, so limit the `width` to the pap
 Both paths check only drafts and failures the form remembers. Check answers as the user
 enters them if every refusal matters. For a short document, reuse the imports, `PrintFailure`
 and `commitPrintableForm(in:)` above. This version keeps every image until the dialog opens.
-Give `PrintPages` its own `.id(session.document.id)` so switching documents cancels preparation.
+Keep one `PagePrintJob(session: session)` per reader. Give `PrintPages(job: job)` the identity
+`.id(ObjectIdentifier(session.reader))` to cancel rendering when the reader changes.
+A form write already underway finishes. Keep the document open until `job.work` clears.
 Cancel preparation between pages. Once the dialog opens, cancel there.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy", slice: "images")

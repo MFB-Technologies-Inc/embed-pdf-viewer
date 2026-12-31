@@ -42,10 +42,10 @@ Read ``InteractionCapability/activeTool()`` for the current tool's `id`, `cursor
 The eraser requires `doc.annotate.modify` even over your own ink. If people can edit only their
 own drawings, offer Delete for those that pass `canDelete(_:)`.
 
-Build your toolbar from `tools()`. Give each open document its own toolbar and increment
-`registrationRevision` after registering or removing a tool to reload the list. The toolbar
-shows a color and width for the active tool. It captures the tool when it builds the controls
-and uses the reader's `perform` below for both activation and changes to defaults.
+Build your toolbar from `tools()`. Give the toolbar `.id(ObjectIdentifier(session.reader))`
+and increment `registrationRevision` after registering or removing a tool to reload the list.
+The toolbar shows a color and width for the active tool. It captures the tool when it builds
+the controls and uses the reader's `perform` below for activation and changes to defaults.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ToolbarFromTools", slice: "tools")
 
@@ -207,7 +207,8 @@ The parent keeps errors until the user dismisses them. Each completed action als
 before reporting that every requested change succeeded. A skipped change can have no failure entry.
 
 Pass `edits.perform` and `edits.report` to the controls in `EditingReaderScreen`. The screen
-disables the reader and its controls together.
+disables the reader and its controls together. Give the screen `.id(edits.url)` and key each
+control by `ObjectIdentifier(session.reader)`.
 
 ```swift
 EditingReaderScreen(edits: edits) { session in
@@ -247,9 +248,10 @@ precedence. Keep the reader model alive in the parent while the document has uns
 Open the file once. Before opening another file or discarding the model, finish pending edits
 and save the document or ask the user whether to discard their changes.
 
-Give each file its own `PlacingDocument`. The screen opens only an idle model and installs a fresh
-picker when the document appears. On dismissal, cancellation or disappearance, `finish` checks the
-request id before reading a file, clears the request and resumes the waiting task once.
+Give each file its own `PlacingDocument` and present the screen with `.id(document.url)`. The screen
+opens only an idle model and installs a fresh picker when the document appears.
+On dismissal, cancellation or disappearance, `finish` checks the request id before reading
+a file, clears the request and resumes the waiting task once.
 
 The screen installs the picker. Give the session's `tools` to a `ToolPicker` with `.stamp` and
 `.attachment` so the user can choose which file to place. A prompt belongs to one request. The
@@ -319,6 +321,8 @@ same, replace the cursor image in your view too. A change of image alone sends n
 
 The reader registers the stage scroll handler when tools are enabled. In a custom view,
 call `registerScrollHandler(panFallback:)` on the stage.
+
+Run `follow` in `.task(id: ObjectIdentifier(session.reader))` on the reader under the pointer.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/CursorOnTheMac")
 

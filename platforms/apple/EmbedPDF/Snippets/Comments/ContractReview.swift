@@ -12,6 +12,13 @@ enum Verdict: String {
   case changesRequested = "Changes requested"
 }
 
+@MainActor @Observable
+final class ReviewDecision {
+  var approving = false
+  var writing = false
+  var failure: String?
+}
+
 struct ContractReview<Comments: View>: View {
   let title: String
   let model: PDFReaderModel
@@ -23,7 +30,8 @@ struct ContractReview<Comments: View>: View {
   /// and confirm them. Keep the review paused until approval ends.
   let prepareApproval: @MainActor () async throws -> Void
 
-  @State private var approving = false
+  let decision: ReviewDecision
+  private var approving: Bool { decision.approving }
   @State private var reload = 0
   @Binding var verdict: Verdict
   /// The list of comments, such as the one in the sample above.
@@ -35,7 +43,8 @@ struct ContractReview<Comments: View>: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      bar
+      bar.disabled(decision.writing)
+      if let failure = decision.failure { Text(failure) }
       if !message.isEmpty { Text(message) }
       Divider()
         .task(id: session.map { ObjectIdentifier($0.reader) }) { await countOpenComments() }
@@ -54,7 +63,6 @@ struct ContractReview<Comments: View>: View {
       done.removeAll()
       openComments = nil
       requesting = false
-      approving = false
       message = ""
     }
   }
@@ -87,12 +95,12 @@ struct ContractReview<Comments: View>: View {
         Button("Reload comments") { reload += 1 }
       }
       Button("Approve") {
-        guard let session, !approving else { return }
-        approving = true
+        guard let session, !approving, !decision.writing else { return }
+        decision.approving = true
         message = ""
         let reader = session.reader
         Task { @MainActor in
-          defer { if self.session?.reader === reader { approving = false } }
+          defer { decision.approving = false }
           do {
             try await prepareApproval()
             let annotations = try await session.viewer.annotations(for: session.document)
@@ -166,7 +174,7 @@ struct ContractReview<Comments: View>: View {
     for await event in events {
       guard !Task.isCancelled else { return }
       if requesting, case .created(let change) = event {
-        await askForText(change.annotationInfo, in: annotations)
+        await askForText(change.annotationInfo, in: annotations, owner: session)
       }
       switch event {
       case .created, .updated, .deleted, .resynced: await count(annotations)
@@ -177,7 +185,7 @@ struct ContractReview<Comments: View>: View {
 
   private struct Fields: Decodable { let userId: String? }
 
-  private func askForText(_ note: AnnotationInfo, in annotations: AnnotationCapability) async {
+  private func askForText(_ note: AnnotationInfo, in annotations: AnnotationCapability, owner: PDFReaderModel.Session) async {
     guard note.subtype == .text, note.inReplyTo == nil, note.contents?.isEmpty != false,
       !userID.isEmpty
     else { return }
@@ -204,9 +212,18 @@ struct ContractReview<Comments: View>: View {
       }
       guard !Task.isCancelled, requesting else { return }
       openComments = nil
-      try await annotations.threads.setText(text, of: ref)
-      guard !Task.isCancelled else { return }
-      verdict = .changesRequested
+      guard !decision.writing, !approving, session?.reader === owner.reader else { return }
+      decision.writing = true
+      decision.failure = nil
+      await Task { @MainActor in
+        defer { decision.writing = false }
+        do {
+          guard session?.reader === owner.reader else { throw CancellationError() }
+          try await annotations.threads.setText(text, of: ref)
+          guard session?.reader === owner.reader else { throw CancellationError() }
+          verdict = .changesRequested
+        } catch { decision.failure = "Check the note before trying again." }
+      }.value
     } catch {
       guard !Task.isCancelled else { return }
       requesting = false

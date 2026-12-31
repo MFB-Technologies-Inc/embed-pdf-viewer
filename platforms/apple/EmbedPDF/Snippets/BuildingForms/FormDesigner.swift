@@ -153,19 +153,20 @@ private func requireReadableForm(_ form: FormCapability) async throws {
   }
 }
 
-struct ToolRequest: Identifiable {
-  let id = UUID()
-  let value: ToolID
+@MainActor @Observable
+final class DesignTools {
+  var busy = false
+  var problem: String?
 }
 
 struct FormDesigner<Settings: View>: View {
   let model: PDFReaderModel
-  @Binding var requested: ToolRequest?
+  let changes: DesignTools
   @ViewBuilder let settings: (FormCapability, FormFieldRef) -> Settings
 
   var body: some View {
     if case let .ready(session) = model.phase {
-      DesignScreen(model: model, session: session, requested: $requested, settings: settings)
+      DesignScreen(model: model, session: session, changes: changes, settings: settings)
         .id(ObjectIdentifier(session.reader))
     }
   }
@@ -174,11 +175,10 @@ struct FormDesigner<Settings: View>: View {
 private struct DesignScreen<Settings: View>: View {
   let model: PDFReaderModel
   let session: PDFReaderModel.Session
-  @Binding var requested: ToolRequest?
+  let changes: DesignTools
   let settings: (FormCapability, FormFieldRef) -> Settings
   @State private var retry = UUID()
   @State private var readError: String?
-  @State private var problem: String?
   @State private var form: FormCapability?
   @State private var canDesign = false
   @State private var selection: [AnnotationInfo] = []
@@ -189,7 +189,7 @@ private struct DesignScreen<Settings: View>: View {
       VStack(alignment: .leading, spacing: 8) {
         if let readError { Text(readError).foregroundStyle(.red) }
         Button("Retry selection and overlays") { retry = UUID() }
-        if let problem { Text(problem).foregroundStyle(.red) }
+        if let problem = changes.problem { Text(problem).foregroundStyle(.red) }
         if let error = session.form?.error { Text(error.detail).foregroundStyle(.red) }
         if let tools = session.tools {
           Toggle("Design instead of preview", isOn: Binding(
@@ -220,31 +220,18 @@ private struct DesignScreen<Settings: View>: View {
               showsHandles: selection.count == 1 && selection[0].canUpdate)
           }
         }
-        .disabled(!isDesigning || requested != nil)
-        .allowsHitTesting(isDesigning && requested == nil)
+        .disabled(!isDesigning || changes.busy)
+        .allowsHitTesting(isDesigning && !changes.busy)
       }
       if isDesigning, let form, let selectedField {
         settings(form, selectedField.fieldRef).frame(width: 280)
       }
     }
-    .disabled(requested != nil)
-    .allowsHitTesting(requested == nil)
+    .disabled(changes.busy)
+    .allowsHitTesting(!changes.busy)
     .task(id: retry) {
       do { try await follow() }
       catch { failedRead(error) }
-    }
-    .task(id: requested?.id) { [request = requested] in
-      guard let request else { return }
-      defer {
-        if requested?.id == request.id { requested = nil }
-      }
-      do {
-        try Task.checkCancellation()
-        problem = nil
-        try await activate(request.value)
-      } catch {
-        if !Task.isCancelled { problem = error.localizedDescription }
-      }
     }
   }
 
@@ -258,8 +245,14 @@ private struct DesignScreen<Settings: View>: View {
   }
 
   private func request(_ tool: ToolID) {
-    guard requested == nil else { return }
-    requested = ToolRequest(value: tool)
+    guard !changes.busy else { return }
+    changes.busy = true
+    changes.problem = nil
+    Task {
+      defer { changes.busy = false }
+      do { try await activate(tool) }
+      catch { changes.problem = error.localizedDescription }
+    }
   }
 
   private var palette: [ToolID] {
@@ -278,7 +271,9 @@ private struct DesignScreen<Settings: View>: View {
     }
     if tool != .pointer, !isDesigning {
       let pages = try await session.viewer.pages(of: session.document)
-      try Task.checkCancellation()
+      guard case let .ready(now) = model.phase, now.reader === session.reader else {
+        throw CancellationError()
+      }
       await layer.commitDrafts()
       try Task.checkCancellation()
       for page in pages {
@@ -291,7 +286,9 @@ private struct DesignScreen<Settings: View>: View {
         throw PDFError(.invalidInput, detail: "Check the value of \(refusal.field.name).")
       }
     }
-    try Task.checkCancellation()
+    guard case let .ready(now) = model.phase, now.reader === session.reader else {
+      throw CancellationError()
+    }
     await tools.activate(tool)
     try Task.checkCancellation()
     if let error = tools.error { throw error }

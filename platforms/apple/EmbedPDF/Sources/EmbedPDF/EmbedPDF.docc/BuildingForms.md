@@ -247,6 +247,8 @@ To select fields you create in code, apply `SelectCreatedBoxes` to the open docu
 Show `problem` in that view. The listener stops on error. A failed selection can leave the
 box in the PDF, so check before adding another.
 
+Keep the error binding with its reader and clear it when the reader changes.
+
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/SelectNewFields", slice: "select")
 
 > Important: The current version draws nothing over the fields in design mode: no tint, no edge and no
@@ -273,7 +275,8 @@ For overlaps, use the page order described in “The look of a box”.
 
 Give the designer a `PDFReaderModel(features: [.all, .forms])`. Open the document once and
 show this screen when the model is ready. Handle loading, passwords and errors outside it.
-Give each session its own view identity. Two viewers can use the same document id.
+Keep one `DesignTools` per session and give the designer `.id(ObjectIdentifier(session.reader))`.
+Two viewers can use the same document ID.
 
 The Design switch shows the palette and selection handles or a read-only preview. In preview
 you can't fill in fields, scroll or zoom. For an editable preview, keep a copy of each draft
@@ -384,10 +387,11 @@ label, a kind of control and its limits, with the current values as JSON. Its ke
 so a panel needs no list of families. Display `properties` in order. If the field is gone,
 the call returns `nil`. Keep any edits visible so the user can copy them.
 
-Keep one `DocumentSettings` with each open session. Give `DesignerDocument` that session's
-identity with `.id(ObjectIdentifier(session.reader))`. The sheet shows the same edit even
-if the selection changes. Before closing or replacing the document, await `settings.canClose()`.
-If it returns `false`, reopen the edit. Cancel discards the draft but can't undo a PDF write.
+Keep one `DocumentSettings` and one `DesignTools` with each open session.
+Give `DesignerDocument` that session's identity with `.id(ObjectIdentifier(session.reader))`.
+The sheet shows the same edit even if the selection changes. Before closing or replacing the
+document, wait for `changes.busy` to clear and await `settings.canClose()`. If it returns `false`,
+reopen the edit. Cancel discards the draft but can't undo a PDF write.
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel", slice: "owner")
 
@@ -399,14 +403,14 @@ struct DesignerDocument: View {
   let model: PDFReaderModel
   let settings: DocumentSettings
   @State private var showingSettings = false
-  @State private var requested: ToolRequest?
+  let changes: DesignTools
 
   var body: some View {
     VStack {
       if settings.edit != nil {
         Button("Resume settings") { showingSettings = true }
       }
-      FormDesigner(model: model, requested: $requested) { form, field in
+      FormDesigner(model: model, changes: changes) { form, field in
         Button("Settings") {
           guard settings.edit == nil else { return }
           settings.edit = FieldEdit(form: form, field: field)
@@ -416,7 +420,7 @@ struct DesignerDocument: View {
       .disabled(settings.edit != nil)
       .allowsHitTesting(settings.edit == nil)
     }
-    .interactiveDismissDisabled(settings.edit != nil || requested != nil)
+    .interactiveDismissDisabled(settings.edit != nil || changes.busy)
     .onChange(of: settings.edit?.completed, initial: true) { _, completed in
       if completed == true && !showingSettings { settings.edit = nil }
     }

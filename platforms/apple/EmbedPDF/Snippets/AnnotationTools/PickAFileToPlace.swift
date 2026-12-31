@@ -80,7 +80,7 @@ struct PlacingReaderScreen: View {
       }
       .background {
         if case let .ready(session) = model.phase {
-          DocumentImporter(session: session).id(session.document.id)
+          DocumentImporter(session: session).id(ObjectIdentifier(session.reader))
         }
       }
       .id(ObjectIdentifier(model))

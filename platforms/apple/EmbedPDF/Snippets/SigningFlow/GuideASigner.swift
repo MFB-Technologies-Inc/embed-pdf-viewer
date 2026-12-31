@@ -299,12 +299,14 @@ final class SigningTurn {
 
   // snippet.save
   fileprivate func save() async throws {
+    guard current else { throw SigningProblem.checkForm }
     if bytes == nil { bytes = try await session.viewer.save(session.document) }
     guard let bytes, let sealed, let completion, actual == sealed.field,
       completion.status == .completed, completion.signature.field == sealed.field,
       completion.signature.signed, completion.validationInfoError == nil,
       completion.validationInfo == nil else { throw SigningProblem.checkSignature }
     try await checkLocks(completion)
+    guard current else { throw SigningProblem.checkForm }
     checked = (bytes, sealed.answers)
   }
   // snippet.end
@@ -321,6 +323,7 @@ final class SigningTurn {
 
   fileprivate func inspect() async throws {
     guard uncertain else { return }
+    guard current else { throw SigningProblem.checkForm }
     if bytes == nil { bytes = try await session.viewer.save(session.document) }
     try await form.refresh()
     guard try await form.status() == .ready, let snapshot = try await signing.refresh(),
