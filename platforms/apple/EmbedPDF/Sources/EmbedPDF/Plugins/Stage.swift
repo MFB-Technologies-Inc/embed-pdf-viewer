@@ -277,7 +277,8 @@ public struct StageCapability: Sendable {
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func isPageVisible(_ page: PageRef) async throws(PDFError) -> Bool { try await bridged { try await handle.isPageVisible(page: page) } }
   /// The current page's zero-based index. Navigation sets it to the target
-  /// page. Scrolling in continuous flow uses the page nearest the view's center.
+  /// page. In continuous flow, scrolling uses the view's center to choose
+  /// a page or spread, then the nearest page center across the spread.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func currentPageIndex() async throws(PDFError) -> Int {
@@ -587,8 +588,8 @@ public struct StageCapability: Sendable {
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func fitPage() async throws(PDFError) { try await bridged { try await handle.fitPage() } }
-  /// Fits the whole layout in continuous flow or the current page or spread
-  /// in paged flow, within the zoom limits.
+  /// Switches to `.fitAll`. Within the zoom limits, it fits the whole layout
+  /// in continuous flow or the current page or spread in paged flow.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func fitAll() async throws(PDFError) { try await bridged { try await handle.fitAll() } }

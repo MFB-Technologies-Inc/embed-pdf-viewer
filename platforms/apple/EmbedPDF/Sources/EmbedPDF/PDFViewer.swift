@@ -373,7 +373,9 @@ public final class PDFViewer: Sendable {
 
   /// The complete document as PDF bytes, for the app to write wherever it
   /// keeps files. `.incremental` (the default) appends the edits after the
-  /// original bytes. `.rewrite` drops the revision history. See ``SaveMode``.
+  /// original bytes. `.rewrite` writes a fresh file without revision history.
+  /// The viewer throws `permission-denied` for a rewrite if it detects a
+  /// protected signature. See ``SaveMode``.
   /// Needs `doc.download` in `ViewerConfig.scope`. Cancelling the task
   /// throws `operation-cancelled`.
   public func save(_ document: DocumentInfo, mode: SaveMode = .incremental) async throws(PDFError) -> Data {

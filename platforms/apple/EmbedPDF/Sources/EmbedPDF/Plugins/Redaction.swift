@@ -39,7 +39,8 @@ public typealias RedactionMarkKind = EmbedPDFBindings.RedactionMarkKind
 public typealias RedactionCollateral = EmbedPDFBindings.RedactionCollateral
 /// A change to a mark's label. `overlayText` sets the label,
 /// `clearOverlayText` removes it, and `repeat` tiles it across the region.
-/// `repeat: nil` leaves repetition unchanged. `false` turns it off.
+/// Leave `overlayText` nil and `clearOverlayText` false to keep the label.
+/// `repeat: nil` keeps repetition unchanged. `false` turns it off.
 /// Setting `overlayText` and `clearOverlayText` together throws
 /// ``PDFError/Code/invalidInput``.
 public typealias RedactionLabelPatch = EmbedPDFBindings.RedactionLabelPatch

@@ -114,8 +114,9 @@ public final class PDFReaderModel {
     /// What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an
     /// annotation is being made; `nil` without ``Features/tools``.
     /// `PDFReaderView` runs its ``AnnotationOverlayModel/start()`` while the
-    /// document shows. A committed drawing can stay until the page's presented
-    /// revision changes or two seconds pass since the last hold on that page.
+    /// document shows. A committed drawing can stay until the page's
+    /// ``StageReaderModel/presentedRevision(for:)`` changes or two seconds
+    /// pass since the last hold on that page.
     public let overlay: AnnotationOverlayModel?
 
     /// The `PageInfo` of a page the stage shows, or `nil` for a page added

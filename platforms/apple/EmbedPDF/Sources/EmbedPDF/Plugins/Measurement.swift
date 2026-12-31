@@ -111,8 +111,8 @@ public typealias MeasurementCalibrationRequest = EmbedPDFBindings.MeasurementCal
 public typealias MeasurementCalibrateInput = EmbedPDFBindings.MeasurementCalibrateInput
 /// Options for ``MeasurementCapability/calibrate(_:options:)``.
 /// `recalculate` re-measures the pages' measurement annotations (`nil` is
-/// `true`), and `applyTo` writes the scale to other pages as well (`nil`
-/// is the input's page only).
+/// `true`). `applyTo` selects the target pages. Include the input page
+/// to change it too. `nil` targets only the input page.
 public typealias MeasurementCalibrateOptions = EmbedPDFBindings.MeasurementCalibrateOptions
 /// The measurement annotation
 /// ``MeasurementCapability/createMeasurement(_:)`` makes: a `.distance`
@@ -207,8 +207,9 @@ public struct MeasurementCapability: Sendable {
     try await bridged { try await handle.isBusy() }
   }
 
-  /// The last scale change reports in target order, empty before the first
-  /// change. A failed change that returns no reports leaves them in place.
+  /// The latest reports, one per target in the requested order or in document
+  /// order for `.all`. Empty before the first change. A change that fails
+  /// without producing reports leaves the previous reports in place.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` after the document closes.
   public func lastReports() async throws(PDFError) -> [ScaleChangeReport] {
@@ -298,8 +299,9 @@ public struct MeasurementCapability: Sendable {
   /// when no calibration is pending.
   ///
   /// ``startCalibration()`` arms the tool. Once a person has drawn the
-  /// known length, the request is pending until ``calibrate(_:options:)``
-  /// writes a scale on its page or ``dismissCalibration()`` drops it.
+  /// known length, ``calibrate(_:options:)`` clears the request if its input
+  /// page matches and it returns reports, even if some writes failed.
+  /// ``dismissCalibration()`` drops the request without calibrating.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` after the document closes.
   public func calibrationRequest() async throws(PDFError) -> MeasurementCalibrationRequest? {

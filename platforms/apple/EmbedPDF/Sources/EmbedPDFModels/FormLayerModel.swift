@@ -427,10 +427,11 @@ public final class FormLayerModel {
     drafts[WidgetKey(item)].map { startCommit($0, for: item) }
   }
 
-  /// Attempts to commit the drafts on loaded pages in any ``mode`` and
-  /// waits for outstanding commits, including those started by ``unload(_:)``.
-  /// Returns even if a write failed or was refused. ``sign(_:with:)`` and
-  /// ``finish(_:with:)`` check the results before signing.
+  /// Attempts to commit drafts on loaded pages in any ``mode`` and waits
+  /// for outstanding commits, including those started by ``unload(_:)``.
+  /// Call before saving or exporting. Check the answers afterwards because
+  /// a write can fail or be refused. ``sign(_:with:)`` and ``finish(_:with:)``
+  /// check the results before signing.
   public func commitDrafts() async {
     _ = await commitAll()
   }

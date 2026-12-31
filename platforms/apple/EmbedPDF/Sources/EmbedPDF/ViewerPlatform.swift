@@ -137,7 +137,7 @@ extension PDFViewer {
   ///
   /// Set it once per viewer. Calls in progress finish on the previous
   /// platform. Replacing it drops queued addresses and messages, even
-  /// when you set the same object again.
+  /// when you set the same object again. Avoid calling this on every view update.
   ///
   /// With a commands platform that saves files set too, ``saveDocument(_:mode:)``
   /// saves through your ``ViewerFileSaver``, and `document:download` and

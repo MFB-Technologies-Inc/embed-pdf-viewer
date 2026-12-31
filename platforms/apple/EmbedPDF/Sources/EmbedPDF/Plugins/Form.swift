@@ -77,7 +77,8 @@ public typealias FormFieldFamily = EmbedPDFBindings.FormFieldFamily
 /// FormConfig())`. `validation` sets whether writes run the form's scripts;
 /// `nil` is `.scripts`.
 public typealias FormConfig = EmbedPDFBindings.FormConfig
-/// `.scripts` runs applicable field scripts or built-in date and time checks.
+/// `.scripts` runs applicable keystroke, validation, calculation and format
+/// scripts or built-in date and time checks.
 /// `.none` skips these checks. Permissions, value types and field limits still apply.
 ///
 /// > Note: `.scripts` needs the actions plugin with JavaScript on. Without
@@ -313,9 +314,9 @@ public typealias FormRepeatPages = EmbedPDFBindings.FormRepeatPages
 public typealias FormRepeatAs = EmbedPDFBindings.FormRepeatAs
 /// What `FormCapability.repeat(_:options:)` made. As `.boxes`, `fields`
 /// holds the field as it is now; as `.fields`, the new fields, page by
-/// page. `fields` is empty when no page got anything. The widget refs and
-/// JSON rows follow the same order. After a split, the first ref is the
-/// original widget's new ref. `droppedJson` says what was left out and why.
+/// page. `fields` is empty when no page got anything. Widget refs and JSON
+/// rows follow destination order. After a split, the original widget's
+/// replacement comes first. `droppedJson` says what was left out and why.
 public typealias FormRepeatResult = EmbedPDFBindings.FormRepeatResult
 /// What `FormCapability.activate(_:)` ran: the widget's own action
 /// (`.dispatched`), or the field's scripts (`.form(result:)`) for a widget
@@ -446,8 +447,9 @@ public struct FormCapability: Sendable {
   /// - Parameter options: The direction, whether to stop only at empty
   ///   fields, whether to wrap round at the end, and where to start. `nil`
   ///   moves forward from the cursor without wrapping.
-  /// - Returns: Whether a control accepted the move. `false` doesn't move
-  ///   focus out of the form.
+  /// - Returns: `true` if a control took focus or the form is waiting for
+  ///   one to appear. That wait can expire after two seconds. `false` means
+  ///   the move wasn't accepted and doesn't move focus out of the form.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func focusNext(_ options: FormFocusNextOptions? = nil) async throws(PDFError) -> Bool {
     try await bridged { try await handle.focusNext(options: options) }
@@ -576,7 +578,8 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.fieldWidgets(fieldRef: field) }
   }
 
-  /// The field shared by the selected widgets. `nil` for an empty or mixed selection.
+  /// The field shared by all selected widgets in annotation design mode.
+  /// Returns `nil` for an empty or mixed selection.
   public func selectedField() async throws(PDFError) -> FormField? {
     try await bridged { try await handle.selectedField() }
   }
@@ -651,8 +654,9 @@ public struct FormCapability: Sendable {
     }
   }
 
-  /// What `validate()` finds, plus values refused by text keystroke or
-  /// validation rules in a separate script realm. Without a script engine,
+  /// What `validate()` finds, plus invalid nonempty values in fields this
+  /// session may fill, excluding signing dates. Text keystroke and validation
+  /// rules run in a separate script realm. Without a script engine,
   /// recognized date and time checks still apply.
   public func validateValues() async throws(PDFError) -> FormValuesValidation {
     try await bridgedCancellable { token in try await handle.validateValues(cancel: token) }
@@ -801,7 +805,8 @@ public struct FormCapability: Sendable {
   ///   - ref: The field that gets the widget.
   ///   - placementJSON: A JSON object in the engine's `WidgetPlacement`
   ///     shape. `page` defaults to the last widget's page. Without `rect`
-  ///     or `box`, placement follows this field's widgets on the chosen page.
+  ///     or `box`, placement follows this field's widgets on the chosen page,
+  ///     which must have at least one.
   /// - Returns: The field as it is now, and the new widget's row as JSON.
   /// - Throws: ``PDFError/Code/invalidInput`` when `placementJSON` isn't a
   ///   JSON object, there's no page or placement can't be inferred,
@@ -947,10 +952,13 @@ public struct FormCapability: Sendable {
     }
   }
 
-  /// Repeats the field on the pages in `options` as one undo step. `.boxes`
-  /// shares the value and skips pages already showing the field. `.fields`
-  /// creates independent fields and skips only the source page. Image fields
-  /// default to `.fields`, other eligible fields to `.boxes`.
+  /// Repeats the widgets on the first widget's page. Specify the destination
+  /// pages in `options`. Each eligible page gets one copy, in the same visible
+  /// positions where they fit. The copies form one undo step. No copies means
+  /// no step.
+  /// `.boxes` shares the value and skips pages already showing the field.
+  /// `.fields` creates independent fields and skips only the source page.
+  /// Image fields default to `.fields`, other eligible fields to `.boxes`.
   ///
   /// Throws `permission-denied` when the session may not change the form,
   /// `not-found` for a field or page the document lacks, and `invalid-input`

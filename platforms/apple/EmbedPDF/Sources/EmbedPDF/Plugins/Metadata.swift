@@ -88,6 +88,7 @@ public struct MetadataCapability: Sendable {
   let viewer: PDFViewer
 
   /// The current metadata, `nil` until a read or update supplies it.
+  /// Check `status()` to see whether reading was forbidden.
   public func snapshot() async throws(PDFError) -> DocumentMetadata? {
     try await bridged { try await handle.snapshot() }
   }

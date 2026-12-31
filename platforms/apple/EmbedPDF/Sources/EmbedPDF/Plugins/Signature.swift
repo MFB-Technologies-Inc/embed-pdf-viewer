@@ -21,8 +21,9 @@ public import Foundation
 ///
 /// Every member is optional: the mode (`nil` is `.sign`, whether or not a
 /// signer is set yet), whether the UI may offer a certification (`nil` is `false`), a
-/// timestamp authority, `revocation` for storing evidence after signing,
-/// `documentTimestamp` to timestamp that evidence and `validationRevocation`
+/// timestamp authority for each signature, `revocation` for storing evidence
+/// after signing, `documentTimestamp` to request a document timestamp when
+/// new evidence needs coverage or a signature lacks it, and `validationRevocation`
 /// for lookups during checks. Both routes need trust anchors. Set the signer
 /// and anchors with `PDFViewer.setSigner(_:)` and `PDFViewer.setTrust(_:)`.
 public typealias SignatureConfig = EmbedPDFBindings.SignatureConfig
@@ -557,8 +558,9 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.documentVerdict() }
   }
 
-  /// Whether a change has made verdicts pending. A check can run with this
-  /// flag clear, and a failure can leave it set. Read it again on
+  /// Whether verdicts are pending, for example after a trust change.
+  /// A check can run with this flag clear, and a failure can leave it set.
+  /// No event announces this flag. Read it again on
   /// ``PDFViewer/observeStateRevisions()``.
   public func hasPendingVerdicts() async throws(PDFError) -> Bool {
     try await bridged { try await handle.hasPendingVerdicts() }
@@ -812,10 +814,12 @@ public struct SignatureCapability: Sendable {
     try await bridgedCancellable { token in try await handle.placeMark(mark: mark, target: target, cancel: token) }
   }
 
-  /// Collects and stores validation evidence for a signed field, or all
-  /// signatures when `field` is `nil`. With `documentTimestamp` enabled,
-  /// requests a timestamp if evidence was added or a selected signature
-  /// lacks timestamp coverage. The answers are stored together.
+  /// Collects evidence for offline checks of a signed field, or all signatures
+  /// when `field` is `nil`. The `revocation` route supplies missing answers.
+  /// The viewer stores the required answers in one write or none at all.
+  /// With `documentTimestamp` enabled, it then requests a document timestamp
+  /// if evidence was added or a selected signature lacks document timestamp
+  /// coverage.
   ///
   /// Throws `permission-denied` without `doc.sign` and `invalid-input`
   /// without `revocation`, trust anchors or a required timestamp authority.

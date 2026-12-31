@@ -600,8 +600,9 @@ public struct AnnotationSelectionCapability: Sendable {
     try await bridged { try await handle.selectAll(page: page) }
   }
 
-  /// Replaces the selection with eligible annotations whose drawings touch
-  /// `rect` on `page`, including whole groups. No matches leave it unchanged.
+  /// Selects eligible annotations whose drawings touch `rect` on `page`, as
+  /// a marquee drag does. A matching group member selects the whole group.
+  /// Matches replace the selection. No matches leave it unchanged.
   ///
   /// - Parameters:
   ///   - rect: The box, in page space (points from the top-left, y down).
@@ -651,7 +652,9 @@ public struct AnnotationSelectionCapability: Sendable {
     try await update(try patch.json())
   }
 
-  /// Attempts to delete the selection and its attached links.
+  /// Attempts to delete eligible selected annotations with their attached
+  /// links. As with `AnnotationCapability.delete(_:history:)`, deleting an
+  /// annotation also removes its thread and popups.
   ///
   /// - Returns: `failed` lists refs with their errors. `applied` includes
   ///   all other selected refs, even those skipped.
@@ -699,9 +702,9 @@ public struct AnnotationSelectionCapability: Sendable {
   /// Turns a text style on or off for the selected free text annotations.
   /// Other selected kinds are left as they are.
   ///
-  /// The style turns off when it's on throughout the selection. While editing,
-  /// it applies to the selected range. At a bare caret it changes typing
-  /// properties only.
+  /// The style turns off if it's on throughout the selection and on otherwise.
+  /// While editing, it applies to the selected range. At a bare caret it
+  /// changes typing properties only.
   ///
   /// - Throws: The engine's refusal of the change;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
@@ -944,7 +947,7 @@ public struct AnnotationDraftsCapability: Sendable {
   }
 
   /// Finishes a polygon, polyline or ink draft. Returns the new annotation's
-  /// ref, or `nil` if nothing was created.
+  /// ref, or `nil` if nothing was created or the annotation is no longer available.
   public func finishCreationDraft() async throws(PDFError) -> AnnotationRef? {
     try await bridgedCancellable { token in try await handle.finishCreationDraft(cancel: token) }
   }
@@ -1136,10 +1139,12 @@ public struct AnnotationDraftsCapability: Sendable {
   /// Mark the current text selection (needs `ViewerConfig.selection`) with
   /// a markup tool, one annotation per page (`.insertText` makes one caret
   /// after the whole selection). Empty when nothing is
-  /// selected. Unloaded pages are skipped. Check ``SelectionCapability/isLoaded(_:)``
-  /// after ``SelectionCapability/ensureLoaded(_:)``, which can return after
-  /// a failed read. The result can omit annotations that were made. `clear`
-  /// defaults to `true` and clears the selection without waiting for writes.
+  /// selected. Pages without loaded text are silently skipped. For each page
+  /// selected in code, call ``SelectionCapability/ensureLoaded(_:)`` and check
+  /// ``SelectionCapability/isLoaded(_:)`` before marking. A failed read can
+  /// return normally. The result can omit marks that were made, especially
+  /// on long selections. `clear` defaults to `true` and clears the selection
+  /// without waiting for write results.
   public func createFromSelection(tool toolID: ToolID, clear: Bool = true)
     async throws(PDFError) -> [AnnotationRef]
   {
