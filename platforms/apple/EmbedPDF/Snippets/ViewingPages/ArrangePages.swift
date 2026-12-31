@@ -41,7 +41,7 @@ struct ArrangedReader: View {
   let url: URL
   @State private var switching = false
   @State private var problem: String?
-  @State private var arrangement = PageArrangement.scrolling
+  @State private var arrangement: PageArrangement? = .scrolling
   @State private var model = PDFReaderModel { builder in
     builder.stage(
       StageConfig(
@@ -57,8 +57,14 @@ struct ArrangedReader: View {
     PDFReaderView(model: model)
       .toolbar {
         if let problem { Text(problem) }
-        Picker("Layout", selection: Binding(get: { arrangement }, set: choose)) {
-          ForEach(PageArrangement.allCases) { Text($0.rawValue).tag($0) }
+        Picker("Layout", selection: Binding(
+          get: { arrangement },
+          set: { if let choice = $0 { choose(choice) } }
+        )) {
+          Text("Check layout").tag(PageArrangement?.none)
+          ForEach(PageArrangement.allCases) {
+            Text($0.rawValue).tag(Optional($0))
+          }
         }
         .disabled(!isReady || switching)
       }
@@ -78,13 +84,20 @@ struct ArrangedReader: View {
         let patch = choice.settings
         try await stage.updateSettings(patch)
         let actual = try await stage.settings()
-        guard actual.flow == patch.flow, actual.layout == patch.layout, actual.spread == patch.spread else {
+        guard actual.flow == patch.flow, actual.layout == patch.layout,
+          actual.spread == patch.spread,
+          patch.columns == nil || actual.columns == patch.columns
+        else {
+          arrangement = nil
           problem = "Check the current layout."
           return
         }
         arrangement = choice
         problem = nil
-      } catch { problem = error.localizedDescription }
+      } catch {
+        arrangement = nil
+        problem = error.localizedDescription
+      }
     }
   }
 

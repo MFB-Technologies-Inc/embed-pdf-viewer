@@ -79,6 +79,7 @@ final class FindOptions {
   var text = ""
   var matchCase = false
   var wholeWord = false
+  var submitted: (String, Bool, Bool)?
   var work: Task<Void, Never>?
 }
 
@@ -100,43 +101,78 @@ struct FindBar: View {
       Toggle("Whole words", isOn: $options.wholeWord)
       Text(failure)
     }
+    .onChange(of: options.text) { invalidateSearch() }
+    .onChange(of: options.matchCase) { invalidateSearch() }
+    .onChange(of: options.wholeWord) { invalidateSearch() }
     .onDisappear { options.work?.cancel() }
   }
 
-  private func find(backwards: Bool) {
+  private func invalidateSearch() {
+    if let submitted = options.submitted,
+      submitted == (options.text, options.matchCase, options.wholeWord) { return }
     options.work?.cancel()
+    failure = ""
+  }
+
+  private func find(backwards: Bool) {
+    let text = options.text
+    let matchCase = options.matchCase
+    let wholeWord = options.wholeWord
     let previous = options.work
+    previous?.cancel()
+    options.submitted = (text, matchCase, wholeWord)
+
     options.work = Task {
       await previous?.value
-      if !Task.isCancelled { await submit(backwards: backwards) }
+      guard !Task.isCancelled else { return }
+      await submit(
+        text: text, matchCase: matchCase,
+        wholeWord: wholeWord, backwards: backwards)
     }
   }
 
-  private func submit(backwards: Bool) async {
+  private func submit(
+    text: String, matchCase: Bool,
+    wholeWord: Bool, backwards: Bool
+  ) async {
+    func currentInput() -> Bool {
+      !Task.isCancelled && options.text == text
+        && options.matchCase == matchCase
+        && options.wholeWord == wholeWord
+    }
+
+    guard currentInput() else { return }
     failure = ""
     do {
       let current = try await search.query()
-      guard !Task.isCancelled else { return }
-      let sameQuery = current?.text == options.text
-        && (current?.matchCase ?? false) == options.matchCase
-        && (current?.wholeWord ?? false) == options.wholeWord
+      guard currentInput() else { return }
+      let sameQuery = current?.text == text
+        && (current?.matchCase ?? false) == matchCase
+        && (current?.wholeWord ?? false) == wholeWord
         && !(current?.regex ?? false)
         && !(current?.matchDiacritics ?? false)
         && !(current?.ignoreWhitespace ?? false)
+
       let status = try await search.status()
-      guard !Task.isCancelled else { return }
-      if !sameQuery || options.text.isEmpty || status == .cancelled || status == .error {
-        let query = SearchQuery(text: options.text, matchCase: options.matchCase, wholeWord: options.wholeWord)
+      guard currentInput() else { return }
+
+      if !sameQuery || text.isEmpty || status == .cancelled || status == .error {
+        let query = SearchQuery(
+          text: text, matchCase: matchCase, wholeWord: wholeWord)
         let result = try await search.search(query)
-        guard !Task.isCancelled else { return }
+        guard currentInput() else { return }
         if result.status == .cancelled { failure = "Search stopped." }
-        if result.status == .complete && result.hitCount == 0 && !options.text.isEmpty { failure = "No matches." }
+        if result.status == .complete && result.hitCount == 0 && !text.isEmpty {
+          failure = "No matches."
+        }
       } else {
-        let hit = backwards ? try await search.previousHit() : try await search.nextHit()
-        if !Task.isCancelled, hit == nil { failure = "No match available." }
+        let hit = backwards
+          ? try await search.previousHit()
+          : try await search.nextHit()
+        if currentInput(), hit == nil { failure = "No match available." }
       }
     } catch {
-      if !Task.isCancelled { failure = error.localizedDescription }
+      if currentInput() { failure = error.localizedDescription }
     }
   }
 }

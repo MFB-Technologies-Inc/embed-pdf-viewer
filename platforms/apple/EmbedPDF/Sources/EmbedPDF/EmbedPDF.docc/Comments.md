@@ -277,7 +277,14 @@ Bind `verdict` to this review's permanent ID. Give the screen a new SwiftUI iden
 session with `.id(ObjectIdentifier(session.reader))`. This starts a fresh checklist and prevents an
 earlier session's count or prompt from carrying over.
 
-@Snippet(path: "EmbedPDF/Snippets/Comments/ContractReview")
+Use the complete `Snippets/Comments/ContractReview.swift` for the screen, tool changes and
+note prompt. The review keeps this state while the screen is closed:
+
+@Snippet(path: "EmbedPDF/Snippets/Comments/ContractReview", slice: "decision")
+
+The Approve button checks the saved comments again before changing the verdict:
+
+@Snippet(path: "EmbedPDF/Snippets/Comments/ContractReview", slice: "approve")
 
 Passing a file around means one reviewer at a time. For several at once, <doc:SyncingAnnotations> keeps
 each viewer's annotations the same while they work, and the list above updates by itself. To send only

@@ -83,29 +83,57 @@ private struct PageControlsContent: View {
 struct PageNumberField: View {
   let session: PDFReaderModel.Session
   @Binding var draft: String?
+  @State private var failure: String?
+  @State private var navigating = false
 
   var body: some View {
-    HStack {
-      TextField("Page", text: Binding(
-        get: { draft ?? String(session.reader.pageIndex + 1) },
-        set: { draft = $0 }))
-        .frame(width: 48)
-        .onSubmit {
-          guard let submitted = draft, let number = Int(submitted),
-            number > 0, number <= session.pages.count else { return }
-          Task {
-            do {
-              try await session.reader.stage.goToPageIndex(number - 1)
-              if draft == submitted { draft = nil }
-            } catch {
-              // Keep the number available to correct or retry.
-            }
+    VStack(alignment: .leading) {
+      HStack {
+        TextField("Page", text: Binding(
+          get: { draft ?? String(session.reader.pageIndex + 1) },
+          set: {
+            draft = $0
+            failure = nil
+          }))
+          .frame(width: 48)
+          .onSubmit { navigate() }
+
+        Text("of \(session.pages.count)")
+        if draft != nil {
+          Button("Show current page") {
+            draft = nil
+            failure = nil
           }
         }
-      Text("of \(session.pages.count)")
-      if draft != nil { Button("Show current page") { draft = nil } }
+      }
+      if draft != nil {
+        Text("Current page: \(session.reader.pageIndex + 1)")
+      }
+      if let failure { Text(failure) }
     }
     .id(ObjectIdentifier(session.reader))
+  }
+
+  private func navigate() {
+    guard !navigating, let submitted = draft else { return }
+    guard let number = Int(submitted),
+      number > 0, number <= session.pages.count else {
+      failure = "Enter a page from 1 to \(session.pages.count)."
+      return
+    }
+    failure = nil
+    navigating = true
+    Task {
+      defer { navigating = false }
+      do {
+        try await session.reader.stage.goToPageIndex(number - 1)
+        if draft == submitted { draft = nil }
+      } catch {
+        if draft == submitted {
+          failure = "Couldn't go to that page. Try again."
+        }
+      }
+    }
   }
 }
 // snippet.end

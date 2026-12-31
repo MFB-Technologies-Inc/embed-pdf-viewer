@@ -378,8 +378,7 @@ the rest. Read the initial index from the model. Opening at index zero sends no
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "controls")
 
-Bind `draft` to an optional string you keep with the reader. While someone types a page number,
-scrolling or closing the panel leaves their input alone. Choose Show current page to discard it.
+Bind `draft` to an optional string you keep with the reader. Give `PageNumberField` `.id(ObjectIdentifier(session.reader))`. While someone types, the field keeps their input and a separate label shows the current page. Choose Show current page to discard the input.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "field")
 

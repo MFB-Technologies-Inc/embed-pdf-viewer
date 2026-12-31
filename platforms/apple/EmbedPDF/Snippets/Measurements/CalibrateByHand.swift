@@ -47,10 +47,19 @@ struct CalibrateButton: View {
     }
       .disabled(work.operation != nil || !work.current)
       .onDisappear { isAsking = false }
-      .task(id: ObjectIdentifier(session.reader)) { await follow() }
+      .task(id: ObjectIdentifier(session.reader)) {
+        while let previous = work.operation {
+          await previous.value
+          guard !Task.isCancelled else { return }
+        }
+        guard !Task.isCancelled, work.current else { return }
+        await follow()
+      }
       .alert("How long is this line?", isPresented: $isAsking, presenting: request) { drawn in
         TextField("Length", text: $work.lengthText)
+          .disabled(work.operation != nil)
         TextField("Unit", text: $work.unit)
+          .disabled(work.operation != nil)
         Button("Set scale") {
           let enteredLength = work.lengthText
           let enteredUnit = work.unit
@@ -166,7 +175,11 @@ struct CalibrateButton: View {
       work.message = "Check the page scale and existing labels: \(reports)"
       return
     }
-    clearInput()
-    work.message = "Scale set."
+    if work.lengthText == lengthText, work.unit == unit {
+      clearInput()
+      work.message = "Scale set."
+    } else {
+      work.message = "Scale set. Your later input hasn't been applied."
+    }
   }
 }

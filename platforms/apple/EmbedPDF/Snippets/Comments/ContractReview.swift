@@ -12,6 +12,7 @@ enum Verdict: String {
   case changesRequested = "Changes requested"
 }
 
+// snippet.decision
 @MainActor @Observable
 final class ReviewDecision {
   var toolChange: Task<Void, Never>?
@@ -24,6 +25,7 @@ final class ReviewDecision {
   var pendingNote: (ref: AnnotationRef, text: String)?
   var failure: String?
 }
+// snippet.end
 
 struct ContractReview<Comments: View>: View {
   let title: String
@@ -118,18 +120,27 @@ struct ContractReview<Comments: View>: View {
           defer { decision.toolChange = nil }
           guard session?.reader === owner.reader else { return }
 
-          if wanted {
-            if tools.activeToolID != .note { await tools.activate(.note) }
-          } else {
-            if tools.activeToolID == nil { await tools.refresh() }
-            guard session?.reader === owner.reader else { return }
-            if tools.activeToolID == .note || tools.activeToolID == nil { await tools.activateDefault() }
-          }
+          await tools.refresh()
           guard session?.reader === owner.reader else { return }
+
+          if wanted {
+            if tools.activeToolID != .note {
+              await tools.activate(.note)
+            }
+          } else if tools.activeToolID == .note || tools.activeToolID == nil {
+            await tools.activateDefault()
+          }
+
+          guard session?.reader === owner.reader else { return }
+          await tools.refresh()
+          guard session?.reader === owner.reader else { return }
+
           if tools.activeToolID == nil {
             decision.toolFailure = "Couldn't check the active tool. Try again."
           } else if (tools.activeToolID == .note) != wanted {
-            decision.toolFailure = wanted ? "Couldn't activate the note tool." : "Couldn't leave the note tool."
+            decision.toolFailure = wanted
+              ? "Couldn't activate the note tool."
+              : "Couldn't leave the note tool."
           }
         }
 
@@ -142,6 +153,7 @@ struct ContractReview<Comments: View>: View {
       if session != nil, openComments == nil, !approving {
         Button("Reload comments") { reload += 1 }
       }
+      // snippet.approve
       Button("Approve") {
         guard let session, !approving, !requesting, toolReady,
           !decision.writing, !decision.prompting,
@@ -188,6 +200,7 @@ struct ContractReview<Comments: View>: View {
       .disabled(session == nil || requesting || approving || !toolReady
         || decision.pendingNote != nil
         || !checks.allSatisfy { decision.done.contains($0) } || openComments != 0)
+      // snippet.end
     }
     .padding()
   }

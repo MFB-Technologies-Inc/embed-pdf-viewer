@@ -80,8 +80,7 @@ The sender needs `fields:set-group:all` to assign `.anyone`.
 For placement by hand, open a reader with `.forms` and `.tools`. Use the design overlay in
 <doc:BuildingForms> so the sender can see borderless signer fields. Give the palette a fresh
 identity for each viewer and document. Two viewers can use the same document ID.
-Keep one `GroupChoice` per session and pass it as `choice` to `PlacementScreen` so reopening the
-palette can't start a second group change while the first is running.
+Use the complete `Snippets/SigningFlow/PlaceSignerFields.swift`. Keep one `GroupChoice` per session and pass it as `choice` to `PlacementScreen`. It prevents a second group change while the first is running. The excerpt shows how the palette follows changes.
 
 `PlacementScreen` disables placement while checking the group, ``FormCapability/canSetGroup(_:)``
 and the available tools. It listens for changes even when someone uses another control.
