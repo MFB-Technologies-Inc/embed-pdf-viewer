@@ -427,11 +427,10 @@ public final class FormLayerModel {
     drafts[WidgetKey(item)].map { startCommit($0, for: item) }
   }
 
-  /// Writes every draft typed on a loaded page, in any ``mode``, and
-  /// returns once those writes have landed, along with any an
-  /// ``unload(_:)`` started. Call it before saving or exporting the
-  /// document, so text still in an open editor is in the file, and before
-  /// signing; ``sign(_:with:)`` and ``finish(_:with:)`` call it themselves.
+  /// Attempts to commit the drafts on loaded pages in any ``mode`` and
+  /// waits for outstanding commits, including those started by ``unload(_:)``.
+  /// Returns even if a write failed or was refused. ``sign(_:with:)`` and
+  /// ``finish(_:with:)`` check the results before signing.
   public func commitDrafts() async {
     _ = await commitAll()
   }
@@ -625,9 +624,9 @@ public final class FormLayerModel {
   }
 
   /// Moves the cursor to the next field in Tab's order, or the previous
-  /// one. Whether a control took it; `false` when the cursor leaves the
-  /// form. ``focusedWidget`` follows on the main actor, unless the page
-  /// unloads or ``mode`` leaves `.fill` on the way. `false`, without moving,
+  /// one. `false` doesn't move focus out of the form. ``focusedWidget``
+  /// follows on the main actor unless the page unloads or ``mode`` leaves
+  /// `.fill` on the way. `false`, without moving,
   /// while ``mode`` isn't `.fill`. A failed move gives `false` too, and lands
   /// in ``error``. With a stage, `true` can also mean the form waits for the
   /// box's page to come in, and that wait can run out with no cursor moved

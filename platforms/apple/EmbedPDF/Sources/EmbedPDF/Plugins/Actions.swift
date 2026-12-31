@@ -30,9 +30,8 @@ public typealias ActionsScriptIdentitySetting = EmbedPDFBindings.ActionsScriptId
 /// PDF JavaScript's `identity`): name, login name, corporation and email. A `nil`
 /// field keeps what the document's user says.
 public typealias ActionsScriptIdentity = EmbedPDFBindings.ActionsScriptIdentity
-/// Which trigger families run: the `document`'s actions, its `page`s', and
-/// `annotation`s'. A click on a link or a button always runs, whatever
-/// these say.
+/// Which document, page and annotation triggers run. Explicit activation
+/// bypasses these settings. Pointer release uses the annotation setting.
 public typealias ActionTriggers = EmbedPDFBindings.ActionTriggers
 import Foundation
 

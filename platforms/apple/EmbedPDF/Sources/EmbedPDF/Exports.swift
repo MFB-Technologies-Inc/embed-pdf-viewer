@@ -64,10 +64,9 @@ public typealias Rect = EmbedPDFBindings.Rect
 /// Four corners in page space, named as the text stands: `upperLeft`,
 /// `upperRight`, `lowerLeft` and `lowerRight`.
 ///
-/// `upper` is the top edge of the letters, and `left` to `right` runs along
-/// the reading direction, so on text turned 180° `upperLeft` sits at the
-/// page's bottom right. Text selections, search hits and markup annotations
-/// use quads.
+/// Read the corners with the letters upright, even for right-to-left text.
+/// On text turned 180° `upperLeft` sits at the page's bottom right.
+/// Text selections, search hits and markup annotations use quads.
 public typealias Quad = EmbedPDFBindings.Quad
 /// A plugin error kept as a value rather than thrown: a failed open's
 /// reason, or the last error a plugin holds in its state.
@@ -134,9 +133,9 @@ public typealias DocumentFetchCancellation = EmbedPDFBindings.DocumentFetchCance
 /// How `PDFViewer.save(_:mode:)` writes the file.
 ///
 /// `.incremental` appends the edits as a new revision after the original
-/// bytes, which stay untouched, and keeps every signature valid.
-/// `.rewrite` writes a fresh, smaller file without the revision history; a
-/// signed document refuses it with `permission-denied`.
+/// bytes, which stay untouched. `.rewrite` writes a fresh file without
+/// revision history. The viewer refuses a rewrite with `permission-denied`
+/// when it detects a protected signature.
 public typealias SaveMode = EmbedPDFBindings.SaveMode
 
 extension HostFailure {

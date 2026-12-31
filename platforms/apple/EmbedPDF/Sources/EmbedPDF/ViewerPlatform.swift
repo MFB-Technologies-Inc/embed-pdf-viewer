@@ -62,7 +62,7 @@ public protocol ViewerFileSaver: ViewerPlatform {
   /// ``PDFError/Code/operationFailed`` otherwise.
   ///
   /// > Warning: Write the file over the document only when `context.kind` is
-  /// > `.document`. A snapshot and an attachment come here as well.
+  /// > `.document`. Snapshots come here too.
   ///
   /// Saves of one document take turns, and the next one waits until this
   /// returns or throws. Closing the document or replacing the platform doesn't
@@ -135,10 +135,9 @@ extension PDFViewer {
   /// files, ask the user for one, and show a document's messages. `nil` takes
   /// it away.
   ///
-  /// Set it once, before you open documents. Calls already made to the platform
-  /// before go on with that one, but addresses and messages that still wait
-  /// their turn are dropped, also when you set the same object again. So don't
-  /// call this on every update of a view.
+  /// Set it once per viewer. Calls in progress finish on the previous
+  /// platform. Replacing it drops queued addresses and messages, even
+  /// when you set the same object again.
   ///
   /// With a commands platform that saves files set too, ``saveDocument(_:mode:)``
   /// saves through your ``ViewerFileSaver``, and `document:download` and

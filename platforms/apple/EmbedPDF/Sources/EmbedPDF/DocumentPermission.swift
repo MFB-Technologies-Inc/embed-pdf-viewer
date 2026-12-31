@@ -22,7 +22,7 @@ public struct DocumentPermission: RawRepresentable, Hashable, Sendable, Codable,
 
   public var description: String { rawValue }
 
-  /// `doc.open`: open the document and list its pages.
+  /// `doc.open`: this viewer can open a document and list its pages without this grant.
   public static let open = DocumentPermission("doc.open")
   /// `doc.render`: render pages as images. It includes ``renderThumbnail``.
   public static let render = DocumentPermission("doc.render")

@@ -6,11 +6,9 @@ import Foundation
 /// otherwise, and the `connector` that connects each one.
 public typealias ViewerSyncConfig = EmbedPDFBindings.ViewerSyncConfig
 
-/// Connects one document to your app's transport: what
-/// ``ViewerConfigBuilder/sync(_:connect:)`` calls for each document opened in
-/// the viewer's order, before the viewer creates the document's plugins and
-/// so before any write.
-///
+/// Connects a document to your app's transport. The viewer calls this
+/// before creating the document's plugins only when the open inherits
+/// the sync settings from ``ViewerConfigBuilder/sync(_:connect:)``.
 /// The document stays loading until it returns, so wait only for the
 /// initial setup: a connection that waits for the document to open never
 /// finishes. Its task is cancelled when the open is cancelled or rolled

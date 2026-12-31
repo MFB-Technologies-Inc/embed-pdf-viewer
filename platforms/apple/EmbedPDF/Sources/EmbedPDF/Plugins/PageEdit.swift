@@ -115,7 +115,9 @@ public struct PageEditCapability: Sendable {
   ///
   /// - Parameter options: How many pages, their size, and where they go.
   /// - Returns: The new pages and every page after the insert.
-  /// - Throws: ``PDFError/Code/permissionDenied`` without
+  /// - Throws: ``PDFError/Code/invalidInput`` for nonpositive or nonfinite
+  ///   dimensions or a count outside `1...100`,
+  ///   ``PDFError/Code/permissionDenied`` without
   ///   `doc.pages.assemble`, ``PDFError/Code/notFound`` for a placement page
   ///   that isn't in the document, ``PDFError/Code/operationCancelled`` when
   ///   the task is cancelled, or ``PDFError/Code/instanceClosed`` when the

@@ -77,8 +77,8 @@ public typealias FormFieldFamily = EmbedPDFBindings.FormFieldFamily
 /// FormConfig())`. `validation` sets whether writes run the form's scripts;
 /// `nil` is `.scripts`.
 public typealias FormConfig = EmbedPDFBindings.FormConfig
-/// Whether a write runs the document's keystroke, validate, calculate and
-/// format scripts (`.scripts`) or accepts every value as it is (`.none`).
+/// `.scripts` runs applicable field scripts or built-in date and time checks.
+/// `.none` skips these checks. Permissions, value types and field limits still apply.
 ///
 /// > Note: `.scripts` needs the actions plugin with JavaScript on. Without
 /// > it, only date and time formats are checked.
@@ -185,10 +185,9 @@ public typealias FormFieldUpdateResult = EmbedPDFBindings.FormFieldUpdateResult
 /// `.after` a field that isn't one of the fields that move. A position
 /// names a neighbor, never an index that another change could shift.
 public typealias FormCalculationPosition = EmbedPDFBindings.FormCalculationPosition
-/// A checkbox's or radio button's state: the name of its on-state, what
-/// the form data holds while it's checked (`exportValue`, what
-/// `FormCapability.setValue(_:for:)` takes for a radio group), and whether
-/// it's checked now.
+/// A checkbox's or radio button's checked appearance name, export value and
+/// current state. `FormCapability.setValue(_:for:)` takes the export value
+/// for a radio group. The PDF can store a different appearance name.
 public typealias FormToggleWidget = EmbedPDFBindings.FormToggleWidget
 /// One option of a dropdown or a list: what people see (`label`), what the
 /// form data holds when it's chosen (`value`), and whether it's chosen.
@@ -222,10 +221,9 @@ public typealias FormWidgetHit = EmbedPDFBindings.FormWidgetHit
 /// `FormCapability.addWidget(to:_:)`: a page, a box in page space, a
 /// checkbox's or radio button's export value, and a push button's layout.
 ///
-/// Leave out `bounds` and the widget goes next in line after the field's
-/// widgets; leave out `page` too and it goes on the page of the field's
-/// last widget. A `layout` for a field that isn't a push button is
-/// refused.
+/// `page` defaults to the last widget's page. Without `bounds`, placement
+/// follows this field's widgets on the chosen page, which must have at
+/// least one. Only push buttons accept `layout`.
 public typealias FormWidgetPlacement = EmbedPDFBindings.FormWidgetPlacement
 /// What an `addWidget` call made: the field as it is now, and its new
 /// widget's row as the engine wrote it, as JSON (`widgetJson`).
@@ -250,10 +248,9 @@ public typealias FormSetValueStatus = EmbedPDFBindings.FormSetValueStatus
 /// `.validationRejected`. With JavaScript on, its messages are technical
 /// notes, if any: a script shows its own through `ActionUiHandler`.
 public typealias FormSetValueResult = EmbedPDFBindings.FormSetValueResult
-/// What a batch write did, field by field: the fields it wrote
-/// (`applied`), the names it passed over (`skipped`, from
-/// `FormCapability.importValues(_:)` only), and the entries that failed,
-/// each with its own error.
+/// `applied` lists accepted fields, including unchanged values. `skipped`
+/// lists names passed over by `FormCapability.importValues(_:)`. `failed`
+/// lists entries with their errors.
 ///
 /// One entry failing doesn't stop the rest. When the engine refuses the
 /// whole write, every entry it would have written is in `failed`.
@@ -316,9 +313,9 @@ public typealias FormRepeatPages = EmbedPDFBindings.FormRepeatPages
 public typealias FormRepeatAs = EmbedPDFBindings.FormRepeatAs
 /// What `FormCapability.repeat(_:options:)` made. As `.boxes`, `fields`
 /// holds the field as it is now; as `.fields`, the new fields, page by
-/// page. `fields` is empty when no page got anything. The new widgets
-/// come page by page, with their rows as JSON in the same order, and
-/// `droppedJson` says what was left out and why.
+/// page. `fields` is empty when no page got anything. The widget refs and
+/// JSON rows follow the same order. After a split, the first ref is the
+/// original widget's new ref. `droppedJson` says what was left out and why.
 public typealias FormRepeatResult = EmbedPDFBindings.FormRepeatResult
 /// What `FormCapability.activate(_:)` ran: the widget's own action
 /// (`.dispatched`), or the field's scripts (`.form(result:)`) for a widget
@@ -423,9 +420,8 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.canRestoreAttribution() }
   }
 
-  /// Whether the session has `doc.forms.script`, which a design write
-  /// needs beside `doc.forms.modify` to put scripts or actions into a field
-  /// or a widget.
+  /// Whether the session has `doc.forms.script`. Writing JavaScript, submit-form
+  /// or URI actions requires it alongside `doc.forms.modify`.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canWriteScripts() async throws(PDFError) -> Bool {
@@ -450,8 +446,8 @@ public struct FormCapability: Sendable {
   /// - Parameter options: The direction, whether to stop only at empty
   ///   fields, whether to wrap round at the end, and where to start. `nil`
   ///   moves forward from the cursor without wrapping.
-  /// - Returns: `false` when there's no such field, or none with a control
-  ///   that takes the cursor, so the cursor leaves the form.
+  /// - Returns: Whether a control accepted the move. `false` doesn't move
+  ///   focus out of the form.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func focusNext(_ options: FormFocusNextOptions? = nil) async throws(PDFError) -> Bool {
     try await bridged { try await handle.focusNext(options: options) }
@@ -580,7 +576,7 @@ public struct FormCapability: Sendable {
     try await bridged { try await handle.fieldWidgets(fieldRef: field) }
   }
 
-  /// The field of the single selected widget in annotation design mode.
+  /// The field shared by the selected widgets. `nil` for an empty or mixed selection.
   public func selectedField() async throws(PDFError) -> FormField? {
     try await bridged { try await handle.selectedField() }
   }
@@ -655,9 +651,9 @@ public struct FormCapability: Sendable {
     }
   }
 
-  /// What `validate()` finds, and every value of yours one of its field's
-  /// own rules refuses: the format, validate and keystroke scripts run in a
-  /// script realm of their own.
+  /// What `validate()` finds, plus values refused by text keystroke or
+  /// validation rules in a separate script realm. Without a script engine,
+  /// recognized date and time checks still apply.
   public func validateValues() async throws(PDFError) -> FormValuesValidation {
     try await bridgedCancellable { token in try await handle.validateValues(cancel: token) }
   }
@@ -804,14 +800,14 @@ public struct FormCapability: Sendable {
   /// - Parameters:
   ///   - ref: The field that gets the widget.
   ///   - placementJSON: A JSON object in the engine's `WidgetPlacement`
-  ///     shape. Without a `rect`, the widget goes next in line after the
-  ///     field's widgets.
+  ///     shape. `page` defaults to the last widget's page. Without `rect`
+  ///     or `box`, placement follows this field's widgets on the chosen page.
   /// - Returns: The field as it is now, and the new widget's row as JSON.
   /// - Throws: ``PDFError/Code/invalidInput`` when `placementJSON` isn't a
-  ///   JSON object or names no page for a field that shows on none,
-  ///   ``PDFError/Code/permissionDenied`` when the session may not design
-  ///   the form or the placement carries actions without
-  ///   `doc.forms.script`, ``PDFError/Code/notFound`` for a field the form
+  ///   JSON object, there's no page or placement can't be inferred,
+  ///   ``PDFError/Code/permissionDenied`` without design permission or
+  ///   a required script grant (see ``canWriteScripts()``),
+  ///   ``PDFError/Code/notFound`` for a field the form
   ///   doesn't have, ``PDFError/Code/operationCancelled`` when the task is
   ///   cancelled, or ``PDFError/Code/instanceClosed`` when the document is
   ///   closed.
@@ -951,15 +947,14 @@ public struct FormCapability: Sendable {
     }
   }
 
-  /// Show a field at the same place on more pages, as one step to undo: as
-  /// `.boxes`, one more box of the field on each page, all holding one value;
-  /// as `.fields`, a new field on each page. With no `repeatAs`, what the
-  /// field holds says which. A page the field already shows on is left alone.
-  /// `options` names the pages; there is no default, as upstream has none.
+  /// Repeats the field on the pages in `options` as one undo step. `.boxes`
+  /// shares the value and skips pages already showing the field. `.fields`
+  /// creates independent fields and skips only the source page. Image fields
+  /// default to `.fields`, other eligible fields to `.boxes`.
   ///
   /// Throws `permission-denied` when the session may not change the form,
   /// `not-found` for a field or page the document lacks, and `invalid-input`
-  /// for a signature field or a field on no page. Cancelling the task throws
+  /// for a signature field, an unknown kind or a field on no page. Cancelling throws
   /// `operation-cancelled`. A cancel that comes after the engine took the
   /// change still throws, but the copies stay in the form: read the fields
   /// again, or undo.
@@ -973,8 +968,8 @@ public struct FormCapability: Sendable {
   }
 
   /// Whether `repeat(_:options:)` would take this field: the session may
-  /// change the form, and the field shows on a page and is no signature
-  /// field. `false` for a field the form doesn't have.
+  /// change the form and the field has a widget on a page. Missing fields,
+  /// signature fields and unknown kinds return `false`.
   public func canRepeat(_ field: FormFieldRef) async throws(PDFError) -> Bool {
     try await bridged { try await handle.canRepeat(field: field) }
   }
@@ -1048,7 +1043,7 @@ public struct FormCapability: Sendable {
   /// they are now, in the order given. Throws `permission-denied` for an
   /// assignment the session may not give, `invalid-input` for `.anyone` on
   /// a field that can't be anyone's, `not-found` for a field the form
-  /// doesn't have. Nothing changes when it throws.
+  /// doesn't have. Cancellation can end the wait after the change is staged.
   @discardableResult
   public func assign(_ fields: [FormFieldRef], to assignment: FormFieldAssignment) async throws(PDFError)
     -> [FormField]
@@ -1107,8 +1102,8 @@ public struct FormCapability: Sendable {
   }
 
   /// Whether the session has `doc.forms.modify`, which creating, changing
-  /// and deleting fields needs. Moving or restyling a field's box needs
-  /// `doc.annotate.modify` too, which this doesn't check.
+  /// and deleting fields needs. Moving or restyling a widget also requires
+  /// annotation update permission for that widget, which this doesn't check.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func canDesign() async throws(PDFError) -> Bool {

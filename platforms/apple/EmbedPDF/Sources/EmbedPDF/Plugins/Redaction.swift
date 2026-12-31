@@ -39,8 +39,8 @@ public typealias RedactionMarkKind = EmbedPDFBindings.RedactionMarkKind
 public typealias RedactionCollateral = EmbedPDFBindings.RedactionCollateral
 /// A change to a mark's label. `overlayText` sets the label,
 /// `clearOverlayText` removes it, and `repeat` tiles it across the region.
-/// A field left `nil` (or `false`) keeps its value. Setting `overlayText`
-/// and `clearOverlayText` together is refused with
+/// `repeat: nil` leaves repetition unchanged. `false` turns it off.
+/// Setting `overlayText` and `clearOverlayText` together throws
 /// ``PDFError/Code/invalidInput``.
 public typealias RedactionLabelPatch = EmbedPDFBindings.RedactionLabelPatch
 /// What ``RedactionCapability/unmark(_:)`` and
@@ -278,7 +278,8 @@ public struct RedactionCapability: Sendable {
   ///   ``PDFError/Code/notFound`` when none of `refs` is a pending
   ///   mark; ``PDFError/Code/unsupported`` when the engine has no redaction
   ///   service;
-  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/operationCancelled`` if cancelled before starting
+  ///   (an apply in progress can still return its result), or
   ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func apply(_ refs: [AnnotationRef]) async throws(PDFError) -> RedactionApplyResult {
     try await bridgedCancellable { token in try await handle.apply(refs: refs, cancel: token) }
@@ -295,7 +296,8 @@ public struct RedactionCapability: Sendable {
   ///   ``PDFError/Code/notFound`` for a page that isn't in the document;
   ///   ``PDFError/Code/unsupported`` when the engine has no redaction
   ///   service;
-  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/operationCancelled`` if cancelled before starting
+  ///   (an apply in progress can still return its result), or
   ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func apply(pages: [PageRef]) async throws(PDFError) -> RedactionApplyResult {
     try await bridgedCancellable { token in try await handle.applyPages(pages: pages, cancel: token) }
@@ -311,7 +313,8 @@ public struct RedactionCapability: Sendable {
   ///   ``PDFError/Code/notReady`` when the document has no pages;
   ///   ``PDFError/Code/unsupported`` when the engine has no redaction
   ///   service;
-  ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
+  ///   ``PDFError/Code/operationCancelled`` if cancelled before starting
+  ///   (an apply in progress can still return its result), or
   ///   ``PDFError/Code/instanceClosed`` after the document closes.
   public func applyAll() async throws(PDFError) -> RedactionApplyResult {
     try await bridgedCancellable { token in try await handle.applyAll(cancel: token) }

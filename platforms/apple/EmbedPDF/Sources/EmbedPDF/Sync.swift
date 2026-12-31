@@ -92,8 +92,9 @@ public typealias SyncFailureOutcome = EmbedPDFBindings.SyncFailureOutcome
 /// throw ``PDFError/Code/wrongSyncOrder`` on a document of the other order,
 /// and ``PDFError/Code/syncDisabled`` on one without sync.
 ///
-/// Adding, deleting, restoring, reordering or rotating pages, flattening, and
-/// applying redactions pause the exchange, and undo doesn't lift the pause.
+/// Adding, deleting, restoring, reordering or rotating pages pauses the
+/// exchange, as does a redaction that changes the document. Undo doesn't
+/// lift the pause.
 /// From then on `apply` and `snapshot()` throw
 /// ``PDFError/Code/needsNewBase``, and change streams give nothing more.
 /// Local editing, `keyOf(_:)` and `refOf(_:)` go on working. Save the

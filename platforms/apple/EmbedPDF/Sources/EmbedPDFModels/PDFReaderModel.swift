@@ -12,12 +12,10 @@ import Observation
 ///
 /// ``open(_:name:password:)``, ``open(_:name:)``, ``unlock(password:)`` and
 /// ``close()`` run one at a time, in the order they are called, and none of
-/// them throws: a failure is ``Phase/failed(_:)``. A call made while an
-/// earlier `open` is still loading supersedes it. The earlier `open` then
-/// returns without touching ``phase``, and ``phase`` follows the later call.
+/// them throws. An open or unlock can end in ``Phase/failed(_:)``. A later
+/// open or close supersedes an open still loading and takes over ``phase``.
 ///
-/// The model owns its viewer. ``close()`` destroys it and returns when the
-/// engine has shut down, unless an open made while it waited superseded it.
+/// The model owns its viewer. See ``close()`` for when it shuts down.
 /// A model released without ``close()`` releases the
 /// viewer, which shuts the engine down once nothing else holds it: a
 /// ``Session`` the app kept, or a capability taken from one, keeps the viewer
@@ -116,8 +114,8 @@ public final class PDFReaderModel {
     /// What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an
     /// annotation is being made; `nil` without ``Features/tools``.
     /// `PDFReaderView` runs its ``AnnotationOverlayModel/start()`` while the
-    /// document shows. A committed drawing stays until the page's image
-    /// shows it: until ``StageReaderModel/presentedRevision(for:)`` moves.
+    /// document shows. A committed drawing can stay until the page's presented
+    /// revision changes or two seconds pass since the last hold on that page.
     public let overlay: AnnotationOverlayModel?
 
     /// The `PageInfo` of a page the stage shows, or `nil` for a page added
@@ -189,8 +187,8 @@ public final class PDFReaderModel {
     self.configure = configure
   }
 
-  /// Opens PDF bytes, closing the document that was open once the text
-  /// typed into its form fields is written. Ends in ``Phase/ready(_:)``, in
+  /// Opens PDF bytes after attempting to commit the previous document's
+  /// form drafts and closing it. Ends in ``Phase/ready(_:)``, in
   /// ``Phase/locked(_:)`` for a protected document opened with no password
   /// or a wrong one, or in ``Phase/failed(_:)``, as for bytes that are not a
   /// PDF.
@@ -224,12 +222,11 @@ public final class PDFReaderModel {
     await calls.enqueue { await self.applyUnlock(password, as: mine) }.value
   }
 
-  /// Closes the document and destroys the viewer, after writing the text
-  /// typed into its form fields (``FormLayerModel/commitDrafts()``).
-  /// ``phase`` is ``Phase/idle`` at once, and the engine has shut down when
-  /// this returns unless an open made before the close ran superseded it: the
-  /// close then returns with the viewer still running, and that open uses it.
-  /// An open made after the close has run starts a new viewer.
+  /// Sets ``phase`` to ``Phase/idle`` at once and waits for
+  /// ``FormLayerModel/commitDrafts()``. An open that supersedes the close
+  /// before teardown reuses the viewer. Otherwise the model drops its
+  /// reference and calls `destroy()`, ignoring errors. A later open starts
+  /// a new viewer.
   public func close() async {
     let form = shownForm
     let mine = supersede()

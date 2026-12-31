@@ -51,10 +51,9 @@ public struct ViewerConfigBuilder: Sendable {
   /// The annotation sync every document keeps unless its open says
   /// otherwise, and how each one connects to your app's transport.
   ///
-  /// `connect` runs for each document opened in `order`, before the viewer
-  /// creates its plugins; see ``SyncConnect``. A document opened with
-  /// another `sync:`, or `.off`, isn't connected. Without `connect` the
-  /// documents keep the order alone and your app calls
+  /// `connect` runs before the viewer creates the document's plugins. Any
+  /// explicit `sync:` at open bypasses it, even a matching order. Without
+  /// `connect`, the viewer sets the order and your app calls
   /// ``PDFViewer/sync(for:)`` itself. `nil` keeps no sync.
   ///
   /// A server-order document's close doesn't wait for what you send from

@@ -153,8 +153,8 @@ public typealias ScaleFailedAnnotation = EmbedPDFBindings.ScaleFailedAnnotation
 /// `.scaleChanged` comes once for each page a scale change rewrote.
 /// `.calibrationRequested` comes when the calibrate tool has captured two
 /// points; `.calibrationCompleted` when ``MeasurementCapability/calibrate(_:options:)``
-/// has written its scale; `.calibrationDismissed` when a pending request is
-/// dropped.
+/// returns reports, even if they include failures. `.calibrationDismissed`
+/// comes when a pending request is dropped.
 public typealias MeasurementEvent = EmbedPDFBindings.MeasurementEvent
 
 /// A document's page scales, calibration and measurement readouts. Get one
@@ -207,9 +207,8 @@ public struct MeasurementCapability: Sendable {
     try await bridged { try await handle.isBusy() }
   }
 
-  /// The reports the last scale change returned, one per page, in page
-  /// order; empty before the first. A change that throws leaves them as
-  /// they were.
+  /// The last scale change reports in target order, empty before the first
+  /// change. A failed change that returns no reports leaves them in place.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` after the document closes.
   public func lastReports() async throws(PDFError) -> [ScaleChangeReport] {
@@ -337,7 +336,7 @@ public struct MeasurementCapability: Sendable {
   /// - Parameters:
   ///   - input: The two page points and the real length between them.
   ///   - options: Whether to re-measure, and which pages take the scale.
-  /// - Returns: One report per page, in page order.
+  /// - Returns: One report per target in the order requested.
   /// - Throws: ``PDFError/Code/invalidInput`` for points that coincide or
   ///   a length that isn't positive;
   ///   ``PDFError/Code/notFound`` for a page that isn't in the document;
@@ -363,7 +362,7 @@ public struct MeasurementCapability: Sendable {
   ///     in a list.
   ///   - unit: One of ``units()``.
   ///   - options: Whether to re-measure the pages' annotations.
-  /// - Returns: One report per page, in page order.
+  /// - Returns: One report per target in the order requested.
   /// - Throws: ``PDFError/Code/notReady`` when a page has no rectilinear
   ///   scale yet, and the other errors ``setScale(_:measure:options:)``
   ///   throws. With more than one page, or `.all`, a page that fails is
@@ -385,7 +384,7 @@ public struct MeasurementCapability: Sendable {
   ///     in a list.
   ///   - unit: One of ``areaUnits()``.
   ///   - options: Whether to re-measure the pages' annotations.
-  /// - Returns: One report per page, in page order.
+  /// - Returns: One report per target in the order requested.
   /// - Throws: ``PDFError/Code/notReady`` when a page has no rectilinear
   ///   scale yet, and the other errors ``setScale(_:measure:options:)``
   ///   throws. With more than one page, or `.all`, a page that fails is
@@ -409,7 +408,7 @@ public struct MeasurementCapability: Sendable {
   ///     in a list.
   ///   - precision: A power of ten from 1 to 1e9: 100 shows two decimals.
   ///   - options: Whether to re-measure the pages' annotations.
-  /// - Returns: One report per page, in page order.
+  /// - Returns: One report per target in the order requested.
   /// - Throws: ``PDFError/Code/notReady`` when a page has no rectilinear
   ///   scale yet; ``PDFError/Code/operationFailed`` for a precision that
   ///   isn't a power of ten in range; and the other errors ``setScale(_:measure:options:)`` throws.
@@ -433,7 +432,7 @@ public struct MeasurementCapability: Sendable {
   ///     in a list.
   ///   - presetId: A ``ScalePreset``'s `id`, such as `metric-100`.
   ///   - options: Whether to re-measure the pages' annotations.
-  /// - Returns: One report per page, in page order.
+  /// - Returns: One report per target in the order requested.
   /// - Throws: ``PDFError/Code/notFound`` for an unknown preset id, and the
   ///   errors ``setScale(_:measure:options:)`` throws.
   public func setPreset(

@@ -15,9 +15,9 @@ public typealias StagePageDestination = EmbedPDFBindings.StagePageDestination
 /// level (1 is 100%).
 public typealias Camera = EmbedPDFBindings.Camera
 /// A fit mode: `.automatic` fits the page width but never zooms past 100%,
-/// `.fitPage` fits the whole page, `.fitWidth` fills the width, and `.fitAll`
-/// zooms out until every page shows. A fit mode keeps applying when the
-/// viewport resizes.
+/// `.fitPage` fits the whole page and `.fitWidth` fills the width.
+/// `.fitAll` fits the whole layout in continuous flow or the current page
+/// or spread in paged flow. Fit modes respect zoom limits and adjust on resize.
 public typealias ZoomMode = EmbedPDFBindings.ZoomMode
 /// The zoom the view keeps: a fixed `.level` (1 is 100%), the width
 /// (`.pageWidth`) or height (`.pageHeight`) to show the page at, in viewport
@@ -46,8 +46,9 @@ public typealias StageAlignmentValue = EmbedPDFBindings.StageAlignmentValue
 public typealias StageDirection = EmbedPDFBindings.StageDirection
 /// Facing pages side by side, like a book: `.none`, `.odd` or `.even`.
 public typealias StageSpreadMode = EmbedPDFBindings.StageSpreadMode
-/// How pages are sized against each other: `.intrinsic` (each at its true
-/// size) or `.uniform` (every page equally wide).
+/// `.intrinsic` keeps true sizes. `.uniform` gives pages or spreads equal
+/// width in vertical lists and grids, or equal height in horizontal lists.
+/// Sizing has no effect in paged flow.
 public typealias StageSizingMode = EmbedPDFBindings.StageSizingMode
 /// The view as a native scroll view would see it, in viewport points: the
 /// offset (`scrollLeft`, `scrollTop`), the content size (`scrollWidth`,
@@ -180,8 +181,7 @@ public typealias StageInitialViewProvider = EmbedPDFBindings.StageInitialViewPro
 /// `.cameraChanged`, `.motionEnded`, `.settingsChanged` or `.viewportChanged`,
 /// each carrying its event record.
 public typealias StageEvent = EmbedPDFBindings.StageEvent
-/// Another page became the current one: the page that fills most of the
-/// view, and the first of a spread.
+/// The current page changed. See ``StageCapability/currentPageIndex()``.
 public typealias StagePageChangedEvent = EmbedPDFBindings.StagePageChangedEvent
 /// The zoom level changed, from `previousLevel` to `level`, with the zoom
 /// intent's mode.
@@ -199,11 +199,11 @@ public typealias StageViewportChangedEvent = EmbedPDFBindings.StageViewportChang
 
 /// A document's viewport lens: camera, zoom, scroll, layout and
 /// navigation. Get one with `PDFViewer.stage(for:)`; the viewer needs
-/// `ViewerConfig(stage: StageConfig())`. It keeps the viewer alive. After
-/// its document closes, every call throws `instance-closed`.
+/// `ViewerConfig(stage: StageConfig())`. It keeps the viewer alive.
 ///
 /// `setCamera`, `panBy`, `scrollBy` and `zoomAround` return at once and run
-/// in order; their errors arrive on `PDFViewer.observeReportedErrors()`.
+/// in order. Errors go to `PDFViewer.observeReportedErrors()`. After close
+/// these four calls do nothing and reads throw `instance-closed`.
 public struct StageCapability: Sendable {
   /// The number of pages the stage lays out.
   ///
@@ -276,8 +276,8 @@ public struct StageCapability: Sendable {
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func isPageVisible(_ page: PageRef) async throws(PDFError) -> Bool { try await bridged { try await handle.isPageVisible(page: page) } }
-  /// The current page's zero-based index: the page that fills most of the
-  /// view, and the first of a spread.
+  /// The current page's zero-based index. Navigation sets it to the target
+  /// page. Scrolling in continuous flow uses the page nearest the view's center.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func currentPageIndex() async throws(PDFError) -> Int {
@@ -587,7 +587,8 @@ public struct StageCapability: Sendable {
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func fitPage() async throws(PDFError) { try await bridged { try await handle.fitPage() } }
-  /// Switches to the fit-all mode, which keeps every page in view.
+  /// Fits the whole layout in continuous flow or the current page or spread
+  /// in paged flow, within the zoom limits.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func fitAll() async throws(PDFError) { try await bridged { try await handle.fitAll() } }

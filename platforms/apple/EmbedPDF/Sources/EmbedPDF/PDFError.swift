@@ -83,8 +83,8 @@ public struct PDFError: Error, Sendable, Equatable {
     /// another saved layer, or of the file before a completed signature.
     public static let otherVersion = Code("other-version")
     /// `needs-new-base`: pages were added, deleted, restored, reordered or
-    /// rotated, something was flattened, or redactions were applied since the
-    /// document was opened. ``DocumentSync``'s `apply` and `snapshot()` throw
+    /// rotated, or redactions changed the document since it was opened.
+    /// ``DocumentSync``'s `apply` and `snapshot()` throw
     /// it until the document is saved and opened again, also after an undo.
     /// `observeChanges()` doesn't throw it: its stream goes silent.
     public static let needsNewBase = Code("needs-new-base")

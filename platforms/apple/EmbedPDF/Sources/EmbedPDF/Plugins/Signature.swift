@@ -21,11 +21,10 @@ public import Foundation
 ///
 /// Every member is optional: the mode (`nil` is `.sign`, whether or not a
 /// signer is set yet), whether the UI may offer a certification (`nil` is `false`), a
-/// timestamp authority for every signature, a revocation route whose
-/// answers are stored right after every seal (it needs trust anchors), and
-/// whether a document timestamp follows them. The signer and the trust
-/// anchors aren't here: set them with `PDFViewer.setSigner(_:)` and
-/// `PDFViewer.setTrust(_:)`.
+/// timestamp authority, `revocation` for storing evidence after signing,
+/// `documentTimestamp` to timestamp that evidence and `validationRevocation`
+/// for lookups during checks. Both routes need trust anchors. Set the signer
+/// and anchors with `PDFViewer.setSigner(_:)` and `PDFViewer.setTrust(_:)`.
 public typealias SignatureConfig = EmbedPDFBindings.SignatureConfig
 /// What placing a mark on a signature field does: seal it with the signer
 /// (`.sign`), draw the mark in without sealing (`.visual`), draw it in for
@@ -58,8 +57,8 @@ public typealias SignatureWidget = EmbedPDFBindings.SignatureWidget
 public typealias SignatureKind = EmbedPDFBindings.SignatureKind
 /// How a signature's `/ByteRange` relates to the file: `.wholeRevision`
 /// covers exactly one revision except the signature's own `/Contents`,
-/// `.partial` is a valid range that doesn't, and `.malformed` can't be
-/// read as a range.
+/// `.partial` is a valid range that doesn't, and `.malformed` can mean
+/// an unusable range or unusable `/Contents`.
 public typealias SignatureCoverage = EmbedPDFBindings.SignatureCoverage
 /// What the signer wrote into the signature dictionary: name, reason,
 /// location, contact and when they say they signed (`signedAt`, ISO 8601).
@@ -121,10 +120,9 @@ public typealias SignaturePending = EmbedPDFBindings.SignaturePending
 /// whether a certificate was revoked, its timestamp, and whether the file
 /// alone lets it be checked later.
 ///
-/// `summary` puts them together, and is the one answer to show. It's
-/// `.invalid` only on proof and `.indeterminate` when something can't be
-/// established. Without trust anchors, a good signature is
-/// `.validUntrusted` at best.
+/// `summary` combines the findings. Check for failed or pending validation
+/// and missing evidence before using `shownSummary`. Without trust anchors,
+/// a good signature is `.validUntrusted` at best.
 ///
 /// `claimedAttributes` holds the facts the key's holder stated, each a
 /// ``SignatureClaimedAttribute``. They are the signer's own words. Nothing
@@ -559,16 +557,15 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.documentVerdict() }
   }
 
-  /// Whether verdicts wait for a check: a trust change, an edit, or a
-  /// validation still running marks them pending until it completes. Read
-  /// it again on ``PDFViewer/observeStateRevisions()``; no event says it
-  /// changed.
+  /// Whether a change has made verdicts pending. A check can run with this
+  /// flag clear, and a failure can leave it set. Read it again on
+  /// ``PDFViewer/observeStateRevisions()``.
   public func hasPendingVerdicts() async throws(PDFError) -> Bool {
     try await bridged { try await handle.hasPendingVerdicts() }
   }
 
-  /// Whether the last validation failed, rather than judging. `validate`
-  /// tries again.
+  /// Whether validation failed without current verdicts. A failed repeat
+  /// can leave current verdicts in place and this flag clear. `validate` retries.
   public func hasValidationFailed() async throws(PDFError) -> Bool {
     try await bridged { try await handle.hasValidationFailed() }
   }
@@ -598,7 +595,7 @@ public struct SignatureCapability: Sendable {
     try await bridged { try await handle.pending() }
   }
 
-  /// A sign or fill is in flight.
+  /// A signing, mark operation or validation data write is in progress.
   public func isBusy() async throws(PDFError) -> Bool {
     try await bridged { try await handle.isBusy() }
   }
@@ -644,7 +641,7 @@ public struct SignatureCapability: Sendable {
     try await bridgedCancellable { token in try await handle.validate(request: request, cancel: token) }
   }
 
-  /// Judge one signature.
+  /// Checks all signatures and returns the verdict for this signed field.
   public func validate(_ field: FormFieldRef, _ request: SignatureValidateRequest = SignatureValidateRequest())
     async throws(PDFError) -> SignatureVerdict
   {
@@ -815,13 +812,13 @@ public struct SignatureCapability: Sendable {
     try await bridgedCancellable { token in try await handle.placeMark(mark: mark, target: target, cancel: token) }
   }
 
-  /// Keep a signed field checkable with no network: ask the `revocation`
-  /// setting's route whether its certificates were good at its timestamp,
-  /// and store the answers in the file; `nil` for every signature. With
-  /// `documentTimestamp` set, a document timestamp follows. All or nothing
-  /// for the answers. Needs `doc.sign`, without which it throws
-  /// `permission-denied`, and the `revocation` setting and trust anchors,
-  /// without which it throws `invalid-input`.
+  /// Collects and stores validation evidence for a signed field, or all
+  /// signatures when `field` is `nil`. With `documentTimestamp` enabled,
+  /// requests a timestamp if evidence was added or a selected signature
+  /// lacks timestamp coverage. The answers are stored together.
+  ///
+  /// Throws `permission-denied` without `doc.sign` and `invalid-input`
+  /// without `revocation`, trust anchors or a required timestamp authority.
   public func addValidationInfo(_ field: FormFieldRef? = nil) async throws(PDFError)
     -> SignatureValidationInfoAdded
   {

@@ -59,9 +59,9 @@ public typealias CommandSummary = EmbedPDFBindings.CommandSummary
 /// A command as a button shows it right now, with every hook answered.
 ///
 /// `label` is translated. `pressable` marks a toggle, shown pressed while
-/// `active`: a command with an `active` hook of its own, or one that opens a
-/// panel. `disabledReason` is set when the scope doesn't allow the command
-/// and `notAllowed` is `.disable`.
+/// `active`. It requires an `active` hook or a panel and excludes menus.
+/// `disabledReason` can explain a lock or a scope denial with `notAllowed`
+/// set to `.disable`.
 public typealias ResolvedCommand = EmbedPDFBindings.ResolvedCommand
 /// Up to two colors that go with a command's icon, as `#rrggbb`:
 /// `primary` for the mark (a stroke, the markup or the text color) and
@@ -283,7 +283,8 @@ public struct CommandsCapability: Sendable {
 
   /// Registers several commands, in order, under one registration.
   ///
-  /// A failure stops there, and the commands before it stay registered.
+  /// The binding converts all definitions before registering any. A failure
+  /// during registration leaves earlier commands registered.
   /// `unregister()` removes each command only while it's still the one
   /// registered under its id.
   ///

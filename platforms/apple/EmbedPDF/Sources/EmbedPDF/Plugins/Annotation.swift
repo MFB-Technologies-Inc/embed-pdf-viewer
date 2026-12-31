@@ -586,21 +586,22 @@ public struct AnnotationSelectionCapability: Sendable {
   /// - Parameters:
   ///   - refs: The annotations to select. An empty list with `adding` left
   ///     `false` clears the selection.
-  ///   - adding: `true` adds `refs` to the selection; `false` replaces it.
+  ///   - adding: `true` adds to the selection. `false` replaces it.
+  ///     A nonempty list with no selectable refs leaves it unchanged.
   /// - Throws: ``PDFError/Code/instanceClosed`` once the document has
   ///   closed.
   public func select(_ refs: [AnnotationRef], adding: Bool = false) async throws(PDFError) {
     try await bridged { try await handle.select(refs: refs, add: adding) }
   }
 
-  /// Every annotation, or every one on `page`.
+  /// Selects all selectable annotations, optionally on one page. No matches
+  /// leave the selection unchanged. An unknown page clears it.
   public func selectAll(on page: PageRef? = nil) async throws(PDFError) {
     try await bridged { try await handle.selectAll(page: page) }
   }
 
-  /// Replaces the selection with every annotation whose drawing `rect`
-  /// touches on `page`, as a marquee drag selects. A group is selected
-  /// whole when any member is touched.
+  /// Replaces the selection with eligible annotations whose drawings touch
+  /// `rect` on `page`, including whole groups. No matches leave it unchanged.
   ///
   /// - Parameters:
   ///   - rect: The box, in page space (points from the top-left, y down).
@@ -650,11 +651,10 @@ public struct AnnotationSelectionCapability: Sendable {
     try await update(try patch.json())
   }
 
-  /// Deletes every selected annotation, each with what goes with it, as
-  /// `AnnotationCapability.delete(_:)` does.
+  /// Attempts to delete the selection and its attached links.
   ///
-  /// - Returns: The refs that were selected, split into those deleted and
-  ///   those that failed, with each failure's error.
+  /// - Returns: `failed` lists refs with their errors. `applied` includes
+  ///   all other selected refs, even those skipped.
   /// - Throws: ``PDFError/Code/operationCancelled`` when the task is
   ///   cancelled, or ``PDFError/Code/instanceClosed`` once the document has
   ///   closed. A refused delete is a failure in the result, not a throw.
@@ -699,9 +699,9 @@ public struct AnnotationSelectionCapability: Sendable {
   /// Turns a text style on or off for the selected free text annotations.
   /// Other selected kinds are left as they are.
   ///
-  /// The style turns on unless every selected annotation already has it.
-  /// While text is being edited it applies to the selected range. At a
-  /// bare caret it changes nothing.
+  /// The style turns off when it's on throughout the selection. While editing,
+  /// it applies to the selected range. At a bare caret it changes typing
+  /// properties only.
   ///
   /// - Throws: The engine's refusal of the change;
   ///   ``PDFError/Code/operationCancelled`` when the task is cancelled; or
@@ -770,9 +770,10 @@ public struct AnnotationSelectionCapability: Sendable {
     try await bridgedCancellable { token in try await handle.duplicate(offset: offset, cancel: token) }
   }
 
-  /// Whether a person may copy the selection: something is selected, the
-  /// session may create annotations, and nothing selected is locked.
-  /// `duplicate(offset:)` copies a locked annotation all the same.
+  /// Whether the selection is nonempty, unlocked and eligible for copying.
+  /// Form widgets require `doc.forms.modify`. Other annotations require
+  /// creation permission and must all be copyable.
+  /// `duplicate(offset:)` itself can copy locked annotations.
   public func canDuplicate() async throws(PDFError) -> Bool {
     try await bridged { try await handle.canDuplicate() }
   }
@@ -942,9 +943,8 @@ public struct AnnotationDraftsCapability: Sendable {
     try await bridged { try await handle.creationDraft() }
   }
 
-  /// Commit the polygon or polyline being drawn, and return the new
-  /// annotation's ref. `nil` when it made no shape, as when none is being
-  /// drawn.
+  /// Finishes a polygon, polyline or ink draft. Returns the new annotation's
+  /// ref, or `nil` if nothing was created.
   public func finishCreationDraft() async throws(PDFError) -> AnnotationRef? {
     try await bridgedCancellable { token in try await handle.finishCreationDraft(cancel: token) }
   }
@@ -1136,12 +1136,10 @@ public struct AnnotationDraftsCapability: Sendable {
   /// Mark the current text selection (needs `ViewerConfig.selection`) with
   /// a markup tool, one annotation per page (`.insertText` makes one caret
   /// after the whole selection). Empty when nothing is
-  /// selected. Pages whose text isn't loaded are skipped without an error, so
-  /// call ``SelectionCapability/ensureLoaded(_:)`` for each page before you
-  /// mark a selection made in code. With dozens of pages the result can leave
-  /// out annotations that were made. `clear` drops the text selection afterwards; leaving it out
-  /// is `true`, as in the engine (`AnnotationDraftsHandle::create_from_selection`
-  /// in `crates/plugins/annotation/src/ffi/drafts.rs`).
+  /// selected. Unloaded pages are skipped. Check ``SelectionCapability/isLoaded(_:)``
+  /// after ``SelectionCapability/ensureLoaded(_:)``, which can return after
+  /// a failed read. The result can omit annotations that were made. `clear`
+  /// defaults to `true` and clears the selection without waiting for writes.
   public func createFromSelection(tool toolID: ToolID, clear: Bool = true)
     async throws(PDFError) -> [AnnotationRef]
   {
@@ -1483,8 +1481,9 @@ public struct AnnotationThreadsCapability: Sendable {
   /// something to click does.
   ///
   /// The link is written as link annotations grouped with `ref` that cover
-  /// its shape; setting a new target retargets them. It does nothing for a
-  /// `link` annotation itself or for a ref the document doesn't have.
+  /// its shape. Only `.goto` and `.uri` set the destination. `.named` can
+  /// leave the previous target or create a link without one. A link annotation
+  /// or a missing ref is left alone.
   ///
   /// - Throws: ``PDFError/Code/invalidInput`` when `target` holds a number
   ///   JSON can't (NaN or an infinity); the engine's refusal of the change, such as

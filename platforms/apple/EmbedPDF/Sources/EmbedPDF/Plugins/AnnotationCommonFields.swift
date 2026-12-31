@@ -84,8 +84,8 @@ public struct AnnotationCommonFields: Codable, Sendable, Hashable {
   /// `/IRT` and `/RT`: the annotation this one answers. `.null` answers
   /// none.
   public var reply: Nullable<AnnotationReply>?
-  /// The group the annotation belongs to, at least one character. `.null`
-  /// is none.
+  /// A nonempty group ID. `.null` requests no group on creation, allowed
+  /// only for a caller without a group. An existing group can't be cleared.
   public var groupID: Nullable<String>?
   /// `/F` bit 1: not shown when the viewer has no handler for the subtype.
   public var invisible: Bool?
@@ -93,9 +93,9 @@ public struct AnnotationCommonFields: Codable, Sendable, Hashable {
   public var hidden: Bool?
   /// `/F` bit 3: printed with the page. On for a new annotation.
   public var print: Bool?
-  /// `/F` bit 4: the appearance keeps its size as the page zooms.
+  /// `/F` bit 4 requests a fixed size. The page image can still scale it.
   public var noZoom: Bool?
-  /// `/F` bit 5: the appearance stays upright as the page rotates.
+  /// `/F` bit 5 requests an upright appearance. View rotation can still turn it.
   public var noRotate: Bool?
   /// `/F` bit 6: not shown on screen, though it may print.
   public var noView: Bool?

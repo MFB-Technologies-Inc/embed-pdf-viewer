@@ -14,16 +14,16 @@ public typealias HistorySettings = EmbedPDFBindings.HistorySettings
 public typealias HistorySettingsPatch = EmbedPDFBindings.HistorySettingsPatch
 /// Why an undo or a redo was refused. `.unavailable`: it can't be undone
 /// any more, and the history forgot it and every step before it.
-/// `.refused`: the engine refused it for another reason (the event's `error`
-/// says which), and the history kept it, so you can try again.
+/// `.refused`: the event's `error` gives another reason. Refused parts
+/// can return to their original stack.
 public typealias HistoryUndoFailure = EmbedPDFBindings.HistoryUndoFailure
 /// What ``HistoryCapability/events`` delivers.
 ///
 /// `.undone(label:redo:skipped:)` is an undo, or a redo when `redo` is
-/// `true`, that the engine applied. `skipped` counts its parts that were
-/// left alone, in whole or in part, because someone changed them since; `0`
-/// means everything was undone. `.undoFailed(label:redo:reason:error:)` is
-/// one the engine refused. `.settingsChanged(settings:changed:)` names the
+/// `true`. `skipped` counts result items that report skips. Even `0` can
+/// leave individual pages or repeated fields unchanged.
+/// `.undoFailed(label:redo:reason:error:)` reports a refusal.
+/// `.settingsChanged(settings:changed:)` names the
 /// settings that changed.
 public typealias HistoryEvent = EmbedPDFBindings.HistoryEvent
 

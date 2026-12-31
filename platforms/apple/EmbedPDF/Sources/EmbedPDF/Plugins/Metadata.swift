@@ -43,7 +43,7 @@ public typealias MetadataEvent = EmbedPDFBindings.MetadataEvent
 /// It keeps the viewer alive. After its document closes, every call throws
 /// `instance-closed`.
 public struct MetadataCapability: Sendable {
-  /// The custom keys, `nil` until the first read lands.
+  /// The custom keys, `nil` until a read or update supplies them.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func customSnapshot() async throws(PDFError) -> CustomMetadata? {
@@ -87,8 +87,7 @@ public struct MetadataCapability: Sendable {
   let handle: MetadataHandle
   let viewer: PDFViewer
 
-  /// The current metadata: `nil` until the first read lands, or while reading
-  /// is forbidden (see `status()`).
+  /// The current metadata, `nil` until a read or update supplies it.
   public func snapshot() async throws(PDFError) -> DocumentMetadata? {
     try await bridged { try await handle.snapshot() }
   }

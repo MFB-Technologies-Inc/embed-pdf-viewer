@@ -10,8 +10,8 @@ public typealias SyncCheckpointScope = EmbedPDFBindings.SyncCheckpointScope
 /// from 1 to 2,147,483,647, else the open fails with
 /// ``PDFError/Code/invalidInput`` before any slot is acquired:
 /// `storageTimeoutMs` (each storage call, 30 seconds when `nil`),
-/// `workerTimeoutMs` (each write, restore or recovery copy, 120 seconds)
-/// and `retryDecisionTimeoutMs` (how long a failed edit waits for
+/// `workerTimeoutMs` (each write, unlock check, restore or recovery copy,
+/// 120 seconds) and `retryDecisionTimeoutMs` (how long a failed edit waits for
 /// ``SyncRecovery/retry()``, 5 minutes).
 public typealias SyncStorageOptions = EmbedPDFBindings.SyncStorageOptions
 /// One row of a stored table by its key: the record, or `nil` to remove the

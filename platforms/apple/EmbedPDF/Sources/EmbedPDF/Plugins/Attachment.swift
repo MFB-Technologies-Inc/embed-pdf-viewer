@@ -39,11 +39,10 @@ public struct AttachmentCapability: Sendable {
   let handle: AttachmentHandle
   let viewer: PDFViewer
 
-  /// Every file the document carries: its attachments, by name, then the
-  /// files of its file attachment annotations. This session's pending adds
-  /// and removes show. The attachments are missing until the first read
-  /// lands (call `ensureLoaded()`), and the pages' files need the annotation
-  /// plugin.
+  /// Document attachments in name-tree order, followed by page files in
+  /// annotation order. The document list appears once loaded (`ensureLoaded()`)
+  /// and includes pending additions and removals. Page files need the
+  /// annotation plugin.
   ///
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
   public func files() async throws(PDFError) -> [AttachedFile] {
@@ -76,8 +75,9 @@ public struct AttachmentCapability: Sendable {
     try await bridged { try await handle.select(files: files) }
   }
 
-  /// Whether a change to a file still waits for the engine: an add of an
-  /// attachment, or a write to its annotation.
+  /// For a document file, whether its key is missing from the confirmed
+  /// list, even after removal. For a page file, whether its annotation
+  /// has a pending change.
   ///
   /// - Parameter file: The file to check.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.
@@ -166,7 +166,7 @@ public struct AttachmentCapability: Sendable {
 
   /// Removes a file as one step of the history: an attachment, or a page's
   /// file attachment annotation through the annotation plugin. It goes at
-  /// once, and an undo brings it back.
+  /// once. Undo can restore a document attachment only if its key is free.
   ///
   /// - Parameter file: The file to remove.
   /// - Throws: ``PDFError/Code/permissionDenied`` without the permission

@@ -321,7 +321,7 @@ public struct StampCapability: Sendable {
     try await bridgedCancellable { token in try await handle.duplicateAsset(id: id, label: label, cancel: token) }
   }
 
-  /// The next tap in `document` places the asset.
+  /// Arms the asset for placement on the next eligible tap in `document`.
   public func arm(_ assetId: String, in document: DocumentInfo, targetWidth: Double? = nil) async throws(PDFError) {
     try await bridgedCancellable { token in
       try await handle.armAsset(documentId: document.id, assetId: assetId, targetWidth: targetWidth, cancel: token)
@@ -378,11 +378,10 @@ public struct StampCapability: Sendable {
     try await bridgedCancellable { token in try await handle.restore(store: store, cancel: token) }
   }
 
-  /// Writes each changed library to `store`, except the ids in `except`:
-  /// one line of store work per library, a burst of changes one save. Runs
-  /// until `unregister()` (work already asked for still finishes) or until
-  /// the viewer is destroyed. Dropping the registration keeps it writing,
-  /// as every `Registration` does.
+  /// Schedules saves and deletions in `store`, excluding the ids in `except`.
+  /// Each library's work runs in order, combining queued changes. Failures
+  /// are logged. `unregister()` stops new work, leaving queued work to finish.
+  /// Dropping the registration keeps it active until the viewer is destroyed.
   public func persist(to store: some StampLibraryStore, except: [String] = [])
     async throws(PDFError) -> Registration
   {
