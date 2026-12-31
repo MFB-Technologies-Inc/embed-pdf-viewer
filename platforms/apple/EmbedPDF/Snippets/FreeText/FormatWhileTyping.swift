@@ -12,6 +12,7 @@ struct FormattingEditor: View {
   @State private var selection: TextSelection?
   /// The latest text on its way to the viewer.
   @State private var sending: Task<Void, Never>?
+  @State private var failure: String?
 
   init(annotations: AnnotationCapability, box: AnnotationInfo) {
     self.annotations = annotations
@@ -26,6 +27,8 @@ struct FormattingEditor: View {
         Button("Italic") { toggle(.italic) }.keyboardShortcut("i")
         Button("Underline") { toggle(.underline) }.keyboardShortcut("u")
       }
+      .disabled(selectedLetters == nil || failure != nil)
+      if let failure { Text(failure) }
       TextEditor(text: $text, selection: $selection)
         .scrollContentBackground(.hidden)
         .foregroundStyle(.black)
@@ -34,21 +37,36 @@ struct FormattingEditor: View {
     .onChange(of: text) {
       sending = Task { [previous = sending, text] in
         await previous?.value
-        try? await annotations.drafts.draftContents(text, of: box.annotationRef)
+        do {
+          try Task.checkCancellation()
+          guard try await annotations.drafts.editingRef() == box.annotationRef else {
+            failure = "Editing ended. Keep a copy of your text."
+            return
+          }
+          try await annotations.drafts.draftContents(text, of: box.annotationRef)
+          failure = nil
+        } catch {
+          failure = "Could not send this draft: \(error)"
+        }
       }
     }
   }
 
   private func toggle(_ format: AnnotationTextFormat) {
     guard let letters = selectedLetters else { return }
-    Task {
+    Task { [text] in
       do {
         // The engine has to have the text before it can format a part of it.
         await sending?.value
+        try Task.checkCancellation()
+        guard failure == nil, text == self.text, letters == selectedLetters,
+          try await annotations.drafts.editingRef() == box.annotationRef
+        else { return }
         try await annotations.drafts.setTextSelection(letters, in: box.annotationRef)
+        guard text == self.text, letters == selectedLetters else { return }
         try await annotations.selection.toggle(format)
       } catch {
-        print("The change was refused:", error)
+        failure = "Could not format this selection: \(error)"
       }
     }
   }

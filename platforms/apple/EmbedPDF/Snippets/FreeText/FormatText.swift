@@ -18,7 +18,8 @@ struct TextFormatBar: View {
       Button("14 pt") {
         Task {
           await change {
-            _ = try await annotations.selection.update(FreeTextAnnotationPatch(fontSize: 14))
+            let result = try await annotations.selection.update(FreeTextAnnotationPatch(fontSize: 14))
+            for failure in result.failed { print("Not changed:", failure.error) }
           }
         }
       }
@@ -44,13 +45,17 @@ struct TextFormatBar: View {
   }
 
   private func read() async {
-    guard let props = try? await annotations.selection.props(),
-      props.properties.contains(where: { $0.control == "textFormat" })
-    else {
+    do {
+      guard try await annotations.drafts.editingRef() == nil else {
+        style = nil
+        return
+      }
+      let props = try await annotations.selection.props()
+      style = props.properties.contains(where: { $0.control == "textFormat" })
+        ? try TextStyle(props) : nil
+    } catch {
       style = nil
-      return
     }
-    style = try? TextStyle(props)
   }
 
   private var size: String { style?.values.fontSize.map { "\($0) pt" } ?? "" }

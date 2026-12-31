@@ -25,7 +25,18 @@ extension AnnotationInfo.FreeText {
     if fontFamily.contains("oblique") || fontFamily.contains("italic") { traits.insert(.traitItalic) }
     let regular = CTFontCreateWithName(family as CFString, fontSize * scale, nil)
     let font = CTFontCreateCopyWithSymbolicTraits(regular, 0, nil, traits, [.traitBold, .traitItalic]) ?? regular
-    return [.font: font as EditorFont, .foregroundColor: EditorColor(cgColor: fontColor.cgColor) as Any]
+    let paragraph = NSMutableParagraphStyle()
+    switch textAlign {
+    case .left: paragraph.alignment = .left
+    case .center: paragraph.alignment = .center
+    case .right: paragraph.alignment = .right
+    case .justify: paragraph.alignment = .justified
+    @unknown default: paragraph.alignment = .natural
+    }
+    return [
+      .font: font as EditorFont, .foregroundColor: EditorColor(cgColor: fontColor.cgColor) as Any,
+      .paragraphStyle: paragraph,
+    ]
   }
 }
 
@@ -74,12 +85,34 @@ extension AnnotationRichText {
   }
 }
 
-/// Call it when the typing ends, in place of the last `draftContents`.
-func save(_ text: NSAttributedString, to box: AnnotationInfo, in annotations: AnnotationCapability) async throws {
-  guard let freeText = box.freeText else { return }
-  try await annotations.drafts.endTextEdit()
-  try await annotations.update(
-    box.annotationRef, FreeTextAnnotationPatch(richText: AnnotationRichText(text, in: freeText)))
+enum StyledEditError: Error {
+  case boxChanged, unconfirmedWrite
+}
+
+/// Keep the attributed draft in the caller until you've checked the returned styles.
+@MainActor
+func save(_ text: NSAttributedString, to box: AnnotationInfo, in annotations: AnnotationCapability)
+  async throws -> AnnotationRichText
+{
+  guard let original = box.freeText else { throw StyledEditError.boxChanged }
+  let draft = AnnotationRichText(text, in: original)
+  let ref = box.annotationRef
+  try Task.checkCancellation()
+  if let editing = try await annotations.drafts.editingRef() {
+    guard editing == ref else { throw StyledEditError.boxChanged }
+    try await annotations.drafts.endTextEdit()
+  }
+  guard let current = try await annotations.get(ref), current.canUpdate, current.freeText == original
+  else { throw StyledEditError.boxChanged }
+
+  try Task.checkCancellation()
+  try await annotations.update(ref, FreeTextAnnotationPatch(richText: draft))
+  try Task.checkCancellation()
+  guard try await annotations.isPending(ref) == false,
+    let saved = try await annotations.get(ref)?.freeText?.richText,
+    saved.plainText == draft.plainText
+  else { throw StyledEditError.unconfirmedWrite }
+  return saved
 }
 // snippet.hide
 
@@ -93,13 +126,13 @@ for family in ["times-bold", "helvetica-oblique", "courier-bold-oblique", "helve
   let ref = try await annotations.create(
     FreeTextAnnotationDraft(box: Rect(x: 72, y: 72, width: 200, height: 60), contents: "x", fontFamily: family),
     on: viewer.pages(of: document)[0].page)
-  let box = try await annotations.get(ref)!
-  let attributes = box.freeText!.editorAttributes(scale: 2)
+  guard let box = try await annotations.get(ref), let freeText = box.freeText
+  else { throw StyledEditError.boxChanged }
+  let attributes = freeText.editorAttributes(scale: 2)
   let text = NSMutableAttributedString(string: "One wrong word\n\nLast", attributes: attributes)
   text.addAttribute(.foregroundColor, value: EditorColor.red, range: NSRange(location: 4, length: 5))
   text.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 5))
-  try await save(text, to: box, in: annotations)
-  let after = try await annotations.get(ref)!
-  print((attributes[.font] as! EditorFont).fontName, after.contents!.debugDescription, after.freeText!.richText!.paragraphs)
+  let saved = try await save(text, to: box, in: annotations)
+  print(saved.plainText.debugDescription, saved.paragraphs)
 }
 try await viewer.destroy()

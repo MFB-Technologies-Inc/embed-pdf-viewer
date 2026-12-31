@@ -7,8 +7,9 @@ An annotation is a standard PDF mark on top of the page's own content. Acrobat a
 edit it, and changing or deleting one leaves the page under it alone. ``PDFViewer/save(_:mode:)`` writes annotations,
 comments and stamps into the PDF. They're kept nowhere else, unless you sync or export them.
 
-The engine draws each annotation and stores that picture, its appearance, in the PDF, so other apps show the same. What
-another app drew stays as it is until you change how the annotation looks. From then on the engine draws it.
+A PDF can store a picture of an annotation, called its appearance. The engine normally keeps
+another app's picture until an edit needs a new one. Before you restyle an imported text box,
+keep an original copy of the PDF. Even an opacity change can replace the font. See <doc:FreeText>.
 
 Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
@@ -47,27 +48,43 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 subtype except popup and widget has typed members of its own. `record` gives the generated
 ``AnnotationRecord`` back when you need a field the typed layer doesn't have.
 
-A list is in drawing order, the bottom annotation first. ``AnnotationFilter`` narrows it to pages, or to
+`list` copies matching records from the viewer without asking the engine. On large documents
+pass just the visible pages in `AnnotationFilter.pages`. You get annotations in drawing order,
+bottom first, with no entries for empty pages. For all pages use `viewer.pages(of:)`. Match
+`AnnotationInfo.page` or a search hit's page to the `PageRef` in that list.
+
+``AnnotationFilter`` narrows the list to pages, or to
 a subtype by the `rawValue` of its ``AnnotationSubtype``, such as `"free-text"`. Another spelling finds
 nothing and doesn't throw. A list can hold more than what your users drew:
 
 - Replies and review verdicts, which are hidden notes. A list for people should start from
   ``AnnotationThreadsCapability/threads()``.
 - The popups another app saved.
+- Links attached to other marks. Skip `.link` records with an `inReplyTo` to avoid listing
+  these separately.
 - Kinds the engine has no reader for, such as sound or 3D. They read as
-  ``AnnotationSubtype/unsupported``, and a save keeps them.
+  ``AnnotationSubtype/unsupported`` with a position and common fields. A save keeps them.
+  You can't update these marks, even if `canUpdate` is true.
 
 Form fields aren't in it. Their widgets belong to the form plugin: <doc:FormsAndSignatures>.
 
 A document's annotations load by themselves when it opens, and later changes arrive on their own. Until they're in,
-a list is empty: ``AnnotationCapability/whenSynced()`` waits for them.
+a list is empty. Check `canRead()` first. Without read permission the list can also be empty.
+If allowed, ``AnnotationCapability/whenSynced()`` waits for the records.
 ``AnnotationCapability/status()`` tells without waiting: `idle`, `loading`, `ready`, `forbidden` when the user may not
 read annotations, or `error`. ``AnnotationCapability/refresh()`` re-reads every annotation from the engine and waits
 for it.
 
-``AnnotationCapability/hitTest(at:on:)`` takes a point in page space and returns the topmost annotation there, or `nil`.
-The handles of the selected one count as part of it. A shape without a fill answers only on its line, and hidden and
-read-only annotations never do.
+``AnnotationCapability/hitTest(at:on:)`` takes a page point and returns the topmost hit or `nil`.
+Other marks take precedence over text markup and redaction marks, even if you reorder them.
+An unfilled shape answers only on its line. Hidden, `noView` and read-only marks don't answer.
+
+Selected handles count too. The call tests at one unit per page point, so when you zoom in it
+can find a handle farther from the shape than you see it. Pointer gestures use the actual zoom.
+They treat notes and attachment icons as fixed in size and upright. Above 100% the page image can
+enlarge the icon, and page rotation can turn it, so a tap near its edge can miss. If nothing was selected, try
+`hitTest(at:on:)` at the tap's page point. Check the returned mark before passing its ref to
+`selection.select(_:adding:)` in an array.
 
 A list of your own reads again after each event, and jumps to a row with ``StageCapability/reveal(_:options:)``. The
 same loop tells the user about an edit that wasn't saved:
@@ -85,6 +102,8 @@ only, because creating one needs image or file bytes:
 
 `create` ignores the style your user picked for a tool, and leaves the selection alone. Pass `tool:` to
 fill in what the draft leaves out from that tool's defaults, and `select: true` to select the result.
+Use `tools.updateDefaults(_:for:)` for style. It can store a `box` or an `id` without checking it.
+Neither sets the position or identity of the next mark you draw.
 
 The typed layer leaves out popup and widget. The JSON field bag,
 ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)``, still takes those.
@@ -120,31 +139,32 @@ appearance, and it draws neither.
 |---|---|
 | `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws ``PDFError/Code/invalidInput`` and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
 | `subject` | A short label that PDF apps show with the comment. `.null` clears it. |
-| `reply` | The annotation this one answers, or is grouped with. Both have to be on one page. |
+| `reply` | The mark this one answers or groups with. A reply across pages throws `invalidInput`. |
+| `groupID` | The group of people that owns the mark. Omit it on creation for the viewer user's group. To reassign it, set `groupID` to `.value("legal")` with update rights and `annotations:set-group:group=legal` (<doc:Permissions>). You can't clear an existing group with `.null`. |
 | The flags | See Flags, below |
 
-The page can't change. To put an annotation on another page, duplicate it there and delete the first.
+Use the same nonempty `nm` when retrying a create on the same page. If that name is taken,
+check the existing mark before treating it as yours. For imported marks with missing or
+duplicate names, use `annotationRef`. You can't rename them.
+
+To move a mark to another page, duplicate it there. Check the copy, its replies and
+`droppedJson` before deleting the original. A patch can't change the page.
 
 In a tagged PDF, `structurePosition` in ``AnnotationInfo/fieldsJSON`` says where the annotation sits in the document's
-logical structure, as a list of numbers. It's `null` for one that isn't tagged. The engine works it out, so
-you can't write it.
+logical structure. Compare the child indexes from the root down, one number at a time, to sort
+tagged annotations in reading order. It's `null` for untagged marks and you can't write it.
 
 ### Change, move and clear
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/ChangeAnnotations")
 
-A member that can be empty is a ``Nullable``: `.null` clears it, and `nil`, or leaving it out, keeps it. A member you set
+For a clearable ``Nullable`` member, `.null` clears it. Use `nil` or omit it to keep it. A member you set
 is replaced whole. Send all the points, dashes, line endings or rich text, not only what changed.
 
-You can also change one key of ``AnnotationInfo/fieldsJSON`` and send all of it back. What reads the same is left alone, and
-what only the engine writes, such as `ref`, `author` and the dates, is ignored:
-
-```swift
-var fields = try JSONSerialization.jsonObject(with: Data(info.fieldsJSON.utf8)) as? [String: Any] ?? [:]
-fields["opacity"] = 0.5
-let json = String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
-try await annotations.update(info.annotationRef, json)
-```
+For a JSON update, send only the keys you mean to change. Sending all of
+``AnnotationInfo/fieldsJSON`` can overwrite a newer edit. The engine ignores read-only fields
+such as `ref`, `author` and dates. Omit an empty `fontFamily` from an imported text box.
+An empty string isn't a valid font choice. To halve full opacity, send just `{"opacity":0.5}`.
 
 A drawn annotation moves by what it's drawn from: `box`, the points, or a mark's `quadPoints`. Notes,
 links, attachments and redactions move by `rect`. For the drawn kinds ``AnnotationInfo/rect`` is worked
@@ -159,10 +179,16 @@ try await annotations.update(
   #"{"rect":{"x":\#(rect.x + 40),"y":\#(rect.y),"width":\#(rect.width),"height":\#(rect.height)}}"#)
 ```
 
-A `rect` of another size stretches the drawing. The line and its endings keep their size, so the `rect` you read afterwards
-can differ a little from the one you sent. The `rect` as you read it changes nothing. One beside a new `box`, one without
-a width or a height, or another size on a drawing
-turned by anything but a quarter turn, throws ``PDFError/Code/invalidInput``.
+A different size stretches the drawing but keeps the stroke width and ending sizes. Read
+`rect` again for the actual bounds. Sending it back unchanged has no effect.
+
+| What you're moving | How to resize it |
+|---|---|
+| Note, link or attachment | Check both dimensions yourself. These take even a zero width or height, which can leave no area to tap. |
+| Unturned drawing or a box turned by a multiple of 90° | Change `rect` or the underlying geometry. Changing a dimension to or from zero throws ``PDFError/Code/invalidInput``. |
+| Other turned drawings, including a line turned 90° | Move with `rect` at the same size. Resize through the box or points. A different size in `rect` throws `invalidInput`. |
+
+Don't send a changed `rect` alongside a changed `box`. The engine refuses competing changes.
 
 No call works out the `box` or the points that put an annotation at a rectangle of your choice. To place a
 copy somewhere, duplicate it, then set the copy's `rect` this way.
@@ -170,7 +196,8 @@ copy somewhere, duplicate it, then set the copy's `rect` this way.
 ### Change the kind
 
 Highlight, underline, squiggly and strikeout can become one another, and so can square and circle. The
-annotation keeps its ref, replies, author and place in the order. Only a JSON update does it, because
+annotation keeps its ref, name, author, creation date and place in the order. Its replies,
+popup and group stay with it. Only a JSON update does it, because
 a typed patch carries no subtype. A typed patch of a sibling kind changes the members it sets and leaves
 the kind alone.
 
@@ -201,37 +228,51 @@ file and link, but its own ref and name, you as its author, and today's dates.
 
 Without an `offset` in ``AnnotationDuplicateOptions``, a copy lies exactly on its original, where nobody sees it. The
 offset is in page points. On another page, a copy keeps its distance from the page's top left corner. `select: true`
-selects the copies.
+selects the copies. For `page` pass a `PageRef` from `viewer.pages(of:)`. An index won't do.
 
 Ask ``AnnotationCapability/canDuplicate(_:)`` before you offer a Duplicate button. It's `false` for an empty list, when the
 user may not create annotations, and when one of them is locked or of a kind that can't be copied. `duplicate` itself
 does copy a locked one, and the copy is locked too.
 
 The `annotations` of the ``AnnotationDuplicateResult`` are in the order you named the originals, and a ref named twice is
-copied twice.
+copied twice. A reply or group member points to the first copy. There's no ref map.
+To pair originals and copies by position, first omit originals listed in `droppedJson` without
+a `field`. A drop with a `field` still has a copy. Check the counts before pairing.
 
 Replies and verdicts don't come along, unless you name them. Copied with what they belong to, they point at the copy, so a
 whole group makes a group of its own. A member of a group copied alone stands
 alone. `droppedJson` lists what the engine had to leave out, as
 `"[]"` when that's nothing: a kind it doesn't know, a popup without its annotation, or one field, such as a link's action
-it can't create or a map's scale. <doc:ImportingAnnotations> has the reasons. An annotation from another app that the engine
-can't make again, such as a text box in Calibri or a stamp without a picture, makes the whole call throw
-``PDFError/Code/invalidInput`` instead; <doc:ImportingAnnotations> lists the usual ones. A single file over 50 MB can't be copied, and neither can more than 10,000
-annotations or 50 MB in one call.
+it can't create or a map's scale. <doc:ImportingAnnotations> lists the reasons.
+
+Even after `canDuplicate` returns `true`, handle errors. An imported box the engine can't recreate
+can fail the whole copy with `invalidInput`. Also handle a stamp without a picture or an
+attachment without bytes. The default limits are 10,000 annotations and 2,000 resources
+(files and pictures), with 50 MiB per resource and 50 MiB for all resources together. A shared
+stamp drawing counts once. Each copy of a file counts again. Exceeding a limit throws
+`invalidInput` and copies nothing. Check `PDFError.detail` for the limit or file size.
 
 ``AnnotationSelectionCapability/duplicate(offset:)`` copies what's selected, 10 points down and to the
 right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
 PDF, export them: <doc:ImportingAnnotations>.
 
-Creating from the `fieldsJSON` of an annotation isn't a copy. Its `nm` comes along, which the page already has, so the call
-throws ``PDFError/Code/invalidInput``, as it does for a kind or a value the engine can't write. A form field's box isn't copied by `duplicate` either: it throws
+Creating from `fieldsJSON` also sends the original `nm`. If the page already has that name,
+the call throws ``PDFError/Code/invalidInput``, as it does for a kind or a value the engine can't write. A form field's box isn't copied by `duplicate` either: it throws
 ``PDFError/Code/invalidInput`` in design mode and ``PDFError/Code/notFound`` outside it. Use
 ``FormCapability/duplicateWidgets(_:options:)``, or `duplicate(offset:)` on a selection made in design mode.
 
 ### Delete
 
-``AnnotationCapability/delete(_:history:)`` takes an annotation's replies, verdicts, popup and link with
-it, and the parts grouped under it. One undo brings all of it back.
+``AnnotationCapability/delete(_:history:)`` takes the mark's replies, verdicts, popup and attached
+links with it. When you group marks, the backmost one becomes the parent. Deleting that parent
+by ref deletes the whole group. Deleting another member leaves the others.
+
+Ungroup first to keep the children when deleting the parent. Do the same before regrouping
+after a reorder. Grouping writes links on all but the new parent, which can still point to
+the old one. Deleting either can then remove both.
+
+One undo normally restores the deletion. If you deleted a popup alone and its parent changed
+or got another popup, undo skips the step. It restores the popup and its link together or neither.
 
 ### When a change shows
 
@@ -257,6 +298,9 @@ everything selected the same change, comes closest.
 | `dashArray` | Lengths of line and gap for `.dashed` | `[3, 3]` |
 | `blendMode` | How the color mixes with the page | `.multiply` for a highlight, else `.normal` |
 
+For a dashed border from another app, `dashArray` can be `nil`. Show the default pattern in
+your style panel in that case. An explicitly empty dash pattern reads as solid.
+
 A dashed line takes both members, such as `borderStyle: .dashed, dashArray: [6, 3]`. With `dashArray` alone the line stays
 solid, and keeps the pattern for when you make it `.dashed`. A pattern needs at least one length and none below 0, or
 the call throws ``PDFError/Code/invalidInput``. Don't set it to `.null` on a dashed line: the engine then draws 3 on and 3
@@ -272,24 +316,28 @@ search match has them ready:
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/MarkSearchMatches")
 
-Pass the quads as you get them. Their corners are named as the text stands, so `upperLeft` is the start
-of the letters' top edge even in turned text. Other apps store the corners in other orders, and the engine sorts them as it
-reads. A mark over three lines is one annotation with three quads.
+Pass the quads as you get them. Read the corners with the letters upright, even for turned
+text. `upperLeft` is the left end of the top edge. Arabic starts at `upperRight`. To put a
+caret after a right-to-left line, use `lowerLeft`. The engine sorts other corner orders on
+read. A mark over three lines is one annotation with three quads.
 To move it to other text, patch `quadPoints`, which replaces them all.
 
-For the text the user has selected, one call does it:
+With the selection plugin, activating a markup tool through `InteractionCapability.activateTool(_:)`
+can immediately mark a completed selection and clear it. Treat that button as an edit.
+To mark the selection explicitly, use `createFromSelection`.
 
 ```swift
 let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
 ```
 
-It makes one annotation on each page the selection covers (`.insertText`, below, makes one in all), with the tool's style, and returns an empty
-list when nothing is selected. It skips pages whose text isn't loaded, without an error, so call
+By default the call clears the selection. It makes one mark per selected page in the tool's
+style (`.insertText` makes one in all). With no selection it returns an empty list. It skips pages whose text isn't loaded, without an error, so call
 ``SelectionCapability/ensureLoaded(_:)`` for each page before you mark a selection made in code, such as after
 `selectAll()`. With dozens of pages, the returned list can leave out some of the new annotations, so read
-``AnnotationCapability/list(_:)`` to find them all. It needs the selection plugin.
+``AnnotationCapability/list(_:)`` to find them all. Without the selection plugin the result is empty.
 
-`tool:` takes a text-marking tool of your own too. The call clears the text selection; `clear: false` keeps it.
+`tool:` takes a text-marking tool of your own too. An unregistered tool or one without
+selection behavior throws ``PDFError/Code/notFound``. Use `clear: false` to keep the selection.
 
 A mark stores where the text is, not what it says. If you want the words later, put them in `contents`
 when you create it. PDF apps then show them as the mark's comment. For that, create the marks yourself from the selection's
@@ -321,11 +369,15 @@ what make PDF apps treat the two as one suggestion:
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/DrawShapes")
 
-A polyline needs two points and a polygon three. A polygon closes itself.
+A polyline needs at least two points and a polygon at least three. A polygon closes itself.
+Use at least two points for a perimeter and three for an area. A distance needs exactly two points.
+An invalid count throws `invalidInput` and creates nothing.
 
 The line of a square or circle is drawn inside its `box`, so a thicker one doesn't make the shape bigger. Ink is drawn as a
-smooth curve along its points, with round ends, and a stroke of one point as a dot. It needs a `strokeWidth` above 0 and at
-least one stroke, none of them empty, and it has no `interiorColor`. Anything else throws ``PDFError/Code/invalidInput``.
+smooth curve with round ends. The curve can miss a sample point by about 1.4 page points.
+One point makes a dot. Ink uses one width throughout and keeps no pen pressure.
+Give it a positive `strokeWidth` and at least one stroke. Empty strokes or an `interiorColor`
+throw ``PDFError/Code/invalidInput``.
 
 | ``AnnotationLineEnding`` | What's drawn |
 |---|---|
@@ -342,8 +394,10 @@ draws nothing.
 
 - No line: `color: .null` draws the fill alone. The fill stops where the middle of the line would be, and the line comes
   back at the same `strokeWidth` when you set a color. Ink without a color draws nothing. `strokeWidth: 0` isn't the same,
-  because a line or
-  polyline can still draw as a hairline. A shape from another app whose file gives no color reads `nil`.
+  because a line or polyline can still draw as a hairline. A horizontal or vertical line with
+  no endings can disappear at zero width. To keep only filled endings on a line or polyline,
+  clear `color` and keep `interiorColor` and `strokeWidth`. The endings keep their size.
+  A shape from another app whose file gives no color reads `nil`.
 - Cloudy: `cloudyIntensity`, usually 1 or 2, on a square, circle or polygon. The bumps stick out past
   `box`, and `rect` makes room for them. They're always solid, so a dash pattern does nothing here. A polygon's
   `.polygonCloud` intent is a label and draws none.
@@ -353,10 +407,12 @@ draws nothing.
   `blendMode: .multiply`. The intent is a label; the other three make the look.
 
 A shape from another app can read `beveled` or `inset` as its border style. It draws solid, and you can't
-set either one.
+set either one. Sending the same value back in JSON preserves it.
 
 For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a cloud
-is `/BE` with `/RD`. The turn, and the box before it, are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
+is `/BE`. Clearing a stroke stores an empty `/C` array. For a cloud, `/RD` gives the
+distances from the outer `/Rect` around the bumps to the shape inside. The turn and the box
+before it are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
 angles do. A suggestion is `/IRT` with `/RT /Group`, `/IT /Replace` on the caret and `/IT /StrikeOutTextEdit` on the
 strikeout.
 
@@ -391,15 +447,23 @@ A file attachment is an icon on the page that holds a file:
 
 The icon is 24 points square with its top left corner at the point you give. ``FileAttachmentAnnotationPatch``
 changes its `icon` (`.graph`, `.pushPin`, `.paperclip`, `.tag`), color, opacity and `rect`. A new one is a
-yellow paperclip, and an icon from another app that isn't one of the four reads as `.pushPin`.
+yellow paperclip. The icon fills `rect`, so a larger box makes it larger. For a 20 by 20 point
+icon, set both dimensions to 20. The PDF stores the icon in `/Name`. An unknown name reads
+as `.pushPin`.
 
-You can't replace the bytes of an attached file. Attach the new file and delete the old annotation. The
+You can't replace the bytes of an attached file. Attach the new file and check it before deleting
+the old annotation. Setting `"file": null` on an annotation with a file throws `invalidInput`. The
 file's name can't be empty, and `rawModifiedAt` is `nil` for a file attached here.
 
 The `name` is the only thing an ``AnnotationAttachmentFile`` needs besides the bytes. `mimeType` and `description`, which PDF
-apps show beside the file, are optional, and the type is never guessed. ``AnnotationInfo/fileAttachment`` has the `file` with
-its `sizeBytes`, its `md5` and its `rawCreatedAt`, which is when you attached it. A copy of the annotation keeps the file's
-name, type, description and dates, and is drawn with the engine's own icon even where another app drew the original's.
+apps show beside the file, are optional, and the type is never guessed.
+``AnnotationInfo/fileAttachment`` has an optional `file`.
+Its `sizeBytes`, `md5`, `rawCreatedAt` and `rawModifiedAt` are read-only and can each be `nil`.
+Updates ignore them. The raw dates are ISO 8601 strings. Use `createdAt` and `modifiedAt` for
+`Date` values. The engine normally writes the attachment time in UTC.
+
+A copy keeps the file's name, type, description and dates. The engine draws its own icon
+even if another app drew the original.
 
 The name, type and description can change, but only as JSON. Send all you want to keep, because a key you leave out is
 removed, and without `name` the call throws ``PDFError/Code/invalidInput``:
@@ -428,11 +492,11 @@ Flags are members of `common`. They tell PDF apps how to treat an annotation:
 | `print` | Prints with the page. On for everything you create but a popup. |
 | `hidden` | Neither shown nor printed, and not found by ``AnnotationCapability/hitTest(at:on:)`` |
 | `noView` | Not shown on screen; it can still print |
-| `toggleNoView` | Flips `noView` while the pointer is over it |
+| `toggleNoView` | Saved for other apps. Hovering here doesn't flip `noView`. |
 | `locked` | People can't move, resize or delete it |
 | `lockedContents` | People can't change its text |
 | `readOnly` | People can't change it at all |
-| `noZoom`, `noRotate` | Keeps its size, or stays upright, when the page doesn't |
+| `noZoom`, `noRotate` | Requests a fixed size or upright position. The page image can still scale or turn the mark. See Read above. |
 | `invisible` | Hidden in an app that doesn't know the kind |
 
 ```swift
@@ -479,7 +543,7 @@ scope with an action and a filter:
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/OwnAnnotationsOnly")
 
-The actions are `create`, `update` and `delete`, and the filter is required: `annotations:create` alone
+The actions `create`, `update` and `delete` each need a filter. `annotations:create` alone
 makes every open throw ``PDFError/Code/invalidInput``. `:self` covers what the viewer's own `userId` owns, so it needs an
 identity with one. `:group=legal` covers a group's, and `:all` everybody's. <doc:Permissions> has the full
 list.
@@ -488,7 +552,7 @@ list.
 |---|---|
 | Mark text | `annotations:create` and `doc.text.select`. Copying isn't needed. |
 | Put the marked words in `contents` | `doc.text.copy` as well, to read them |
-| Copy annotations | `annotations:create` |
+| Copy annotations | `doc.annotate.read` and `annotations:create` |
 | Attach a file | `annotations:create`, not `doc.attachments.modify` |
 | Read an attached file | `doc.download` |
 | Export annotations | `doc.annotate.read` and `doc.download` |
@@ -498,6 +562,10 @@ your buttons. They count the flags too: a locked annotation says `false`. Your c
 because flags bind people and permissions bind both.
 
 ## Links
+
+Use a link annotation for a named page command. On another mark, pass only `.goto` or `.uri`
+to `setLink(_:on:)`. A `.named` target can leave the old destination or make a link that does
+nothing, even when the call returns normally.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/CreateLinks")
 
@@ -527,7 +595,8 @@ Change a link annotation with a ``LinkAnnotationPatch``, where `target: .null` l
 nothing. ``LinkAnnotationDraft`` always needs a target, so create such a link with any and clear it. Any other annotation can
 carry a link of its own, a stamp that opens a website for example:
 ``AnnotationThreadsCapability/setLink(_:on:)-(AnnotationLinkTarget,_)`` writes it and
-``AnnotationThreadsCapability/clearLink(_:)`` removes it. Neither does anything on a link annotation.
+``AnnotationThreadsCapability/clearLink(_:)`` removes it. Neither changes a link annotation
+or a missing mark. Read back the target before showing success.
 ``AnnotationThreadsCapability/linkTarget(_:)`` reads both sorts. Reach the
 threads part through ``AnnotationCapability/threads``. ``LinkCapability`` takes the same type in
 ``LinkCapability/resolve(_:)``, ``LinkCapability/activate(_:)-(AnnotationLinkTarget)`` and
@@ -548,13 +617,15 @@ that carries one selects the shape.
 ## Settings
 
 ``ViewerConfigBuilder/annotation(settingsJSON:)`` takes the plugin's settings as JSON, and
-``AnnotationCapability/updateSettings(_:)`` changes them while the app runs, in every open document.
+``AnnotationCapability/updateSettings(_:)`` changes shared settings while the app runs.
+Each document builds its tools only when it opens. To change one in an open document, use
+`tools.register(toolJSON:)` and keep the registration.
 ``AnnotationCapability/resetSettings()`` goes back to what you built the viewer with. A key the engine
 doesn't know is kept and does nothing, so check your spelling.
 
 | Key | What it does | Default |
 |---|---|---|
-| `tools` | Changes the built-in tools or adds your own: <doc:AnnotationTools> | `[]` |
+| `tools` | Changes or adds tools for documents opened later. See <doc:AnnotationTools> | `[]` |
 | `afterCreate` | After a tool draws: `select` the result, whether the `tool` stays active (`"stay"` or `"default"`), and `editText` to start typing in a new text box | `true`, `"stay"`, `true` |
 | `editable` | What people may change by hand: `true`, `false`, or a list of subtypes | `true` |
 | `snap`, `chrome` | Snapping, and the sizes and look of the handles | on |
@@ -566,8 +637,12 @@ doesn't know is kept and does nothing, so check your spelling.
 A page image has its annotations drawn in. For the page without them, render it with
 `RenderPageOptions(includeAnnotations: false)`; <doc:Rendering> has the rest.
 
-There's no call that renders one annotation as an image, or lists its rollover and pressed looks. To get
-a few annotations as a PDF, make them a stamp and take its bytes:
+`update` doesn't tell you whether the appearance changed. With the render plugin, use
+`.invalidated` on `RenderCapability.events` to find pages to redraw. A PDF can store normal,
+rollover and pressed appearances, even for a button. Page rendering uses the normal one.
+There's no call to list the variants or render a single annotation as an image.
+
+To get a few annotations as a PDF, make them a stamp and take its bytes.
 
 ```swift
 // Needs the stamp plugin.
@@ -624,10 +699,11 @@ shows one above the reader.
 |---|---|
 | `.created`, `.updated` | the annotation after the change, as ``AnnotationCapability/get(_:)`` returns it |
 | `.deleted` | the page and the refs: the annotation's own first, then its replies and popup |
+| `.writeFailed` | the affected refs and the error |
 | `.reordered` | the page and all its annotations in the new order, from back to front |
 | `.resynced` | the pages that were read again, or `all`, so you can list only those |
 
-This list of what happened is built from the first three:
+This activity list uses `.created`, `.updated` and `.deleted`.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/ActivityLog")
 
