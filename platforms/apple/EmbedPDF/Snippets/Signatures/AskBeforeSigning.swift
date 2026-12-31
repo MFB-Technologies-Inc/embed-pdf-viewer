@@ -1,63 +1,86 @@
-// Ask in a dialog of your own before a mark placed in a signature field signs anything.
-
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
 struct AskingScreen: View {
-  let contract: URL
+  let session: PDFReaderModel.Session
   let signer: any SignatureSigner
-  @State private var model = PDFReaderModel(features: [.search, .selection, .forms]) {
-    $0.signature(SignatureConfig(mode: .ask))
+  let keep: (SignatureCompletion) -> Void
+
+  var body: some View {
+    Question(session: session, signer: signer, keep: keep)
+      .id(session.document.id).id(ObjectIdentifier(session.viewer))
   }
-  /// The field and the mark the person placed there.
+}
+
+private struct Question: View {
+  let session: PDFReaderModel.Session
+  let signer: any SignatureSigner
+  let keep: (SignatureCompletion) -> Void
   @State private var request: (field: FormFieldRef, mark: SignatureMark)?
-  @State private var isAsking = false
-  @State private var message: String?
+  private enum Answer { case sign, draw, dismiss }
+  @State private var answer: Answer?
+  @State private var message = ""
 
   var body: some View {
     VStack {
-      PDFReaderView(model: model)
-      if let message { Text(message) }
-    }
-    .task { await model.open(contract) }
-    .task(id: session?.document.id) { await follow() }
-    .confirmationDialog("Sign this document?", isPresented: $isAsking, titleVisibility: .visible) {
-      Button("Sign") { answer(signs: true) }
-      Button("Only draw it in") { answer(signs: false) }
-    }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
-  }
-
-  private func follow() async {
-    guard let session,
-      let signatures = try? await session.viewer.signatures(for: session.document)
-    else { return }
-    for await event in signatures.events {
-      guard case let .signRequested(field, mark) = event else { continue }
-      request = (field, mark)
-      isAsking = true
-    }
-  }
-
-  private func answer(signs: Bool) {
-    guard let session, let form = session.form, let (field, mark) = request else { return }
-    Task {
-      message = nil
-      do {
-        if signs {
-          // Through the form model, so text still in an open editor is part of what is signed.
-          _ = try await form.sign(SignatureSignInput(field: field, mark: mark), with: signer)
-          message = "Signed. Save the document to keep it."
-        } else {
-          try await session.viewer.signatures(for: session.document).fill(field, with: mark)
-        }
-      } catch {
-        message = error.localizedDescription
+      if let request, answer == nil {
+        Text("Sign field \(String(describing: request.field))?")
+        Button("Sign") { if answer == nil { answer = .sign } }
+        Button("Draw only") { if answer == nil { answer = .draw } }
+        Button("Dismiss") { if answer == nil { answer = .dismiss } }
       }
+      Text(message)
     }
+    .task {
+      do {
+        let signatures = try await session.viewer.signatures(for: session.document)
+        for await event in signatures.events {
+          guard !Task.isCancelled else { return }
+          if case let .signRequested(field, mark) = event, request == nil, answer == nil {
+            message = ""
+            request = (field, mark)
+          }
+        }
+      } catch { message = "Can't receive requests. \(error)" }
+    }
+    .task(id: answer) { [answer] in
+      guard let answer, let (field, mark) = request else { return }
+      request = nil
+      defer { self.answer = nil }
+      do {
+        let signatures = try await session.viewer.signatures(for: session.document)
+        if answer == .dismiss {
+          if try await signatures.target() == field {
+            try Task.checkCancellation()
+            try await signatures.setTarget(nil)
+          }
+          return
+        }
+        guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+          try await signatures.status() == .ready, try await signatures.mode() == .ask,
+          let box = try await signatures.signature(field), !box.signed,
+          try await !signatures.isBusy()
+        else { message = "Review the field again."; return }
+        if answer == .sign {
+          guard let form = session.form, try await signatures.canSign(field),
+            try await session.viewer.canDownload(session.document)
+          else { message = "Check form, signing and download access."; return }
+          try Task.checkCancellation()
+          let result = try await form.sign(SignatureSignInput(field: field, mark: mark), with: signer)
+          keep(result)
+          guard result.signature.signed, result.signature.field == box.field, result.status == .completed
+          else { message = "Review the completion before saving."; return }
+          message = "Signed. Save and check the copy."
+          if let failure = result.validationInfoError { message += " Check evidence: \(failure.detail)" }
+        } else {
+          guard try await signatures.canFill(field) else { message = "Can't fill this field."; return }
+          try Task.checkCancellation()
+          try await signatures.fill(field, with: mark)
+          message = "Review the mark before saving."
+        }
+      } catch { message = "Check the field before retrying. \(error)" }
+    }
+    .onDisappear { request = nil; answer = nil }
   }
 }

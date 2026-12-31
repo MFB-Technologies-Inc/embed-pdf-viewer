@@ -7,6 +7,13 @@ protocol SigningService: Sendable {
 }
 
 func prepare(_ field: FormFieldRef, in signatures: SignatureCapability) async throws -> SignaturePrepared {
+  guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+    try await signatures.status() == .ready,
+    let box = try await signatures.signature(field), !box.signed, try await signatures.canSign(field)
+  else { throw PDFError(.notReady, detail: "Check the selected signature field.") }
+  guard try await signatures.pending() == nil, try await !signatures.isBusy() else {
+    throw PDFError(.conflict, detail: "Resolve the current operation first.")
+  }
   try Task.checkCancellation()
   return try await signatures.prepareSignature(
     SignaturePrepareInput(

@@ -16,8 +16,5 @@ func certifyInvoice(_ field: FormFieldRef, in signatures: SignatureCapability)
     SignatureSignInput(
       field: field, certify: 2,
       lock: SignatureFieldLock(action: .include, fields: ["invoice"])))
-  guard result.signature.signed, result.signature.field == field,
-    result.protection.certification?.permission == 2
-  else { throw PDFError(.operationFailed, detail: "Review the signature and protection.") }
   return result
 }
