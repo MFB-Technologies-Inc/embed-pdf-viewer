@@ -46,8 +46,11 @@ struct MacReaderScreen: View {
       let selection = try await session.viewer.selection(for: session.document)
       let text = try await selection.readText()
       guard !Task.isCancelled, !text.isEmpty, self.session?.reader === session.reader else { return }
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(text, forType: .string)
+      let pasteboard = NSPasteboard.general
+      pasteboard.clearContents()
+      if !pasteboard.setString(text, forType: .string) {
+        copyError = "Couldn't copy the selected text."
+      }
     } catch {
       if !Task.isCancelled { copyError = error.detail }
     }

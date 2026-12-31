@@ -26,6 +26,7 @@ private struct SnapshotControls: View {
   let tools: ToolModel
   @State private var picture: CGImage?
   @State private var canSnapshot = false
+  @State private var observation = 0
 
   var body: some View {
     Button("Snapshot", systemImage: "camera.viewfinder") {
@@ -42,6 +43,8 @@ private struct SnapshotControls: View {
   }
 
   private func follow(_ session: PDFReaderModel.Session) async {
+    observation &+= 1
+    let mine = observation
     picture = nil
     canSnapshot = false
 
@@ -50,22 +53,34 @@ private struct SnapshotControls: View {
     ) else { return }
 
     let changes = render.snapshotChanges
-    let allowed = (try? await render.canSnapshot()) ?? false
-    guard !Task.isCancelled, allowed else { return }
+    guard (try? await render.canSnapshot()) == true,
+      !Task.isCancelled, observation == mine
+    else { return }
 
     canSnapshot = true
     defer {
-      picture = nil
-      canSnapshot = false
+      if observation == mine {
+        picture = nil
+        canSnapshot = false
+      }
     }
 
-    for await snapshot in changes {
-      guard !Task.isCancelled else { return }
-      picture = nil
-      let image = try? await snapshot?.image().image
-      guard !Task.isCancelled else { return }
-      picture = image
+    await refresh(render, observation: mine)
+    for await _ in changes {
+      guard !Task.isCancelled, observation == mine else { return }
+      await refresh(render, observation: mine)
     }
+  }
+
+  private func refresh(
+    _ render: RenderCapability, observation mine: Int
+  ) async {
+    guard !Task.isCancelled, observation == mine else { return }
+    picture = nil
+    let snapshot = try? await render.snapshot()
+    let image = try? await snapshot?.image().image
+    guard !Task.isCancelled, observation == mine else { return }
+    picture = image
   }
 }
 

@@ -38,10 +38,10 @@ so it leaves the original and earlier copies alone.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "save")
 
-The reader runs one edit or save at a time, even if the view disappears. A successful save sets
-`savedURL`. Before replacing the document, await `reader.operation?.value` and check
-`reader.failure`. To keep the result after dismissal, store one `OwnReader` per file in the
-parent and pass it to the screen. Choose a `copyURL` your app may write to.
+Keep one `OwnReader` per file in the parent and pass it to the screen. The reader finishes an
+accepted edit or save even if the screen disappears. Before replacing the document, stop accepting
+edits, await `reader.operation?.value` and check `reader.failure`. Save any remaining edits and
+check that `savedURL` is the URL you chose for that copy.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "screen")
 

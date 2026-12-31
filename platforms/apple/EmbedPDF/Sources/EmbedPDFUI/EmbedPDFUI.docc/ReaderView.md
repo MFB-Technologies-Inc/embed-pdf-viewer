@@ -166,9 +166,11 @@ the values into a type of your own:
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/RestoreAPosition")
 
-It restores correctly in a window of another size, because it's a spot on the page and not a scroll offset.
+The position uses a spot on the page, so it works in a window of another size. Restore it once the
+session is ready, including after a password prompt. Wait for restoration to finish before
+replacing the saved position. The snippet keeps one position per file URL.
 
-The snippet keys each position by file URL. A page index stops matching once pages are
+A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
 store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
 The fractions across and down the page refer to the way it's turned. Save `viewRotation()` too

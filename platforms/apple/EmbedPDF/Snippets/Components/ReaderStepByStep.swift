@@ -31,8 +31,21 @@ final class OwnReader {
     }
   }
 
+  private var opening: Task<Void, Never>?
+
   func open(_ url: URL) async {
     guard pages == nil, failure == nil else { return }
+    if let opening {
+      await opening.value
+      return
+    }
+    let task = Task { await self.load(url) }
+    opening = task
+    await task.value
+    opening = nil
+  }
+
+  private func load(_ url: URL) async {
     do {
       let viewer = try PDFViewer(
         ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig())
