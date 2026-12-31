@@ -91,7 +91,13 @@ before any write. A scale error on a single page throws too. With multiple pages
 ``MeasurementCapability/startCalibration()`` lets the user draw a temporary line. When they finish,
 the line disappears and the pointer becomes active again. Ask for the length on
 `.calibrationRequested`. If `calibrate` rejects the length, the request stays open. Ask again
-without starting a new line.
+without starting a new line. Give the button a new identity for each document so the previous
+drawing's length and unit don't carry over.
+
+```swift
+CalibrateButton(session: session)
+  .id(session.document.id)
+```
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/CalibrateByHand")
 
@@ -126,7 +132,15 @@ This example assumes 72 page points per inch.
 In each list the first `conversion` starts from the unit of `x`, and each next one from the format before
 it. `fraction` and `precision` say how the last one is written. `precision` is a power of ten for decimals, 100 if you leave
 it out, and the denominator for a fraction: 16 is sixteenths. The factors in `x` and `distance` do the work. `ratio` is only
-the text people see for the scale, as in this badge:
+the text people see for the scale.
+
+Give the badge a new identity when you open another document. Two PDFs can use the same page
+reference.
+
+```swift
+ScaleBadge(measurement: measurement, history: history, page: page)
+  .id(session.document.id)
+```
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/ScaleBadge")
 
@@ -137,7 +151,15 @@ give a value without creating anything, for a label that follows a drag. The lab
 the measurement. There's none for a perimeter: measure each segment and add up the values. For an existing annotation, call
 ``MeasurementCapability/readout(_:)-(AnnotationInfo)``. A ``MeasurementReadout`` has a `kind` (`.distance`, `.perimeter`
 or `.area`), a numeric `value` and a formatted `label`. For an area, `perimeter` gives the
-perimeter label when the scale can format distances. This panel shows the selected one.
+perimeter label when the scale can format distances.
+
+Give the panel a separate identity for each document so it subscribes to the new document's
+annotations and scale.
+
+```swift
+SelectedMeasurement(annotations: annotations, measurement: measurement)
+  .id(session.document.id)
+```
 
 @Snippet(path: "EmbedPDF/Snippets/Measurements/ShowSelectedValue")
 

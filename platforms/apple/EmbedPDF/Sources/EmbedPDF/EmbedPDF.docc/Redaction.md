@@ -41,6 +41,11 @@ require `.applied` on every expected page and check that no marks remain. On can
 failure, discard the working copy. On success, open the **copy for review**. Inspect every page
 for missed text and images and check the fields, comments and attachments that remain.
 
+Start with `markAndReview` at the end of the example. It opens a private copy and makes the marks.
+`makeReviewCopy` asks for approval, checks that the marks still match, removes overlapping
+annotations and makes the new PDF. The helpers at the top refresh annotations and check what
+the marks cover.
+
 @Snippet(path: "EmbedPDF/Snippets/Redaction/RedactAndSave")
 
 ## Mark what to remove
@@ -117,6 +122,21 @@ Each mark made or removed is its own undo step, so a long list takes as many und
 > Important: ``RedactionCapability/applyAll()`` also applies marks that were in the file when you
 > opened it, whichever app made them, and marks on pages nobody has looked at. Show the whole list first.
 
+Pass `annotationsUnder` for this document and `makeReviewCopy` as `makeCopy`. Your app supplies
+`reviewOnPages`. Show every captured mark on its page, including each line of a text mark.
+Use the captured annotation records because the lines can change without changing the bounds.
+Ask the person to compare the marked areas with everything they meant to remove. Return `true`
+only when they approve those exact regions. The sample checks that the records still match.
+It can't check what your app showed or what the person reviewed. If the task is cancelled,
+close your review interface without approving anything.
+
+The confirmation dialog warns about other annotations that will be lost. Only its confirmation
+button starts the export. If the marks change, review them again. Supply `present`
+to open the copy for inspection. Give the review a separate identity for each document with
+`.id(session.document.id)`. Keep the reader open and pause edits and sync through export.
+If the review closes, cancel its task and discard the working copy. An apply already in progress
+can still finish.
+
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ReviewMarks")
 
 ``RedactionCapability/estimateCollateral(_:)`` covers all pending marks when you omit the
@@ -144,14 +164,6 @@ For slanted text, such as a diagonal watermark, the estimate and `annotationsUnd
 each line. The sample deletes overlapping annotations in that box, though applying alone would leave the ones in its empty
 corners. On a page with a large watermark this can cost most of the comments. Tell the
 user before you apply.
-
-Pass `annotationsUnder` for this document and `makeReviewCopy` as `makeCopy`. Supply `present`
-to open the copy for review. Give the view a separate identity for each document with
-`.id(session.document.id)`. Keep the reader open and pause edits from review through export.
-
-The dialog counts overlapping annotations. Only its confirmation button authorizes the copy.
-The view compares the full annotation records too, since the lines of a text mark can change
-without changing its bounds. If anything changes, review again.
 
 Add the plugins to the reader with
 `PDFReaderModel(configure: { $0.redaction(RedactionConfig()).form(FormConfig()).pageEdit().metadata() })`.
@@ -263,13 +275,21 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 
 ## Make a copy of the pages
 
-``PageEditCapability/extract(_:)`` copies the pages into a new PDF, and what the rest of the file held stays
-behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
-attached to the document. It also has no password and no restrictions, even when the original did. The
-title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
-the copy, clears it and saves with `.rewrite`. Search the result for places you forgot to mark, which doesn't
-show the hidden cases above, and read the `contents` of the annotations and the values of the form fields that are left, since search skips
-both.
+``PageEditCapability/extract(_:)`` copies the pages into a new PDF. The copy has no outline,
+document attachment list, accessibility tree, password or restrictions. A page can still bring
+along a file it refers to, including one also listed as a document attachment. The source title
+carries over and can repeat a name you just redacted.
+
+> Warning: You can extract pages from a signed PDF. A signature copied with its page no longer
+> validates, but it can still block a rewrite. If clearing the title or rewriting the copy fails,
+> keep the copy private. An incremental save keeps the old title in the file.
+
+The sample opens the copy, clears the title with `MetadataPatch(clear: [.title])` and checks
+that the returned `title` is `nil`. It returns the copy only after saving it with `.rewrite`.
+
+Search the result for places you forgot to mark. Search misses the hidden content described
+above. It also skips annotations and form fields, so read the remaining annotations' `contents`
+and the field values.
 
 > Important: Layers that the PDF hides are visible in the copy, on every page: an answer layer, or an older
 > revision of a drawing. Look through the copy before you send it.
@@ -278,11 +298,9 @@ both.
 > ``AttachmentCapability/files()`` and remove the ones that shouldn't, before you extract. A PDF can also
 > tie a file to a page without an annotation (`/AF`). The package doesn't list those, and they stay.
 
-Extracting also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
-with its page is no longer valid.
-
-If you need the outline or the attached files, save the document itself with `.rewrite`. These then
-keep their text in the file, whether or not the page still shows them:
+If you need the outline or the document attachment list, save the working document itself with
+`.rewrite` before signing it. The following items can keep their text in the file even when the
+page no longer shows it.
 
 | What keeps its text | How to get it out |
 |---|---|
@@ -310,8 +328,12 @@ This example uses `box` and `regions(of:)` from the first sample.
 The copy for review holds only a picture of each page. It leaves out hidden text, layers,
 attachments, the title and shared originals. People can't search, select or fill in anything.
 VoiceOver has nothing to read, and the file is large, often several megabytes.
-Raise `pixelsPerPoint` for print and lower it for size. Open the resulting PDF
-and inspect every page before sharing it. Anything you missed can still be visible.
+Raise `pixelsPerPoint` for print and lower it for size.
+
+Open the new PDF before sharing it. Compare every page with the original. Check that every name,
+number and picture you meant to remove is gone, including repeated occurrences. Look for partly
+visible letters and check that the marks haven't hidden anything you meant to keep. If anything
+is wrong, discard the copy and start again from the original.
 
 ## Permissions
 
