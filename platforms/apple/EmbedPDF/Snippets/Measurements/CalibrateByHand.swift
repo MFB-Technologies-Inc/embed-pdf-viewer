@@ -31,12 +31,24 @@ struct CalibrateButton: View {
   }
 
   private func follow() async {
-    guard let measurement = try? await session.viewer.measurement(for: session.document) else { return }
-    for await event in measurement.events {
-      if case let .calibrationRequested(drawn) = event {
-        request = drawn
-        isAsking = true
+    do {
+      let measurement = try await session.viewer.measurement(for: session.document)
+      let events = measurement.events
+      request = try await measurement.calibrationRequest()
+      isAsking = request != nil
+      for await event in events {
+        switch event {
+        case let .calibrationRequested(drawn):
+          request = drawn
+          isAsking = true
+        case .calibrationDismissed, .calibrationCompleted:
+          request = try await measurement.calibrationRequest()
+          isAsking = request != nil
+        default: break
+        }
       }
+    } catch {
+      print("Can't follow calibration:", error)
     }
   }
 
@@ -44,16 +56,34 @@ struct CalibrateButton: View {
     guard let request else { return }
     do {
       let measurement = try await session.viewer.measurement(for: session.document)
-      try await measurement.calibrate(
+      guard try await measurement.calibrationRequest() == request else { return }
+      let reports = try await measurement.calibrate(
         MeasurementCalibrateInput(
           page: request.page, from: request.from, to: request.to, value: length, unit: unit),
         options: MeasurementCalibrateOptions(applyTo: .page(page: request.page)))
+      guard case let .recalibrated(report)? = reports.first,
+        report.error == nil, report.skipped.isEmpty, report.failed.isEmpty
+      else {
+        print("Check the page scale and existing labels:", reports)
+        return
+      }
     } catch {
-      print("The scale wasn't set:", error)
+      print("Check the scale:", error)
+      if !Task.isCancelled, let pending = try? await session.viewer.measurement(for: session.document)
+        .calibrationRequest(), pending == request {
+        isAsking = true
+      }
     }
   }
 
   private func dismiss() async {
-    try? await session.viewer.measurement(for: session.document).dismissCalibration()
+    do {
+      let measurement = try await session.viewer.measurement(for: session.document)
+      if try await measurement.calibrationRequest() == request {
+        try await measurement.dismissCalibration()
+      }
+    } catch {
+      print("Can't dismiss calibration:", error)
+    }
   }
 }

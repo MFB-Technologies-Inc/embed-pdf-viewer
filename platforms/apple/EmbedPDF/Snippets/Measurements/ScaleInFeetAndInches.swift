@@ -9,7 +9,9 @@ let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().annotation().measurement(MeasurementConfig()))
 try await viewer.start()
 let document = try await viewer.open(data)
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw CocoaError(.fileReadCorruptFile)
+}
 let measurement = try await viewer.measurement(for: document)
 // snippet.show
 
@@ -24,10 +26,18 @@ let quarterInch = PdfMeasurement(
     PdfNumberFormat(unit: "in", conversion: 12, fraction: .fraction, precision: 16),
   ],
   area: [PdfNumberFormat(unit: "ft²", conversion: 1, precision: 100)])
-try await measurement.setScale(.page(page: page), measure: quarterInch)
+enum ScaleProblem: Error { case checkMeasurements }
+let reports = try await measurement.setScale(.page(page: page), measure: quarterInch)
+guard case let .recalibrated(report)? = reports.first,
+  report.error == nil, report.skipped.isEmpty, report.failed.isEmpty
+else { throw ScaleProblem.checkMeasurements }
+try Task.checkCancellation()
 
 let reading = try await measurement.measureDistance(
   on: page, from: Point(x: 0, y: 0), to: Point(x: 100, y: 0))
-if case let .value(readout) = reading { print(readout.label) }
+switch reading {
+case let .value(readout): print(readout.label)
+case let .unavailable(reason): print("No value:", reason)
+}
 // snippet.hide
 try await viewer.destroy()

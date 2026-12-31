@@ -1,39 +1,51 @@
 # Redaction
 
-Take text, images and drawings out of a page for good, and save a file that no longer holds them.
+Mark text, images and drawings for review, then apply the marks to remove the content.
+You can undo a mark. Applying is permanent.
 
-Redaction has two steps. You mark regions, which changes nothing on the page and can be taken back. Then
-you apply the marks, which removes the content under them.
+> Warning: Applying alone doesn't make a PDF safe to share. When disclosure would cause harm,
+> share only reviewed pictures of the pages, as in “Share pictures of the pages” below.
+> For a searchable, fillable copy, the sample deletes overlapping annotations, applies the
+> marks, extracts every page and clears the title. Even that copy can keep hidden content.
+>
+> Work on a private copy with editing paused. The default incremental save keeps the original
+> bytes at the start of the file. Apply and rewrite before the first signature. Earlier signed
+> revisions can contain the original content. If a signature blocks marking or applying,
+> redact the unsigned original and have the result signed again.
 
-> Warning: Applying can't be undone, and it isn't enough by itself. The document you applied to can
-> still hold what you removed, whichever way you save it. When a leak would do harm, hand out pictures of
-> the pages: "Share pictures of the pages" below. Only those are sure to leave it out.
->
-> For a file people can still search and fill in, hand out a copy made as the sample below does: delete the
-> annotations under the marks, apply, extract every page and clear the title. That copy leaves out much more than a
-> save does, but in some files it keeps redacted words, pictures or drawings that nobody can see on the page.
->
-> The default incremental save is the worst choice. It keeps the original file, byte for byte, at the
-> start of the new one. The file you opened, on disk or on your server, still has everything too.
->
-> Redacting on a device hides nothing from the person who holds it, since they already have the file. To keep content
-> from someone, redact before the file reaches them, for example on your server, and send only the result. What can stay in a redacted file, listed below, can stay in that
-> one too.
+The original on disk or on your server still holds everything. Redact before the file reaches
+the recipient, for example on your server. Redacting on their device is too late. Check the
+output wherever you process it.
+
+Before you apply, check what else could hold the same information.
+
+| Where to look | What to do |
+|---|---|
+| A field with several boxes | If any box stays outside the marks, the field keeps its value. Mark every box or delete the field. |
+| XFA data | Refresh the form. Require `.ready` from `status()` and a value from `snapshot()` (see <doc:FormsAndSignatures>). If `formKind` is `.xfa`, applying leaves the XML data intact. Share reviewed pictures instead. |
+| Text elsewhere in the PDF | Even a rewrite can keep accessibility tag titles and IDs, named destinations, page label prefixes, layers, scripts and article threads. You can't inspect or edit those tag titles and IDs here. If you can't check the output, share only reviewed pictures. |
 
 ``RedactionCapability`` comes from ``PDFViewer/redaction(for:)``. Its plugin needs interaction and
-annotation, and marking text also needs selection or search. The copy takes page edit and metadata too:
+annotation, and marking text also needs selection or search. The sample uses
+the form plugin to check for XFA, plus page edit and metadata to make the copy. Review
+the individual fields yourself. Deletions before the apply stand even if the apply or the copy fails.
+
+A search with no matches succeeds, as can `applyAll()` with no marks. Stop if an expected
+match is missing, even if you marked other areas. Compare the pending marks with every place
+you meant to cover before confirming. Check the returned scope and page results before sharing.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/RedactAndSave")
 
 ## Mark what to remove
 
 People mark by hand with the ``ToolID/redact`` tool: a drag over text marks the text, and a drag elsewhere
-marks an area. From code:
+marks an area. Each call adds marks. Marking the same area, page or matches twice leaves two
+sets of marks.
 
 | Call | What it marks |
 |---|---|
 | ``RedactionCapability/markArea(_:on:)`` | a rectangle on a page |
-| ``RedactionCapability/markPage(_:)`` | the whole visible page. Marking it twice makes two marks |
+| ``RedactionCapability/markPage(_:)`` | the whole visible page |
 | ``RedactionCapability/markSelection()`` | the selected text, one mark per page. It clears the selection |
 | ``RedactionCapability/markMatches(_:on:)`` | every search match, one mark each. `on:` takes the pages to stay on |
 
@@ -42,7 +54,9 @@ element of ``SelectionCapability/events``. A "Mark this page" button takes its p
 `StageReaderModel`, as an index into ``PDFViewer/pages(of:)``.
 
 > Warning: `markPage(_:)` covers what the page shows. Text and pictures in margins the PDF crops off aren't
-> removed, and stay in the file. When they matter, share pictures of the pages.
+> covered. If you know the full page bounds, pass them to `markArea(_:on:)` in page coordinates.
+> For example, a 540 by 720 crop with 36 points hidden on each side needs
+> `Rect(x: -36, y: -36, width: 612, height: 792)`. If you don't know the margins, share pictures.
 
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
 > `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't
@@ -61,9 +75,11 @@ element of ``SelectionCapability/events``. A "Mark this page" button takes its p
 
 `markMatches` runs through the search plugin, so it replaces the search the user has open. If another search
 starts before it returns, it can mark some of the matches or none, without an error, so keep the search field disabled
-meanwhile. Cancelling
-its task aborts the search, or stops between marks and keeps the ones already made. Search finds only
-text: a name inside a scanned picture needs an area mark.
+meanwhile. Cancelling can abort the search or stop between marks. Check what's pending before
+retrying, since earlier marks stay.
+
+Inspect the pages too. Different spacing can hide a number from your query. A scan with no text
+layer gives empty text and no hits. There's no text recognition, so mark the area by hand.
 
 A query can also be a pattern, for every number of one kind. <doc:Text> has the rules for regular expressions. And a mark
 is an annotation, so you can make one yourself with ``RedactionAnnotationDraft``, to give it a look of its own or to mark
@@ -81,10 +97,11 @@ delete it and mark again. Other PDF apps show the marks too, and some preview th
 
 ## Review the marks
 
-``RedactionCapability/pending(on:)`` lists the marks, for one page or all.
+``RedactionCapability/pending(on:)`` lists one page's marks or all marks in page order.
 ``RedactionCapability/unmark(_:)`` removes some and ``RedactionCapability/clearPending()`` every one.
-`unmark` doesn't throw for a mark that can't go, one that's locked for example: read `failed` in its result, or ask
-``RedactionCapability/canUnmark(_:)`` first.
+Check both results. A reference that isn't pending goes in `skipped` without an error.
+A mark that can't go, for example because it's locked, goes in `failed`. Ask
+``RedactionCapability/canUnmark(_:)`` before offering removal.
 A `RedactionMark` has what a row needs: `kind` (`.text` or `.area`), `pageIndex`, `bounds`, `overlayText` and `repeat`.
 ``RedactionCapability/pendingItem(_:)`` returns the mark of one annotation, or `nil` when it isn't pending, and
 ``RedactionCapability/pendingCount(on:)`` counts them for a page or the document.
@@ -95,10 +112,13 @@ Each mark made or removed is its own undo step, so a long list takes as many und
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ReviewMarks")
 
-``RedactionCapability/estimateCollateral(_:)`` lists the annotations that would go along: their `count`
+``RedactionCapability/estimateCollateral(_:)`` covers all pending marks when you omit the
+argument. It lists the annotations that would go along, with their `count`
 to tell the user, and the `refs` to delete. ``AnnotationCapability/delete(_:history:)`` takes the
 replies too. The estimate sees only annotations that are loaded, so call
-``AnnotationCapability/refresh()`` first, and it leaves out form fields.
+``AnnotationCapability/refresh()`` first and check that `status()` is `.ready`.
+It leaves out form fields. It counts a popup only if the popup itself overlaps a mark.
+Applying can also remove a popup outside the mark along with its note.
 
 > Important: The estimate can miss annotations in a file from another app: one whose box has no width or height,
 > one whose box or mark has its corners stored the wrong way round, and one under a text mark with an empty line,
@@ -114,30 +134,39 @@ replies too. The estimate sees only annotations that are loaded, so call
 > ``FormCapability/delete(_:)`` before you apply. That takes the form plugin.
 
 For slanted text, such as a diagonal watermark, the estimate and `annotationsUnder` take the upright box around
-each line. The sample deletes every annotation in that box, though applying alone would leave the ones in its empty
-corners. Nothing leaks that way, but on a page with a large watermark it can cost most of the comments. Tell the
+each line. The sample deletes overlapping annotations in that box, though applying alone would leave the ones in its empty
+corners. On a page with a large watermark this can cost most of the comments. Tell the
 user before you apply.
 
-The view applies the marks the user confirmed, not ones that arrived since. Its two closures call the
-functions from the first sample, and `redact` also shares the copy it gets back.
+The view estimates the loss before confirmation and passes the confirmed references to `redact`.
+Keep the document unchanged from review through export. A reference alone can't tell you
+whether someone moved the mark. If anything changes, review again. Have the `redact` closure
+show the resulting copy for inspection before sharing.
 
-The reader installs none of the plugins `redact` needs beyond annotation. Add them with
-`PDFReaderModel(configure: { $0.redaction(RedactionConfig()).pageEdit().metadata() })`.
+Add the plugins to the reader with
+`PDFReaderModel(configure: { $0.redaction(RedactionConfig()).form(FormConfig()).pageEdit().metadata() })`.
 
 ## Choose what's left in its place
 
 An applied region is painted with the `fill` of ``RedactionConfig``, black unless you change it. A label
 goes on top, in the style of its `overlayText`: white Helvetica that shrinks or grows to fit, unless you
-give a `fontSize`. Set the text for one mark, before you apply it:
+give a `fontSize`. Use a neutral label. Once applied, it becomes ordinary page text that
+people can search and select. Test it on a disposable copy first. Characters the standard fonts
+lack can appear as boxes without an error, and you can't edit the applied label.
+
+Set the text for one mark before applying. `updateLabel` returns the updated `RedactionMark`.
 
 ```swift
 try await redaction.updateLabel(
   mark.annotationRef, RedactionLabelPatch(overlayText: "REDACTED", repeat: true))
 ```
 
-`repeat` tiles the label over the region, at 12 points unless you give a size, and `clearOverlayText` removes it. A form
-for the label can start from the mark's own `overlayText` and `repeat`, and send `clearOverlayText: true` when the field is empty.
+`repeat` alone adds no text. With text it tiles the label over the region, at 12 points unless
+you give a size. Start a form with the mark's `overlayText` and `repeat`. To remove the label
+when the text field is empty, send `clearOverlayText: true`.
 The `fontFamily` in the config's `overlayText` takes the 14 names listed in <doc:FreeText>, such as `times-roman`.
+Use `#rrggbb` for colors. Settings can accept an invalid font name or color and the next mark
+can fail with `.invalidInput`.
 ``RedactionCapability/updateSettings(_:)`` changes the style for marks made from then on. Marks that
 exist keep theirs.
 
@@ -154,37 +183,50 @@ try await annotations.update(
 `color` isn't the fill but the outline shown until you apply: `#e44234` on marks from the tool and the calls above,
 `#ff0000` on a draft of your own unless you set it. To leave the region blank, with the page showing through, pass
 `interiorColor: .null` and `overlayText: .null`. A draft of your own starts out that way.
+If you add text to a draft, it defaults to black 12-point Helvetica aligned `.left`. Set
+`fontColor` to a contrasting color for a dark fill.
 
 A mark that another app made keeps its own look too: its drawing if it brings one, or else its own fill and label. With
-none of these, the content is removed and nothing shows in its place.
+none of these, the content is removed and nothing shows in its place. Changing the label
+regenerates the overlay and replaces the imported drawing.
 
 ## Apply
 
 ``RedactionCapability/apply(_:)`` applies the marks you pass, ``RedactionCapability/apply(pages:)`` every
-mark on those pages, and ``RedactionCapability/applyAll()`` every mark in the document. An apply is all or
-nothing: when a page fails, the call throws and no page changes. References that aren't pending
-marks are skipped without a word, and `not-found` comes only when none is one. Compare the list with
-``RedactionCapability/pending(on:)`` first if somebody else can remove marks.
+mark on those pages, and ``RedactionCapability/applyAll()`` every mark in the document.
+An empty page list or a repeated page gives `.invalidInput`. A missing page gives
+`.notFound`. With annotation references, the call skips any that aren't pending and throws
+`.notFound` if none match. Compare the references in the returned `scope` with those you approved.
 
-``RedactionApplyResult`` has one result per page, `.applied` or `.unchanged` for a page with no marks.
-`removedAnnotationCount` counts the other annotations and form fields that went with the content. It
-doesn't count the marks.
+An apply is all or nothing. If the engine can't decode an image it needs to redact, for
+example, it refuses the whole apply. The marks stay pending. Tell the user it failed and
+withhold the copy.
 
-Applying also ends undo for everything done before it. ``RedactionCapability/isApplying()`` says whether
-one is running, and a save waits for it.
+Check `results` in ``RedactionApplyResult``. Each page you meant to redact must report
+`.applied`. A page with no marks reports `.unchanged`. The `removedAnnotationCount` counts
+other annotations and field boxes removed alongside the content. It excludes the marks.
 
-Don't count on cancelling the task that applies. An apply that has started finishes, and the call usually returns its
-result. If the call throws ``PDFError/Code/operationCancelled``, wait a moment and compare
-``RedactionCapability/pending(on:)`` with the marks you passed before you apply again.
+Applying also ends undo for earlier edits. A save waits for the apply.
+``RedactionCapability/isApplying()`` has no change event. Disable the button yourself until
+the call finishes.
+
+Cancelling the task can prevent a call from starting. Once started, an apply can finish and
+return its result despite cancellation. If you get ``PDFError/Code/operationCancelled``,
+don't retry or share based on `isApplying()` alone. Even when it's false, applied marks can
+still look pending until annotations reload. Refresh and compare the marks with your review.
 
 ## What gets removed
 
 | Under a mark | What happens |
 |---|---|
-| Text | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too, unless its font has no shapes: see below |
+| Text | characters whose boxes intersect the mark, even partly. Check adjacent lines afterward. Invisible text, such as the text layer of a scan, goes too, unless its font has no shapes: see below |
 | Images | the pixels inside the mark are erased on that page, and the rest of the picture stays. For a slanted mark that's the box around it |
 | Drawings | the parts of lines, shapes and fills inside the mark |
 | Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and so does an annotation or a field whose box has no width or height, such as a level line from another app |
+
+An overlapping annotation can show the very content you're removing. That's why the whole
+annotation goes. The page also loses its stored thumbnail, page metadata and application-private
+data, which can hold copies. Rebuild what you need from the redacted page.
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
 
@@ -198,12 +240,12 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 > - The invisible text of a scan, when its font has no shapes. A mark from `markMatches` or `markSelection()`
 >   then misses some or all of the word, and people can still search and copy it.
 >
-> For a scan, a mark a point larger on each side, made with ``RedactionCapability/markArea(_:on:)``, removes the word, and
+> For a scan, expanding the mark by a point on each side with ``RedactionCapability/markArea(_:on:)`` can remove the word and
 > sometimes a neighbouring letter too. Nothing in the package finds the others, and searching the copy proves
 > nothing: it skips them, and it misses a word that's only partly left. So share pictures of the pages.
 
-> Important: Redaction works on pages. It leaves the title and other metadata, the outline, and
-> attached files as they are, and saving the document keeps them. Check those for the same words, with
+> Important: Redaction works on pages. The saved document can keep the title and other document metadata,
+> the outline and attached files. Check those for the same words, with
 > <doc:AttachmentsAndMetadata> and <doc:Outline>. Search doesn't look inside annotations, so
 > `markMatches` misses comments and text boxes. Read their `contents` from
 > ``AnnotationCapability/list(_:)``, and form values from ``FormCapability/fields(_:)``.
@@ -240,12 +282,14 @@ keep their text in the file, whether or not the page still shows them:
 | A picture or drawing whose page inherits its resources, or shares them with other pages | Share pictures of the pages |
 
 The first two keep their text in an extract as well, and so does the field without a width or height. The
-sample deletes the first two. It doesn't look at fields. <doc:OpeningAndSaving>
+sample deletes the first two. It doesn't delete fields. <doc:OpeningAndSaving>
 explains the two save modes.
 
 ### Share pictures of the pages
 
-The surest copy holds a picture of each page and nothing else. It needs the render plugin:
+The surest copy holds a picture of each page and nothing else. Install the render plugin
+alongside interaction, annotation and redaction. Review the marks before running this example.
+It stops if there are none and applies only the reviewed references.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ShareAsPictures")
 
@@ -269,9 +313,21 @@ breaks it.
 
 So one person can mark and another approve. See <doc:Permissions>.
 ``RedactionCapability/canApply()`` can be `true` for a signed document, so it isn't a check for a
-`.rewrite` save. Making the copy also takes `doc.download` and `doc.metadata.modify`.
+`.rewrite` save. The sample also needs `doc.forms.read` to check the form, `annotations:delete`
+for annotations it deletes, `doc.download` to extract pages and `doc.metadata.modify` to clear the title.
 
 ## Follow the marks
 
-``RedactionCapability/events`` delivers `.pendingChanged(pages:)` when marks are made, changed or removed,
-and `.applied(result:)` after an apply. ``RedactionCapability/lastResult()`` is the latest result.
+Refresh annotations before your first read and whenever `viewer.documentEvents` sends
+`.pagesChanged` for this document. Read `pending()` again after the refresh.
+
+``RedactionCapability/events`` delivers `.pendingChanged(pages:)` when a mark is created
+or updated. Deleting any annotation can send it too. Applying consumes marks without that
+notification. On `.applied(result:)`, call `annotations.refresh()`, check `status()` for
+`.ready` and reload the list.
+
+``RedactionCapability/lastResult()`` starts at `nil` and tracks the latest `.applied` result,
+including changes from another session. Don't wait for an event to finish a call. When
+nothing is written, there's no event and the last result stays the same. Even with no marks,
+the engine can assign object numbers to inline annotations and send an event. Check each
+page's status. It still reads `.unchanged` if no marks were applied.

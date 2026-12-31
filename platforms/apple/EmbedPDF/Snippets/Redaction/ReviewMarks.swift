@@ -8,14 +8,14 @@ struct RedactionReview: View {
   let session: PDFReaderModel.Session
   /// `annotationsUnder` from the first sample, for this session's document.
   let annotationsUnder: ([AnnotationRef]) async throws -> [AnnotationRef]
-  /// Applies these marks, for good, and shares the copy it makes.
+  /// Applies these marks, for good, and presents the copy for review.
   let redact: ([AnnotationRef]) async throws -> Void
   @State private var marks: [RedactionMark] = []
   /// The marks this person may remove.
   @State private var removable: Set<AnnotationRef> = []
   /// What the user is asked about, which is what gets applied.
-  @State private var confirmed: [AnnotationRef] = []
-  @State private var collateral = 0
+  @State private var confirmed: [RedactionMark] = []
+  @State private var collateral = Set<AnnotationRef>()
   @State private var failure: String?
   @State private var isConfirming = false
   @State private var isApplying = false
@@ -37,7 +37,12 @@ struct RedactionReview: View {
             .disabled(!removable.contains(mark.annotationRef))
         }
       }
-      Button("Remove all") { run { _ = try await $0.clearPending() } }
+      Button("Remove all") {
+        run { redaction in
+          let result = try await redaction.clearPending()
+          if !result.failed.isEmpty || !result.skipped.isEmpty { failure = "Review remaining marks." }
+        }
+      }
         .disabled(marks.isEmpty)
       Button("Redact \(marks.count) marks…", role: .destructive) { run(prepare) }
         .disabled(marks.isEmpty)
@@ -47,13 +52,18 @@ struct RedactionReview: View {
     .buttonStyle(.borderless)
     .disabled(isApplying)
     .task(id: session.document.id) { await follow() }
+    .task(id: session.document.id) {
+      for await event in session.viewer.documentEvents {
+        if case .pagesChanged(session.document.id) = event { await reload() }
+      }
+    }
     .confirmationDialog("Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible) {
       Button("Redact \(confirmed.count) marks", role: .destructive) { run(apply) }
     } message: {
       Text(
         """
-        This can't be undone. It also removes \(collateral) annotations that overlap a mark or the box around it, with \
-        their replies and anything grouped with them, any replies to a mark, and any form fields there.
+        This can't be undone. We found \(collateral.count) overlapping annotations. You can also lose \
+        their replies, grouped annotations, replies to marks and overlapping form boxes.
         """)
     }
   }
@@ -64,40 +74,82 @@ struct RedactionReview: View {
   }
 
   private func follow() async {
-    guard let redaction = try? await session.viewer.redaction(for: session.document),
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    let events = redaction.events
-    // Marks on pages the reader hasn't shown yet count too.
-    try? await annotations.refresh()
-    await load(from: redaction)
-    for await _ in events { await load(from: redaction) }
+    do {
+      let redaction = try await session.viewer.redaction(for: session.document)
+      let events = redaction.events
+      await reload()
+      for await event in events {
+        switch event {
+        case .applied: await reload()
+        case .pendingChanged: await reload(refresh: false)
+        }
+      }
+    } catch {
+      failure = error.localizedDescription
+    }
   }
 
-  private func load(from redaction: RedactionCapability) async {
-    marks = (try? await redaction.pending()) ?? []
-    removable = []
-    for mark in marks where (try? await redaction.canUnmark(mark.annotationRef)) == true {
-      removable.insert(mark.annotationRef)
+  private func reload(refresh: Bool = true) async {
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      let redaction = try await session.viewer.redaction(for: session.document)
+      if refresh { try await annotations.refresh() }
+      guard try await annotations.status() == .ready else {
+        marks = []
+        failure = "Can't load marks."
+        return
+      }
+      let current = try await redaction.pending()
+      var allowed = Set<AnnotationRef>()
+      for mark in current where try await redaction.canUnmark(mark.annotationRef) {
+        allowed.insert(mark.annotationRef)
+      }
+      try Task.checkCancellation()
+      marks = current
+      removable = allowed
+    } catch {
+      if Task.isCancelled { return }
+      marks = []
+      failure = error.localizedDescription
     }
   }
 
   private func remove(_ mark: RedactionMark, from redaction: RedactionCapability) async throws {
     // A mark that can't go is reported here, and not thrown.
     let result = try await redaction.unmark([mark.annotationRef])
-    if !result.failed.isEmpty { failure = "This mark can't be removed." }
+    if !result.failed.isEmpty || !result.skipped.isEmpty { failure = "Review remaining marks." }
   }
 
-  private func prepare(_: RedactionCapability) async throws {
-    confirmed = marks.map(\.annotationRef)
-    collateral = try await annotationsUnder(confirmed).count
+  private func prepare(_ redaction: RedactionCapability) async throws {
+    guard try await redaction.canApply() else {
+      failure = "You can't apply these marks."
+      return
+    }
+    let reviewed = marks
+    let affected = try await annotationsUnder(reviewed.map(\.annotationRef))
+    guard !reviewed.isEmpty, try await redaction.pending() == reviewed else {
+      failure = "Review the marks again."
+      await reload()
+      return
+    }
+    confirmed = reviewed
+    collateral = Set(affected)
     isConfirming = true
   }
 
-  private func apply(_: RedactionCapability) async throws {
+  private func apply(_ redaction: RedactionCapability) async throws {
     isApplying = true
     defer { isApplying = false }
-    try await redact(confirmed)
+    let refs = confirmed.map(\.annotationRef)
+    guard Set(try await annotationsUnder(refs)) == collateral,
+      try await redaction.pending() == confirmed
+    else {
+      failure = "Review the marks again."
+      await reload()
+      return
+    }
+    try Task.checkCancellation()
+    try await redact(refs)
   }
 
   private func run(_ action: @escaping (RedactionCapability) async throws -> Void) {
