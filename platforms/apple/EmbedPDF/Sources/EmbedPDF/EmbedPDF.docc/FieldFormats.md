@@ -94,7 +94,7 @@ has changed, show the current value alongside the draft and ask which to keep. C
 current field (`current`) still accepts input and uses `dd/mm/yyyy`. Serialize edits to this
 document through the check and the write. They're separate calls.
 
-@Snippet(path: "EmbedPDF/Snippets/FieldFormats/WriteDeliveryDate", slice: "write")
+@Snippet(path: "EmbedPDF/Snippets/FieldFormats/WriteDeliveryDate")
 
 On `.checkField`, check access and reload the field. On `.rejected`, offer the draft for
 correction. On `.review`, show the returned field beside the draft. A length limit can shorten

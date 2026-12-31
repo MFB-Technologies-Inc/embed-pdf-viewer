@@ -20,11 +20,19 @@ Refresh the text field you showed the user (`question`) and check that it hasn't
 For its only box, read the annotation ref (`original`) and `page`. Call `widget(_:)` with that
 ref to get the `source` box and check its page. The field record omits the bounds.
 
-Check that there's room below the box. For a box 24 points high, moving down 36 points leaves
-a 12-point gap. Positive `x` moves right and positive `y` moves down. The placement check allows
-0.01 point for rounding when the PDF stores the edges.
+Get the current `PageInfo` with `try await viewer.page(page, in: document)`. Stop if the page
+is missing. Check that there's room below the box as shown. For a box 24 points high on the
+displayed page, moving down 36 points leaves a 12-point gap. For taller boxes, increase the 36-point move.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/CopyAQuestion", slice: "place")
+`duplicate` takes an offset in unrotated page space, where positive `x` moves right and positive
+`y` moves down. Use `geometry` to move the displayed box down and convert the target back to page
+space. Keep the page rotation fixed through the check.
+
+The placement checks here and in the shared initials example allow a difference of 0.01 point
+in position or size. The engine rounds PDF box edges. Far from the PDF origin, rounding alone
+can exceed that threshold. Inspect the existing copy before trying again.
+
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/CopyAQuestion")
 
 On `.checkSource`, reload the field. On `.review`, inspect the result before making more copies.
 On `.made`, use the returned field's name. A copy stays under its parent, so `billing.name`
@@ -32,10 +40,11 @@ becomes `billing.name_2` if that's free. It keeps the settings, including the as
 purpose, placeholder and default. You need permission to give that assignment. A reset can bring
 back the original default even when you leave out the current answer.
 
-Each box stays on its own page unless you set `page` in `FormDuplicateOptions`. That puts them
-all on one page, at their original distances from its top left plus the offset. Check for overlap
-when copying from several pages. In design mode, `selection.canDuplicate()` also requires
-`doc.forms.modify` for selected form boxes. See <doc:AnnotationTools> for the selection's offset.
+Each box stays on its own page unless you set `page` in `FormDuplicateOptions`. That puts all
+the boxes on one page, at their original distances from the unrotated page's top left plus the
+offset. Check for overlap, especially when the pages have different rotations. In design mode,
+`selection.canDuplicate()` also requires `doc.forms.modify` for selected form boxes.
+See <doc:AnnotationTools> for the selection's offset.
 
 By default the new fields start without answers. Before using `values: true`, see <doc:FormData>
 for the risk of changing a checkbox answer when several boxes have different values. That option
@@ -86,13 +95,17 @@ initials without showing them. Read the current field (`current`) and its box on
 (`home`). Check that `layout` is present and isn't `.caption`. Keep the field's `hasImage` value.
 
 Use ``FormCapability/addWidget(to:_:)`` to show the same picture on another page. Choose a clear
-spot on that page. A new box inherits the last box's layout even on an ordinary push button.
+spot on that page. The sample sets and checks `bounds` in unrotated page space. If you choose
+a rectangle on the displayed page, convert it with the destination page's `geometry.toPage(_:)`.
+
+A new box inherits the last box's layout even on an ordinary push button.
 Set `.image` to show the picture alone.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/ShareInitials", slice: "share")
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/ShareInitials")
 
 If the call throws or the placement check fails, wait for pending edits and refresh the form.
-Check both pages before retrying. The second box may already be there.
+Check both pages before retrying. The second box may already be there even if rounding
+puts it outside the example's tolerance.
 
 If you later detach a box with `removeWidget(_:from:)`, its old appearance can still show on
 the page. It has no value of its own, takes no input and no longer follows the field. To remove
@@ -115,7 +128,7 @@ costs one widget read per destination. If the original is required, each copy ne
 picture. `validate()` lists the empty required copies this session may fill. A copy assigned to
 someone else may still be empty.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatInitials", slice: "batch")
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatInitials")
 
 ``FormCapability/canRepeat(_:)`` checks design permission and looks for a field of a known kind
 with a box on a page. Repeating a signature, an existing field of unknown kind or a field with
@@ -125,8 +138,12 @@ to the form, `fieldSettings(_:)` returns `nil`. Reload the selection as in <doc:
 
 ### Choose which pages share an answer
 
-``FormCapability/repeat(_:options:)`` uses every box on the page of the field's first box.
-It adjusts each box's position and rotation so the text reads the same way on a turned page.
+``FormCapability/repeat(_:options:)`` takes the first box it can locate and repeats the boxes
+it finds on that page. First check that every box has an annotation ref and that `widgets(of:)`
+returns all the boxes in field order. Stop if one is missing. It can change the source page or
+leave a gap in every copy without an entry in `droppedJson`.
+
+The form adjusts each box's position and rotation so the text reads the same way on a turned page.
 On smaller pages it moves boxes in and trims any that are too large. Review the fit.
 
 | `repeatAs` | Pages skipped | What changes |
@@ -149,7 +166,8 @@ nothing. For longer forms pass smaller page lists. Five boxes and one field per 
 
 Show progress while you wait. Repeats appear when the engine answers. Keep the requested mode
 with each batch, since `FormRepeatResult` doesn't include it. Read `droppedJson` once per batch.
-It lists each omission once, even if it affects every page.
+It lists each omitted action once, even if it affects every page. For each eligible
+destination, check that the number of new boxes matches the field's box count on the source page.
 
 | Result | `fields` | Events |
 |---|---|---|
@@ -165,7 +183,7 @@ For example, share a text field (`current`) with one other page. Start with one 
 and check its ref (`old`) with `widget(_:)`. Choose a different destination (`page`). Keep
 `original` as the current ref for the first box and count only `added` as new.
 
-@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatBoxes", slice: "boxes")
+@Snippet(path: "EmbedPDF/Snippets/CopyingFields/RepeatBoxes")
 
 On `.checkRequest` or `.checkSource`, check the source field and page list. On `.review`, stop
 and show which pages got copies. If a batch fails or you cancel it, wait for pending edits,
