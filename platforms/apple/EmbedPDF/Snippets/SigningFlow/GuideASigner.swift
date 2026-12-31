@@ -345,10 +345,7 @@ struct SignerScreen<Reader: View>: View {
   var body: some View {
     VStack {
       if turn.current {
-        reader
-          .disabled(!turn.editable)
-          .id(turn.session.document.id)
-          .id(ObjectIdentifier(turn.session.viewer))
+        reader.disabled(!turn.editable)
       }
       if turn.failed || !turn.refused.isEmpty {
         Text("Some answers didn't save. Correct them before signing.")
@@ -408,9 +405,15 @@ struct SignerScreen<Reader: View>: View {
   // snippet.consent
   private func consent(_ shown: Review) -> some View {
     VStack {
-      Text("Review \(turn.group).signature")
-      ForEach(shown.answers.keys.sorted(), id: \.self) { name in
-        Text("\(name)  \(shown.answers[name] ?? "")")
+      ScrollView {
+        VStack(alignment: .leading) {
+          Text("Review \(turn.group).signature")
+          ForEach(shown.answers.keys.sorted(), id: \.self) { name in
+            Text("\(name)  \(shown.answers[name] ?? "")")
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
       if turn.failed || !turn.refused.isEmpty {
         Text("Check the answers that didn't save. " + turn.refused.sorted().joined(separator: ", "))

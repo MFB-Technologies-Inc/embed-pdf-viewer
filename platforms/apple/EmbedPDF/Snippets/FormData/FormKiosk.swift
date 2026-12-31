@@ -6,20 +6,21 @@ import SwiftUI
 // The attendant keeps one visit per authenticated registration.
 @MainActor @Observable
 final class Visit {
-  let id = UUID()
+  let id: UUID
   let reader = PDFReaderModel(
     features: [.forms],
     configure: { $0.scope(["doc.open", "doc.render", "doc.annotate.read", "doc.forms.read", "doc.forms.fill"]) })
   let blank: Data
   let names: Set<String>
-  let store: (UUID, String) throws -> Void
+  let store: (StoredSubmission) throws -> Void
   let submit: @MainActor (UUID, String) async throws -> Void
   private(set) var unlocked = false
   private(set) var ended = false
 
-  init(blank: Data, names: Set<String>, store: @escaping (UUID, String) throws -> Void,
+  init(id: UUID, blank: Data, names: Set<String>, store: @escaping (StoredSubmission) throws -> Void,
     submit: @escaping @MainActor (UUID, String) async throws -> Void
   ) {
+    self.id = id
     self.blank = blank
     self.names = names
     self.store = store
@@ -51,7 +52,7 @@ final class Visit {
   fileprivate var original: String?
   fileprivate var changed = false
   fileprivate var review: [String: String]?
-  fileprivate var pending: (id: UUID, json: String)?
+  fileprivate var pending: StoredSubmission?
 
   fileprivate var hasDrafts: Bool {
     guard let session, let layer = session.form else { return false }
@@ -204,12 +205,13 @@ final class Visit {
         try await answers(in: form) == review, try await form.validateValues().valid,
         !troubled, !hasDrafts, unlocked else { throw Problem.unavailable }
       let json = String(decoding: try JSONEncoder().encode(review), as: UTF8.self)
-      try store(id, json)
-      pending = (id, json)
+      let request = StoredSubmission(id: id, json: json)
+      try store(request)
+      pending = request
     }
     guard let pending, unlocked else { throw Problem.unavailable }
     lock()
-    try await submit(pending.id, pending.json)
+    try await retrySubmission(pending, submit: submit)
     await end()
   }
   // snippet.end
@@ -220,6 +222,22 @@ final class Visit {
     return try JSONDecoder().decode([String: String].self, from: Data(try await form.exportValues().utf8))
   }
 }
+
+// snippet.recover
+struct StoredSubmission: Codable {
+  let id: UUID
+  let json: String
+}
+
+@MainActor
+func retrySubmission(
+  _ saved: StoredSubmission,
+  submit: @MainActor (UUID, String) async throws -> Void
+) async throws {
+  try Task.checkCancellation()
+  try await submit(saved.id, saved.json)
+}
+// snippet.end
 
 // snippet.session
 @MainActor @Observable

@@ -61,6 +61,10 @@ private func checkAndPrefill(
   if party == .seller {
     guard let lock = buyer.fieldMdp, lock.action == .include, Set(lock.fields) == Party.buyer.fields
     else { throw ContractError.checkContract }
+    if let own = buyer.lock {
+      guard own.action == .include, Set(own.fields) == Party.buyer.fields, own.permission == nil
+      else { throw ContractError.checkContract }
+    }
   }
   // snippet.end
 
@@ -80,18 +84,23 @@ private func checkAndPrefill(
       let signature = key == "signature"
       guard let field = fields.first(where: { $0.name == name }),
         field.groupId == group.rawValue, field.family == (signature ? .signature : .text),
-        field.required == !date, field.readOnly == date, !field.noExport,
+        field.required == !date, !field.noExport,
         field.format == (date ? .date(pattern: "yyyy-mm-dd") : nil),
         field.purpose == (key == "city" ? nil : date ? "date-signed" : key),
         field.widgets.count == 1, let box = try await form.widgets(of: field.fieldRef).first,
         box.page == page, box.bounds == Rect(x: x, y: y, width: 200, height: signature ? 60 : 24)
       else { throw ContractError.checkContract }
       if signature {
-        guard info.field == field.fieldRef, info.lock == nil, field.lockedBy == nil,
+        guard info.field == field.fieldRef, field.lockedBy == nil,
           info.widget?.annotation == box.annotationRef else { throw ContractError.checkContract }
+        if !info.signed {
+          guard !field.readOnly, info.lock == nil else { throw ContractError.checkContract }
+        }
       } else {
-        guard case let .text(answer, _, _, _, false, _) = field.detail,
-          answer == (accepted[name] ?? ""), field.lockedBy?.signatureIndex == (info.signed ? info.index : nil),
+        guard field.readOnly == (date || info.signed),
+          case let .text(answer, _, _, _, false, _) = field.detail,
+          answer == (accepted[name] ?? ""),
+          field.lockedBy?.signatureIndex == (info.signed ? info.index : nil),
           !info.signed || !answer.isEmpty else { throw ContractError.checkAnswers }
         if group == party {
           guard try await form.canFill(field.fieldRef) else { throw ContractError.checkContract }

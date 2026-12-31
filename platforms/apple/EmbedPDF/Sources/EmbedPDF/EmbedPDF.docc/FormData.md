@@ -53,9 +53,10 @@ calculations run once in the same undo step. Call ``FormCapability/validateValue
 Its `valid` is true when `missing` and `invalid` are both empty. A failed check gives you no
 answer. See <doc:FormsAndSignatures> for the limits of script validation.
 
-With history enabled, each batch is one step to undo. `setValues(_:)`, `importValues(_:)` and
-`reset(_:)` each send one `.valueChanged` per changed field. Save once after checking
-your batch instead of saving on every event.
+With history enabled, a batch of changes takes one step to undo. `setValues(_:)` and
+`importValues(_:)` can send `.valueChanged` for each field, even when you write the same value
+again. `reset(_:)` sends one per changed field. Compare values before writing them back and
+save once after checking your batch.
 
 The form plugin doesn't read or write FDF or XFDF. To exchange values with a tool that speaks one of
 them, convert it to and from this JSON.
@@ -168,8 +169,10 @@ jumps to. A repeated field brings every page it appears on.
 
 An import refused before it commits sends no `.fieldCreated`. A committed import sends one per
 new field. Their `originJson` shares a `transaction` with the `opId` as `id` and the field count
-as `count`. Update your screen once per transaction. After cancellation or a lost result, refresh
-and check for new fields before retrying.
+as `count`. Update your screen once per transaction. After cancellation or a lost result, wait
+for the first attempt to settle. Refresh the destination and check for new fields. Reuse the
+same `opId` only for the same bundle and options. See <doc:UndoAndRedo> for how long the
+document remembers the result.
 
 Undo removes imported fields that still match the import, including their entries in the
 calculation order. A field changed since can stay. Watch ``HistoryCapability/events`` for
@@ -274,10 +277,12 @@ the page. This permission doesn't let them edit annotations.
 ### End a visit even when the server hasn't answered
 
 This example needs an attendant. Keep one `FrontDesk` in the app and show `FormKiosk(desk: desk)`.
-The attendant checks who's present and calls `admit` with a new `Visit`. Call `leave()` as soon
-as someone walks away or their session expires. Keep the old visit in the attendant's records.
-Only that visitor or an authorized attendant may resume it. Never give a new visitor the old
-visit, even if the form looks empty.
+The attendant checks who's present. Assign each new registration a UUID and save it with the
+registration before creating a `Visit`. Pass that UUID as `id` and call `admit` with the visit.
+
+Call `leave()` as soon as someone walks away or their session expires. Keep the old visit in
+the attendant's records. Only that visitor or an authorized attendant may resume it. Never
+give a new visitor the old visit, even if the form looks empty.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "session")
 
@@ -308,12 +313,21 @@ visitor costs another open and resets the page and zoom.
 
 ### Send once and check the receipt
 
-Have `store` securely save the ID and exact JSON before sending, so you can recover them after
-a restart. Bind both callbacks to that registration. Give `submit` a network deadline. Return
-only after recording a matching receipt. Have the server return the same receipt for a repeated
-ID and reject different answers under that ID.
+Bind `store` and `submit` to the registration. Before sending, have `store` securely save the ID and
+exact JSON together on that record. Make the write atomic. Never overwrite a stored request.
+Give `submit` a network deadline. Have the server return the original receipt for a repeated ID
+and reject different answers under that ID. Keep the request until `submit` durably records a
+matching receipt. Only then may it return successfully.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "send")
+
+After a restart, require the attendant to sign in. Check the registration for a receipt or an
+outstanding request before opening a form. If the lookup fails, stop. A matching receipt means
+you're done. For an outstanding request, pass the saved `StoredSubmission` to `retrySubmission`.
+Never open another `Visit` to retry it. If the app stopped before `store` saved the request,
+nothing went out. Collect the answers again with the same ID.
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "recover")
 
 The kiosk sets `fillable` to `FormFillable.none` and locks before the network call. If the
 reply never comes, the attendant can admit someone else with a new visit. After a timeout,

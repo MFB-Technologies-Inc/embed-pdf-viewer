@@ -60,8 +60,13 @@ private func checkAnswers(
   let names = Set(["name", "city", "date"].map { "\(group).\($0)" })
   guard let lock = signature.fieldMdp, lock.action == .include, Set(lock.fields) == names
   else { throw CheckError.unconfirmed }
+  if let own = signature.lock {
+    guard own.action == .include, Set(own.fields) == names, own.permission == nil
+    else { throw CheckError.unconfirmed }
+  }
   for name in names {
     guard let field = try await form.field(.fqn(name: name)), field.groupId == group,
+      field.readOnly, field.required == (name != "\(group).date"), !field.noExport,
       field.lockedBy?.signatureIndex == signature.index,
       case let .text(answer, _, _, _, false, _) = field.detail, !answer.isEmpty, answers[name] == answer
     else { throw CheckError.unconfirmed }

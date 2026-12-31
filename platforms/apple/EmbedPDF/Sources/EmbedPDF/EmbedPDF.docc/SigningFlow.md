@@ -110,14 +110,20 @@ through the PDF's permissions. See <doc:Permissions>.
 | `doc.sign` | Store validation data. Without a field signing rule it also allows signing across groups |
 | `doc.forms.modify` and `fields:set-group:group=buyer` | Place and assign buyer fields as the sender. Add `doc.annotate.modify` to move boxes |
 
-Open once per signing session. The following slices belong to one example. Put the Swift
-files in `Snippets/SigningFlow` together with the two Swift blocks in this guide. The sample
-uses fixed names and group colors. Supply those from your server in your app.
+Start with the complete files in `Snippets/SigningFlow` and add the two Swift blocks in this
+guide. The examples below are parts of that program. `ContractRun` passes the saved contract
+from buyer to seller. `SigningTurn` keeps one person's open document, review and saved result.
+`SignerScreen` shows that turn. Your app supplies the signature pad, key, presentation and
+server checks. Replace the sample's fixed names and group colors with ones from your server.
+
+Open once per signing session. Unlock a locked file first. Keep the model while the person
+works. Reopening on every appearance can replace drafts.
 
 `openContract` expects the eight fields above. It checks the first-page boxes, assignments,
 required flags, both date formats and both signature records. The buyer starts with empty
-fields. The seller starts with the buyer's locked answers. A locked file needs unlocking
-first. Keep the model while the person works. Reopening on every appearance can replace drafts.
+fields. Signing makes the buyer's locked answers read-only. When the seller opens that file,
+expect the flag on the buyer's name and city as well as both signing dates. Check `lockedBy`
+separately to identify the signature that locked each answer.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheBuyer", slice: "open")
 
@@ -229,6 +235,10 @@ the signer's own fields if they should lock too.
 
 Give each field a distinct full name. Check the resulting locks against those names after signing.
 
+If a later signer must change an input to a calculated total, leave the total unlocked.
+Otherwise a calculation that tries to change the total can make the input fail too.
+See <doc:FormsAndSignatures>.
+
 | Without a specified lock | What locks |
 |---|---|
 | `sign` or `finish` on a grouped signature | Named non-signature fields in that group, including the signing date, plus named `.anyone` fields that hold a value |
@@ -255,11 +265,14 @@ Require `validateValues().valid` and show missing and invalid fields for correct
 refusals and errors as in <doc:FormData>. A later success can clear the layer's last error.
 Compare the stored answers with the edits and show the signer the page with their mark.
 
+`beginReview()` commits drafts and calls `read()` to check the stored answers and mark.
+It keeps them with the document and signature field in this record. The consent sheet
+shows the answers from that same record.
+
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "review")
 
-Keep the reviewed document, signature field, mark and answers together. Supply your own
-consent text. The viewer asks nothing. Explain that Finish writes the local signing date
-and can update it while waiting for the key.
+Supply your own consent text. The viewer asks nothing. Explain that Finish writes the local
+signing date and can update it while waiting for the key.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "consent")
 
