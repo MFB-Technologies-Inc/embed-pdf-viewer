@@ -59,9 +59,10 @@ for its own `/Contents`. With `.malformed` coverage the byte ranges or signature
 are unusable.
 
 The document verdict's `coverage.last` is the verdict for the signature or timestamp
-that seals the latest revision. If none seals a whole revision, it's the last verdict
-in the list. Only describe the entire file as covered when `coverage.complete` is true.
-Even a permitted edit can leave bytes outside the last signature.
+that seals the latest signed revision. Unsigned revisions can follow it. If none seals
+a whole revision, it's the last verdict in the list. Only describe the entire file as
+covered when `coverage.complete` is true. Even a permitted edit can leave bytes outside
+the last signature.
 
 ## Display the results
 
@@ -153,9 +154,13 @@ invalidates existing verdicts. Use the first matching row below.
 Check each row for predicted invalidation too. One already invalid signature can leave
 the document's prediction false when saving would break another.
 
-Before showing a valid headline, check that every row meets your evidence requirements.
-If withdrawal matters, require `.good` and `revocationAnswered`. For a missing or outdated
-check, show “Unknown” and keep explicit failures visible. See <doc:SignatureVerdicts#Read-a-verdict>.
+Before showing a valid row, check that it meets your evidence requirements. If withdrawal
+matters, require `.good` and `revocationAnswered` for the signer and any timestamp authority
+you rely on. A signature's own `timestamp` has separate revocation results inside the row.
+
+For a missing or outdated check, show “Unknown” and keep explicit failures visible.
+Withhold a valid headline until every row meets your requirements.
+See <doc:SignatureVerdicts#Read-a-verdict>.
 
 Otherwise use the document's `shownSummary` and `decidedBy` to explain which signature decided it.
 
