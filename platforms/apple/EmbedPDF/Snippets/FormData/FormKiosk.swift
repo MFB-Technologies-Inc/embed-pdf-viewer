@@ -3,111 +3,73 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-// Give each visitor a new view identity. Keep it until receipt or confirmed discard.
-@MainActor
-struct FormKiosk: View {
-  let blankForm: Data
-  let names: Set<String>  // Expected text fields in this registration form.
-  let submit: @MainActor (UUID, String) async throws -> Void
-
-  @State private var visitor = UUID()
-
-  var body: some View {
-    Registration(blank: blankForm, names: names, submit: submit) {
-      visitor = UUID()
-    }
-    .id(visitor)
-  }
-}
-
-@MainActor
-private struct Registration: View {
-  @State private var reader = PDFReaderModel(
+// The attendant keeps one visit per authenticated registration.
+@MainActor @Observable
+final class Visit {
+  let id = UUID()
+  let reader = PDFReaderModel(
     features: [.forms],
     configure: { $0.scope(["doc.open", "doc.render", "doc.annotate.read", "doc.forms.read", "doc.forms.fill"]) })
   let blank: Data
   let names: Set<String>
+  let store: (UUID, String) throws -> Void
   let submit: @MainActor (UUID, String) async throws -> Void
-  let start: () -> Void
+  private(set) var unlocked = false
+  private(set) var ended = false
 
-  private enum Action: Equatable {
-    case open, next, show(String), review, clear, send, idle
+  init(blank: Data, names: Set<String>, store: @escaping (UUID, String) throws -> Void,
+    submit: @escaping @MainActor (UUID, String) async throws -> Void
+  ) {
+    self.blank = blank
+    self.names = names
+    self.store = store
+    self.submit = submit
+  }
+
+  fileprivate func admit() { if action == .idle, !ended { unlocked = true } }
+  func lock() { unlocked = false }
+
+  private func end() async {
+    lock()
+    ended = true
+    await reader.close()
+  }
+
+  fileprivate enum Action: Equatable {
+    case open, next, show(String), review, recheck, discard, send, idle
   }
   private enum Problem: Error { case unavailable }
-  @State private var action = Action.open
-  @State private var ready = false
-  @State private var done = false
-  @State private var missing: [FormField] = []
-  @State private var question = ""
-  @State private var progress = ""
-  @State private var message = ""
-  @State private var refused: Set<String> = []
-  @State private var failed = false
-  @State private var original: String?
-  @State private var changed = false
-  @State private var discarding = false
-  @State private var clearing = false
-  @State private var review: [String: String]?
-  @State private var pending: (id: UUID, json: String)?
+  fileprivate var action = Action.idle
+  fileprivate var ready = false
+  fileprivate var labels: [String: String] = [:]
+  fileprivate var missing: [FormField] = []
+  fileprivate var question = ""
+  fileprivate var progress = ""
+  fileprivate var message = ""
+  fileprivate var refused: Set<String> = []
+  fileprivate var failed = false
+  fileprivate var original: String?
+  fileprivate var changed = false
+  fileprivate var review: [String: String]?
+  fileprivate var pending: (id: UUID, json: String)?
 
-  var body: some View {
-    VStack {
-      if ready && !done {
-        PDFReaderView(model: reader)
-          .disabled(action != .idle || clearing || review != nil)
-          .frame(height: review == nil ? nil : 0)
-          .accessibilityHidden(review != nil)
-      }
-      if done {
-        Text("Thank you!")
-        Button("Start", action: start)
-      } else if let review {
-        Text(discarding ? "Check what you will discard." : "Check every answer before sending.")
-        List(names.sorted(), id: \.self) { name in
-          Text("\(name)  \(review[name] ?? "")")
-        }
-        if pending == nil && action == .idle { Button("Edit") { self.review = nil } }
-        if discarding {
-          Button("Discard answers", role: .destructive) { clearing = true }
-            .confirmationDialog("Discard all your answers?", isPresented: $clearing) {
-              Button("Discard", role: .destructive, action: start)
-            }
-        } else {
-          Button(pending == nil ? "Submit" : "Check receipt or retry") { action = .send }
-            .disabled(action != .idle)
-        }
-      } else if ready {
-        Text(question)
-        Text(progress)
-        HStack {
-          Button("Clear") { action = .clear }.disabled(!changed)
-          Menu("Missing") {
-            ForEach(missing, id: \.fieldRef) { field in
-              Button(field.name) { action = .show(field.name) }
-            }
-          }.disabled(missing.isEmpty)
-          Button("Next") { action = .next }
-          Button("Review") { action = .review }
-        }
-        .disabled(action != .idle)
-      }
-      if !done && (failed || !refused.isEmpty) {
-        Text("Check for answers that didn't save. " + refused.sorted().joined(separator: ", "))
-      }
-      if !done { Text(message) }
+  fileprivate var hasDrafts: Bool {
+    guard let session, let layer = session.form else { return false }
+    return session.pages.contains { page in
+      layer.items(on: page.page).contains { layer.draft(for: $0) != nil }
     }
-    .controlSize(.large)
-    .task(id: action) { [action] in await perform(action) }
-    .task(id: ready && !done) { if ready && !done { await follow() } }
-    .onChange(of: session?.form?.error) { if session?.form?.error != nil { failed = true } }
   }
 
-  private var session: PDFReaderModel.Session? {
+  fileprivate var troubled: Bool {
+    failed || !refused.isEmpty || session?.form?.error != nil || session?.form?.lastRejection != nil
+  }
+
+  fileprivate var session: PDFReaderModel.Session? {
     if case let .ready(session) = reader.phase { return session }
     return nil
   }
 
-  private func follow() async {
+  fileprivate func follow() async {
     guard let session else { failed = true; return }
     do {
       let form = try await session.viewer.form(for: session.document)
@@ -117,11 +79,8 @@ private struct Registration: View {
         try Task.checkCancellation()
         switch event {
         case let .validationRejected(field, _): refused.insert(field.name)
-        case let .valueChanged(field, _):
-          refused.remove(field.name)
-          try await count(form)
-        case .resynced: try await count(form)
-        case let .focusChanged(field, _): question = field?.name ?? ""
+        case .valueChanged, .resynced: try await count(form)
+        case let .focusChanged(field, _): question = field?.alternateName ?? field?.name ?? ""
         default: break
         }
       }
@@ -140,39 +99,33 @@ private struct Registration: View {
     progress = "\(check.required.count - missing.count) of \(check.required.count) required"
   }
 
+  fileprivate func run(_ request: Action) {
+    guard unlocked, action == .idle else { return }
+    action = request
+    Task { await perform(request) }
+  }
+
   private func perform(_ request: Action) async {
-    guard request != .idle else { return }
     defer { action = .idle }
     message = ""
     do {
-      try Task.checkCancellation()
-      if request == .open, case .idle = reader.phase { await reader.open(blank) }
-      try Task.checkCancellation()
-      guard let session, let layer = session.form else { throw Problem.unavailable }
+      guard unlocked else { return }
+      if request == .discard, pending == nil { await end(); return }
+      if request == .open { await reader.open(blank) }
+      guard let session, let layer = session.form,
+        try await session.viewer.allows(.annotateRead, in: session.document)
+      else { throw Problem.unavailable }
       let form = try await session.viewer.form(for: session.document)
       if request == .send {
-        if pending == nil {
-          guard let review else { throw Problem.unavailable }
-          let bytes = try JSONEncoder().encode(review)
-          pending = (UUID(), String(decoding: bytes, as: UTF8.self))
-        }
-        guard let pending else { throw Problem.unavailable }
         do {
-          try await form.updateSettings(FormSettingsPatch(fillable: FormFillable.none))
-          guard try await form.settings().fillable == FormFillable.none else { throw Problem.unavailable }
-          try Task.checkCancellation()
-          try await submit(pending.id, pending.json)
+          try await send(form)
         } catch {
-          message = "Receipt unconfirmed."
-          do {
+          if pending == nil {
             try await form.updateSettings(FormSettingsPatch(fillable: .all))
             guard try await form.settings().fillable == .all else { throw Problem.unavailable }
-          } catch {
-            message += " Couldn't restore the form controls."
           }
-          return
+          throw error
         }
-        done = true
         return
       }
       await layer.commitDrafts()
@@ -188,26 +141,36 @@ private struct Registration: View {
       try Task.checkCancellation()
       switch request {
       case .open:
+        guard fields.allSatisfy({ field in
+          if case .text("", _, _, _, _, _) = field.detail { return true }
+          return false
+        }) else { throw Problem.unavailable }
+        for field in fields { labels[field.name] = field.alternateName ?? field.name }
         original = try await form.exportValues()
         try await count(form)
         ready = true
       case .next:
         let moved = try await form.focusNext(FormFocusNextOptions(empty: true, wrap: true))
-        if !moved {
+        let focused = try await form.focusedField()
+        if !moved || focused == nil {
           message = "Couldn't focus another empty text box. Check Missing."
         }
       case .show(let name):
-        guard let field = fields.first(where: { $0.name == name }),
-          let box = field.widgets.first else { throw Problem.unavailable }
+        guard let field = try await form.validate().missing.first(where: { $0.name == name }),
+          let box = try await form.widgets(of: field.fieldRef).first else { throw Problem.unavailable }
         let stage = try await session.viewer.stage(for: session.document)
+        try Task.checkCancellation()
         try await stage.reveal(box.page, options: StageRevealOptions(rect: box.bounds))
         let moved = try await form.focus(field.fieldRef)
-        if !moved { message = "Tap \(name) to edit." }
-      case .review, .clear:
+        let focused = try await form.focusedField()
+        if !moved || focused?.fieldRef != field.fieldRef {
+          message = "Tap \(field.alternateName ?? name) to edit."
+        }
+      case .review, .recheck:
         try await count(form)
         let check = try await form.validateValues()
-        guard check.valid || request == .clear, layer.error == nil, layer.lastRejection == nil else {
-          message = "Correct missing or refused answers first."
+        guard check.valid, !hasDrafts, layer.error == nil, layer.lastRejection == nil else {
+          message = "Correct missing or refused answers, then check again."
           return
         }
         let json = try await form.exportValues()
@@ -218,12 +181,156 @@ private struct Registration: View {
             value == (answers[field.name] ?? "") else { throw Problem.unavailable }
         }
         try Task.checkCancellation()
-        discarding = request == .clear
+        guard !hasDrafts, layer.error == nil, layer.lastRejection == nil else { throw Problem.unavailable }
+        if request == .recheck {
+          guard answers == review else { review = nil; throw Problem.unavailable }
+          failed = false
+          refused.removeAll()
+        }
         review = answers
       default: break
       }
     } catch {
       message = pending == nil ? "Couldn't check the form. Ask for help." : "Receipt unconfirmed."
     }
+  }
+
+  // snippet.send
+  private func send(_ form: FormCapability) async throws {
+    if pending == nil {
+      guard let review, !troubled, !hasDrafts else { throw Problem.unavailable }
+      try await form.updateSettings(FormSettingsPatch(fillable: FormFillable.none))
+      guard try await form.settings().fillable == FormFillable.none,
+        try await answers(in: form) == review, try await form.validateValues().valid,
+        !troubled, !hasDrafts, unlocked else { throw Problem.unavailable }
+      let json = String(decoding: try JSONEncoder().encode(review), as: UTF8.self)
+      try store(id, json)
+      pending = (id, json)
+    }
+    guard let pending, unlocked else { throw Problem.unavailable }
+    lock()
+    try await submit(pending.id, pending.json)
+    await end()
+  }
+  // snippet.end
+
+  private func answers(in form: FormCapability) async throws -> [String: String] {
+    try await form.refresh()
+    guard try await form.status() == .ready else { throw Problem.unavailable }
+    return try JSONDecoder().decode([String: String].self, from: Data(try await form.exportValues().utf8))
+  }
+}
+
+// snippet.session
+@MainActor @Observable
+final class FrontDesk {
+  private(set) var active: Visit?
+
+  func leave() {
+    active?.lock()
+    active = nil
+  }
+
+  // Called by the attendant after checking who is at the desk.
+  func admit(_ visit: Visit) {
+    leave()
+    visit.admit()
+    if visit.unlocked { active = visit }
+  }
+}
+// snippet.end
+
+// snippet.gate
+@MainActor
+struct FormKiosk: View {
+  @Environment(\.scenePhase) private var scene
+  let desk: FrontDesk
+
+  var body: some View {
+    Group {
+      if let visit = desk.active, visit.unlocked, scene == .active {
+        Registration(visit: visit).id(visit.id)
+      } else {
+        Text("Locked. Please see the attendant.")
+      }
+    }
+    .onChange(of: scene) { if scene != .active { desk.leave() } }
+    .onDisappear { desk.leave() }
+  }
+}
+// snippet.end
+
+@MainActor
+private struct Registration: View {
+  let visit: Visit
+  @State private var clearing = false
+
+  var body: some View {
+    VStack {
+      if let review = visit.review {
+        Text("Check every saved answer, including blanks.")
+        List(visit.names.sorted(), id: \.self) { name in
+          Text("\(visit.labels[name] ?? name)  \(review[name] ?? "")")
+        }
+        if visit.pending != nil {
+          Button("Check receipt or retry") { visit.run(.send) }
+        } else {
+          Button("Edit") { visit.review = nil }
+          if visit.troubled {
+            Button("These saved answers are correct") {
+              visit.run(.recheck)
+            }
+          } else {
+            Button("Submit") { visit.run(.send) }.disabled(visit.hasDrafts)
+          }
+        }
+      } else if visit.ready {
+        Text(visit.question)
+        if let session = visit.session {
+          PDFReaderView(model: visit.reader)
+            .id(session.document.id)
+            .id(ObjectIdentifier(session.viewer))
+        }
+        Text(visit.progress)
+        HStack {
+          Menu("Missing") {
+            ForEach(visit.missing, id: \.fieldRef) { field in
+              Button(field.alternateName ?? field.name) { visit.run(.show(field.name)) }
+            }
+          }.disabled(visit.missing.isEmpty)
+          Button("Next") { visit.run(.next) }
+          Button(visit.troubled ? "Check corrections" : "Review") { visit.run(.review) }
+        }
+      }
+      if visit.pending == nil {
+        if visit.troubled {
+          Text("Check answers that didn't save. " + visit.refused.sorted().joined(separator: ", "))
+        }
+        Button("Clear") { clearing = true }
+          .disabled(!visit.changed && !visit.hasDrafts && !visit.troubled)
+        Button("End visit") { clearing = true }
+      }
+      Text(visit.message)
+    }
+    .disabled(visit.action != .idle || clearing)
+    .overlay {
+      if clearing {
+        VStack {
+          Text("Discard all saved answers and unsaved typing?")
+          Button("Discard", role: .destructive) { clearing = false; visit.run(.discard) }
+          Button("Cancel") { clearing = false }
+        }
+        .padding()
+        .background(.regularMaterial)
+      }
+    }
+    .controlSize(.large)
+    .onDisappear { visit.lock() }
+    .onAppear { if !visit.ready { visit.run(.open) } }
+    .task(id: visit.ready) { if visit.ready { await visit.follow() } }
+    .onChange(of: visit.session?.form?.lastRejection) {
+      if let result = visit.session?.form?.lastRejection { visit.refused.insert(result.field.name) }
+    }
+    .onChange(of: visit.session?.form?.error) { if visit.session?.form?.error != nil { visit.failed = true } }
   }
 }

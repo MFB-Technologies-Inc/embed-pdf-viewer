@@ -12,8 +12,21 @@ func prepareContract(_ data: Data) async throws -> Data {
   ]
   let viewer = try PDFViewer(
     ViewerConfigBuilder().scope(sender).interaction().form(FormConfig()))
+  let contract: Data
+  do {
+    contract = try await prepare(data, in: viewer)
+  } catch {
+    try? await viewer.destroy()
+    throw error
+  }
+  try await viewer.destroy()
+  return contract
+}
+
+private func prepare(_ data: Data, in viewer: PDFViewer) async throws -> Data {
   try await viewer.start()
   let document = try await viewer.open(data)
+  guard document.status == .ready else { throw PreparationError.checkTemplate }
   let form = try await viewer.form(for: document)
   try await form.refresh()
 
@@ -37,6 +50,8 @@ func prepareContract(_ data: Data) async throws -> Data {
         bounds: Rect(x: x, y: y, width: 200, height: height), groupId: group)
     }
 
+    // snippet.fields
+    let city = input(.text, "city", y: 528)
     var name = input(.text, "name", y: 560)
     name.purpose = "name"
     var day = input(.text, "date", y: 592)
@@ -44,8 +59,8 @@ func prepareContract(_ data: Data) async throws -> Data {
     day.format = .date(pattern: "yyyy-mm-dd")
     var signature = input(.signature, "signature", y: 624, height: 60)
     signature.purpose = "signature"
-
-    for draft in [name, input(.text, "city", y: 528), signature, day] {
+    // snippet.end
+    for draft in [name, city, signature, day] {
       try Task.checkCancellation()
       let field = try await form.create(draft)
       let date = draft.name == day.name
@@ -65,7 +80,5 @@ func prepareContract(_ data: Data) async throws -> Data {
     fields.allSatisfy({ expected[$0.name] == $0 })
   else { throw PreparationError.checkTemplate }
   try Task.checkCancellation()
-  let contract = try await viewer.save(document)
-  try await viewer.destroy()
-  return contract
+  return try await viewer.save(document)
 }

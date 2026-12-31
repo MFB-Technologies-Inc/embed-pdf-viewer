@@ -1,4 +1,5 @@
 import EmbedPDF
+import EmbedPDFModels
 import Foundation
 
 // snippet.values
@@ -54,12 +55,19 @@ func values(of form: FormCapability) async throws -> String {
 // snippet.reset
 enum ResetError: Error { case unavailable, mismatch }
 
-func resetName(in form: FormCapability, confirmed: FormField) async throws -> [FormField] {
+@MainActor
+func resetName(in model: PDFReaderModel, confirm: (FormField) async -> Bool) async throws -> [FormField] {
+  guard case let .ready(original) = model.phase else { throw ResetError.unavailable }
+  let form = try await original.viewer.form(for: original.document)
   try await form.refresh()
-  guard try await form.status() == .ready, confirmed.name == "billing.name",
-    try await form.field(confirmed.fieldRef) == confirmed,
-    case let .text(_, fallback, _, _, _, _) = confirmed.detail
-  else { throw ResetError.unavailable }
+  guard try await form.status() == .ready,
+    let confirmed = try await form.field(.fqn(name: "billing.name")),
+    case let .text(_, fallback, _, _, false, _) = confirmed.detail,
+    await confirm(confirmed) else { throw ResetError.unavailable }
+  try await form.refresh()
+  guard try await form.status() == .ready, try await form.field(confirmed.fieldRef) == confirmed,
+    case let .ready(current) = model.phase, current.viewer === original.viewer,
+    current.document.id == original.document.id else { throw ResetError.unavailable }
   try Task.checkCancellation()
   let changed = try await form.reset([confirmed.fieldRef])
   try await form.refresh()
@@ -67,6 +75,15 @@ func resetName(in form: FormCapability, confirmed: FormField) async throws -> [F
     case let .text(value, _, _, _, _, _) = field.detail, value == fallback
   else { throw ResetError.mismatch }
   return changed
+}
+// snippet.end
+
+// snippet.documents
+@MainActor
+func transferDesign(from old: PDFReaderModel.Session, to new: PDFReaderModel.Session) async throws -> FormField {
+  let source = try await old.viewer.form(for: old.document)
+  let target = try await new.viewer.form(for: new.document)
+  return try await copyDesign(from: source, to: target)
 }
 // snippet.end
 
@@ -78,15 +95,30 @@ func copyDesign(from source: FormCapability, to target: FormCapability) async th
   try await source.refresh()
   try await target.refresh()
   guard try await source.status() == .ready, try await target.status() == .ready,
-    let customer = try await source.field(ref), try await target.field(ref) == nil
+    let customer = try await source.field(ref), try await target.field(ref) == nil,
+    case .text("", _, _, _, false, _) = customer.detail, !customer.widgets.isEmpty
   else { throw DesignError.unavailable }
   let bundle = try await source.export([customer.fieldRef])
   try Task.checkCancellation()
   let imported = try await target.import(
-    bundle, optionsJSON: #"{"pages":"by-position","attribution":"stamp","values":false}"#)
+    bundle, optionsJSON: #"{"pages":"same","attribution":"stamp","values":false}"#)
   guard imported.droppedJson == "[]", imported.fields.count == 1,
     let copy = imported.fields.first, copy.name == customer.name, copy.family == customer.family,
     copy.widgets.count == customer.widgets.count else { throw DesignError.partial }
-  return copy
+  try await target.refresh()
+  guard try await target.status() == .ready, let actual = try await target.field(ref),
+    actual == copy, actual.detail == customer.detail, actual.format == customer.format,
+    actual.assignment == customer.assignment, actual.purpose == customer.purpose,
+    actual.required == customer.required, actual.readOnly == customer.readOnly,
+    actual.noExport == customer.noExport, actual.placeholder == customer.placeholder,
+    actual.alternateName == customer.alternateName, actual.mappingName == customer.mappingName
+  else { throw DesignError.partial }
+  let before = try await source.widgets(of: customer.fieldRef)
+  let after = try await target.widgets(of: actual.fieldRef)
+  guard before.count == customer.widgets.count, after.count == before.count else { throw DesignError.partial }
+  for (a, b) in zip(before, after) {
+    guard a.page == b.page, a.bounds == b.bounds, a.layout == b.layout else { throw DesignError.partial }
+  }
+  return actual
 }
 // snippet.end

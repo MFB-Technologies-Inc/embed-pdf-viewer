@@ -26,7 +26,12 @@ This sender starts with a blank contract in `data`. The first page needs free sp
 two columns, from 40 to 500 points across and 528 to 684 points down. Work on a copy. If a
 later call fails, fields created earlier can still be there.
 
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PrepareAContract")
+In `prepareContract`, the buyer's column starts at 40 points and the seller's at 300.
+The local `input` helper gives each box its group and full name, such as `buyer.city`.
+The sample makes the signing date read-only and the other three fields required.
+See <doc:BuildingForms> for creating and placing the fields.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PrepareAContract", slice: "fields")
 
 Before inviting the buyer, reopen the saved bytes. Check both groups, the required fields,
 the date formats and the position of every box against the template. Inspect the pages too.
@@ -73,12 +78,13 @@ The call skips the write for that field. Check all returned assignments.
 The sender needs `fields:set-group:all` to assign `.anyone`.
 
 For placement by hand, open a reader with `.forms` and `.tools`. Use the design overlay in
-<doc:BuildingForms> so the sender can see borderless signer fields. Pass the palette the
-groups and the IDs for which ``FormCapability/canSetGroup(_:)`` returns true. Start `placing`
-at false and disable the page until it's true. Give the palette the document's identity with
-`.id(session.document.id)` and clear the selection when the document changes.
+<doc:BuildingForms> so the sender can see borderless signer fields. Give the palette a fresh
+identity for each viewer and document. Two viewers can use the same document ID.
 
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PlaceSignerFields")
+`PlacementScreen` disables placement while checking the group, ``FormCapability/canSetGroup(_:)``
+and the available tools. It listens for changes even when someone uses another control.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/PlaceSignerFields", slice: "groups")
 
 ``FormCapability/setDesignGroup(_:)`` affects subsequent placements with tools such as
 ``ToolID/signerSignature``. Check the created field's assignment before placing another.
@@ -104,14 +110,23 @@ through the PDF's permissions. See <doc:Permissions>.
 | `doc.sign` | Store validation data. Without a field signing rule it also allows signing across groups |
 | `doc.forms.modify` and `fields:set-group:group=buyer` | Place and assign buyer fields as the sender. Add `doc.annotate.modify` to move boxes |
 
-Open once per signing session. This example expects the blank eight-field contract above,
-with the groups from your server. It stops on a failed open, missing plugin, incomplete read
-or unexpected prefill result. A locked file needs unlocking first. Keep the returned model
-while the person works. Use a new view identity for each session. Reopening on every appearance can replace their drafts.
+Open once per signing session. The following slices belong to one example. Put the Swift
+files in `Snippets/SigningFlow` together with the two Swift blocks in this guide. The sample
+uses fixed names and group colors. Supply those from your server in your app.
 
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheBuyer")
+`openContract` expects the eight fields above. It checks the first-page boxes, assignments,
+required flags, both date formats and both signature records. The buyer starts with empty
+fields. The seller starts with the buyer's locked answers. A locked file needs unlocking
+first. Keep the model while the person works. Reopening on every appearance can replace drafts.
 
-Show the reader only after checking the name and date. `prefill()` leaves existing answers alone.
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheBuyer", slice: "open")
+
+`checkAndPrefill` checks both fields by name. `signatures()` alone lists only signed fields.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheBuyer", slice: "roles")
+
+Before showing the reader, check that `prefill()` applied exactly the name and date refs for
+this signer. Read both values back. `prefill()` leaves existing answers alone.
 ``SyncIdentity`` has no email address. For an email field, use `setValue(_:for:)`, check for
 `.rejected` and compare the stored text with the address. See <doc:FormData>.
 
@@ -148,23 +163,46 @@ true for a signed field.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "bar")
 
-Put the bar below the reader. Have Next run `nextMissing` and display its answer. Only text
-boxes take the cursor in the built-in layer. For a choice or signature, scroll to the box.
-For optional fields too, ``FormCapability/focusNext(_:)`` with
+Next and the tag on the page pass the displayed field's ref to the same action. Watch viewer
+revisions and remove the tag when the field is complete or a read fails.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/TagTheNextField", slice: "tag")
+
+After committing typing, check that this field is still missing. Only text boxes take the
+cursor in the built-in layer. Scroll to other controls and set the target for a signature.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "next")
+
+To visit optional fields too, ``FormCapability/focusNext(_:)`` with
 `FormFocusNextOptions(empty: true, wrap: true)` skips other signers' fields. With no target
 it can return false. Even true can mean a scroll is pending. Check `focusedField()`.
 
-To make the tag a button, give it the same Next action. Show it only with a current missing
-field and one of its boxes. Remove it when nothing is missing or the read fails.
+Use this screen in your app's presentation callback. The pad returns image bytes or `nil`
+on cancellation. Give the whole screen a new identity when either the viewer or document changes.
 
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/TagTheNextField")
+```swift
+import EmbedPDF
+import EmbedPDFModels
+import SwiftUI
+
+@MainActor
+func screen(for turn: SigningTurn, pad: @escaping @MainActor () async throws -> Data?) -> some View {
+  let reader = TaggedReader(model: turn.model, owner: turn.session) { ref in
+    guard turn.editable else { return }
+    turn.run { try await turn.next(ref) }
+  }
+  return SignerScreen(reader: reader, turn: turn, pad: pad)
+    .id(turn.session.document.id)
+    .id(ObjectIdentifier(turn.session.viewer))
+}
+```
 
 ### Collect the mark
 
-On `.targetChanged`, check the field against your expected signer and assignment. A tap on an
-image field requests a picture too. For a signature, open your pad and keep the field's own
-`fieldRef`. Use the same document and target when the pad returns. In `.finish` mode another
-mark replaces the first. Ask before replacing it.
+Draw signature opens the pad. If you open it on `.targetChanged`, check the field against
+the signer and assignment you expect. A tap on an image field requests a picture too.
+Keep the signature field's own `fieldRef`. Use the same document and target when the pad
+returns. In `.finish` mode another mark replaces the first. Ask before replacing it.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "mark")
 
@@ -189,10 +227,12 @@ A signature field's PDF `/Lock` determines its lock. A request must agree with i
 an explicit `lock: .fields(lock:)` in `SignatureFinishOptions` replaces the default. Include
 the signer's own fields if they should lock too.
 
+Give each field a distinct full name. Check the resulting locks against those names after signing.
+
 | Without a specified lock | What locks |
 |---|---|
-| `sign` or `finish` on a grouped signature | All non-signature fields in that group, including the signing date, plus every filled `.anyone` field |
-| `sign` on an ungrouped signature | Filled `.anyone` fields only. With none filled it locks nothing |
+| `sign` or `finish` on a grouped signature | Named non-signature fields in that group, including the signing date, plus named `.anyone` fields that hold a value |
+| `sign` on an ungrouped signature | Named `.anyone` fields that hold a value. With none, `sign` adds no field lock |
 | `finish` on an ungrouped signature | Filled fields without a group, including filled `.anyone` fields, except signatures |
 
 Nonempty text, a checked box or radio button, a selected option and a button picture count.
@@ -206,18 +246,26 @@ PDF locks keep the locked fields read-only.
 
 ### Review and consent
 
-Before the person taps Finish, let them correct their answers. On tap, disable editing and other
-document writes through saving. Check ``SignatureCapability/isBusy()`` and `pending()` too.
-Commit drafts and resolve refused or failed edits. Check the mark with the signer. Keep a record
-of earlier failures as in <doc:FormData>. A later success can clear the layer's last error.
-Require a successful `validateValues()` with `valid` true. Show missing and invalid fields
-for correction. Check the stored answers against the edits and show the person the pages
-with those answers. Keep the corresponding `snapshot()` for the final comparison. If anything changes, repeat the review.
+Let the person correct their answers. When they tap Finish, disable editing and pause every
+other writer through saving. Give the turn exclusive use of its reader. Keep the document
+open until the operation settles. Cancel and await outstanding work before replacing it.
 
-Supply your own consent text and wait for an explicit yes. The viewer asks nothing.
-Call `finishReviewedContract` with the reviewed snapshot and the signature's object ref only
-after consent. Keep the document open until the operation settles. Run one action at a time
-and cancel and await outstanding work before replacing the reader.
+Commit drafts before review. Check ``SignatureCapability/isBusy()`` and `pending()`.
+Require `validateValues().valid` and show missing and invalid fields for correction. Record
+refusals and errors as in <doc:FormData>. A later success can clear the layer's last error.
+Compare the stored answers with the edits and show the signer the page with their mark.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "review")
+
+Keep the reviewed document, signature field, mark and answers together. Supply your own
+consent text. The viewer asks nothing. Explain that Finish writes the local signing date
+and can update it while waiting for the key.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "consent")
+
+Wait for an explicit yes. If typing remains, a write failed or any reviewed content changed,
+return to review. Check both the viewer and document ID again after the last asynchronous read.
+Use the signature's object ref. Don't commit another edit after consent.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "finish")
 
@@ -228,6 +276,9 @@ The `.finish` mode controls what placing a mark does. Other options are `signer`
 reason and location, `certify`, `timestampAuthority` and `contentsSizeBytes` (<doc:Signatures>).
 
 ### Check the result before saving
+
+Distinguish an incomplete form from a signed document. Once you have a signature,
+save before you check it. Here is what happens inside `finish`.
 
 1. The capability picks `field`, or the first unsigned field in document order the person may
    sign. A missing, signed or forbidden target, another finish or a pending signing stops it
@@ -248,14 +299,20 @@ reason and location, `certify`, `timestampAuthority` and `contentsSizeBytes` (<d
 
 On `.incomplete(missing:invalid:)`, nothing was sealed. The helper throws `Incomplete` with both
 lists. The chosen signature appears in `missing` without a mark even if optional.
-The date can already be written. Show both lists
-and send the person back to the fields before asking again.
+The date can already be written. Show both lists and send the person back to the fields
+before asking again.
 
-On `.signed`, keep the returned `SignatureCompletion` and call `saveSignedContract` for the signed bytes. Check
-`validationInfo` and `validationInfoError` separately. With `revocation` set in ``SignatureConfig``,
-a signer without `doc.sign` can get two `nil` values and no stored answers. Use
-``SignatureCapability/addValidationInfo(_:)`` where you have permission. If you add evidence,
-save again. If saving fails, keep the signed document open and retry saving.
+On `.signed`, retain the open document and its `SignatureCompletion` immediately. Save the
+whole PDF and keep those bytes before attempting another operation. If saving fails, keep
+the document open and retry the save. Check the returned field, signature, completion status
+and locks before accepting the file. Keep unexpected results for investigation.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/GuideASigner", slice: "save")
+
+Check `validationInfo` and `validationInfoError` separately. This example requests no validation
+data and expects both to be `nil`. Without `doc.sign` both can be `nil` even with `revocation`
+configured in ``SignatureConfig``. If you use ``SignatureCapability/addValidationInfo(_:)``
+later, save another copy and keep the first until you've checked the new one.
 
 | `finish` throws | Check before proceeding |
 |---|---|
@@ -277,17 +334,79 @@ Keep the previous file until your server accepts the new bytes. Reopen them, che
 answers, expected signature, certificate and locks, and confirm the seller's fields are still
 open. On a failed check or an uncertain upload, resolve that version before sending another.
 
-Open the buyer's accepted file with the seller's identity, scope and key. Repeat the opening
-checks for the seller, expecting the buyer's signature this time. Set the same groups again,
-fill the seller's fields, collect their mark and repeat review, consent, finish and save.
-For certification by the first signer, choose level `2` and include `.certification` in the
-trust anchor's `uses`. Level `1` prevents another signature.
+Keep one `ContractRun` alive outside the screen. Have `key` supply each person's signer.
+Have `present` show `screen(for:pad:)` and wait until the turn finishes saving and checking
+or the person cancels. On cancellation keep the turn until work settles. A thrown error
+leaves the turns available for recovery.
 
-Validate the returned file on your side with your own trust anchors (<doc:Signatures>).
-The example expects two approvals and a dictionary of known DER certificates keyed by field
-name. The seller's permitted changes can read as `.permitted` on the buyer's signature.
+Have `accept` compare the previous file with the returned one on your server. Check that only
+authorized changes were made and store the exact returned bytes before acknowledging them.
+The next turn opens those bytes. If the date changed during signing, `checkCopy` stops
+the handoff. Keep that file for review. Stop on any other mismatch too.
 
-@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller")
+```swift
+import EmbedPDF
+import EmbedPDFModels
+import Foundation
+
+@MainActor
+final class ContractRun {
+  private var started = false
+  private(set) var turns: [SigningTurn] = []
+
+  func collect(
+    _ blank: Data, roots: [Data], certificates: [String: Data],
+    key: (Party) async throws -> any SignatureSigner,
+    present: (SigningTurn) async throws -> Void,
+    accept: (Party, Data, Data) async throws -> Void
+  ) async throws -> Data {
+    guard !started, let buyer = certificates["buyer.signature"],
+      let seller = certificates["seller.signature"] else { throw CheckError.unconfirmed }
+    started = true
+    var pdf = try await prepareContract(blank)
+    var answers: [String: String] = [:]
+    var expected: [String: Data] = [:]
+
+    for party in [Party.buyer, .seller] {
+      try Task.checkCancellation()
+      let signer = try await key(party)
+      let model = try await openContract(pdf, for: party, buyerAnswers: answers)
+      let turn = try await SigningTurn.start(model, group: party.rawValue, signer: signer)
+      turns.append(turn)
+      do {
+        try await present(turn)
+        try Task.checkCancellation()
+      } catch {
+        await turn.cancelAndWait()
+        throw error
+      }
+      guard !turn.busy, let saved = turn.checked else { throw CheckError.unconfirmed }
+
+      answers.merge(saved.answers) { first, _ in first }
+      expected[party.signature] = party == .buyer ? buyer : seller
+      try await checkCopy(saved.pdf, roots: roots, certificates: expected, answers: answers)
+      try Task.checkCancellation()
+      try await accept(party, pdf, saved.pdf)
+      pdf = saved.pdf
+      await model.close()
+    }
+    return pdf
+  }
+}
+```
+
+Run `checkCopy` on your side with your own trust anchors (<doc:Signatures>). It opens a new
+viewer for each file, checks the answers and locks, and expects one approval after the buyer
+and two after the seller. This example uses approval signatures. For certification by the
+first signer, choose level `2` and include `.certification` in the trust anchor's `uses`.
+Level `1` prevents another signature.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller", slice: "checker")
+
+Supply known DER certificates keyed by field name. The seller's permitted changes can
+read as `.permitted` on the buyer's signature.
+
+@Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller", slice: "verdict")
 
 Compare each expected field's verdict and first certificate in `path`. Two signers can share
 a `signerName`, and one person can sign multiple fields. An empty

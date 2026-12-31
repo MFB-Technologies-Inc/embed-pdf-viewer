@@ -81,8 +81,9 @@ those answers too and check the destination's widget states.
 
 ## Reset
 
-Show the answer and its default first. Pass the field the person agreed to reset as `confirmed`.
-Keep other edits paused until you've checked the result.
+Show the answer and its default. Keep the field and the open form together while you ask.
+Cancel if the viewer, document or answer changes. Pause other edits until you check the result.
+Here `confirm` shows the field and returns `true` only for an explicit yes.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "reset")
 
@@ -111,11 +112,22 @@ sources, the call skips shared fields (`.forAnyone`), existing answers (`.filled
 data (`.noValue`). Running it again tomorrow leaves today's date in place. `finish` updates
 the signing date separately (<doc:SigningFlow>).
 
-Check `applied`, `skipped` and `failed` against the fields you expected. This example adds
-an email and a custom company number only where they're still missing. That's a second undo
-step. Review the name and date with the person before accepting the form.
+For this four-field template, pass the expected name and today's date in the field's format.
+Record any existing answers first. Compare the exact refs in `applied` and `skipped` with what
+you expect, then read back all four values. A field you can't fill can be absent from every list.
 
-@Snippet(path: "EmbedPDF/Snippets/FormData/PrefillKnownValues")
+The example accepts `.noValue` only for the email it supplies itself. It writes that address
+and a custom company number only where they're missing, in a second undo step. Review the
+stored name and date with the person.
+
+In `startForm`, `apply` contains the refs to fill, `skips` gives each expected reason and
+`entries` holds the values you supply.
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/PrefillKnownValues", slice: "prefill")
+
+Check the stored text against the value you started with or the one you supplied.
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/PrefillKnownValues", slice: "verify")
 
 ## Copy the form itself
 
@@ -127,8 +139,11 @@ store in a file or a database. The value of a `noExport` field stays behind, or 
 picture if it's a button, and nothing reports it. A signed field arrives as an empty signature
 field. A bundle doesn't say who filled in a field. Import ignores `filledBy` from older bundles.
 
-This copies the design of one field. Check the returned field's settings and placement before
-keeping the copy. A partial import may already have created it.
+These two open copies have matching page refs. Copy the design of one blank text field.
+A partial import may already have created it. Check the returned settings and placement
+against a fresh read before keeping the copy. Check appearance and actions separately.
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "documents")
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "design")
 
@@ -250,36 +265,62 @@ form (<doc:Permissions>).
 > missing from that submission and can disappear when the next visitor starts. Keep the
 > form and the exact submission until your server confirms receipt.
 
-Use a known blank registration form with ordinary text fields. Supply their full names in
-`names`. This kiosk gives each visitor a fresh reader with `.forms` alone, without search,
-page text selection, links or tools. The scope leaves out design, annotation edits and
-download. Use large controls for touch.
+Use a known blank form with ordinary text fields. Supply their full names in `names`.
+Give each visitor a fresh reader with `.forms` alone. That leaves out search, page text
+selection, links and tools. Leave design, annotation edits and download out of the scope.
+Keep `doc.annotate.read` so visitors see notes and free-text instructions the PDF displays on
+the page. This permission doesn't let them edit annotations.
 
-@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk")
+### End a visit even when the server hasn't answered
 
-Review disables the reader before `commitDrafts()` and keeps it disabled through submission.
-That call doesn't throw. A refused draft can disappear when its page unloads, and a later write
-can clear the last error. The view records problems and shows every stored answer, including
-blanks, for the visitor to check. Edit returns to the same form. For a form that needs the exact
-original text even after a refusal, keep drafts in your own controls (<doc:FormsAndSignatures>).
-The kiosk also sets `fillable` to `FormFillable.none` for transmission. If sending throws, it
-restores `.all` but keeps the reader disabled while the receipt is uncertain.
+This example needs an attendant. Keep one `FrontDesk` in the app and show `FormKiosk(desk: desk)`.
+The attendant checks who's present and calls `admit` with a new `Visit`. Call `leave()` as soon
+as someone walks away or their session expires. Keep the old visit in the attendant's records.
+Only that visitor or an authorized attendant may resume it. Never give a new visitor the old
+visit, even if the form looks empty.
 
-Have `submit` return only after the server confirms receipt. A lost reply can follow a successful
-send. Have the server recognize the same ID and answer without filing twice. Until you know the
-outcome, retry only the same ID and answers. Keep the view alive for that visitor and pause the
-idle timer while sending. To survive app termination, store the pending request securely before
-sending it.
+@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "session")
 
-Clear compares exported answers with the original, so a draft alone doesn't turn it on.
-Review the answers before confirming discard. Clear and Start each open a fresh copy.
-This costs another open but resets the page and zoom too. Next looks for an empty text box.
-A `false` result can mean they're all answered or no control can take focus. Use Missing
-to scroll to a box. In a mixed form that also reaches choices and checkboxes that can't
-take the cursor. The question follows text focus.
+When the visitor leaves, the locked screen replaces the whole registration, including the review
+and retry button.
+Leaving the foreground locks it too. Returning doesn't unlock it. Use large controls and
+Guided Access or managed single-app mode to keep visitors in the app.
 
-Don't use this values-only kiosk for image fields or signatures. A tap requests a mark from your
-app (<doc:Signatures>), and JSON leaves pictures out. For “Yes” and “No” use a radio group,
-as described above. Use Guided Access or managed single-app mode to keep people in the app.
-When someone walks away, shield the screen and resolve any unsent answers before starting a new
-visitor.
+@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "gate")
+
+### Check the answers together
+
+Next looks for an empty text box. A `false` result can mean they're all answered or no control
+can take focus. Choose a question in Missing to scroll to its box. The question above the form
+follows text focus.
+
+Review disables input before `commitDrafts()`. That call doesn't throw. A refused draft can
+disappear when its page unloads, and a later write can clear the last error. Keep your own
+drafts if you need the original typing (<doc:FormsAndSignatures>). The sample records failures,
+checks for drafts and compares every saved answer with the JSON. Use Edit to correct an answer.
+After a failure, confirm the saved answers, blanks included. The kiosk checks them again before
+offering Submit.
+
+Clear compares saved answers with the blank form and also checks for unsaved typing. End visit
+works even if a field keeps refusing an answer. Both ask before discarding saved answers and
+drafts. After confirmed discard or receipt, close the reader. Opening a fresh copy for the next
+visitor costs another open and resets the page and zoom.
+
+### Send once and check the receipt
+
+Have `store` securely save the ID and exact JSON before sending, so you can recover them after
+a restart. Bind both callbacks to that registration. Give `submit` a network deadline. Return
+only after recording a matching receipt. Have the server return the same receipt for a repeated
+ID and reject different answers under that ID.
+
+@Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "send")
+
+The kiosk sets `fillable` to `FormFillable.none` and locks before the network call. If the
+reply never comes, the attendant can admit someone else with a new visit. After a timeout,
+resume the original visit to check or retry the exact request. Keep it locked between attempts.
+Don't discard an uncertain submission. Reconcile it with the server.
+
+This example accepts text only. For checkboxes, radio buttons and lists, preserve their JSON
+types and show each choice in the review. Scroll to controls that can't take the cursor.
+Use a radio group for “Yes” and “No”. Image fields and signatures need a separate way to
+collect and save marks (<doc:Signatures>).
