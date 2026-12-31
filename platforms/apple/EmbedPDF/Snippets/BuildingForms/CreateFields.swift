@@ -17,7 +17,10 @@ let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)
 try await form.refresh()
 
-let page = try await viewer.pages(of: document)[0].page
+enum ExampleError: Error { case missingPage, unexpectedDefault }
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw ExampleError.missingPage
+}
 let name = try await form.create(
   FormCreateFieldInput(
     family: .text, name: "customer.name", page: page,
@@ -28,7 +31,7 @@ _ = try await form.update(
 // snippet.end
 
 // snippet.dropdown
-_ = try await form.create(
+let country = try await form.create(
   FormCreateFieldInput(
     family: .combobox, name: "country", page: page,
     bounds: Rect(x: 72, y: 108, width: 200, height: 24),
@@ -36,6 +39,10 @@ _ = try await form.create(
       FormChoiceOptionInput(label: "Germany", value: "DE"),
       FormChoiceOptionInput(label: "France", value: "FR"),
     ]))
+let updated = try await form.update(country.fieldRef, FormFieldPatch(defaultValue: "DE"))
+guard case .combobox(_, "DE", _, _) = updated.detail else {
+  throw ExampleError.unexpectedDefault
+}
 // snippet.end
 
 // snippet.radio
