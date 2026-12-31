@@ -80,10 +80,14 @@ Install the provider with `viewer.setTrust(foreignTrust(ServerListTrust(route: r
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TrustListsFromYourServer")
 
-A response other than HTTP 200 becomes a gap. HTTP 409 means the version changed or
-didn't match. The sample reports the failure without fetching a new URL. When you need
-fresh data, including after a 409, get the current URL and replace the provider to start
-a new check.
+A response other than HTTP 200 becomes a gap. The sample reports the same error for
+every such response. If your app needs to distinguish them, inspect the status before
+throwing. HTTP 409 means the version was missing or didn't match, or the source became
+unavailable during the request. HTTP 503 means no source was available to answer.
+
+The sample doesn't retry. Once the server has a source again, get its current URL and
+replace the provider to start a new check. Do this after a version change too. Never
+switch versions partway through a check.
 
 If the issuer's country is listed but you have no usable copy, the provider reports a gap.
 The same happens offline. An otherwise eligible signer with no working path reads
@@ -182,7 +186,7 @@ return 503 until a refresh succeeds.
 | No entry for the country | No national list applies. A signer with no path reads `.untrusted`. |
 | A country appears twice | Expect `.notUnderstood`. The national check can also name the country in `failed`. If either entry names the saved list's signing certificate, the route leaves that copy's status unchanged. If neither does, the route blocks that copy until a newer authorized list arrives. |
 | A listed country was left out of `countries` and has no saved copy | A `.notLoaded` gap for that country. |
-| The sole entry for a country drops the saved list's signing certificate | The saved list stops counting immediately. Expect `.notAuthentic` unless a usable replacement arrives. |
+| The sole entry for a country drops the saved list's signing certificate | The saved list stops counting immediately. If it remains the saved copy, expect `.notAuthentic`. A newer authorized replacement must pass its own checks, including its deadline. |
 
 By default `trustList` stops using a list at `nextUpdate`. The example uses this default.
 Only a national list allows an exception. With `outOfDateAllowed` set to `true`, the reader
@@ -213,10 +217,13 @@ signatures. If you use `euTrustedLists` directly, reuse that source to keep veri
 between checks. The snapshot's `version: 1` names its format. The exported `version` identifies
 one refresh.
 
-The example downloads each selected list on every refresh. Omit `countries` to fetch all
-national lists. The timer waits 24 hours after each attempt, even a failed one. If the first
-refresh fails and you have no saved directory, every signer relying on these lists has a
-gap for a day.
+After reading the directory, the example tries to download each selected national list.
+Omit `countries` to request all of them. The server refreshes at startup and waits
+24 hours after each attempt before trying again, even after a failure.
+
+If the first directory download fails and there's no saved copy, the server publishes a
+source that reports a gap for every country. If the refresh throws, the route returns
+503 instead. Either failure can leave the app without EU trust until the next refresh.
 
 The route compares every list, including the list of lists, with its last accepted copy.
 When both sequence numbers exist and differ, the higher one wins. Otherwise the later issue
@@ -397,9 +404,10 @@ the same start or a history out of order give a `.notUnderstood` gap for the aff
 Withhold that service's anchors. If you can't read a record's restrictions, skip that record
 and report the gap for its use.
 
-A `TSA/QTST` service must count at two times. It must be trusted when it stamps the signature
-and when the viewer checks its authority. The viewer checks that authority at the earliest
-trusted proof covering the timestamp, or at the present if there's no such proof.
+For a `TSA/QTST` service, the same anchor certificate must count when the service stamps
+the signature and when the viewer checks its authority. Different records can cover
+those two times. With the default validation time, the viewer checks the authority at
+the earliest trusted proof covering the timestamp, or at the present if there's no such proof.
 
 Suppose the service stamped a signature in March and withdrew in June. In August, the viewer
 can still use the March timestamp if a trusted document timestamp from May already covered it.
