@@ -70,8 +70,8 @@ actions plugin none of them runs, and a link is only reported to you.
 - Narrow the scope to what the screen does. <doc:Permissions> has the names.
 - Don't write an attachment out and open it by its name. The name comes from the file too.
 
-A signature can remain valid after permitted edits. Check which revision the signer signed
-and what changed afterward in <doc:SignatureVerdicts>. Even a signed PDF can contain unsafe actions.
+Even a signed PDF can contain unsafe actions. See <doc:SignatureVerdicts>
+before displaying the results of a signature check.
 
 Redaction marks remove nothing until you apply them, and an incremental save keeps the old bytes in the
 file. <doc:Redaction> has the steps.

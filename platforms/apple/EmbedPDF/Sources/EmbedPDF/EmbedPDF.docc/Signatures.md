@@ -787,12 +787,12 @@ including document timestamps. Apply the first matching row below.
 | Check | What to show |
 |---|---|
 | A read failed, `status()` is `.error` or `.forbidden`, or `hasValidationFailed()` is true | Say the check failed or access was denied. Offer a retry when allowed. |
-| `status()` is `.loading`, `hasPendingVerdicts()` is true or the document or trust settings changed during the read | Show “Checking” and read again. |
+| `status()` is `.loading`, `hasPendingVerdicts()` is true, a check is running with a `nil` document verdict, or the document or trust settings changed during the read | Show “Checking” and read again. |
 | The snapshot is missing or the status still isn't `.ready` | Show “Unknown” and retry the read. |
 | `chainValid` is false | Show “Unknown”. |
 | There are no signed fields, no verdict rows and no document verdict | Show “No signatures”. |
-| ``SignatureCapability/documentVerdict()`` is `nil` | Show “Not checked”. |
-| A document verdict has no rows, or a verdict is missing, duplicated or has no matching signed field | Show “Unknown”. Refresh and check again. |
+| There are signed fields, no verdict rows and ``SignatureCapability/documentVerdict()`` is `nil` | Show “Not checked”. |
+| Verdict rows without a document verdict, a document verdict without rows, or missing, duplicate or unexpected rows | Show “Unknown”. Refresh and check again. |
 | The document's `invalidationPredicted` is true | Warn that saving would invalidate a signature, even if `shownSummary` says `.valid`. |
 | Otherwise | Use `shownSummary` and identify the deciding signature with `decidedBy`, subject to the evidence checks in <doc:SignatureVerdicts>. |
 
