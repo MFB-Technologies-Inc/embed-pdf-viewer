@@ -1,13 +1,15 @@
-// Show the selected annotation's thread in a card, and a notice when someone answers in it.
+// Show the selected annotation's thread in a card, and a notice for replies to your comments.
 
 import EmbedPDF
 import EmbedPDFUI
+import Foundation
 import SwiftUI
 
 struct ReaderWithThreadCard: View {
   let data: Data
+  private static let userID = "user-17"
   @State private var model = PDFReaderModel(configure: {
-    $0.identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
+    $0.identity(SyncIdentity(userId: ReaderWithThreadCard.userID, displayName: "Alex"))
   })
   @State private var thread: AnnotationCommentThread?
   @State private var notice: String?
@@ -30,23 +32,40 @@ struct ReaderWithThreadCard: View {
 
   private func follow() async {
     thread = nil
+    notice = nil
     guard let session,
       let annotations = try? await session.viewer.annotations(for: session.document)
     else { return }
     for await event in annotations.events {
       switch event {
       case .selectionChanged, .updated, .created, .deleted, .resynced:
-        thread = await selectedThread(annotations)
-      case let .threadChanged(root, change) where change == .reply:
-        // Sent for answers given in this viewer, not for those that sync brings in.
-        if let thread = try? await annotations.threads.thread(root),
-          let answer = thread.replies.last, answer.author != thread.root.author
-        {
-          notice = "\(answer.author ?? "Someone") answered \(thread.root.author ?? "a comment")"
+        let selected = await selectedThread(annotations)
+        guard !Task.isCancelled else { return }
+        thread = selected
+        guard case .created(let change) = event else { continue }
+        let answer = change.annotationInfo
+        do {
+          guard let parent = answer.inReplyTo,
+            let sender = try userID(of: answer), sender != Self.userID,
+            let conversation = try await annotations.threads.thread(parent),
+            conversation.replies.contains(where: { $0.annotationRef == answer.annotationRef }),
+            let root = try await annotations.get(conversation.root.annotationRef),
+            try userID(of: root) == Self.userID, !Task.isCancelled
+          else { continue }
+          notice = "\(answer.author ?? "Someone") answered your comment"
+        } catch {
+          if Task.isCancelled { return }
+          notice = "Couldn't check for replies."
         }
       default: break
       }
     }
+  }
+
+  private func userID(of info: AnnotationInfo) throws -> String? {
+    struct Fields: Decodable { let userId: String? }
+    let fields = try JSONDecoder().decode(Fields.self, from: Data(info.fieldsJSON.utf8))
+    return fields.userId.flatMap { $0.isEmpty ? nil : $0 }
   }
 
   private func selectedThread(_ annotations: AnnotationCapability) async -> AnnotationCommentThread? {

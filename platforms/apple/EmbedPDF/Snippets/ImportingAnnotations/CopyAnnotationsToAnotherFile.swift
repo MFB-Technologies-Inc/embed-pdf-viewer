@@ -19,7 +19,9 @@ struct Dropped: Decodable {
   var field: String?
 }
 
-let bundle = try await viewer.annotations(for: draft).export()
+let source = try await viewer.annotations(for: draft)
+try await source.drafts.finishInkDraft()
+let bundle = try await source.export()
 
 let target = try await viewer.annotations(for: final)
 let result = try await target.import(bundle, optionsJSON: #"{"pages": "by-position"}"#)

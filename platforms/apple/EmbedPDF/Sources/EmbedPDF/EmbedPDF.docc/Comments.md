@@ -24,6 +24,13 @@ A note is the sticky-note icon. Its draft is a ``NoteAnnotationDraft``, and its 
 | `color`, `opacity` | The icon's look | yellow, 1 |
 | `open` | Whether a PDF app shows the comment's window open | `false` |
 
+The `.note` tool leaves an empty note. To ask for text, listen for `.created` before you activate
+the tool. While you're expecting a note, check the event's `annotationInfo` for subtype `.text`,
+empty or absent `contents`, no `inReplyTo` and your user's `userId` in `fieldsJSON`. Imports and
+sync send the same event, so let the user confirm the note. Before writing, fetch it again and
+check that it's still empty and editable. Call `threads.setText(_:of:)` or offer to delete it
+if the user may do so and nobody has replied.
+
 A note with an icon the engine doesn't know, from another app, reads as `.note`. The icon fills `rect`, so a bigger one
 draws it bigger and one that isn't square stretches it. Its outline is black or white, whichever stands out from the
 `color`.
@@ -42,6 +49,8 @@ _ = try await annotations.create(
 `nil` for a comment that never had styles. A patch of `contents` alone
 replaces the text and drops its styles, and `richText: .null` keeps the text and drops only the styles. Leave the font and
 size out: most PDF apps show a comment in their own, with just the bold, italic, underline, strikethrough and color.
+Replacing styled text with `contents` can leave plain runs in `richText`. Check the runs' styles
+before you show a formatting button as selected.
 
 A short label such as "Question" goes in the `subject` of `common`. To move a note, set `rect` in a
 ``NoteAnnotationPatch``.
@@ -72,8 +81,10 @@ Two shapes grouped as one are parts of one annotation, not replies. They make a 
 `groupedParts`, so read those too when no comment may be missed. Other PDF apps show only the comment, author and date
 of the annotation the others in the group point at. To group a part with another
 annotation as you create it, set `reply` in its `common` to `AnnotationReply(to: main, type: .group)`. For what the
-user has selected, call ``AnnotationSelectionCapability/group()``, but leave replies out of the selection: they would
-become parts too, and drop out of their thread.
+user has selected, call ``AnnotationSelectionCapability/group()``, but check the selection first.
+`selectAll(on:)` can select replies too. Exclude them before grouping or they become parts and
+drop out of their threads. Use `inReplyTo` to find linked annotations and the thread's `replies`
+to distinguish replies from existing group members.
 
 ### Reply, edit and delete
 
@@ -81,6 +92,9 @@ become parts too, and drop out of their thread.
 a thread is one level deep. The reply's note sits at the root's top left corner and stays there when
 the root moves. For a styled reply, send plain text first and then a ``NoteAnnotationPatch`` with
 `richText`.
+
+To clear the words on a highlight, pass an empty string to
+``AnnotationThreadsCapability/setText(_:of:)``. The highlight and its replies stay in place.
 
 A reply is a note, so you can also create one with a place and style of your own. In a patch, `reply = .null` takes
 it out of the thread, and it becomes an annotation of its own:
@@ -100,8 +114,11 @@ try await annotations.update(styled, NoteAnnotationPatch(common: onItsOwn))
 ``AnnotationThreadsCapability/delete(_:)`` removes one comment, with any replies another app nested under it. On a root it
 takes the whole thread, as
 Acrobat does. ``AnnotationThreadsCapability/deleteThread(_:)`` does that from any comment in the
-thread, all or nothing: when one reply may not be deleted, nothing goes, and `failed` in the
-``AnnotationThreadDeleteResult`` names what stopped it.
+thread. Check `deleted` in the ``AnnotationThreadDeleteResult``. It lists the thread members removed.
+If even one reply blocks deletion, nothing goes and `deleted` is empty. Use each failure's
+`annotationRef` in `failed` to show which comment blocked you, or the root for an engine refusal.
+Supply your own message. These entries report `operation-failed` with an empty message. The call
+itself can throw, for example when the comment no longer has a thread.
 
 ### Verdicts and check marks
 
@@ -112,7 +129,10 @@ personal check mark beside it, one per person.
 `status` is the latest verdict from anyone. It's `nil` before the first one and `"none"` after one was
 taken back, so check for both. Swift has no list of who said what: two reviewers who disagree read as
 the later one. Each verdict is a hidden note in ``AnnotationCapability/list(_:)`` with an author and
-a `state` in ``AnnotationInfo/note``, if you need them all. This finds the latest of each reviewer:
+a `state` in ``AnnotationInfo/note``, if you need them all.
+Use the reviewer's `userId` in `fieldsJSON` to find their latest verdict. Fall back to `author`
+only for a verdict without an ID. Two reviewers without IDs who share a name then count as one.
+Dates have whole-second precision, so a tie doesn't tell you which came last.
 
 @Snippet(path: "EmbedPDF/Snippets/Comments/LatestVerdicts")
 
@@ -120,13 +140,16 @@ Verdicts and check marks are saved as the PDF's own review states, so Acrobat sh
 reads as it wrote it. To write one, create the hidden note yourself with both `state` and `stateModel`: a state that isn't
 standard throws ``PDFError/Code/invalidInput`` without its model.
 
-`markedBy` holds user ids, or display names for marks made without a user id. A viewer with no
-``SyncIdentity`` writes its verdict with no name, and its check mark never appears in `markedBy`. Set
+For dated check marks, read each annotation's `modifiedAt` where `stateModel` is `"marked"`.
+Its `state` is `"marked"` or `"unmarked"`. `markedBy` holds user ids, or display names for marks made without a user id.
+A viewer with no ``SyncIdentity`` writes its verdict with no name, and its check mark never appears in `markedBy`. Set
 the identity before you offer reviews; <doc:Annotations> shows how.
 
 ### Popups
 
-A popup is the window Acrobat opens for a comment. The engine reads and keeps the popups in a file,
+A popup is the window Acrobat opens to show its parent's comment. It has no text of its own. Create it on the parent's page.
+`open` tells a PDF app whether to show it open at first. Omit it to use the note's setting or,
+for other parents, `false`. The engine reads and keeps the popups in a file,
 and deletes one with its annotation. There's no typed draft for one, and you don't need it: PDF apps
 show the comment of a note without it. To write one anyway, pass
 ``AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`` a `popup` with a `rect` and
@@ -146,8 +169,9 @@ let popup = try await annotations.create(json, on: info.page)
 try await annotations.update(popup, #"{"open":false}"#)
 ```
 
-Its `rect` and `open` change like that. To give it to another annotation, patch its `parent`, then call ``AnnotationCapability/refresh()``. A note and its
-popup share one `open`, so setting either changes both. Other kinds have it only on the popup. The `popup` key of an
+To move the window, patch `rect`. To replace it, delete the old popup before creating another.
+To give it to another annotation, patch its `parent`, then call ``AnnotationCapability/refresh()``.
+A note and its popup share one `open`, so setting either changes both. Other kinds have it only on the popup. The `popup` key of an
 annotation's `fieldsJSON` is the popup's ref, or `null`. The annotation at the other end of the link reads as before until
 ``AnnotationCapability/refresh()``.
 
@@ -166,7 +190,10 @@ On an iPhone, show the same list in a sheet.
 To jump to a comment, ``StageCapability/reveal(_:options:)`` scrolls to the root's page and rect, and
 ``AnnotationSelectionCapability/select(_:adding:)`` selects it. For a card beside the annotation the user
 taps, listen for `.selectionChanged` instead and pass the ref to
-``AnnotationThreadsCapability/thread(_:)``. This one also shows a notice when someone answers in this viewer:
+``AnnotationThreadsCapability/thread(_:)``. This card also shows replies to your comments, including
+those that sync brings in. On `.created` it follows `inReplyTo` and checks membership in `replies`
+so a verdict doesn't trigger a notice. It skips authors without IDs. A replay can show a notice
+again, so use the comment list for replies that arrived before you subscribed or before their root:
 
 @Snippet(path: "EmbedPDF/Snippets/Comments/ThreadCard")
 
@@ -179,8 +206,9 @@ answers the same question without waiting.
 ### Events
 
 Reload on `.created`, `.updated`, `.deleted`, `.reordered` and `.resynced` from
-``AnnotationCapability/events``. They cover every change but a deleted page, including the ones sync brings in from other
-people. So also call ``AnnotationCapability/refresh()`` on `.pagesChanged` from ``PDFViewer/documentEvents``: it sends
+``AnnotationCapability/events``. They include changes that sync brings in.
+Moving or deleting a page can change the list without an annotation event. Also call
+``AnnotationCapability/refresh()`` on `.pagesChanged` from ``PDFViewer/documentEvents``. It sends
 `.resynced`. The list above leaves this out, because its reader can't edit pages. `.threadChanged` names the thread's root and what happened to it: `.reply`, `.text`, `.status`, `.marked` or
 `.deleted`, an ``AnnotationThreadChange``,
 but only for changes made through this viewer's `threads`. It's right for a sound or a badge, and too
@@ -198,9 +226,10 @@ little for a shared list.
 | `canDelete` | Deleting this comment | `annotations:delete` |
 | `canDeleteThread` | Deleting everything in the thread | `annotations:delete` on each one |
 
-The answers count the flags of the annotation too. `lockedContents` turns `canEditText` off, and `locked` turns
-`canDelete` off. In a viewer that may only read, the list still shows every thread and all five are `false`, so hide the
-reply field and the buttons.
+The flags `readOnly`, `hidden` and `noView` turn off both `canEditText` and `canDelete`.
+`lockedContents` turns off `canEditText`, and `locked` turns off `canDelete`.
+In a viewer with read access alone, all five are `false`. Show the threads and hide the reply
+field and buttons.
 
 A user who may change only their own annotations can still reply to anyone's. `canReply` is about the
 session, so it's `true` for a link too, where a reply throws ``PDFError/Code/operationFailed``.
@@ -211,6 +240,11 @@ Here one person comments on a document and sends it. The other opens the file, a
 comment and accepts it. Nothing but the PDF passes between them:
 
 @Snippet(path: "EmbedPDF/Snippets/Comments/ReviewDocument")
+
+Request Changes activates the note tool. Supply the signed-in user's ID and a `prompt` that
+shows the new note and asks what to change. Run this review one person at a time. Checking
+the note again before writing can't prevent a simultaneous edit. Cancelling the prompt leaves
+the empty note for the reviewer to edit or delete. It doesn't count as an open comment.
 
 A document has no verdict of its own. Whether a review is finished is your app's rule, such as the one
 above: no comment without a status. Keep the final Approve button disabled until it holds, as this screen does. It

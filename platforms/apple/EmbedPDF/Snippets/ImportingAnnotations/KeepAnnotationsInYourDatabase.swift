@@ -7,6 +7,7 @@ import Foundation
 // snippet.show
 /// The annotations no longer fit the file you have. Store a new file with `close(replacingFile:)`.
 struct NeedsNewFile: Error {}
+struct IncompleteRestore: Error {}
 
 /// What people added to one document. Open the document with `sync: .client`, and close it with
 /// one of the two `close` calls, so an edit made just before is stored too.
@@ -29,7 +30,11 @@ struct StoredAnnotations {
     let sync = viewer.clientSync(for: document)
     // Applied changes aren't undo steps, so the user's first undo doesn't take them away. If this
     // throws, keep what's stored: it's still all there.
-    for part in stored { _ = try await sync.apply(DocumentSync.parseSnapshot(part)) }
+    for part in stored {
+      try Task.checkCancellation()
+      let result = try await sync.apply(DocumentSync.parseSnapshot(part))
+      guard result.dropped.isEmpty else { throw IncompleteRestore() }
+    }
     let events = try await viewer.annotations(for: document).events
     self.document = document
     self.viewer = viewer
@@ -54,8 +59,8 @@ struct StoredAnnotations {
     }
   }
 
-  /// Stores the last edits, then closes. When it throws, the document stays open and nothing is lost:
-  /// call it again, or `close(replacingFile:)` after `NeedsNewFile`. Don't let people edit meanwhile.
+  /// Stores the last edits, then closes. If storing fails, keep the document open and
+  /// call close() again, or `close(replacingFile:)` after `NeedsNewFile`. Don't let people edit meanwhile.
   func close() async throws {
     await stopStoring()
     // A pen stroke or typing from the last moment isn't in a snapshot yet. A save writes it out.
@@ -92,12 +97,14 @@ struct StoredAnnotations {
     do {
       return try DocumentSync.splitSnapshot(snapshot).map(DocumentSync.stringifySnapshot)
     } catch PDFError.Code.invalidInput {
-      // One annotation is too big for a part, such as an attached file of over 50 MB.
+      // One annotation is too big for a part, such as an attached file of over 50 MiB.
       throw NeedsNewFile()
     }
   }
 }
 
+// snippet.hide
+// This test document never has redactions.
 func finish(_ stored: StoredAnnotations) async throws {
   do {
     try await stored.close()
@@ -106,7 +113,6 @@ func finish(_ stored: StoredAnnotations) async throws {
     try await stored.close(replacingFile: stored.viewer.save(stored.document))
   }
 }
-// snippet.hide
 actor Database {
   var file: Data
   var parts: [String] = []

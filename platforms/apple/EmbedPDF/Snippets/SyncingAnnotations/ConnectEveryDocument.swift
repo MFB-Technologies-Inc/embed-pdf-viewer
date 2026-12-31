@@ -2,7 +2,9 @@
 
 import EmbedPDF
 
-/// Your transport.
+struct IncompleteRoomUpdate: Error { let drops: [SyncDrop] }
+
+/// Your transport. Buffer incoming changes from the moment you join.
 protocol Room: Sendable {
   /// The snapshot your server keeps, in its stored parts, or none for a new room.
   func snapshot() async throws -> [String]
@@ -12,15 +14,28 @@ protocol Room: Sendable {
   func leave() async
 }
 
-func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room) throws -> PDFViewer {
-  let config = ViewerConfigBuilder().interaction().annotation().sync(.client) { connection in
+func makeViewer(
+  identity: SyncIdentity, scope: [String],
+  joinRoom: @escaping @Sendable (String) async throws -> any Room,
+  report: @escaping @Sendable (any Error) -> Void
+) throws -> PDFViewer {
+  let builder = ViewerConfigBuilder().interaction().annotation().identity(identity).scope(scope)
+  let config = builder.sync(.client) { connection in
     guard case .client(let sync) = connection.sync else { return nil }
     let sends = try await sync.observeSends()
-    // The document id is this viewer's own. The file's hash is the same on every copy.
-    let room = try await joinRoom(sync.snapshot().base.sha256)
-    // What the others did before this copy joined.
-    for part in try await room.snapshot() {
-      _ = try await sync.apply(DocumentSync.parseSnapshot(part))
+    let base = try await sync.snapshot().base
+    let room = try await joinRoom("\(base.sha256)/\(base.layerSha256 ?? "none")")
+    let incoming = room.incoming
+    do {
+      for part in try await room.snapshot() {
+        try Task.checkCancellation()
+        let result = try await sync.apply(DocumentSync.parseSnapshot(part))
+        guard result.dropped.isEmpty else { throw IncompleteRoomUpdate(drops: result.dropped) }
+      }
+      try Task.checkCancellation()
+    } catch {
+      await room.leave()
+      throw error
     }
     let sending = Task {
       for await send in sends {
@@ -28,26 +43,21 @@ func makeViewer(joinRoom: @escaping @Sendable (String) async throws -> any Room)
           try await room.send(DocumentSync.stringifyChange(send.change))
           send.sent()
         } catch {
-          send.failed(error)  // Arrives on observeReportedErrors().
+          report(error)
+          send.failed(error)
         }
       }
     }
     let receiving = Task {
-      for await text in room.incoming {
-        let change: SyncChange
-        do {
-          change = try DocumentSync.parseChange(text)
-        } catch {
-          // Perhaps from a newer version of the app. Skipping it would lose it for good.
-          print("stopped receiving, update the app: \(error)")
-          break
+      do {
+        for await text in incoming {
+          // Only changes already checked by the server.
+          let result = try await sync.apply(DocumentSync.parseChange(text))
+          guard result.dropped.isEmpty else { throw IncompleteRoomUpdate(drops: result.dropped) }
         }
-        do {
-          // Trusts what it's given. To check a change here, pass the sender as `author:`.
-          _ = try await sync.apply(change)
-        } catch {
-          print("a change wasn't applied: \(error)")
-        }
+      } catch {
+        // Stop here. Keep the stream position so reconnect can recover missed edits.
+        if !Task.isCancelled { report(error) }
       }
     }
     return {

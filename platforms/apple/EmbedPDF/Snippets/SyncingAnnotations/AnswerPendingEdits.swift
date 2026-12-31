@@ -5,6 +5,8 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
+struct MismatchedAnswer: Error {}
+
 /// `submit` posts one change under its id, and returns the server's answer as text.
 func sendPendingEdits(
   of sync: ServerDocumentSync, submit: @Sendable (_ id: String, _ change: String) async throws -> String
@@ -12,10 +14,13 @@ func sendPendingEdits(
   // Hints once at the start when an edit already waits, then after each local edit.
   for await _ in try await sync.observePending() {
     for submission in try await sync.pending() {
+      try Task.checkCancellation()
       let change = try DocumentSync.stringifyChange(submission.change)
-      let answer = try await submit(submission.submissionId, change)
+      let text = try await submit(submission.submissionId, change)
+      let answer = try DocumentSync.parseAnswer(text)
+      guard answer.submissionId == submission.submissionId else { throw MismatchedAnswer() }
       // .ignored: nothing waited under that id, as when an answer arrives twice.
-      let outcome = try await sync.answer(DocumentSync.parseAnswer(answer))
+      let outcome = try await sync.answer(answer)
       if outcome == .ignored { print("already answered: \(submission.submissionId)") }
     }
   }

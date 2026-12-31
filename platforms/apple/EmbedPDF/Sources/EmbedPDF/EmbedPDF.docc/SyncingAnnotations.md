@@ -3,18 +3,27 @@
 Exchange annotation edits between people who have the same PDF open.
 
 The viewer turns each edit into a change you can send as text, and applies the changes that arrive.
-Moving the text is your app's job: there's no transport here, no server, and no storage.
+Moving the text is your app's job: you supply the transport, server and storage.
 
-Sync is off until you choose an order, and a document's order is fixed when it opens.
+Use client order for a live review or to save and reload one person's changes. Choose server
+order when your server decides which edits to accept, or for offline work with storage. Sync is
+off by default. The order is fixed when the document opens.
+
+> Warning: If two people edit the same annotation before seeing each other's changes, only one
+> whole version wins. A move can erase a text edit, or an edit can undo a deletion. Even the
+> last edit in time can lose without an error. Use server order to decide which version wins,
+> and tell the losing reviewer. Edits to separate annotations don't compete for the same key.
 
 | | Client order | Server order |
 |---|---|---|
 | Open with | `sync: .client` | `sync: .server` |
 | Who decides | Each copy orders its own edits | Your server accepts or refuses each edit |
 | You send | Each ``SyncChange``, once | Each ``SyncSubmission``, until it's answered |
-| Survives a restart | What you save in the PDF or its layer | Unanswered edits too, with a ``SyncStorage`` |
+| Survives a restart | To rejoin, apply a saved snapshot to the original PDF and layer | Unanswered edits too, with a ``SyncStorage`` |
 
-Set the order when you open, on a viewer that knows who its user is:
+If you set a connector on the viewer, omit `sync:` when opening. An explicit order silently
+bypasses the connector even when the orders match. For a manual connection, set the order
+when you open, on a viewer that knows who its user is:
 
 ```swift
 let viewer = try PDFViewer(
@@ -24,12 +33,9 @@ try await viewer.start()
 let document = try await viewer.open(data, sync: .client)
 ```
 
-Without an identity, the changes a copy sends carry no author and no user id. The annotations then belong to nobody, and a
-rule such as `annotations:update:self` can't match them later. Give the viewer its ``ViewerConfigBuilder/scope(_:)``
-there too: "Permissions and limits" below has what sync needs.
-
-Start with client order. Server order can refuse an edit, and the price is a server that keeps every
-row and answers every submission.
+Without an identity, new annotations have no user ID. A rule such as `annotations:update:self`
+can't match any annotation without one, including one imported without an owner.
+Use ``ViewerConfigBuilder/scope(_:)`` to set the rights in “Permissions and limits” below.
 
 ``PDFViewer/sync(for:)`` answers a document's order as a ``DocumentSync``. When you know it already,
 ``PDFViewer/clientSync(for:)`` and ``PDFViewer/serverSync(for:)`` return the type without asking, and a
@@ -37,23 +43,33 @@ call that belongs to the other order throws ``PDFError/Code/wrongSyncOrder``.
 
 ## Exchange changes in client order
 
-Pass a document's ``ClientDocumentSync``, the text arriving from other copies, and a function that
-sends:
+Use the same PDF bytes and the same saved layer or none on every copy. A local save that
+changes either hash leaves you with a different base if you reopen that copy. Keep the originals
+and apply a snapshot to them to rejoin. A different base throws ``PDFError/Code/otherVersion``.
+After signing, start a new exchange on the signed file.
+
+Pass a document's ``ClientDocumentSync``, changes your server has checked, and a function that
+sends them. Start receiving before anyone edits. If the exchange stops, preserve the last
+successful position in your incoming stream so you can catch up.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ExchangeChanges")
 
-An undo and a redo on this device are changes too, like a create, an edit or a delete. The stream from
-``ClientDocumentSync/observeChanges()`` keeps every change until you read it, and finishes when the document closes, so
-read it to its end for the last ones. The close doesn't wait for a send you started from it. Wait for your own sends
-before you close, or use ``ClientDocumentSync/observeSends()`` as "Connect every document" below does.
+Undo and redo send changes too. ``ClientDocumentSync/observeChanges()`` buffers each change
+from subscription until you read it. Before closing, stop edits and await a save to finish
+pending input. Keep reading through the end of the stream and wait for your sends. Close
+doesn't wait for them. To have close wait, use ``ClientDocumentSync/observeSends()`` in a
+viewer connector as in “Connect every document” below.
 
-A change whose send failed isn't sent again. When you're back online, subscribe again, then send the
-others a ``ClientDocumentSync/snapshot()``. In the other order, an edit made between the two reaches
-nobody.
+### Reconnect after a break
 
-Every copy has to start from the same bytes, and from the same saved layer or none. A change of another file or layer
-throws ``PDFError/Code/otherVersion``. A completed signature makes another file too: sync starts over on the
-signed one, and records from before it are refused the same way.
+> Warning: A failed send isn't retried, and you may have missed other people's edits too.
+> Subscribe in both directions before taking either snapshot or a new edit can be missed.
+
+1. Resume sending local changes and buffer incoming ones.
+2. Send your ``ClientDocumentSync/snapshot()`` to the other copies. Get a current snapshot
+   from a trusted copy and apply it here.
+3. Apply the buffered changes in order, checking `dropped` after each apply. Keep messages
+   you still need to retry. A record you already have is harmless.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
 be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
@@ -63,7 +79,7 @@ what `apply` returns, where `annotations` is the document's ``AnnotationCapabili
 ```swift
 let result = try await sync.apply(change, author: author)
 for record in result.applied {
-  // A deleted annotation has no reference any more.
+  // A deleted annotation no longer has a visible target.
   guard !record.deleted, let key = record.key, let ref = try await sync.refOf(key),
     let info = try await annotations.get(ref)
   else { continue }
@@ -73,7 +89,9 @@ for record in result.applied {
 
 ### Bring a late copy up to date
 
-A copy that joins later applies a snapshot first:
+A copy that joins later applies a snapshot first. On the sending copy, let the user finish drawing
+and pause edits. The save below finishes waiting pen strokes and typing before the snapshot.
+Keep the original bytes to reopen. See <doc:ImportingAnnotations> for handling failed writes.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/SaveAndLoadASnapshot")
 
@@ -86,22 +104,27 @@ record is what stops an old copy from bringing the annotation back.
 
 Changes and snapshots carry stamp pictures and attached files inside the text, as base64, so one can be many megabytes.
 
-Your server can keep the shared copy without opening the PDF. Store one row for each record's `key`, replace it
-when a newer record comes (in its JSON, a higher `rev.n`, or the same `n` and a `rev.session` that sorts later),
-and keep deletions as rows. A copy that joins gets all the rows as one ``SyncSnapshot``.
+Your server can keep the shared copy without opening the PDF. Store one row per `key`, including
+deletions. In client order, replace the whole row for a higher `rev.n`. Break ties with the
+greater `rev.session`, comparing UTF-16 code units. Store `resources` by ID. Include exactly the
+resources the rows name in each ``SyncSnapshot``. A missing or extra file makes the snapshot text
+invalid (``PDFError/Code/invalidInput``).
+
+When you delete a comment, only that comment gets a deletion record. Hide all its descendants
+when showing or counting rows, but keep them. Undo can bring them back with just the parent record.
 
 ### Check whose change it is
 
-> Important: `apply(_:origin:)` trusts what it's given and checks nobody's rights. Use it only for
-> changes your own server already checked.
+> Important: Without an author, `apply(_:origin:)` preserves the authorship in each record and
+> skips the sender's permission checks. Use it only for your own trusted storage or changes
+> your server already checked. The receiving viewer still needs the rights below.
 
 For a change or a snapshot that is one person's, pass their ``SyncAuthor``. Take it from your app's
 authenticated session for the sender, never from the records, which can claim to be from anyone.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ApplyOnePersonsChange")
 
-The author isn't optional, so a lookup that found nobody doesn't compile until you decide what it
-means.
+The `author:` argument takes a nonoptional value. If the lookup fails, stop before applying.
 
 If an edit can reach a copy before the annotation it edits, open each person's document with an
 `annotationNamePrefix` of their own, such as `alice:`, and pass the same value as the `namePrefix`
@@ -135,16 +158,17 @@ deletion is undone.
 edit, `.unsupportedKind` for a form field or a kind the engine doesn't write, and `.invalidRevision`,
 `.invalidKey`, `.invalidLink` or `.invalidOwner` for a record that's malformed. Don't send those again.
 `.waitingFull` is the exception: too many of this author's records are waiting, so send it again once their parents
-have arrived. Each author can have as much waiting as one message holds ("Permissions and limits" below), and one who
-reaches that doesn't hold up the others.
+have arrived. Only records applied with an author count toward that author's waiting limits
+(one message, as in “Permissions and limits” below). A full allowance doesn't block other authors.
 
 Read every entry before you send anything again. One result can hold a `.waitingFull` beside a refusal of an earlier
 record, and a retry doesn't repeat that refusal. A ``SyncDrop`` has the `record`, the `reason` and the `authorId`:
 the user id the record was applied as, which isn't always the author of this call. It's `nil` for a record you applied without an author.
 
 Records name annotations by ``SyncKey``. ``ClientDocumentSync/keyOf(_:)`` and
-``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``. `refOf` returns `nil` for an
-annotation this copy doesn't show, such as a deleted one or one that waits. A key has no text form of its own, so make one
+``ClientDocumentSync/refOf(_:)`` translate to and from this document's ``AnnotationRef``. `refOf` returns `nil` for a
+missing or waiting annotation. For a deletion in this session, you can still pass the refs
+from `.deleted` to `keyOf(_:)` to look up their keys. A key has no text form of its own, so make one
 for a log. The record of a deletion has a key too:
 
 ```swift
@@ -161,13 +185,21 @@ for drop in result.dropped {
 
 ## Let a server order the edits
 
-In server order each local edit shows at once, and waits as a submission until your server answers.
+In server order each local edit shows at once and waits as a submission until your server answers.
+
+> Warning: Closing doesn't wait for answers. Without ``SyncStorage``, unanswered edits are lost.
+> Stop editing and await a save to finish pending input. Without storage, let the sender run
+> until `pending()` is empty. If sending fails, keep the document open. With storage, keep the
+> original file and layer to resume the queue on the next open. In either case, cancel and await
+> your sender before closing.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/AnswerPendingEdits")
 
-If `submit` throws, the submission keeps waiting. Run the function again when the connection is back:
-a retry sends the same id and the same change, even after later edits. Run it then even if nobody edited since. Run only one
-at a time for each document, and cancel its task before you close the document.
+Run one sender per document. After an interruption, read `pending()` again, even if nobody edited
+since. Retry each outstanding submission in order with its original ID and change. The server may
+already have saved the answer. Never rebuild a retry from the current annotation. A `.settled`
+answer removes the submission even when the server refused the edit. An `.ignored` answer matched
+nothing waiting under its ID. Check the queue before declaring it empty.
 
 The answer decides every key in the submission exactly once. The row the server now holds goes in
 `records`, and a key it has no row for goes in `none`. To accept an edit, answer with its record
@@ -180,28 +212,29 @@ This receives those rows:
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ReceiveServerRows")
 
-A copy that joins loads every row first, and then what the server accepted after that, in order. Move your place in the
-stream on only once `apply` has succeeded. A row in `keptAside` needs nothing from you: the engine uses it once the edit
-that waits is answered. ``ServerDocumentSync/snapshot()`` holds the rows the server accepted, without the edits still in
+A joining copy loads every row, then follows the server's accepted changes in order. Advance your
+position only after `apply` returns and you've handled every drop. The engine keeps a row in
+`keptAside` until the outstanding local edit is answered. ``ServerDocumentSync/snapshot()`` holds the rows the server accepted, without the edits still in
 ``ServerDocumentSync/pending()``.
 
-While submissions wait, a page edit or a signing throws ``PDFError/Code/pendingSubmissions``. Closing
-doesn't wait for them, and without a storage they're gone.
+Settle submissions before editing pages, signing or applying redactions. A change to the base
+with edits waiting throws ``PDFError/Code/pendingSubmissions``.
 
 ### What your server has to do
 
-The server is yours to write, and the package has nothing to run on it. The web version of EmbedPDF has a helper that
-decides a submission, `reconcileSyncChange` from `@embedpdf/engine-core/validation`. It reads and writes the same text
-without opening the PDF. We recommend it, though it costs you a Node service. [Its server
-guide](https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server) shows a whole handler around it. In any
-language, the server needs some facts about the file before the first edit. Collect them once, when you add the document,
-by opening it with sync:
+You supply the server. The [server guide](https://www.embedpdf.com/docs/engine/annotations/sync#on-your-server)
+shows a handler using `reconcileSyncChange` from `@embedpdf/engine-core/validation`. It needs a
+Node service and can decide submissions without opening the PDF. Collect these facts once when
+you add the document, by opening it with sync:
 
 - its `base`, from ``ServerDocumentSync/snapshot()``, and the page references, from ``PDFViewer/pages(of:)``
 - for each annotation in the file: its key, from ``ServerDocumentSync/keyOf(_:)``, who it belongs to, and for a reply or
   a popup the key of its parent
 - what its signatures forbid, from ``SignatureCapability/protection()``
-- the PDF's own permission flags. No call here returns them, so read those with a PDF library on the server
+- the PDF's permissions. In a separate viewer configured with `.scope(["pdf.permissions"])`, use
+  ``PDFViewer/allows(_:in:)`` with the document, for example `.annotateModify`. With signature
+  protection enabled the answers also reflect signature restrictions. If you need the raw flags
+  separately, read them on the server. <doc:Permissions> maps the flags to permissions.
 
 The first submission is judged by that `base`, no rows, and the annotations that came with the file. After that, load only
 the rows a change needs: those of its keys and of their parents, the old one and the new one.
@@ -243,8 +276,8 @@ row you hold or the file, or fill in the sender when you know no such annotation
 back finds its owner there.
 
 > Important: Don't pass an accepted record on with the number it came with. When two people edited the same version, both
-> records have the same number, and the viewers settle it by session. About half the time they show the edit you
-> accepted first, while your server holds the other, with no error.
+> records have the same number, and the viewers settle it by session. They can show the first edit while your
+> server holds the second, with no error.
 
 The helper also says why it refused a record:
 
@@ -263,15 +296,24 @@ submissions with the results they should give.
 
 ### Keep unanswered edits across restarts
 
-Pass a ``SyncStorage`` of your own as `syncStorage` when you open. The open restores what's stored
-before it returns, and each edit finishes only once it's stored. The slot belongs to one file and one
-user, so the viewer needs an ``ViewerConfigBuilder/identity(_:)`` whose `userId` isn't blank.
+Pass your ``SyncStorage`` as `syncStorage` in server order. Each slot belongs to one user and one
+base. Set ``ViewerConfigBuilder/identity(_:)`` with a nonblank `userId`. Restoration finishes before
+an unlocked open returns. A local annotation edit waits for its checkpoint to be stored.
+
+> Warning: Save work outside the slot, such as filled forms, separately while you can. If an
+> edit's commit returns `.stale`, you lose that edit and any other unstored work. The edit fails
+> immediately, without a retry or a notice on `failures()`. Watch for thrown errors and for
+> `.writeFailed` on drawn edits. There's no recovery copy. `downloadCopy()` throws `noRecoveryCopy`.
+> Close and reopen the original.
+
+@Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/OpenWithStorage")
 
 To let people work offline, keep the PDF itself on the device too, and its layer if you open one. The slot holds only
 annotation edits, and opens again only over those exact bytes.
 
 > Warning: Don't overwrite that PDF with a saved one. A saved copy with any change in it is another file, so the edits
-> still waiting in the slot would be neither restored nor sent. Save what the slot doesn't hold, such as a filled-in
+> still waiting in the slot would be neither restored nor sent. The saved file can open without
+> an error and show those same edits on the page. Save what the slot doesn't hold, such as a filled-in
 > field or a new title, as a separate file, and keep the original at least until every submission is answered.
 
 Signing gives the slot back, since the signed file is another one: ``SyncRecovery/status()`` then reads `.reopen`. Save the
@@ -320,58 +362,74 @@ place. Store `json` and `changeJson` unchanged. The viewer cancels the task of a
 | Option | Limits | Default |
 |---|---|---|
 | `storageTimeoutMs` | Each call of yours | 30 seconds |
-| `workerTimeoutMs` | Each write, restore or recovery copy | 120 seconds |
+| `workerTimeoutMs` | Each write, restore, unlock password check or recovery copy | 120 seconds |
 | `retryDecisionTimeoutMs` | How long a failed edit waits for ``SyncRecovery/retry()`` | 5 minutes |
 
-An edit that runs past `workerTimeoutMs` throws, and may have reached the PDF all the same. Close the document, open it
-again and look before you repeat the edit.
+The timeouts are in milliseconds. Set each from 1 through 2,147,483,647 or leave it `nil`
+for the default. An edit past `workerTimeoutMs` throws but can still reach the PDF. Check
+recovery before closing. Reopen and look before repeating the edit.
 
-The package has no test suite for a storage. Test yours for what loses edits: a second `acquire` of a slot in use
-returns `nil`, a `commit` with an old generation, or one with `changes` from another owner, returns `.stale` and
-changes nothing, and the same `commit` twice returns `.stored`. Then kill the app after several edits. `acquire` has to
-work again, and `load()` has to return the slot with every batch you answered `.stored` for applied in order,
-not only the last: a batch holds just what changed.
+The [file-backed example](https://github.com/embedpdf/embed-pdf-viewer/blob/965f248faa0d779518a5da8cca9e3930102e6f5f/platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncStorageTests.swift)
+is test code. The package doesn't ship a storage implementation. Check that a second `acquire`
+on a busy slot returns `nil`. A commit with an old generation or changes from another owner
+must return `.stale` without writing. The same commit twice should return `.stored` both times.
+Kill the app after several edits and acquire the slot again. Each batch contains only what
+changed, so check that `load()` reflects every batch you acknowledged, in order.
 
-When the storage stops an open, the code says why:
+When storage stops an open, use the error code to decide what to do:
 
 | Code | What to do |
 |---|---|
 | ``PDFError/Code/storageBusy`` | Close the document's other window, or wait for it |
-| ``PDFError/Code/storageUnavailable``, ``PDFError/Code/storageTimeout``, ``PDFError/Code/restoreTimeout`` | Try again |
+| ``PDFError/Code/storageUnavailable``, ``PDFError/Code/storageTimeout`` | Check for a thrown storage error, an aborted claim or a slow call. Fix the storage and reopen |
+| ``PDFError/Code/restoreTimeout`` | Increase `workerTimeoutMs` for a slow restore and reopen |
 | ``PDFError/Code/missingCheckpoint`` | You set `requireExisting` and there's no slot. If the PDF was replaced, open the original: its slot has the edits. Otherwise open without it to start empty |
-| ``PDFError/Code/invalidCheckpoint`` | The stored data is damaged. Keep it for support, then remove it |
+| ``PDFError/Code/invalidCheckpoint`` | Preserve the slot for diagnosis. A malformed annotation record can also fail validation. See “What isn't synced, and what pauses it” below |
 | ``PDFError/Code/invalidInput`` | A newer version of the package wrote the stored data, the identity has no user id, or a limit above is out of range. Read `detail`. For a newer version, keep the data and update the app |
-| ``PDFError/Code/permissionDenied`` | It belongs to another user. Use a slot for each user |
+| ``PDFError/Code/permissionDenied`` | Check the user and the four sync permissions. An enforced signature restriction on annotations blocks storage even for an empty slot. Open without storage to read the PDF |
 | ``PDFError/Code/otherVersion`` | It belongs to another file. Use a slot for each file |
 | ``PDFError/Code/staleCheckpoint`` | Another writer took the slot. Open again |
 
-A locked PDF opens without its storage, so there these come from
-``PDFViewer/unlock(_:password:)``.
+A locked PDF defers storage restoration until
+``PDFViewer/unlock(_:password:)``. If restoring storage fails during unlock, the document refuses
+further work. Close it and open it again before retrying.
 
 ### Recover from a storage failure
 
-A failed store is retried once on its own. If that fails too, the edit is refused, and every later
-engine call on the document throws ``PDFError/Code/recoveryRequired``, reads and
-``PDFViewer/save(_:mode:)`` included. Only closing the document and ``ServerDocumentSync/recovery()``
-still work.
+For an aborted or uncertain commit, the viewer retries the same batch once. If that fails too,
+the edit can wait for your decision. Without a listener, on timeout or after a failed manual
+retry, the document needs reopening. Normal engine calls, including ``PDFViewer/save(_:mode:)``,
+throw ``PDFError/Code/recoveryRequired``. Use ``ServerDocumentSync/recovery()`` before closing.
 
 To give the user a chance first, listen to ``SyncRecovery/failures()`` before they edit. The failed
 edit then waits for your ``SyncRecovery/retry()``:
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/RecoverAFailedStore")
 
-While `canRetry` in the ``SyncRecoveryStatus`` is `true`, `retry()` can still store the edit, also after it was refused,
-until the document closes. Offer the copy before you close: the slot holds only annotations, so a form value, a title or
-any other edit of this session is lost without it. ``SyncRecovery/downloadCopy()`` needs `doc.download`, and throws
-``PDFError/Code/noRecoveryCopy`` when `canDownloadCopy` is `false`.
+Read ``SyncRecoveryStatus`` again after a retry or cancellation. While `canRetry` is true,
+`retry()` stores the same batch without repeating the edit. Success during `.failed` resumes the
+edit. In `.reopen` a late success only saves the batch. You still have to close and reopen.
 
-A `.stale` commit can't be retried. It refuses the edit at once and `failures()` stays silent.
+Before closing, offer ``SyncRecovery/downloadCopy()`` when `canDownloadCopy` is true. Save the
+copy separately. It can include the edit whose store failed and unsaved form values or metadata.
+Inspect it before repeating an edit. Downloading doesn't send anything or repair the slot.
+It needs `doc.download` and throws ``PDFError/Code/noRecoveryCopy`` when no copy is available.
 
 ## Connect every document
 
-Instead of wiring each document after it opens, give the viewer a ``SyncConnect`` with
+Give the viewer a ``SyncConnect`` with
 ``ViewerConfigBuilder/sync(_:connect:)``. It runs before the document's plugins exist, so no edit can
 come before it.
+
+> Warning: Leave `sync:` out of the open to use this connector. An explicit `.client` or
+> `.server` selects manual setup, even for the viewer's own order. Nothing reports the omission.
+> Pass `sync: .off` to opt out, for example when the user lacks `doc.annotate.read` or
+> `doc.download`. Otherwise the sample's subscription can fail every open with `operationFailed`
+> without naming the missing permission.
+
+Identify the room by both `base.sha256` and `base.layerSha256`, distinguishing no layer from
+any saved layer. If setup throws after joining, leave the room yourself. The viewer has no
+cleanup until you return one.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ConnectEveryDocument")
 
@@ -380,14 +438,13 @@ open to finish never does. A throw fails the open with ``PDFError/Code/operation
 
 On a client-order document, the close waits for each ``SyncSend`` you haven't answered with
 ``SyncSend/sent()`` or ``SyncSend/failed(_:)``. The whole close has 10 seconds, your ``SyncCleanup``
-included. A server-order close doesn't wait for what you're sending.
-
-Pass `sync: .off` to an open to leave that document out. One you open in the other order isn't
-connected either, and nothing reports it, so wire that one yourself.
+included. Record the cause in your send handler before calling `failed(_:)`. The report on
+``PDFViewer/observeReportedErrors()`` tells you the send failed without its underlying cause.
+In server order, keep the transport open until cleanup runs. Close doesn't wait for your sends.
 
 ## When a message is in a newer format
 
-Changes, answers and snapshots say which version of the format they're in. When another copy or your server writes a
+Changes, answers and snapshots currently use format version 1. When another copy or your server writes a
 newer one than this package reads, ``DocumentSync/parseChange(_:)``, ``DocumentSync/parseAnswer(_:)`` and
 ``DocumentSync/parseSnapshot(_:)`` throw ``PDFError/Code/invalidInput``, with a `detail` such as "sync change: unsupported
 version 2". Nothing was applied, and an edit whose answer you couldn't read goes on waiting.
@@ -417,18 +474,22 @@ of annotations. Two changes to annotations don't arrive as you made them, and no
 > and an edit that sets its `contents` works, as does locking it after that. For a border, set a valid `strokeWidth`.
 > Leave the others alone, or delete them: a deletion applies, even after such an edit.
 
-Adding, deleting, restoring, reordering or rotating pages pauses the exchange, and so do flattening
-and applying redactions. Undo doesn't lift the pause. Editing goes on, but `apply` and `snapshot()`
-throw ``PDFError/Code/needsNewBase`` until you save the document, share the new file and open it again.
-Filling in a form doesn't pause anything.
+Adding, deleting, restoring, reordering or rotating pages pauses the exchange. Applying
+redactions that change the document pauses it too. Undo doesn't lift the pause. Editing goes on,
+but `apply` and `snapshot()` throw ``PDFError/Code/needsNewBase``. After a page edit, save
+the document, share the new file and reopen it.
+After applying redactions, follow <doc:Redaction> to make the copy you share.
+You can still use `keyOf(_:)` and `refOf(_:)`. Filling in a form doesn't pause anything.
 
 With a ``SyncStorage`` the pause also gives the slot back: ``SyncRecovery/status()`` reads
 `.reopen`, and what the user changes from then on isn't stored until you open the new file.
 
 > Important: An open ``ClientDocumentSync/observeChanges()`` stream doesn't end or throw when the
-> exchange pauses. It stays open and gives nothing more. Watch for `.pagesChanged` on
-> ``PDFViewer/documentEvents`` and `.applied` on ``RedactionCapability/events``, then call
-> ``ClientDocumentSync/snapshot()`` to see whether it throws.
+> exchange pauses. It stays open and gives nothing more. Skip a move to the same position or
+> setting the current rotation. Either can pause sync without a `.pagesChanged` event. Check
+> ``ClientDocumentSync/snapshot()`` or its server counterpart for `needsNewBase` after each
+> local page edit and on `.pagesChanged` from ``PDFViewer/documentEvents`` or `.applied`
+> from ``RedactionCapability/events``.
 
 ## Permissions and limits
 
@@ -439,8 +500,12 @@ Sending, which is `observeChanges()`, `observeSends()`, `snapshot()` and `pendin
 open with a ``SyncStorage``: a person with less can't annotate there at all.
 <doc:Permissions> has the scopes.
 
-One change or snapshot holds up to 10,000 records, 2,000 images and files, 16 MB of JSON and 50 MB
-in all. ``DocumentSync/splitSnapshot(_:)`` cuts a snapshot into parts within those, each of which
-applies on its own; send them in order. It doesn't know your transport's limit. A document in server
-order holds up to 1,000 unanswered submissions or 50 MB, and refuses the next edit with
+Each change, snapshot or answer you encode or parse allows up to 10,000 records, 2,000 images
+and files combined, 16 MiB of JSON manifest and 50 MiB in all, including resource bytes.
+``DocumentSync/splitSnapshot(_:)`` divides a snapshot to fit those limits. Send parts in order.
+Your transport can have a lower limit. Applying a large snapshot can delay other documents in
+the viewer. To shorten each wait, send smaller snapshots with the same `base` and exactly the
+resources each part needs.
+
+A document in server order holds up to 1,000 unanswered submissions or 50 MiB, and refuses the next edit with
 ``PDFError/Code/pendingFull`` until the server answers some.

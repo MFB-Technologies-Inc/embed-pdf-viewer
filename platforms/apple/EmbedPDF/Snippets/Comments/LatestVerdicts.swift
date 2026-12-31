@@ -7,18 +7,23 @@ import Foundation
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Sample.pdf"))
 // snippet.show
 extension AnnotationCapability {
-  /// The state by the name of the reviewer.
+  /// Use separate keys for user IDs and names, even when their text matches.
   func latestVerdicts(on comment: AnnotationRef) async throws -> [String: String] {
     // Each verdict is a hidden note, and `replies` leaves them out. The first answers the comment,
     // and the next can answer the one before it, so ask which thread each is in.
     let verdicts = try await list()
       .filter { $0.note?.stateModel == "review" }
       .sorted { ($0.modifiedAt ?? .distantPast) < ($1.modifiedAt ?? .distantPast) }
-    let root = try await threads.thread(comment)?.root.annotationRef
+    struct Fields: Decodable { let userId: String? }
+    guard let root = try await threads.thread(comment)?.root.annotationRef else { return [:] }
     var latest: [String: String] = [:]
     for verdict in verdicts
     where try await threads.thread(verdict.annotationRef)?.root.annotationRef == root {
-      latest[verdict.author ?? "unknown"] = verdict.note?.state
+      try Task.checkCancellation()
+      let fields = try JSONDecoder().decode(Fields.self, from: Data(verdict.fieldsJSON.utf8))
+      let key = fields.userId.flatMap { $0.isEmpty ? nil : "id:" + $0 }
+        ?? "name:" + (verdict.author ?? "unknown")
+      latest[key] = verdict.note?.state
     }
     // `none` is a verdict taken back.
     return latest.filter { $0.value != "none" }

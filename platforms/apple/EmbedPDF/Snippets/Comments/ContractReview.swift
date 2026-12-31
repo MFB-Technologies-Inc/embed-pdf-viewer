@@ -2,6 +2,7 @@
 
 import EmbedPDF
 import EmbedPDFUI
+import Foundation
 import SwiftUI
 
 /// Your app's verdict on the document. Store it yourself: a PDF has no place for one.
@@ -15,15 +16,21 @@ struct ContractReview<Comments: View>: View {
   let title: String
   let model: PDFReaderModel
   let checks: [String]
+  let userID: String
+  /// Show the note and ask for text. Return nil to leave the note alone.
+  let prompt: @MainActor (AnnotationInfo) async -> String?
   @Binding var verdict: Verdict
   /// The list of comments, such as the one in the sample above.
   @ViewBuilder let comments: Comments
   @State private var done: Set<String> = []
-  @State private var openComments = 0
+  @State private var openComments: Int?
+  @State private var requesting = false
+  @State private var message = ""
 
   var body: some View {
     VStack(spacing: 0) {
       bar
+      if !message.isEmpty { Text(message) }
       Divider()
       HStack(spacing: 0) {
         PDFReaderView(model: model)
@@ -43,15 +50,28 @@ struct ContractReview<Comments: View>: View {
       Text(title).font(.headline)
       Text(verdict.rawValue).font(.caption).padding(6).background(.quaternary, in: .capsule)
       Spacer()
-      if openComments > 0 { Text("\(openComments) open").font(.caption) }
-      Button("Request Changes") {
-        verdict = .changesRequested
-        // The next tap on the page leaves a note.
-        Task { await session?.tools?.activate(.note) }
+      if let openComments { Text("\(openComments) open").font(.caption) }
+      Button(requesting ? "Cancel Request" : "Request Changes") {
+        requesting.toggle()
+      }
+      .disabled(session?.tools == nil || openComments == nil)
+      .task(id: requesting) {
+        guard let tools = session?.tools else { return }
+        guard requesting else {
+          if tools.activeToolID == .note { await tools.activateDefault() }
+          return
+        }
+        message = ""
+        await tools.activate(.note)
+        guard !Task.isCancelled else { return }
+        if tools.error != nil || tools.activeToolID != .note {
+          requesting = false
+          message = "Couldn't activate the note tool."
+        }
       }
       Button("Approve") { verdict = .approved }
         .buttonStyle(.borderedProminent)
-        .disabled(session == nil || done.count < checks.count || openComments > 0)
+        .disabled(session == nil || requesting || done.count < checks.count || openComments != 0)
     }
     .padding()
   }
@@ -69,14 +89,24 @@ struct ContractReview<Comments: View>: View {
 
   /// Comments nobody has settled with a status yet.
   private func countOpenComments() async {
-    openComments = 0
+    openComments = nil
+    requesting = false
+    message = ""
     guard let session,
       let annotations = try? await session.viewer.annotations(for: session.document)
     else { return }
     let events = annotations.events
-    try? await annotations.whenSynced()
+    do { try await annotations.whenSynced() }
+    catch {
+      if !Task.isCancelled { message = "Couldn't load comments." }
+      return
+    }
     await count(annotations)
     for await event in events {
+      guard !Task.isCancelled else { return }
+      if requesting, case .created(let change) = event {
+        await askForText(change.annotationInfo, in: annotations)
+      }
       switch event {
       case .created, .updated, .deleted, .resynced: await count(annotations)
       default: break
@@ -84,8 +114,50 @@ struct ContractReview<Comments: View>: View {
     }
   }
 
+  private func askForText(_ note: AnnotationInfo, in annotations: AnnotationCapability) async {
+    struct Fields: Decodable { let userId: String? }
+    guard note.subtype == .text, note.inReplyTo == nil, note.contents?.isEmpty != false,
+      !userID.isEmpty
+    else { return }
+    do {
+      let fields = try JSONDecoder().decode(Fields.self, from: Data(note.fieldsJSON.utf8))
+      guard fields.userId == userID else { return }
+      let ref = note.annotationRef
+      let permissions = try await annotations.threads.permissions(ref)
+      guard !Task.isCancelled, requesting else { return }
+      guard permissions.canEditText else {
+        message = "You can't edit this note."
+        requesting = false
+        return
+      }
+      let text = await prompt(note)
+      guard !Task.isCancelled, requesting else { return }
+      defer { if !Task.isCancelled { requesting = false } }
+      guard let text, !text.isEmpty else { return }
+      guard let current = try await annotations.get(ref), current.fieldsJSON == note.fieldsJSON,
+        try await annotations.threads.permissions(ref).canEditText
+      else {
+        message = "Check the note before editing it."
+        return
+      }
+      guard !Task.isCancelled, requesting else { return }
+      openComments = nil
+      try await annotations.threads.setText(text, of: ref)
+      guard !Task.isCancelled else { return }
+      verdict = .changesRequested
+    } catch {
+      guard !Task.isCancelled else { return }
+      requesting = false
+      message = "Check the note before trying again."
+    }
+  }
+
   private func count(_ annotations: AnnotationCapability) async {
-    let threads = (try? await annotations.threads.threads()) ?? []
+    guard let threads = try? await annotations.threads.threads() else {
+      if !Task.isCancelled { openComments = nil }
+      return
+    }
+    guard !Task.isCancelled else { return }
     openComments = threads.count { thread in
       (([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false } || !thread.replies.isEmpty)
         && (thread.status == nil || thread.status == "none")

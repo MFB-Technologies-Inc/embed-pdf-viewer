@@ -5,6 +5,8 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
+struct IncompleteRows: Error { let drops: [SyncDrop] }
+
 /// Rows your server accepted, as snapshot text, and their place in the document's stream.
 struct ServerRows: Sendable {
   let position: Int
@@ -18,15 +20,22 @@ func receiveRows(
   follow: @Sendable (_ position: Int) -> AsyncThrowingStream<ServerRows, any Error>
 ) async throws {
   let start = try await load()
-  _ = try await sync.apply(DocumentSync.parseSnapshot(start.text))
+  func applyRows(_ rows: ServerRows) async throws {
+    try Task.checkCancellation()
+    let result = try await sync.apply(DocumentSync.parseSnapshot(rows.text))
+    guard result.dropped.isEmpty else { throw IncompleteRows(drops: result.dropped) }
+  }
+  try await applyRows(start)
   var position = start.position
   while !Task.isCancelled {
     do {
       for try await rows in follow(position) {
-        _ = try await sync.apply(DocumentSync.parseSnapshot(rows.text))
+        try await applyRows(rows)
         // Only now: rows that failed to apply are read again, and not skipped.
         position = rows.position
       }
+    } catch let error as IncompleteRows {
+      throw error
     } catch let error as PDFError {
       // Another try gives the same error, such as `needsNewBase` or a newer format.
       throw error

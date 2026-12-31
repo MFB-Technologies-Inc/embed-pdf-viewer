@@ -5,6 +5,8 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
+struct IncompleteChange: Error { let drops: [SyncDrop] }
+
 /// Runs until the task is cancelled, or until sending or applying fails.
 func exchange(
   _ sync: ClientDocumentSync,
@@ -19,7 +21,10 @@ func exchange(
     }
     group.addTask {
       // Trusts what it's given: `incoming` holds changes your server already checked.
-      for await text in incoming { _ = try await sync.apply(DocumentSync.parseChange(text)) }
+      for await text in incoming {
+        let result = try await sync.apply(DocumentSync.parseChange(text))
+        guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped) }
+      }
     }
     // Not `waitForAll()`, which would keep receiving after a send has failed.
     while try await group.next() != nil {}

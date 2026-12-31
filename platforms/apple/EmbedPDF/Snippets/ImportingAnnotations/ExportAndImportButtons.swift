@@ -19,7 +19,10 @@ struct CommentsMenu: View {
     }
     .fileExporter(
       isPresented: $isExporting, document: bundle, contentType: .json, defaultFilename: "Comments"
-    ) { _ in bundle = nil }
+    ) { result in
+      if case .failure = result { message = "Couldn't save the comments file." }
+      bundle = nil
+    }
     .background {
       Color.clear.fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
         Task { await importFile(result) }
@@ -31,6 +34,7 @@ struct CommentsMenu: View {
   private func export() async {
     do {
       let annotations = try await session.viewer.annotations(for: session.document)
+      try await annotations.drafts.finishInkDraft()
       bundle = CommentsFile(json: try await annotations.export())
       isExporting = true
     } catch {
@@ -51,7 +55,7 @@ struct CommentsMenu: View {
       let left = result.droppedJson == "[]" ? "" : ". Some parts were left out."
       message = "\(result.annotationInfos.count) imported\(left)"
     } catch {
-      message = "Couldn't import the comments. Nothing was changed."
+      message = "Import interrupted. Check the document before trying again."
     }
   }
 }
