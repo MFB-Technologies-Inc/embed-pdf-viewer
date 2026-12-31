@@ -2,7 +2,9 @@
 
 Show a PDF with search, text selection, tools, links and form input in one SwiftUI view.
 
-Here the screen takes `data`, the bytes of the PDF to show, from whoever presents it:
+For screens that take a file URL, give the screen `.id(url)` where you present it. Save edits
+before switching files. This first screen takes `data`, the PDF's bytes, and uses them as its
+identity. Give it a separate ID if two files can have identical bytes.
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/ReaderScreen")
 
@@ -225,7 +227,9 @@ above the text selection, the form layer and the annotation overlay, in the page
 origin at the page's top left. Your overlay's own gestures take a touch before the reader's drag
 and before text selection. Convert a page rectangle with `localRect(_:info:)` on the
 `StageVisiblePage`, and a point back with `pagePoint(_:info:)`. The overlay is one upright layer: `localRect(_:info:)` counts the
-page's turn, but a view that should turn with the page is yours to rotate. This draws pins:
+page's turn, but a view that should turn with the page is yours to rotate.
+
+Give the overlay only the pins for the open file. Page references can repeat in other files.
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/PinsOnPages")
 
@@ -297,10 +301,14 @@ The layer shows no errors. `session.form?.error` holds the latest failure of a w
 move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
 
-> Important: Pause input before saving, exporting or signing. Text in an open editor can still
-> be a draft. Call `await session.form?.commitDrafts()` to finish pending writes. It gives you
-> no list of failures. Check `draft(for:)` on each edited box. A later write can clear `error`
-> or `lastRejection`.
+> Important: Pause input before saving, exporting or signing. Await any field writes your app
+> started. Text in an open editor can still be a draft. Call `await session.form?.commitDrafts()`
+> to finish the layer's pending text drafts. It gives you no list of failures and doesn't wait
+> for every button or choice action. Check `draft(for:)` on each edited box. A later write can
+> clear `error` or `lastRejection`.
+>
+> If you need to know when every change has finished, use controls that await and check each
+> `FormCapability.setValue(_:for:)` result.
 >
 > A disabled box or an unloaded page can lose the failed text. Keep the answers you need and
 > compare them with `FormCapability.value(of:)` before you proceed. Resolve any differences first.

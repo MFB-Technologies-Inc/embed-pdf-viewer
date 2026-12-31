@@ -14,30 +14,24 @@ struct ZoomMenu: View {
 }
 
 private struct ZoomMenuContent: View {
-  @State private var request: MenuChoice?
   let stage: StageCapability
   @State private var mode: StageZoomMode?
   @State private var level = 1.0
 
   var body: some View {
     Menu {
-      Toggle("Fit width", isOn: choice($request, mode == .mode(mode: .fitWidth)) { try await stage.fitWidth() })
-      Toggle("Fit page", isOn: choice($request, mode == .mode(mode: .fitPage)) { try await stage.fitPage() })
+      Toggle("Fit width", isOn: choice(mode == .mode(mode: .fitWidth)) { try await stage.fitWidth() })
+      Toggle("Fit page", isOn: choice(mode == .mode(mode: .fitPage)) { try await stage.fitPage() })
       Divider()
       ForEach([0.5, 1, 2], id: \.self) { step in
         Toggle(
           step.formatted(.percent),
-          isOn: choice($request, mode == .custom && abs(level - step) < 0.005) {
+          isOn: choice(mode == .custom && abs(level - step) < 0.005) {
             try await stage.zoomTo(.level(level: step))
           })
       }
     } label: {
       Text(level, format: .percent.precision(.fractionLength(0)))
-    }
-    .task(id: request?.id) {
-      guard let request else { return }
-      try? await request.pick()
-      if !Task.isCancelled { self.request = nil }
     }
     .task {
       let events = stage.events
@@ -72,7 +66,6 @@ struct LayoutMenu: View {
 }
 
 private struct LayoutMenuContent: View {
-  @State private var request: MenuChoice?
   let stage: StageCapability
   @State private var settings: StageSettings?
 
@@ -83,11 +76,6 @@ private struct LayoutMenuContent: View {
       Divider()
       row("Scroll", settings?.flow == .continuous, StageSettingsPatch(flow: .continuous))
       row("Turn pages", settings?.flow == .paged, StageSettingsPatch(flow: .paged))
-    }
-    .task(id: request?.id) {
-      guard let request else { return }
-      try? await request.pick()
-      if !Task.isCancelled { self.request = nil }
     }
     .task {
       let events = stage.events
@@ -102,22 +90,20 @@ private struct LayoutMenuContent: View {
   }
 
   private func row(_ title: String, _ isOn: Bool, _ patch: StageSettingsPatch) -> some View {
-    Toggle(title, isOn: choice($request, isOn) { try await stage.updateSettings(patch) })
+    Toggle(title, isOn: choice(isOn) { try await stage.updateSettings(patch) })
   }
 }
 // snippet.end
 
 // snippet.choice
-private struct MenuChoice: Identifiable {
-  let id = UUID()
-  let pick: @Sendable () async throws -> Void
-}
-
 @MainActor
 private func choice(
-  _ request: Binding<MenuChoice?>, _ isOn: Bool,
+  _ isOn: Bool,
   pick: @escaping @Sendable () async throws -> Void
 ) -> Binding<Bool> {
-  Binding(get: { isOn }, set: { _ in request.wrappedValue = MenuChoice(pick: pick) })
+  Binding(
+    get: { isOn },
+    set: { _ in Task { try? await pick() } }
+  )
 }
 // snippet.end

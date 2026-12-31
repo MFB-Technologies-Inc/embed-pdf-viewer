@@ -15,8 +15,6 @@ struct PageControls: View {
 
 private struct PageControlsContent: View {
   let session: PDFReaderModel.Session
-  private enum Action { case previousPage, nextPage, zoomOut, zoomIn, fitWidth }
-  @State private var action: Action?
   @State private var zoom: Double?
   @State private var canGoBack = false
   @State private var canGoOn = false
@@ -26,33 +24,31 @@ private struct PageControlsContent: View {
   var body: some View {
     let stage = session.reader.stage
     HStack {
-      Button("Previous", systemImage: "chevron.left") { action = .previousPage }
-        .disabled(!canGoBack)
+      Button("Previous", systemImage: "chevron.left") {
+        Task { try? await stage.previousPage() }
+      }
+      .disabled(!canGoBack)
       Text("Page \(session.reader.pageIndex + 1) of \(session.pages.count)")
-      Button("Next", systemImage: "chevron.right") { action = .nextPage }
-        .disabled(!canGoOn)
-      Button("Zoom out", systemImage: "minus") { action = .zoomOut }
-        .keyboardShortcut("-")
-        .disabled(!canZoomOut)
+      Button("Next", systemImage: "chevron.right") {
+        Task { try? await stage.nextPage() }
+      }
+      .disabled(!canGoOn)
+      Button("Zoom out", systemImage: "minus") {
+        Task { try? await stage.zoomOut() }
+      }
+      .keyboardShortcut("-")
+      .disabled(!canZoomOut)
       if let zoom { Text(zoom, format: .percent.precision(.fractionLength(0))) }
-      Button("Zoom in", systemImage: "plus") { action = .zoomIn }
-        .keyboardShortcut("=")
-        .disabled(!canZoomIn)
-      Button("Fit width") { action = .fitWidth }
-    }
-    .labelStyle(.iconOnly)
-    .disabled(action != nil)
-    .task(id: action) {
-      guard let action else { return }
-      defer { self.action = nil }
-      switch action {
-      case .previousPage: try? await stage.previousPage()
-      case .nextPage: try? await stage.nextPage()
-      case .zoomOut: try? await stage.zoomOut()
-      case .zoomIn: try? await stage.zoomIn()
-      case .fitWidth: try? await stage.fitWidth()
+      Button("Zoom in", systemImage: "plus") {
+        Task { try? await stage.zoomIn() }
+      }
+      .keyboardShortcut("=")
+      .disabled(!canZoomIn)
+      Button("Fit width") {
+        Task { try? await stage.fitWidth() }
       }
     }
+    .labelStyle(.iconOnly)
     .task {
       let events = stage.events
       await read(stage)
@@ -94,7 +90,6 @@ struct PageNumberField: View {
 
 private struct PageNumberFieldContent: View {
   let session: PDFReaderModel.Session
-  @State private var target: Int?
   @State private var text = ""
 
   var body: some View {
@@ -102,18 +97,24 @@ private struct PageNumberFieldContent: View {
       TextField("Page", text: $text)
         .frame(width: 48)
         .onSubmit {
-          if let number = Int(text), number > 0, number <= session.pages.count {
-            target = number - 1
-          } else {
+          guard let number = Int(text),
+            number > 0, number <= session.pages.count
+          else {
             text = "\(session.reader.pageIndex + 1)"
+            return
+          }
+
+          let submitted = text
+          Task {
+            do {
+              try await session.reader.stage.goToPageIndex(number - 1)
+            } catch {
+              guard text == submitted else { return }
+              text = "\(session.reader.pageIndex + 1)"
+            }
           }
         }
       Text("of \(session.pages.count)")
-    }
-    .task(id: target) {
-      guard let target else { return }
-      try? await session.reader.stage.goToPageIndex(target)
-      if !Task.isCancelled { self.target = nil }
     }
     .onChange(of: session.reader.pageIndex, initial: true) { _, index in text = "\(index + 1)" }
   }
@@ -126,48 +127,33 @@ struct KeyboardReader: View {
   var rightToLeft = false
 
   var body: some View {
-    KeyboardReaderContent(session: session, rightToLeft: rightToLeft).id(ObjectIdentifier(session.reader))
-  }
-}
-
-private struct KeyboardReaderContent: View {
-  let session: PDFReaderModel.Session
-  var rightToLeft = false
-  @State private var key: KeyEquivalent?
-
-  var body: some View {
     StageReaderView(model: session.reader)
       .focusable()
       .onKeyPress(keys: [.leftArrow, .rightArrow, .home, .end]) { press in
-        key = press.key
+        let stage = session.reader.stage
+        let key = press.key
+        Task {
+          switch key {
+          case .home:
+            try? await stage.goToFirstPage()
+          case .end:
+            try? await stage.goToLastPage()
+          case .rightArrow where !rightToLeft,
+               .leftArrow where rightToLeft:
+            try? await stage.nextPage()
+          default:
+            try? await stage.previousPage()
+          }
+        }
         return .handled
       }
-      .task(id: key) {
-        guard let key else { return }
-        let stage = session.reader.stage
-        switch key {
-        case .home: try? await stage.goToFirstPage()
-        case .end: try? await stage.goToLastPage()
-        case .rightArrow where !rightToLeft, .leftArrow where rightToLeft:
-          try? await stage.nextPage()
-        default: try? await stage.previousPage()
-        }
-        if !Task.isCancelled { self.key = nil }
-      }
+      .id(ObjectIdentifier(session.reader))
   }
 }
 // snippet.end
 
 // snippet.numbers
 struct NumberedReader: View {
-  let url: URL
-
-  var body: some View {
-    NumberedReaderContent(url: url).id(url)
-  }
-}
-
-private struct NumberedReaderContent: View {
   let url: URL
   @State private var model = PDFReaderModel { builder in
     builder.stage(
@@ -186,7 +172,10 @@ private struct NumberedReaderContent: View {
         .offset(y: 24)
         .allowsHitTesting(false)
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 }
 // snippet.end

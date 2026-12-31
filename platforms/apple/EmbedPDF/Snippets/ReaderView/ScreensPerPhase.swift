@@ -7,8 +7,9 @@ import SwiftUI
 struct PhasesScreen: View {
   let recentFiles: [URL]
   @State private var model = PDFReaderModel()
-  @State private var attempt = 0
   @State private var url: URL?
+  @State private var attempt = 0
+  @State private var lastStarted = 0
 
   var body: some View {
     PDFReaderView(model: model)
@@ -26,7 +27,14 @@ struct PhasesScreen: View {
         }
       }
       .task(id: attempt) {
-        if let url { await model.open(url) }
+        guard !Task.isCancelled, let url, attempt != lastStarted else { return }
+        lastStarted = attempt
+        switch model.phase {
+        case .idle, .failed:
+          await model.open(url)
+        default:
+          break
+        }
       }
   }
 

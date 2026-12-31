@@ -30,6 +30,9 @@ private struct ReaderScreenContent: View {
         }
       }
     )
-    .task { await model.open(data, name: "Sample.pdf") }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(data, name: "Sample.pdf")
+    }
   }
 }

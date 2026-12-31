@@ -10,6 +10,9 @@ struct ReaderScreen: View {
 
   var body: some View {
     PDFReaderView(model: model)
-      .task { await model.open(url) }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
   }
 }

@@ -19,7 +19,8 @@ struct ReaderWithPlaces: View {
 
   var body: some View {
     if case let .ready(session) = model.phase {
-      PlacesContent(model: model, places: places).id(ObjectIdentifier(session.reader))
+      PlacesContent(model: model, stage: session.reader.stage, places: places)
+        .id(ObjectIdentifier(session.reader))
     } else {
       PDFReaderView(model: model)
     }
@@ -28,12 +29,19 @@ struct ReaderWithPlaces: View {
 
 private struct PlacesContent: View {
   let model: PDFReaderModel
+  let stage: StageCapability
   let places: [Place]
   @State private var chosen: Place.ID?
 
   var body: some View {
     HStack(spacing: 0) {
-      List(places, selection: $chosen) { Text($0.title) }.frame(width: 220)
+      List(places) { place in
+        Button(place.title) {
+          chosen = place.id
+          Task { try? await stage.reveal(place.page, options: StageRevealOptions(rect: place.rect)) }
+        }
+      }
+      .frame(width: 220)
       PDFReaderView(model: model) { page, session in
         if let place, place.page == page.page, let info = session.pageInfo(for: page) {
           let frame = page.localRect(place.rect, info: info)
@@ -43,10 +51,6 @@ private struct PlacesContent: View {
             .allowsHitTesting(false)
         }
       }
-    }
-    .task(id: chosen) {
-      guard let place, case let .ready(session) = model.phase else { return }
-      try? await session.reader.stage.reveal(place.page, options: StageRevealOptions(rect: place.rect))
     }
   }
 
@@ -61,31 +65,18 @@ struct ContentsList: View {
   let pages: [PageInfo]
 
   var body: some View {
-    ContentsRows(stage: reader.stage, pages: pages).id(ObjectIdentifier(reader))
-  }
-}
-
-private struct ContentsRows: View {
-  @State private var target: StagePageDestination?
-  let stage: StageCapability
-  let pages: [PageInfo]
-
-  var body: some View {
     List {
       row("Introduction", .fit(page: pages[0].page))
       // Halfway down the page, at the zoom the reader has.
       row("Method", .xyz(page: pages[1].page, x: 0, y: pages[1].height / 2, zoom: nil))
       row("Figure 1", .fitR(page: pages[2].page, x: 72, y: 120, width: 300, height: 200))
     }
-    .task(id: target) {
-      guard let target else { return }
-      try? await stage.goToDestination(target)
-      if !Task.isCancelled { self.target = nil }
-    }
   }
 
   private func row(_ title: String, _ destination: StagePageDestination) -> some View {
-    Button(title) { target = destination }
+    Button(title) {
+      Task { try? await reader.stage.goToDestination(destination) }
+    }
   }
 }
 // snippet.end

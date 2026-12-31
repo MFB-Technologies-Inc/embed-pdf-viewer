@@ -15,24 +15,43 @@ final class OwnReader {
   private(set) var selection: TextSelectionModel?
   /// The size and rotation of each page, which an overlay needs.
   private(set) var pageInfo: [PageRef: PageInfo] = [:]
-  var failure: String?
+  private(set) var failure: String?
+  private(set) var operation: Task<Void, Never>?
+  private(set) var savedURL: URL?
+  private(set) var markCount: Int?
+
+  private func perform(_ work: @escaping @MainActor () async -> Void) {
+    guard operation == nil, pages != nil else { return }
+    failure = nil
+    savedURL = nil
+    markCount = nil
+    operation = Task {
+      defer { self.operation = nil }
+      await work()
+    }
+  }
 
   func open(_ url: URL) async {
+    guard pages == nil, failure == nil else { return }
     do {
       let viewer = try PDFViewer(
         ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig())
           .interaction().selection().annotation())
       try await viewer.start()
       let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
+      guard document.status == .ready else {
+        if !Task.isCancelled { failure = "Open an unlocked PDF." }
+        return
+      }
       let infos = try await viewer.pages(of: document)
       let pageInfo = Dictionary(uniqueKeysWithValues: infos.map { ($0.page, $0) })
       let selection = TextSelectionModel(selection: try await viewer.selection(for: document))
       let pages = StageReaderModel(
         stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
-      // The long press that starts a selection needs the pan to wait for a movement.
       try Task.checkCancellation()
       self.selection = selection
       self.pageInfo = pageInfo
+      // Let a long press start a selection before the page pans.
       pages.panBeginsOnMovement = true
       (self.viewer, self.document, self.pages) = (viewer, document, pages)
     } catch {
@@ -60,19 +79,16 @@ struct SelectablePages: View {
 
 // snippet.zoom
 struct ZoomButtons: View {
-  @State private var zoomIn: Bool?
   let pages: StageReaderModel
 
   var body: some View {
     HStack {
-      Button("Zoom out", systemImage: "minus.magnifyingglass") { zoomIn = false }
-      Button("Zoom in", systemImage: "plus.magnifyingglass") { zoomIn = true }
-    }
-    .disabled(zoomIn != nil)
-    .task(id: zoomIn) {
-      guard let zoomIn else { return }
-      defer { self.zoomIn = nil }
-      if zoomIn { try? await pages.stage.zoomIn() } else { try? await pages.stage.zoomOut() }
+      Button("Zoom out", systemImage: "minus.magnifyingglass") {
+        Task { try? await pages.stage.zoomOut() }
+      }
+      Button("Zoom in", systemImage: "plus.magnifyingglass") {
+        Task { try? await pages.stage.zoomIn() }
+      }
     }
   }
 }
@@ -80,13 +96,28 @@ struct ZoomButtons: View {
 
 // snippet.highlight
 extension OwnReader {
-  /// Highlights the selected text and clears the selection.
-  func highlight() async {
+  func highlight() {
     guard let viewer, let document else { return }
-    do {
-      _ = try await viewer.annotations(for: document).drafts.createFromSelection(tool: .highlight)
-    } catch {
-      if !Task.isCancelled { failure = error.detail }
+    perform { [self] in
+      do throws(PDFError) {
+        let annotations = try await viewer.annotations(for: document)
+        guard try await annotations.canCreate() else {
+          failure = "This document doesn't allow highlights."
+          return
+        }
+
+        let marks = try await annotations.drafts
+          .createFromSelection(tool: .highlight, clear: false)
+
+        guard !marks.isEmpty else {
+          failure = "No highlight was confirmed. Check the selection."
+          return
+        }
+        markCount = marks.count
+        await selection?.clear()
+      } catch {
+        failure = error.detail
+      }
     }
   }
 }
@@ -94,16 +125,17 @@ extension OwnReader {
 
 // snippet.save
 extension OwnReader {
-  /// The PDF with the highlights in it.
-  func save(to url: URL) async {
+  func save(to url: URL) {
     guard let viewer, let document else { return }
-    do {
-      let bytes = try await viewer.save(document)
-      try Task.checkCancellation()
-      try bytes.write(to: url, options: .withoutOverwriting)
-    } catch {
-      guard !Task.isCancelled else { return }
-      failure = (error as? PDFError)?.detail ?? error.localizedDescription
+    perform { [self] in
+      do {
+        let bytes = try await viewer.save(document)
+        try bytes.write(to: url, options: .withoutOverwriting)
+        savedURL = url
+      } catch {
+        failure = (error as? PDFError)?.detail
+          ?? error.localizedDescription
+      }
     }
   }
 }
@@ -113,46 +145,36 @@ extension OwnReader {
 struct OwnReaderScreen: View {
   let url: URL
   let copyURL: URL
-
-  var body: some View {
-    OwnReaderScreenContent(url: url, copyURL: copyURL).id(url)
-  }
-}
-
-private struct OwnReaderScreenContent: View {
-  let url: URL
-  let copyURL: URL
-  private enum Action { case highlight, save }
-  @State private var action: Action?
-  @State private var reader = OwnReader()
+  let reader: OwnReader
 
   var body: some View {
     NavigationStack {
-      Group {
+      VStack {
         if let pages = reader.pages {
           SelectablePages(reader: reader, pages: pages)
             .toolbar {
               ZoomButtons(pages: pages)
-              Button("Highlight", systemImage: "highlighter") { action = .highlight }
-                .disabled(reader.selection?.rects.isEmpty ?? true)
-              Button("Save", systemImage: "square.and.arrow.down") {
-                action = .save
-              }
+              Button("Highlight", systemImage: "highlighter") { reader.highlight() }
+                .disabled(reader.operation != nil || (reader.selection?.rects.isEmpty ?? true))
+              Button("Save", systemImage: "square.and.arrow.down") { reader.save(to: copyURL) }
+                .disabled(reader.operation != nil)
             }
-            .disabled(action != nil)
-            .task(id: action) {
-              guard let action else { return }
-              defer { self.action = nil }
-              switch action {
-              case .highlight: await reader.highlight()
-              case .save: await reader.save(to: copyURL)
-              }
-            }
-        } else {
+            .disabled(reader.operation != nil)
+        } else if reader.failure == nil {
           ProgressView()
         }
       }
-      .safeAreaInset(edge: .bottom) { if let failure = reader.failure { Text(failure) } }
+      .safeAreaInset(edge: .bottom) {
+        if reader.operation != nil {
+          ProgressView()
+        } else if let failure = reader.failure {
+          Text(failure)
+        } else if let url = reader.savedURL {
+          Text("Saved \(url.lastPathComponent)")
+        } else if let count = reader.markCount {
+          Text("Highlights confirmed: \(count)")
+        }
+      }
     }
     .task { await reader.open(url) }
   }

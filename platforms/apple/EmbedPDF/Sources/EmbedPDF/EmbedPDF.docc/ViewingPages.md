@@ -6,6 +6,8 @@ The stage is the scrolling surface a reader shows pages on. It keeps the layout,
 current page, and `StageReaderView` and `PDFReaderView` in `EmbedPDFUI` draw it. Reach it with
 ``PDFViewer/stage(for:)``, or as `session.reader.stage` from a `PDFReaderModel` session.
 
+For screens that open a file, give the screen `.id(url)` as in <doc:GettingStarted>.
+
 ## Arrange the pages
 
 Four settings decide the arrangement, and a fifth the zoom that suits it:
@@ -162,7 +164,8 @@ supply that.
 600, 800, 1200, 1600, 2400, 3200, 4800 and 6400%. Zooming in picks the first level above the
 current zoom times 1.05, so 98% goes to 125%. Zooming out picks the first below the current
 zoom divided by 1.05.
-Both calls use the `zoomAlign` point.
+Both calls use the `zoomAlign` point. The list is fixed. Use `zoomTo(_:around:)` for steps of
+your own.
 
 ### Zoom into a box
 
@@ -183,6 +186,9 @@ drag instead of forwarding the same gesture to a tool. Remove it when the mode e
 each document its own view identity with `.id(ObjectIdentifier(session.reader))`.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/ZoomBox")
+
+Use one zoom gesture at a time for a stage. Let its cancellation finish before starting another
+gesture on that stage.
 
 ### Connect the zoom tool
 
@@ -232,8 +238,9 @@ if a deletion or move could change what the index means.
 You can make any of these moves as soon as the document is open. Before the first layout the last one waits,
 and the document opens at that place, without a glide.
 
-Use ``StageCapability/scrollTo(_:)`` for a position in the content and
-``StageCapability/scrollBy(_:)`` for a relative offset. Both jump unless you pass `.smooth`.
+Use ``StageCapability/scrollTo(_:)`` for an absolute scroll offset and
+``StageCapability/scrollBy(_:)`` for a relative one. A positive `top` in `scrollBy` scrolls down.
+Both jump unless you pass `.smooth`.
 With ``StageCapability/panBy(dx:dy:)`` and `wheelBy(dx:dy:timeMs:)`, the deltas describe the
 pages' movement in view points. Positive moves them right or down. Use negative `dy` to read
 further down.
@@ -274,12 +281,13 @@ needed at the current zoom, or to center the target when you request a new zoom.
 
 A fit on a single word fills the view with it, so keep the zoom there.
 
-A list beside the reader can go to a place and mark it on the page:
+A list beside the reader can go to a place and mark it on the page. Pass only places from the
+open file, since page references can repeat in another file.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PlacesBesideTheReader", slice: "places")
 
-That list reveals on a change of selection. A second tap on the same row won't bring the spot
-back after a scroll. To do that, call `reveal` from each row's button action.
+Each row calls `reveal` on every tap, so tapping the same row brings the spot back after a
+scroll. Watching for selection changes alone misses that second tap.
 
 ``StageCapability/goToDestination(_:behavior:)`` takes a `StagePageDestination`, the form PDF links
 and outlines use: `.xyz(page:x:y:zoom:)` for a point, `.fit(page:)`, `.fitH(page:y:)` and
@@ -293,10 +301,11 @@ In `.xyz`, pass `nil` for `x` or `y` to keep that axis in place. A `nil` zoom ke
 ### Save and restore a position
 
 Wait for the view to settle before reading ``StageCapability/currentDestination()``. During a
-glide you get a point along the way. The call returns an `.xyz` without a zoom, or `nil` if it
-can't find a page. Store `pageObjectNumber`, `x` and `y`. Pass the destination back to
-`goToDestination(_:behavior:)` to return at the zoom you have then. `RestoreAPosition` in the
-`EmbedPDFUI` reader guide also saves an explicit zoom level. It reopens fit modes as automatic.
+glide you get a point along the way. The call returns an `.xyz` without a zoom, or `nil` before
+placement or when it can't find a page. Store `pageObjectNumber`, `x` and `y` for that file.
+Pass the destination back to `goToDestination(_:behavior:)` to return at the current zoom.
+`RestoreAPosition` in the `EmbedPDFUI` reader guide also saves an explicit zoom level. It reopens
+fit modes as automatic.
 
 To put back everything, the layout and zoom settings included, read ``StageCapability/viewState()`` and pass
 it to ``StageCapability/applyViewState(_:)``. That's for as long as your app runs, such as when a tab comes
@@ -327,7 +336,7 @@ reader guide shows.
 | `arrivalAlign` | start, start | Which part of a page shows when you go to it. `.keep` on an axis leaves that axis where it was |
 | `fitAlign` | center, center | Where pages sit when they're smaller than the view |
 | `zoomAlign` | center, center | The point that holds still in a zoom without `around` |
-| `anchorAlign` | start, start | The point that holds still when you resize the view or change the layout |
+| `anchorAlign` | start, start | The point the stage tries to keep fixed on a resize or layout change. Changing flow or fitting the whole layout places the current page again |
 
 `StageGoToOptions(arrivalAlign:)` overrides the first for one call.
 

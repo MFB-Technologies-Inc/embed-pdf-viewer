@@ -198,6 +198,14 @@ struct ReaderWithCheckableStamps: View {
   let session: PDFReaderModel.Session
   /// Read them with `list(_:)`, and again on the annotation events.
   let stamps: [AnnotationInfo]
+  var body: some View {
+    CheckableStamps(session: session, stamps: stamps).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct CheckableStamps: View {
+  let session: PDFReaderModel.Session
+  let stamps: [AnnotationInfo]
   @State private var checked: Set<AnnotationRef> = []
 
   var body: some View {

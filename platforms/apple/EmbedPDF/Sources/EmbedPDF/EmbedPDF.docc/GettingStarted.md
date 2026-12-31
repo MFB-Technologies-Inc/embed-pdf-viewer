@@ -6,8 +6,10 @@ input one step at a time.
 The engine runs inside your app: documents open on the device, offline, and nothing is uploaded.
 <doc:Security> lists every address the package can contact.
 
-Here `url` is the file URL of the PDF to open. Use `ReaderScreen(url: url).id(url)` to give each
-file its own model and cancel the old view's task when the URL changes.
+Each screen holds one document. Give it `.id(url)` where you present it, as in
+`ReaderScreen(url: url).id(url)`, with the PDF's file URL. Open only while the model is idle.
+The screen can reappear with edits still in memory. Save them before changing the URL.
+Changing it gives the file a new model and cancels the old view's task.
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/ShowAReader")
 
@@ -39,7 +41,8 @@ In a `Package.swift`:
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
 
-The package runs on iOS 17 and macOS 14 or later, and has three products:
+The package runs on iOS 17 and macOS 14 or later. An Intel Mac can't run the iOS simulator build.
+Choose from three products:
 
 - `EmbedPDF`, the viewer and its typed capabilities. Every app imports it.
 - `EmbedPDFModels`, observable models on the main actor. It imports no SwiftUI, so a UIKit or
@@ -92,27 +95,10 @@ A UIKit or AppKit app shows the same reader by hosting `PDFReaderView` in a `UIH
 or an `NSHostingView`. To draw the pages with your own views instead, start from the
 `EmbedPDFModels` article on using the models with UIKit and AppKit.
 
-SwiftPM downloads the prebuilt `EmbedPDFBindings.xcframework.zip` (about 125 MiB) from the
-pinned release and checks its checksum. You don't need to build Rust. It includes `ios-arm64`,
-`ios-arm64-simulator` and `macos-arm64_x86_64`. An Intel Mac can't run the iOS simulator build.
-
-The engine adds about 48 MB to an iOS app, or 21 MB zipped. Disabling features or plugins
-doesn't shrink the binary. App Store Connect shows each device's size after upload.
-
-### Upgrade the package
-
-> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
-> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
-> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
-> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
-
-Check any command, tool, category or panel IDs you store when you upgrade. They're strings, so a
-renamed ID can break a saved toolbar even when the app still compiles.
-
 ## Add a tool picker
 
-The reader places no tool picker, because which tools to offer is up to you. A ready session
-already has a `ToolModel`, so give it to a `ToolPicker`:
+You choose which tools to offer and where to put the picker. With the default features, a ready
+session already has a `ToolModel`. Give it to a `ToolPicker`:
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAToolPicker")
 
@@ -149,15 +135,22 @@ The features cover search, selection, tools, links and forms. For any other plug
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAnOutline")
 
-The model belongs to one document, so the snippet makes a new one each time a document becomes
-ready, keyed on the session's reader. The cost is one more async step per open, and the panel stays empty
-until it lands.
+The outline belongs to one reader. Wait for its session to become ready, even if the user has
+to unlock the PDF first. Looking up the capability takes one more async step per open. The
+sidebar shows progress while it waits.
 
-Undo and redo take the same steps. `.tools` makes edits but doesn't install the history plugin,
-so add `history()` in `configure:` and make a `HistoryModel(viewer:history:)` for
-`HistoryControls`:
+Undo and redo follow the same pattern. `.tools` makes edits but doesn't install history.
+Add `history()` in `configure:` and keep the model and any error on the screen.
 
-@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddUndoAndRedo")
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddUndoAndRedo", slice: "setup")
+
+Put the reader in a `NavigationStack` and attach the toolbar to `PDFReaderView`.
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddUndoAndRedo", slice: "controls")
+
+Alongside the task that opens the file, watch for a ready session and make its `HistoryModel`.
+
+@Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddUndoAndRedo", slice: "observe")
 
 `HistoryControls` binds Command-Z to undo and Shift-Command-Z to redo, and runs the model's
 `task()` itself. A menu command or button of your own calls `undo()` and `redo()` on the same
@@ -183,6 +176,25 @@ every plugin, its model and its view.
 The search bar's place and its buttons are fixed. To move them, leave `.search` out and lay out a
 `SearchBar` yourself, as the `EmbedPDFUI` article on building your own reader describes.
 
+## What the package includes
+
+SwiftPM downloads the prebuilt `EmbedPDFBindings.xcframework.zip` (about 125 MiB) from the
+pinned release and checks its checksum. You don't need to build Rust. It includes `ios-arm64`,
+`ios-arm64-simulator` and `macos-arm64_x86_64`.
+
+The engine adds about 48 MB to an iOS app, or 21 MB zipped. Disabling features or plugins
+doesn't shrink the binary. App Store Connect shows each device's size after upload.
+
+### Upgrade the package
+
+> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
+> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
+> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
+> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
+
+Check any command, tool, category or panel IDs you store when you upgrade. They're strings, so a
+renamed ID can break a saved toolbar even when the app still compiles.
+
 ## Take form input
 
 `PDFReaderModel(features: [.all, .forms])` gives a reader that fills form fields and takes
@@ -193,8 +205,11 @@ A field can take another edit while a write is pending. In your own controls, ca
 ``FormCapability/setValue(_:for:)`` for one change at a time in the order you received them.
 Handle errors and check the result's `status`. A form can return `.rejected` without throwing.
 
-Pause input before saving. Call `await session.form?.commitDrafts()` to finish pending draft
-writes. Check `draft(for:)` for text the layer kept. A failed write can leave no draft if its
+Pause input before saving. Await the field writes your app started. Call
+`await session.form?.commitDrafts()` to finish pending text drafts. That call doesn't wait for
+every button or choice action.
+
+Check `draft(for:)` for text the layer kept. A failed write can leave no draft if its
 page unloaded or its box became disabled. Keep the answers you need and compare them with
 `FormCapability.value(of:)` before saving. Resolve any differences first. A later write can
 clear `error` or `lastRejection`. See <doc:FormsAndSignatures>.
@@ -234,9 +249,8 @@ without a view the stage has no size.
 > document work, such as an open, a save or a close, can finish after a later call.
 
 A plugin you don't name isn't installed, and its accessor throws ``PDFError/Code/unsupported``.
-Add a builder method for each plugin you call:
-
-Here `data` holds the bytes of a PDF you've read, from a file or the network:
+Here `data` holds a PDF's bytes from a file or the network. Add a builder method for each plugin
+you call.
 
 @Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureAndNavigate")
 

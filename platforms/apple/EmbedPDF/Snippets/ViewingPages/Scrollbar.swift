@@ -18,8 +18,7 @@ struct PageScrollbar: View {
   let stage: StageCapability
   @State private var metrics: StageScrollMetrics?
   @State private var isShown = false
-  /// The offset the thumb was dragged to, and the one its drag began at.
-  @State private var target: Double?
+  @State private var offsets: AsyncStream<Double>.Continuation?
   @State private var dragStart: Double?
 
   var body: some View {
@@ -48,7 +47,7 @@ struct PageScrollbar: View {
                   guard travel > 0, range > 0 else { return }
                   let start = dragStart ?? metrics.scrollTop
                   dragStart = start
-                  target = start + drag.translation.height / travel * range
+                  offsets?.yield(start + drag.translation.height / travel * range)
                 }
                 .onEnded { _ in dragStart = nil })
         }
@@ -59,10 +58,15 @@ struct PageScrollbar: View {
     .allowsHitTesting(isShown)
     .accessibilityHidden(true)
     .task { await follow() }
-    // A newer offset replaces one that's still waiting.
-    .task(id: target) {
-      guard let target else { return }
-      try? await stage.scrollTo(StageScrollToOptions(top: target))
+    .task {
+      let stream = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+      offsets = stream.continuation
+      dragStart = nil
+      for await offset in stream.stream {
+        guard !Task.isCancelled else { break }
+        try? await stage.scrollTo(StageScrollToOptions(top: offset))
+      }
+      stream.continuation.finish()
     }
     // Again when a drag ends, so the bar doesn't stay after a thumb that was held still.
     .task(id: [metrics?.scrollTop, dragStart]) {

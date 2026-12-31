@@ -10,46 +10,47 @@ import SwiftUI
 
 struct MacReaderScreen: View {
   let url: URL
-
-  var body: some View {
-    MacReaderScreenContent(url: url).id(url)
-  }
-}
-
-private struct MacReaderScreenContent: View {
-  let url: URL
+  @State private var copyError: String?
   @State private var copying = false
   @State private var model = PDFReaderModel()
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
+        .safeAreaInset(edge: .bottom) { if let copyError { Text(copyError) } }
         .contextMenu { copyButton }
         .toolbar { copyButton.keyboardShortcut("c", modifiers: .command) }
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+    .onDisappear { copying = false }
     .task(id: copying) {
       guard copying else { return }
-      defer { copying = false }
       await copy()
+      if !Task.isCancelled { copying = false }
     }
   }
 
   // Disabled with nothing selected, so Command-C is left to the search field.
   private var copyButton: some View {
     Button("Copy") { copying = true }
-      .disabled(session?.selection?.rects.isEmpty ?? true)
+      .disabled(copying || (session?.selection?.rects.isEmpty ?? true))
   }
 
   private func copy() async {
-    // Throws `permission-denied` when the document forbids copying.
-    guard let session,
-      let selection = try? await session.viewer.selection(for: session.document),
-      let text = try? await selection.readText(), !text.isEmpty,
-      !Task.isCancelled, self.session?.reader === session.reader
-    else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    guard let session else { return }
+    copyError = nil
+    do {
+      let selection = try await session.viewer.selection(for: session.document)
+      let text = try await selection.readText()
+      guard !Task.isCancelled, !text.isEmpty, self.session?.reader === session.reader else { return }
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+    } catch {
+      if !Task.isCancelled { copyError = error.detail }
+    }
   }
 
   private var session: PDFReaderModel.Session? {

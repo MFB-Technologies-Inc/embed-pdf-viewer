@@ -10,7 +10,8 @@ second run of most models' `task()` supersedes the first.
 
 ## One piece at a time
 
-Start with the pages alone. This is a whole reader that scrolls, zooms and does nothing else:
+Give each screen `.id(url)` where you present it. Save edits before changing the URL.
+Start with an unlocked PDF and the pages alone. This reader scrolls and zooms.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/FirstReader")
 
@@ -26,7 +27,9 @@ buttons need no plugin, since the stage does the work:
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "zoom")
 
-A highlighter button marks the selected text, and the page draws itself again with the highlight:
+The Highlight button requests a mark and checks whether the engine returned any marks. The page
+redraws after an edit. A selection across several pages can produce a partial result. Check
+the pages before retrying an interrupted edit.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "highlight")
 
@@ -35,7 +38,10 @@ so it leaves the original and earlier copies alone.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "save")
 
-The screen puts them together. `copyURL` is a file your app may write to:
+The reader runs one edit or save at a time, even if the view disappears. A successful save sets
+`savedURL`. Before replacing the document, await `reader.operation?.value` and check
+`reader.failure`. To keep the result after dismissal, store one `OwnReader` per file in the
+parent and pass it to the screen. Choose a `copyURL` your app may write to.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "screen")
 
@@ -115,6 +121,8 @@ for layouts of your own, such as an adaptive grid, and takes a `size`. Neither d
 
 For a label with words, put `Text("Page \(page.index + 1)")` in the same place and translate
 it in your app's string catalog.
+
+Keep `picked` with its document. Clear it when switching files, since page references can repeat.
 
 Beside a reader, give the strip the session's pages and go to the page that's tapped:
 
@@ -232,8 +240,10 @@ the outline is incomplete or when editing is forbidden.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/OutlineLevel")
 
-Run one action at a time. A move and an expansion are separate. After cancellation or an
-error, read the tree again before retrying. The move may already have succeeded.
+Keep one `OutlineEdits` per document. Call `move(_:indent:)` from the button and disable both
+buttons while `operation` runs. Before replacing the document, await `operation?.value` and check
+`result`. A move and an expansion are separate. After cancellation or an error, read the tree
+again before retrying. The move may already have succeeded.
 
 These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
 and measurement have capabilities in `EmbedPDF` and no view here.

@@ -34,14 +34,6 @@ struct ReadingPosition: Codable {
 
 struct ResumingReaderScreen: View {
   let url: URL
-
-  var body: some View {
-    ResumingReaderScreenContent(url: url).id(url)
-  }
-}
-
-private struct ResumingReaderScreenContent: View {
-  let url: URL
   @State private var model = PDFReaderModel()
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage private var saved: Data?
@@ -54,6 +46,7 @@ private struct ResumingReaderScreenContent: View {
   var body: some View {
     PDFReaderView(model: model)
       .task {
+        guard case .idle = model.phase else { return }
         await model.open(url)
         guard !Task.isCancelled, let session, let saved else { return }
         let position = try? JSONDecoder().decode(ReadingPosition.self, from: saved)

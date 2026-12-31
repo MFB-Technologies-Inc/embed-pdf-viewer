@@ -26,18 +26,14 @@ private struct SnapshotControls: View {
   let tools: ToolModel
   @State private var picture: CGImage?
   @State private var canSnapshot = false
-  @State private var activating = false
 
   var body: some View {
-    Button("Snapshot", systemImage: "camera.viewfinder") { activating = true }
-      .disabled(tools.isDisabled(.snapshot) || !canSnapshot || activating)
-      .task { await tools.task() }
-      .task { await follow(session) }
-      .task(id: activating) {
-        guard activating else { return }
-        defer { activating = false }
-        if canSnapshot { await tools.buttonTapped(.snapshot) }
-      }
+    Button("Snapshot", systemImage: "camera.viewfinder") {
+      Task { await tools.buttonTapped(.snapshot) }
+    }
+    .disabled(tools.isDisabled(.snapshot) || !canSnapshot)
+    .task { await tools.task() }
+    .task { await follow(session) }
     if let picture, canSnapshot {
       ShareLink(
         item: Image(decorative: picture, scale: 2),

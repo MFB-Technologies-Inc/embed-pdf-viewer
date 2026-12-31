@@ -125,7 +125,16 @@ scroll only as far as needed and leave a visible thumbnail where it is.
 ## Show one page in SwiftUI
 
 `PageImageView` in `EmbedPDFUI` renders a page when it's on screen and again when its `scale` or
-`revision` changes:
+`revision` changes. Give `SinglePage` a new identity whenever you switch documents. Two files
+can use the same page object number. In a ready session, use the reader as the identity.
+
+```swift
+SinglePage(render: render, info: info)
+  .id(ObjectIdentifier(session.reader))
+```
+
+Without a reader, use an ID your app creates for each open. Give each open its own
+`PagePreviews` too.
 
 @Snippet(path: "EmbedPDF/Snippets/Rendering/ShowPageImages", slice: "singlePage")
 

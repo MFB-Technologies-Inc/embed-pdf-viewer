@@ -6,40 +6,49 @@ import SwiftUI
 
 struct OutlinedReaderScreen: View {
   let url: URL
-
-  var body: some View {
-    OutlinedReaderScreenContent(url: url).id(url)
+  @State private var model = PDFReaderModel {
+    $0.outline()
   }
-}
-
-private struct OutlinedReaderScreenContent: View {
-  let url: URL
-  // No feature installs the outline plugin, so add it with `configure`.
-  @State private var model = PDFReaderModel(configure: { $0.outline() })
-  @State private var outline: OutlineModel?
 
   var body: some View {
     NavigationSplitView {
-      if let outline, session != nil {
-        OutlinePanel(model: outline)
+      if case let .ready(session) = model.phase {
+        ReaderOutline(session: session)
+          .id(ObjectIdentifier(session.reader))
       }
     } detail: {
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
-    // Each document gets its own outline model, made once its session is ready.
-    .task(id: session.map { ObjectIdentifier($0.reader) }) {
-      outline = nil
-      guard let session else { return }
-      if let capability = try? await session.viewer.outline(for: session.document),
-        !Task.isCancelled, self.session?.reader === session.reader
-      {
-        outline = OutlineModel(viewer: session.viewer, outline: capability)
-      }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
     }
   }
+}
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+private struct ReaderOutline: View {
+  let session: PDFReaderModel.Session
+  @State private var outline: OutlineModel?
+  @State private var failure: String?
+
+  var body: some View {
+    Group {
+      if let outline { OutlinePanel(model: outline) }
+      else if let failure { Text(failure) }
+      else { ProgressView() }
+    }
+    .task {
+      guard outline == nil else { return }
+      failure = nil
+      do throws(PDFError) {
+        let capability = try await session.viewer.outline(
+          for: session.document)
+        guard !Task.isCancelled else { return }
+        outline = OutlineModel(
+          viewer: session.viewer, outline: capability)
+      } catch {
+        if !Task.isCancelled { failure = error.detail }
+      }
+    }
   }
 }

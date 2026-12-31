@@ -39,14 +39,6 @@ enum PageArrangement: String, CaseIterable, Identifiable {
 // snippet.reader
 struct ArrangedReader: View {
   let url: URL
-
-  var body: some View {
-    ArrangedReaderContent(url: url).id(url)
-  }
-}
-
-private struct ArrangedReaderContent: View {
-  let url: URL
   @State private var arrangement = PageArrangement.scrolling
   @State private var model = PDFReaderModel { builder in
     builder.stage(
@@ -67,11 +59,14 @@ private struct ArrangedReaderContent: View {
         }
         .disabled(!isReady)
       }
-      .task(id: arrangement) {
+      .onChange(of: arrangement) { _, choice in
         guard case let .ready(session) = model.phase else { return }
-        try? await session.reader.stage.updateSettings(arrangement.settings)
+        Task { try? await session.reader.stage.updateSettings(choice.settings) }
       }
-      .task { await model.open(url) }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
   }
 
   private var isReady: Bool {

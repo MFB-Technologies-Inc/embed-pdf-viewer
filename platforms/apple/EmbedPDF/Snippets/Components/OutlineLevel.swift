@@ -1,8 +1,33 @@
 import EmbedPDF
+import Observation
 
 enum LevelError: Error { case unavailable, noSibling, atRoot, treeChanged }
 
-func changeLevel(_ id: OutlineItemRef, indent: Bool, in outline: OutlineCapability) async throws {
+@MainActor
+@Observable
+final class OutlineEdits {
+  let outline: OutlineCapability
+  private(set) var operation: Task<Void, Never>?
+  private(set) var result: Result<Void, Error>?
+
+  init(outline: OutlineCapability) { self.outline = outline }
+
+  func move(_ id: OutlineItemRef, indent: Bool) {
+    guard operation == nil else { return }
+    result = nil
+    operation = Task {
+      defer { self.operation = nil }
+      do {
+        try await changeLevel(id, indent: indent, in: outline)
+        result = .success(())
+      } catch {
+        result = .failure(error)
+      }
+    }
+  }
+}
+
+private func changeLevel(_ id: OutlineItemRef, indent: Bool, in outline: OutlineCapability) async throws {
   try await outline.ensureLoaded()
   guard try await outline.status() == .ready, try await !outline.isIncomplete(),
     try await outline.canEdit(), let item = try await outline.item(id)

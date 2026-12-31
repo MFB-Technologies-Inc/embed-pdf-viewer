@@ -32,10 +32,14 @@ if let first = try await viewer.page(at: 0, in: document) {
 let hits = try await viewer.search(for: document).findAll(SearchQuery(text: "page"))
 if let hit = hits.first {
   let highlight = HighlightAnnotationDraft(quadPoints: hit.segments.map(\.quad), color: "#ffd500")
-  _ = try await viewer.annotations(for: document).create(highlight, on: hit.page)
+  let mark = try await viewer.annotations(for: document).create(highlight, on: hit.page)
+  print("Created highlight", mark)
+} else {
+  print("No match to highlight")
 }
 
-// A copy with the highlight in it. The file you opened isn't touched.
+// Save a copy with any edits. The file you opened isn't touched.
 try await viewer.save(document).write(to: output, options: .withoutOverwriting)
+print("Saved", output.path)
 try await viewer.close(document)
 try await viewer.destroy()

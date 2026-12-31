@@ -7,15 +7,6 @@ import SwiftUI
 struct QuietReader: View {
   let url: URL
   let copy: (String) -> Void
-
-  var body: some View {
-    QuietReaderContent(url: url, copy: copy).id(url)
-  }
-}
-
-private struct QuietReaderContent: View {
-  let url: URL
-  let copy: (String) -> Void
   // No `.tools`, so nothing here draws on the document.
   @State private var model = PDFReaderModel(features: [.search, .selection]) { builder in
     builder.stage(
@@ -28,18 +19,22 @@ private struct QuietReaderContent: View {
     VStack(spacing: 0) {
       PDFReaderView(model: model)
       if case let .ready(session) = model.phase {
-        QuietBar(session: session, copy: copy).id(ObjectIdentifier(session.reader))
+        QuietBar(model: model, session: session, copy: copy).id(ObjectIdentifier(session.reader))
       }
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 }
 
 struct QuietBar: View {
+  let model: PDFReaderModel
   let session: PDFReaderModel.Session
   let copy: (String) -> Void
-  private enum Action { case copy, zoomIn, zoomOut }
-  @State private var action: Action?
+  @State private var copying = false
+  @State private var copyError: String?
   @State private var label = ""
   @State private var zoom = 1.0
   @State private var canZoomIn = false
@@ -50,25 +45,21 @@ struct QuietBar: View {
     HStack {
       Text(label).monospacedDigit()
       Spacer()
-      Button("Copy") { action = .copy }
-        .disabled(session.selection?.rects.isEmpty ?? true)
-      Button("Zoom out", systemImage: "minus") { action = .zoomOut }
+      Button("Copy") { copying = true }
+        .disabled(copying || (session.selection?.rects.isEmpty ?? true))
+      Button("Zoom out", systemImage: "minus") { Task { try? await stage.zoomOut() } }
         .disabled(!canZoomOut)
       Text(zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-      Button("Zoom in", systemImage: "plus") { action = .zoomIn }
+      Button("Zoom in", systemImage: "plus") { Task { try? await stage.zoomIn() } }
         .disabled(!canZoomIn)
     }
     .labelStyle(.iconOnly)
     .padding(8)
-    .disabled(action != nil)
-    .task(id: action) {
-      guard let action else { return }
-      defer { self.action = nil }
-      switch action {
-      case .copy: await copyText()
-      case .zoomIn: try? await stage.zoomIn()
-      case .zoomOut: try? await stage.zoomOut()
-      }
+    .onDisappear { copying = false }
+    .task(id: copying) {
+      guard copying else { return }
+      await copyText()
+      if !Task.isCancelled { copying = false }
     }
     .task {
       let events = stage.events
@@ -81,6 +72,7 @@ struct QuietBar: View {
         }
       }
     }
+    if let copyError { Text(copyError) }
   }
 
   private func read(_ stage: StageCapability) async {
@@ -95,10 +87,16 @@ struct QuietBar: View {
   }
 
   private func copyText() async {
-    // Throws `permission-denied` when the document forbids copying.
-    guard let selection = try? await session.viewer.selection(for: session.document),
-      let text = try? await selection.readText(), !Task.isCancelled
-    else { return }
-    copy(text)
+    copyError = nil
+    do {
+      let selection = try await session.viewer.selection(for: session.document)
+      let text = try await selection.readText()
+      guard !Task.isCancelled, !text.isEmpty,
+        case let .ready(current) = model.phase, current.reader === session.reader
+      else { return }
+      copy(text)
+    } catch {
+      if !Task.isCancelled { copyError = error.detail }
+    }
   }
 }

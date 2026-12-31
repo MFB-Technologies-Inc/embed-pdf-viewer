@@ -54,7 +54,6 @@ struct ReaderWithThumbnails: View {
 
 private struct ReaderWithThumbnailsContent: View {
   let session: PDFReaderModel.Session
-  @State private var target: PageRef?
   @State private var thumbnails: ThumbnailModel?
 
   var body: some View {
@@ -69,7 +68,7 @@ private struct ReaderWithThumbnailsContent: View {
                   model: thumbnails, page: info,
                   isCurrent: Int(info.index) == session.reader.pageIndex
                 ) {
-                  target = info.page
+                  Task { try? await session.reader.stage.goToPage(info.page) }
                 }
                 .id(info.index)
               }
@@ -82,11 +81,6 @@ private struct ReaderWithThumbnailsContent: View {
           }
         }
       }
-    }
-    .task(id: target) {
-      guard let target else { return }
-      try? await session.reader.stage.goToPage(target)
-      if !Task.isCancelled { self.target = nil }
     }
     .task {
       guard let render = try? await session.viewer.render(for: session.document), !Task.isCancelled else { return }

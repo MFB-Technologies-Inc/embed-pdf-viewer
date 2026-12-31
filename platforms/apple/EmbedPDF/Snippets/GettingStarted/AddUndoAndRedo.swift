@@ -6,43 +6,45 @@ import SwiftUI
 
 struct UndoableReaderScreen: View {
   let url: URL
-
-  var body: some View {
-    UndoableReaderScreenContent(url: url).id(url)
-  }
-}
-
-private struct UndoableReaderScreenContent: View {
-  let url: URL
-  // `.tools` makes the edits, but no feature installs the history plugin,
-  // so add it with `configure`.
-  @State private var model = PDFReaderModel(configure: { $0.history() })
+  // snippet.setup
+  @State private var model = PDFReaderModel { $0.history() }
   @State private var history: HistoryModel?
+  @State private var failure: String?
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
+  // snippet.end
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
+        // snippet.controls
         .toolbar {
-          if let history, session != nil {
-            // Command-Z and Shift-Command-Z come with the controls.
+          if let history {
             ToolbarItem { HistoryControls(model: history) }
           }
         }
+        .safeAreaInset(edge: .bottom) { if let failure { Text(failure) } }
+        // snippet.end
     }
-    .task { await model.open(url) }
-    // Each document gets its own history model, made once its session is ready.
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+    // snippet.observe
     .task(id: session.map { ObjectIdentifier($0.reader) }) {
       history = nil
+      failure = nil
       guard let session else { return }
-      if let capability = try? await session.viewer.history(for: session.document),
-        !Task.isCancelled, self.session?.reader === session.reader
-      {
+      do throws(PDFError) {
+        let capability = try await session.viewer.history(for: session.document)
+        guard !Task.isCancelled, self.session?.reader === session.reader else { return }
         history = HistoryModel(viewer: session.viewer, history: capability)
+      } catch {
+        if !Task.isCancelled { failure = error.detail }
       }
     }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    // snippet.end
   }
 }
