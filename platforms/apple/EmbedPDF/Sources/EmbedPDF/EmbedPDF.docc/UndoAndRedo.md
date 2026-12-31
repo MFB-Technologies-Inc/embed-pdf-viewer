@@ -2,49 +2,68 @@
 
 Undo and redo a document's changes, and know which changes can't be undone.
 
-Here `data` holds the bytes of a PDF you've read, from a file or the network:
+This example turns one page in a private copy and undoes the turn. Keep other edits and
+history commands paused while waiting. Events don't identify the caller. Even after
+`canUndo()` returns `true`, the original edit can be refused and no undo event sent.
+Limit the wait. If it expires, check the document and history before doing anything else.
+The undo can still finish.
+
+Here `data` holds the bytes of a PDF you've read, from a file or the network.
 
 @Snippet(path: "EmbedPDF/Snippets/UndoAndRedo/UndoAndWaitForIt")
 
-``HistoryCapability`` needs `history()` in the viewer's configuration. Every plugin's changes to a
-document land in that document's one history.
+``HistoryCapability`` needs `history()` in the viewer's configuration. All plugins share
+one history per document.
 
 ## Undo a step
 
-``HistoryCapability/undo()`` and ``HistoryCapability/redo()`` return once the step is submitted, not
-once it's applied. The document shows most changes at once. What an import, or an insert, copy or deletion of
-pages, brought or took along comes later: the annotations and form fields, and the pages of a whole PDF you inserted.
-``HistoryCapability/events`` delivers `.undone` when the engine applies it, or `.undoFailed` when it refuses.
+``HistoryCapability/undo()`` and ``HistoryCapability/redo()`` return when the viewer submits
+the step. Most changes appear immediately. Imported annotations, inserted PDF pages and
+the annotations and fields affected by a page edit can appear later.
+``HistoryCapability/events`` delivers `.undone` when the engine applies the step or
+`.undoFailed` when it refuses.
 With nothing to undo, ``HistoryCapability/undo()`` does nothing and no event arrives, so check
 ``HistoryCapability/canUndo()`` before you wait for one.
 
-A list can still be behind when `.undone` arrives, most of all with many annotations. Before you read one, wait for
-``AnnotationCapability/whenSynced()``, call ``FormCapability/refresh()`` for the form's fields, ``SignatureCapability/refresh()`` for signatures,
-and ``OutlineCapability/refresh()`` for where bookmarks go.
+Lists can still be stale when `.undone` arrives. Wait for ``AnnotationCapability/whenSynced()``
+and check that `status()` is `.ready`. An insert or copy of pages can return before the
+form lists the new fields. Subscribe to the form's events before editing and read again on
+`.resynced`, or call ``FormCapability/refresh()`` before reading. Check for `.ready` on the form too.
+Refresh signatures with ``SignatureCapability/refresh()`` and bookmark destinations with
+``OutlineCapability/refresh()``. If a refresh fails, leave the list unavailable.
 
-`.undone` has a `skipped` count. An undo puts back only what still shows what the step set. A part that
-someone changed since, through sync or a later change that isn't a step, is left as it is and counted.
-Tell the user when it isn't `0`.
+Check `skipped` on `.undone` and tell the user when it's nonzero. It counts skipped operations
+or parts, so check the result itself for a multi-page edit. Undo compares current values with
+what the change left. A value changed and then set back can still be undone.
 
-An annotation you added stays when someone changed or answered it since, through sync or with `history: false`, and an
-inserted page stays when it got an annotation that way. A reorder goes back beside the old neighbors, except for what was moved since. Undoing a deletion brings an annotation back
-as it was: the same ref, its replies and its author. Its place in the order is right in the file, but
-``AnnotationCapability/list(_:)`` and ``AnnotationCapability/hitTest(at:on:)`` treat it as the one in front until you call
-``AnnotationCapability/refresh()``.
+| What you undo | What can stay |
+|---|---|
+| An annotation or field update | A missing target stays gone. Where the engine can compare individual properties, later changes to those properties stay. |
+| A new annotation or field | An annotation changed or answered through sync or with `history: false` stays. A changed field or widget can also keep a new field in place. |
+| A new bookmark | It stays if someone changed it or added children. |
+| A page edit | Undo skips a different rotation or a move whose preceding page changed. An inserted page stays if its contents changed, including a new annotation, or removal would leave no pages. |
+| An attachment | A removed file stays out while another has its name. Undo removes an added file only if the file under that key still matches the one added. |
 
-`.undoFailed` has a `reason`. After `.refused` the step is still there and you can try again.
-An undo needs the permission its change needs: someone who may add annotations but not delete them can't undo
-adding one, though ``HistoryCapability/canUndo()`` is `true`.
-`.unavailable` means the engine can't undo it any more, and the history has dropped it and every step
-before it.
+When the captured objects still match, undo can restore the original annotation objects,
+including their appearance. Undoing a deletion brings back the same ref, replies and author.
+The file has the original stacking order, but ``AnnotationCapability/list(_:)`` and
+``AnnotationCapability/hitTest(at:on:)`` treat the restored annotation as frontmost until
+you call ``AnnotationCapability/refresh()``.
+
+Check `reason` on `.undoFailed`. After `.refused`, other parts of the step may already
+have gone through. Only refused parts return to their original stack. Read the document
+and the next step before retrying. Undo requires permission for the reverse edit. Someone
+who may add annotations but can't delete them can see `canUndo()` return `true` and still
+get a refusal. After `.unavailable`, history drops that step and every earlier one.
 
 ## What a step is
 
-One call is one step. A call that takes a list, such as deleting five pages or attaching three files,
-is one step for all of them. Typing in one place joins into one step. Scrolling, zooming and selecting
+Most editing calls make one step. Deleting five pages or attaching three files in one
+call makes one step for the batch. Typing in one place joins into one step. Scrolling, zooming and selecting
 aren't changes, so they aren't steps. Some calls that find nothing to change aren't steps either, such as a reset of form fields that are
 at their defaults. ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` always is, even with the values the annotation already has, and so
-are a reorder to the same place and a status it already has.
+are a reorder to the same place and a status it already has. Skip redundant page rotations,
+page moves and bookmark updates too. They can leave an undo step with no visible effect.
 
 A few calls make several steps:
 
@@ -58,8 +77,9 @@ A few calls make several steps:
 So a highlight over three pages takes three undos. A call that makes 100 steps or more also pushes every
 earlier step out of a history with the default limit.
 
-You can't group calls into one step. When an edit of yours takes several calls, it takes as many undos,
-so prefer a call that does it in one step. Nor can you take back one earlier change by itself: `undo()` takes the newest step.
+You can't group calls into one step. If a later call fails, earlier edits remain with
+their own undo steps. Prefer one batch call and check its result. You can't take back
+an arbitrary earlier edit. `undo()` takes the newest step.
 
 ## What can't be undone
 
@@ -86,16 +106,17 @@ it is in the saved file.
 It keeps the last 100 steps. Change that with ``HistoryCapability/updateSettings(_:)``: the `limit` is
 shared by every document the viewer opens, a value below 1 counts as 1, and a lower one trims the
 history at the next change. A higher one costs memory, and it isn't a promise. For each document the
-engine keeps at most 64 MB of what your changes replaced and 4,096 changes, and lets the oldest go
-first. An undo is a change too, so about 2,048 steps can be undone in a row. Undoing one that's gone fails with
-`.unavailable`.
+engine keeps up to 64 MiB of captured data and 4,096 change outcomes. The oldest go first.
+Undo records what it replaces too. Large undos can exhaust the byte budget before you reach
+the earliest step. Even with tiny edits and a raised history limit, undoing about 2,048
+consecutive changes can displace the older ones. An expired step fails with `.unavailable`.
 
 ``HistoryCapability/clear()`` forgets every step.
 
 ## Who can undo
 
 The history holds only the changes made in this viewer. A change that arrives through sync isn't a step
-here, so nobody undoes someone else's work.
+here. Anyone using the same viewer shares its local history.
 
 ## Show it
 
@@ -108,7 +129,18 @@ Shift-Command-Z. <doc:GettingStarted> adds them to a reader.
 
 ## Conflicts and retries
 
-The last write wins. No edit takes the value you expect to find, so you can't have a change refused
-because someone else got there first: read again and compare before you write. There's no operation id
-to pass either. After an error that leaves you unsure whether an edit landed, read the document before
-you try again, or you may create the same thing twice.
+Ordinary edits don't take an expected value. Read again before writing, though someone can
+still edit between the read and the write. After an uncertain result, check the document before
+retrying or you may create a duplicate.
+
+For annotation and form field bundles, put a fresh `opId` of 1 to 255 visible ASCII characters
+in `optionsJSON` on the first attempt. Reuse it only for the same bundle and options. While the
+open document retains the outcome, a retry returns the earlier result or refusal. A different
+change under that ID throws ``PDFError/Code/invalidInput``. After 4,096 newer outcomes or a
+reopen, the import can run again.
+
+Check the returned items and the current document. The original result can be partial or stale.
+Annotation events omit the ID. Check `droppedJson` for missing items or properties. A fresh
+import can duplicate unnamed or stamped annotations or report `name-conflict` for existing names.
+Form field creation events include the ID in the transaction. See <doc:ImportingAnnotations>
+and <doc:FormData>.

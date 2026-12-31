@@ -18,6 +18,7 @@ let watcher = Task {
   }
 }
 
+defer { watcher.cancel() }
 let document = try await viewer.open(data)
 
 // A page is identified by its PageRef, which stays the same when pages move.
@@ -26,15 +27,17 @@ if let first = try await viewer.page(at: 0, in: document) {
   print(first.page, first.width, first.height)
 }
 
-// Cancelling the task cancels the engine call; it throws operationCancelled.
+// Cancellation can race completion.
 let search = try await viewer.search(for: document)
 let task = Task { try await search.findAll(SearchQuery(text: "e")) }
 task.cancel()
 do {
-  _ = try await task.value
+  let hits = try await task.value
+  print("Finished with \(hits.count) hits")
 } catch PDFError.Code.operationCancelled {
   print("cancelled")
 }
 
 watcher.cancel()
+await watcher.value
 try await viewer.destroy()

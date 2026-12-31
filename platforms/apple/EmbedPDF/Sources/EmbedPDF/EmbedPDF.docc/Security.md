@@ -4,23 +4,30 @@ What stays on the device, every address the SDK can contact, and how to open a P
 
 ## Everything runs on the device
 
-The engine is a library in your app's process. Opening, rendering, searching, editing, signing and
-saving all happen there, offline, and no document is uploaded. The package sends no analytics and asks
-for no license key. There's no hosted engine to connect to either: the Swift package has only the local
-one.
+The engine runs in your app's process. You can open, render, search, edit and save a local
+PDF offline. Signing can run locally with a local signer. The package has no hosted engine,
+analytics or license key request. Remote files, signing services and callbacks you install
+can still cause network traffic.
 
-That also means a hostile file is parsed in your process. The package has no sandbox of its own around
+Treat incoming PDFs as untrusted input. The package has no sandbox of its own around
 the engine, so keep it up to date.
 
 ## Every address the SDK can contact
 
-By default there's one: the URL you pass to `open`. The rest exist only once you configure them. The
-two `URLSession` classes follow redirects, so a server can send a request on to another host.
+Opening a remote URL uses `URLSession.shared` by default. The session handles redirects
+and authentication. ``URLSessionDocumentFetcher`` starts a GET and forwards the final status
+and body to the viewer. It doesn't set an `Authorization` header or decide whether to forward
+one. A protected destination can answer 401 if it receives no acceptable credentials.
+
+For private downloads, supply a dedicated session or your own ``DocumentFetcher``. Check
+the scheme, host and port before sending credentials, including on each redirect. Reject
+unapproved destinations. Test redirects both within and outside the original host before
+using real credentials.
 
 | Request | When | Turned on by |
 |---|---|---|
 | GET of a document | you call `open` with a remote URL | the default ``URLSessionDocumentFetcher`` |
-| POST of a hash, not the document, to a timestamp authority | you sign, with a timestamp | `timestampAuthority` and ``PDFViewer/setSignatureTransport(_:)`` |
+| Timestamp request containing a hash | you request a signature or document timestamp | `timestampAuthority` and ``PDFViewer/setSignatureTransport(_:)`` |
 | POST to your revocation route | after you sign | `revocation`, trust anchors and the transport |
 | POST to your revocation route | you check signatures, on open included | `validationRevocation`, trust anchors and the transport |
 
@@ -28,17 +35,18 @@ Your own code covers the others. Annotation sync goes through the `connect` clos
 (<doc:SyncingAnnotations>), a Submit action through your ``ActionSubmitHandler``, and a web link through
 whatever opens it (<doc:LinksAndActions>).
 
-These never happen:
+The package doesn't open a website for `app.launchURL` or `getURL`. Links and Submit actions
+need your code to make a request. See <doc:LinksAndActions>. For online revocation checks,
+the package sends the certificate address to your route. Your server decides whether to
+fetch it. The package doesn't download trust lists, fonts, stamps or languages on its own.
 
-- A link, an action or a script fetching something by itself.
-- A script opening a website. `app.launchURL` and `getURL` do nothing: <doc:LinksAndActions>.
-- Validation following an address in a certificate. It sends that address to your route, and your
-  route decides whether to fetch it.
-- A download of trust lists, fonts, stamps or languages. You supply the first, and the others are built
-  in, on the system or yours.
+To check your configuration, use a test PDF and test credentials. Record the app's requests
+with a debugging proxy while you open the PDF, sign it and close it. Compare the destinations
+with the table and your callbacks. Repeat with the network disabled to check which operations
+still work. A quiet trace covers only the paths you exercised.
 
-For an app that must prove it, pass a ``DocumentFetcher`` that refuses everything, as the snippet below
-does, and don't install a signature transport.
+For local reading, the sample below refuses URL fetches and installs no signature transport.
+It doesn't restrict networking elsewhere in your app.
 
 ## Open a PDF you can't trust
 
@@ -72,7 +80,7 @@ repository, which says where to write. Don't open a public issue for it.
 
 ## Build without a network
 
-The app needs nothing at run time. The build does: SwiftPM downloads two things, both from GitHub.
+For a normal network build, SwiftPM downloads two things, both from GitHub.
 
 | Download | From |
 |---|---|

@@ -5,7 +5,7 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
-/// Throws `operationCancelled` when `call` takes longer than `limit`.
+/// Requests cancellation at the deadline and waits for the actual outcome.
 func within<Value: Sendable>(
   _ limit: Duration, _ call: @escaping @Sendable () async throws -> Value
 ) async throws -> Value {

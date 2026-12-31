@@ -1,4 +1,4 @@
-// Let the buyer fill the buyer's fields and nobody else's.
+// Give one field to the buyer and check who may fill it.
 
 // snippet.hide
 import EmbedPDF
@@ -12,10 +12,12 @@ try await author.start()
 let template = try await author.open(data)
 let form = try await author.form(for: template)
 try await form.refresh()
-let fields = try await form.fields()
-if let field = fields.first {
-  try await form.assign([field.fieldRef], to: .group(groupId: "buyer"))
-}
+enum AssignmentCheck: Error { case unconfirmed }
+guard try await form.status() == .ready, let field = try await form.fields().first,
+  try await form.canAssign(.group(groupId: "buyer")) else { throw AssignmentCheck.unconfirmed }
+let assigned = try await form.assign([field.fieldRef], to: .group(groupId: "buyer"))
+guard assigned.count == 1, assigned.first?.fieldRef == field.fieldRef,
+  assigned.first?.groupId == "buyer" else { throw AssignmentCheck.unconfirmed }
 let prepared = try await author.save(template)
 try await author.destroy()
 
@@ -29,7 +31,10 @@ try await buyer.start()
 let copy = try await buyer.open(prepared)
 let buyerForm = try await buyer.form(for: copy)
 try await buyerForm.refresh()
-for field in try await buyerForm.fields() {
-  print("\(field.name): \(try await buyerForm.canFill(field.fieldRef))")
+guard try await buyerForm.status() == .ready,
+  let savedField = try await buyerForm.field(field.fieldRef), savedField.groupId == "buyer"
+else { throw AssignmentCheck.unconfirmed }
+for row in try await buyerForm.fields() {
+  print("\(row.name): \(try await buyerForm.canFill(row.fieldRef))")
 }
 try await buyer.destroy()

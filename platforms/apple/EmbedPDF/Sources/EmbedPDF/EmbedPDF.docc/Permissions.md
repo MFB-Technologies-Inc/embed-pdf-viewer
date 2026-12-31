@@ -3,9 +3,14 @@
 Decide what people may do with the documents a viewer opens, check before you offer an action, and
 know what the PDF itself and its signatures forbid.
 
-A viewer opens every document with one scope: a list of strings, set with
-``ViewerConfigBuilder/scope(_:)`` and fixed when you create the viewer. The engine checks it on every
-call that changes the document. A few reads ask for nothing: the title and other metadata, the outline, and the names of attached files. This one lets people read, search and copy, and nothing else:
+> Warning: Never combine `"*"` with narrower rules. In `["*", "annotations:update:self"]`,
+> `"*"` wins. The scope allows edits to everyone's annotations. Signature restrictions still apply.
+
+A viewer uses one scope for every document. Set it with
+``ViewerConfigBuilder/scope(_:)`` when you create the viewer. The engine checks it on every
+call that changes the document. Some reads need no grant, including metadata, the outline
+and attachment names. This scope allows reading, searching and copying. Install the search
+and selection plugins to use those features.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/OpenForReadingOnly")
 
@@ -26,9 +31,9 @@ call that changes the document. A few reads ask for nothing: the title and other
 Names add up. A name you list is granted even where the PDF's flags refuse it, so
 `["pdf.permissions", "doc.print"]` allows printing a file that forbids it.
 
-Annotation and field rules, such as `annotations:update:self`, are the exception: they narrow. For the
-actions a rule names, it replaces what `doc.annotate.modify`, `doc.forms.modify`, `doc.forms.fill`,
-`doc.sign` or `pdf.permissions` would grant. Actions no rule names keep the broad right.
+Without `"*"`, a rule like `annotations:update:self` replaces the broad grant for its action.
+This applies to rights from `doc.annotate.modify`, `doc.forms.modify`, `doc.forms.fill`,
+`doc.sign` and `pdf.permissions`. Actions no rule names keep their broad rights.
 
 A name the engine doesn't know fails every open with ``PDFError/Code/invalidInput``, and `detail`
 quotes it. The exception is a name shaped like a plugin's own permission, such as `my-plugin.view`,
@@ -46,15 +51,19 @@ Ask ``PDFViewer/allows(_:in:)`` about a permission to decide whether a toolbar s
 the capability's own `can` call when there is one: it knows about the item, the plugin's settings and
 the document's signatures too. `DocumentPermission` has a constant for each name.
 
-An answer holds for that moment. It changes when another annotation is selected, when one is locked or when a signature
-is added, so ask again on each element of ``PDFViewer/observeStateRevisions()``. A call can still be refused after a
-check said yes, so handle its error too. These buttons follow their checks:
+A broad check can't decide an individual case. With only `annotations:update:self` and
+`fields:fill:group=buyer`, `allows(.annotateModify, in:)` and `allows(.formsFill, in:)` both
+answer `false`. A broad grant can also return `true` while a narrower rule excludes an item.
+Ask `canUpdate(_:)` for that annotation or `canFill(_:)` for that field.
+
+Check again on each element of ``PDFViewer/observeStateRevisions()``. Selection, locks and
+signatures can change the answer. Handle a refusal even after a successful check.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/FollowTheChecks")
 
 | Permission | Allows | Check |
 |---|---|---|
-| `doc.open` | Nothing extra: any scope opens a document. List it so the scope says what it means | |
+| `doc.open` | Opening needs no grant, even with `[]`. Enforce access before you give the viewer the file | |
 | `doc.render` | Page images. Includes `doc.render.thumbnail` | ``RenderCapability/canRender()`` |
 | `doc.render.thumbnail` | Thumbnails only | ``RenderCapability/canRenderThumbnail()`` |
 | `doc.text.select` | Where the text is, for selecting | ``SelectionCapability/canSelect()`` |
@@ -63,12 +72,12 @@ check said yes, so handle its error too. These buttons follow their checks:
 | `doc.content.copy` | Part of a page as an image. A snapshot needs `doc.render` too | ``RenderCapability/canSnapshot()`` |
 | `doc.download` | Saving, and everything else that hands out bytes: attached files, extracted pages, annotation bundles (with `doc.annotate.read`), signed revisions, stamps made from annotations | ``PDFViewer/canDownload(_:)`` |
 | `doc.download.flattened` | Nothing yet: no call here makes a flattened copy | |
-| `doc.print`, `doc.print.high` | Printing at 150 or 300 DPI. The package doesn't print, so check these before your own print code runs | ``PDFViewer/allows(_:in:)`` |
+| `doc.print`, `doc.print.high` | The package has no printer. Check `doc.print` for 150 DPI and list both for 300 DPI. `doc.print.high` alone omits basic printing | ``PDFViewer/allows(_:in:)`` |
 | `doc.pages.modify` | Changing page content. Applying redactions needs it | ``RedactionCapability/canApply()`` |
 | `doc.pages.assemble` | Adding, moving, rotating and deleting pages | ``PageEditCapability/canEdit()`` |
 | `doc.forms.read` | Fields and their values | ``FormCapability/canRead()`` |
 | `doc.forms.fill` | Filling fields. Includes `doc.forms.read` | ``FormCapability/canFill(_:)`` |
-| `doc.forms.modify` | Creating, changing and deleting fields. Moving or restyling their boxes needs `doc.annotate.modify` or `annotations:update:all` too: a box has no author, so a `self` rule gives no right to it. Includes `doc.forms.fill` | ``FormCapability/canDesign()`` |
+| `doc.forms.modify` | Creating, changing and deleting fields. Includes `doc.forms.fill`. Existing boxes also need an annotation check below | ``FormCapability/canDesign()`` |
 | `doc.forms.import` | Creating fields that keep who made them and when | ``FormCapability/canRestoreAttribution()`` |
 | `doc.forms.script` | Writing scripts, submit buttons and links into fields. It doesn't govern running them | ``FormCapability/canWriteScripts()`` |
 | `doc.forms.submit` | Nothing by itself: your ``ActionSubmitHandler`` is called without it. Check it there if you use it | ``PDFViewer/allows(_:in:)`` |
@@ -83,18 +92,23 @@ check said yes, so handle its error too. These buttons follow their checks:
 | `doc.sign` | Signing | ``SignatureCapability/canSign(_:)`` |
 | `doc.sign.certify` | Certifying | ``SignatureCapability/canCertify()``, which also needs `allowCertify` in ``SignatureConfig`` and doesn't look at the signatures already there: <doc:Signatures> |
 
+Moving or restyling an existing field box also requires permission to update that annotation.
+Without an applicable rule, `doc.annotate.modify` covers it. An update rule replaces that grant.
+For example, `annotations:update:all` covers the box, but `annotations:update:self` alone misses
+an ownerless box. See <doc:BuildingForms>.
+
 No PDF flag grants `doc.download`, `doc.download.flattened`, `doc.annotate.import`,
 `doc.forms.import`, `doc.forms.script`, `doc.forms.submit` or `doc.sign.certify`, and no other name
 includes them. They take `nil`, `*`, or their own name. So a scope with `doc.annotate.modify` still
 can't restore the authors of imported annotations. Give `doc.annotate.import` and `doc.forms.import` only to code
 you trust: whoever has them can write in anyone's name, and nothing checks it.
 
-`doc.forms.script` is apart from `doc.forms.modify` because a script reaches other people. It runs for everyone who
-fills in the form later, and can change what they type or hide a field. In another PDF app, a script or a submit button
-can send their answers anywhere. The default scope, `nil`, grants it, so name the permissions of people who may design a
-form but not put code in it.
+Grant `doc.forms.script` separately from `doc.forms.modify`. If scripts run, they can change
+what people type, hide fields or exclude them from printing. A script or submit button can
+send answers outside the app if the reader permits it. The default scope grants script
+authoring. List permissions explicitly for designers who shouldn't write code.
 
-A refused call throws ``PDFError/Code/permissionDenied``. A thrown ``PDFError`` has no field for the
+A refused operation can throw ``PDFError/Code/permissionDenied``. A thrown ``PDFError`` has no field for the
 permission that was missing, only `detail`, whose wording can change. The errors that arrive in
 events do: `PluginErrorInfo.permission`, on an annotation's `.writeFailed` for example.
 
@@ -120,7 +134,12 @@ Leave `doc.annotate.modify` out of such a scope, and `pdf.permissions`, which gr
 A rule narrows only the action it names: with `["pdf.permissions", "annotations:update:self"]` people
 can still delete everyone's annotations. If you do need the broad name, use `annotations:*:self`.
 
-Under such a rule someone else's annotation can still be selected and answered, but not moved, resized or restyled.
+With `annotations:*:self`, people can select and reply to someone else's annotation, but
+can't move, resize or restyle it.
+
+For `annotations:create:group=buyer`, set the viewer identity's `groupId` to `buyer`.
+The plugin checks your own group before creating an annotation. Copies also go into your
+group, so a rule covering the original might no longer cover the copy.
 
 In a list, read ``AnnotationInfo/canUpdate`` and ``AnnotationInfo/canDelete`` from each row. They also
 cover locked and read-only annotations. For the buttons of a comment thread, <doc:Comments> has the
@@ -138,11 +157,11 @@ field rule includes `doc.forms.read`.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/FillYourGroupsFields")
 
-A field nobody assigned matches only `fields:fill:all`, or `doc.forms.fill` in a scope without a
-`fields:fill` rule, so a buyer in this
-sample can't fill the rest of the form. A field assigned to `.anyone` can be filled by everyone who
-may fill some field. Assigning fields takes `doc.forms.modify` plus the right to use that group;
-``FormCapability/canAssign(_:)`` answers for both. The user's own group, the assignment a field already has, and
+The buyer's scope covers fields assigned to `buyer` and fields assigned to `.anyone`.
+Read-only fields and signature locks can still prevent a fill.
+Unassigned fields need `fields:fill:all` or a broad fill grant without a narrower fill rule.
+Assigning fields takes `doc.forms.modify` plus the right to use that group.
+``FormCapability/canAssign(_:)`` checks both. The user's own group, the assignment a field already has, and
 taking a field out of its group need no `fields:set-group`. Without a `fields:fill` rule, `doc.forms.modify`
 also includes filling every field, so give it only to whoever prepares the form.
 
@@ -163,14 +182,15 @@ also includes filling every field, so give it only to whoever prepares the form.
 - `groups` lists every group they belong to, and no rule reads it. Write out each group's rules in the
   scope.
 
-A `group=buyer` rule doesn't check that the person is in that group. You decide that when you write
-their scope, from your own authenticated session.
+For existing annotations and fields, `group=buyer` matches the item's group. Check membership
+in your authenticated session before granting the rule.
 
 ## What the PDF's own flags allow
 
 An encrypted PDF carries flags its author set. `pdf.permissions`, and so the default scope, follows
 them. Opening, rendering, selecting and searching text, and reading annotations and fields are
-always allowed; each flag adds the rest:
+always allowed under `pdf.permissions`. Even when copying is forbidden, you can search and
+select. Leave snippets out of the search and disable Copy.
 
 | The flag that allows | Grants |
 |---|---|
@@ -190,6 +210,12 @@ Your scope can override the flags, with `["*"]` or by naming a permission. Wheth
 between you and the document's author. No call changes or removes a file's password or its flags.
 
 ## What signatures forbid
+
+> Warning: Saving a redaction mark can invalidate an approval signature or a level 3
+> certification even before you apply it. Levels 1 and 2 block marking. Level 3 permits
+> marking but blocks applying. Wait for validation to finish and check each signature's
+> `invalidationPredicted` before saving. If validation fails, stop. If it predicts damage,
+> undo the mark and check again. See <doc:Signatures> and <doc:Redaction>.
 
 Some signatures limit what may change afterwards, and the engine holds everyone to that, `["*"]`
 included. ``SignatureCapability/protection()`` says what applies: `certification`, `fieldLocks`, and
@@ -231,7 +257,8 @@ its children with it. When the scope refuses `document:download`, `document:prin
 ### Read-only
 
 There's no read-only switch. Use the scope at the top of this page, and leave the features that edit
-out of your reader. Tell people too, or the missing buttons look like a fault:
+out of your reader. On a screen where adding an annotation is the only possible edit, use this label.
+If you offer other edits, check them too, including each field's `canFill(_:)` for forms.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/ViewOnlyLabel")
 

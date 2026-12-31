@@ -1,4 +1,4 @@
-// Say "View only" when the person can neither annotate nor fill in the document.
+// Use only on a screen whose sole edit is adding annotations.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -12,20 +12,26 @@ struct ViewOnlyLabel: View {
     Group {
       if isViewOnly { Label("View only", systemImage: "eye") }
     }
-    .task(id: session.document.id) {
+    .task(id: ObjectIdentifier(session.reader)) {
+      isViewOnly = false
       let revisions = session.viewer.observeStateRevisions()
-      await read()
-      for await _ in revisions { await read() }
+      guard await read() else { return }
+      for await _ in revisions {
+        guard await read() else { return }
+      }
     }
   }
 
-  private func read() async {
-    var allowed = false
-    // Add the other rights your app gives out, such as `.sign`. Under a rule such as `fields:fill:group=buyer`
-    // `.formsFill` is refused: ask the form's `canFill(_:)` for the fields instead.
-    for permission in [DocumentPermission.annotationsCreate, .formsFill] where !allowed {
-      allowed = (try? await session.viewer.allows(permission, in: session.document)) ?? true
+  private func read() async -> Bool {
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      let allowed = try await annotations.canCreate()
+      guard !Task.isCancelled else { return false }
+      isViewOnly = !allowed
+      return true
+    } catch {
+      if !Task.isCancelled { isViewOnly = false }
+      return false
     }
-    isViewOnly = !allowed
   }
 }

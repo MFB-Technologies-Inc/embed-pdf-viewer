@@ -10,14 +10,17 @@ let reading: [DocumentPermission] = [
   .open, .render, .textSelect, .textSearch, .textCopy, .annotateRead, .formsRead,
 ]
 let viewer = try PDFViewer(
-  ViewerConfigBuilder().scope(reading.map(\.rawValue)).interaction().annotation())
+  ViewerConfigBuilder().scope(reading.map(\.rawValue)).interaction().selection()
+    .search(SearchConfig()).annotation())
 try await viewer.start()
 let document = try await viewer.open(data)
 
 print("can download: \(try await viewer.canDownload(document))")
 print("can annotate: \(try await viewer.annotations(for: document).canCreate())")
+enum ScopeCheck: Error { case unexpectedDownload }
 do {
   _ = try await viewer.save(document)
+  throw ScopeCheck.unexpectedDownload
 } catch PDFError.Code.permissionDenied {
   print("the engine refused the save")
 }

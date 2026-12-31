@@ -1,58 +1,55 @@
 # Known limits
 
-What the package doesn't do, so you can plan around it before you build.
-
-Each row names the article with the details, and the workaround when there is one.
+Check the limits that affect your app before you choose a reader or editing workflow.
 
 ## Files and output
 
 | Limit | What to do instead |
 |---|---|
-| No printing | Print a saved copy with the system's print API, or an extract when the PDF's password or restrictions stop that: <doc:OpeningAndSaving> |
-| No flattened copy | None. ``PageEditCapability/extract(_:)`` keeps annotations editable: <doc:Pages> |
+| No printing | Check print rights and use the system print API with a saved copy. If restrictions prevent printing, review the tradeoffs of rendering or extracting pages in <doc:OpeningAndSaving>. |
+| No flattened copy | ``PageEditCapability/extract(_:)`` keeps annotations editable. For a fixed picture, render each page instead. See <doc:Pages> and <doc:Rendering>. |
 | The whole file is in memory on open and on save, with no streaming | Close documents you aren't showing: <doc:SeveralDocuments> |
-| A render is pixels on opaque white, with no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
-| No server engine | The engine runs on the device only: <doc:Security> |
-| No call adds, changes or removes a password | None: <doc:OpeningAndSaving> |
+| Page renders have opaque white backgrounds and no image encoder | Encode the `CGImage` with ImageIO: <doc:Rendering> |
+| No server engine | Run the engine on the device. See <doc:Security>. |
+| No call adds, changes or removes a password | Set passwords outside the package. See <doc:OpeningAndSaving>. |
 | A thumbnail's long side is always 512 pixels | Render the page at the scale you want: <doc:Rendering> |
-| A signed document refuses a `.rewrite` save | Extract the pages: <doc:Pages> |
-| A redacted document can still hold some of what was removed, also after a rewrite | Delete the annotations and replies under the marks before you apply, then share an extracted copy: <doc:Redaction> |
-| In some files, redacted words, pictures or drawings stay where the page no longer shows them, also in an extracted copy | Share pictures of the pages: <doc:Redaction> |
-| Marking a page for redaction leaves the margins the PDF crops off, with what's in them | Share pictures of the pages: <doc:Redaction> |
+| A signed document refuses a `.rewrite` save | Keep the signed original. Extract pages only if a separate copy without the original signature evidence will do. See <doc:Pages>. |
+| Redacted words, pictures or drawings can survive a rewrite or extraction | Remove overlapping annotations and replies before applying marks. For sensitive material share only reviewed images of the result. See <doc:Redaction>. |
+| Whole-page marks miss cropped margins | Share reviewed images of the visible pages. See <doc:Redaction>. |
 | Marking search matches can miss some when another search starts meanwhile | Don't let the user search until ``RedactionCapability/markMatches(_:on:)`` returns: <doc:Redaction> |
-| Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load the text of every selected page first, then apply what ``RedactionCapability/pending(on:)`` returns: <doc:Redaction> |
+| Marking a selection for redaction skips pages whose text isn't loaded, and on a long document returns only some of the marks | Load every selected page's text first. Review ``RedactionCapability/pending(on:)`` on each page before applying. See <doc:Redaction>. |
 | Copied pages show the layers their PDF hides | Look through the result: <doc:Pages> |
 | Most links from page to page break in copied pages | Test the links in the result: <doc:Pages> |
 | A rewrite keeps a deleted page that an outline item, link, form field or tag still points to, and an extract or an insert can bring along pictures, drawings and words from pages you left out | Share pictures of the pages you keep: <doc:Pages> |
-| A rewrite keeps some removed attachments | Extract the pages: <doc:AttachmentsAndMetadata> |
+| A rewrite can keep removed attachments | Extract the pages to a new PDF and check the result. See <doc:AttachmentsAndMetadata>. |
 
 ## Fonts
 
-No call registers a font, sets a fallback, or lists the fonts a document uses. In the standard fonts, a text box
-draws Western European characters. Others, Hebrew and Arabic included, become empty boxes, and nothing reports it.
-New text has no kerning or ligatures, and no setting adds them.
-Text in the PDF whose font isn't embedded depends on the fonts of the system, so check yours on a
-device. <doc:FreeText> has the names you can use.
+| Limit | What to do instead |
+|---|---|
+| No font registration, fallback setting or list of fonts in a PDF | Choose a supported name for new text. See <doc:FreeText>. |
+| Standard Latin text boxes cover Western European text. Hebrew or Arabic can show as empty boxes without warning | Check the rendered text before saving. Use a picture stamp if you can give up text editing. See <doc:Stamps>. |
+| New text has no kerning or ligatures | Prepare the text in the original PDF if you need that typography. |
+| Unembedded Western page text in Helvetica, Times or Courier uses built-in faces. Other names and scripts can depend on system fonts | Test on each device or ask the PDF producer to embed the fonts. See <doc:FreeText>. |
 
 ## Pages and viewing
 
-Page labels, page boxes, tab order and named pages aren't exposed, and nothing converts to the PDF's own
-bottom-up coordinates (<doc:Concepts>). A document has one stage, so it can't show in two independent
-views. The reader has no scrollbars, no dark pages and no lock for a view setting: <doc:ViewingPages> and
-<doc:Theming> say what you can change. It always draws the annotations the user may see, and it can't hand
-its page pictures to a drawing layer of yours: <doc:Rendering> has the calls to draw pages yourself.
-
-The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
-
-`SearchModel` searches with the default options. Use ``SearchCapability`` for the others: <doc:Text>.
+| Limit | What to do instead |
+|---|---|
+| No page labels, page boxes, tab order, named pages or conversion to the file's bottom-up coordinates | Get those details from the PDF producer. Use the crop box to convert positions as in <doc:Concepts>. |
+| One stage per document | Open separate copies for independent views. Edits won't automatically carry across. |
+| No scrollbars, dark pages or lock for view settings | Build your own controls. See <doc:ViewingPages> and <doc:Theming>. |
+| The reader draws permitted annotations and can't pass its page images to your drawing layer | Render pages yourself with the options in <doc:Rendering>. |
+| The zoom tool needs a handler | Supply one as in <doc:ViewingPages>. |
+| `SearchModel` uses the default options | Use ``SearchCapability`` for other searches. See <doc:Text>. |
 
 ## Editing
 
 | Limit | What to do instead |
 |---|---|
-| Separate calls can't be joined into one undo step | <doc:UndoAndRedo> |
-| No check that a value is unchanged before a write, and no operation id for a safe retry. The form import takes an `opId`, but only to name it in its events | Read again before you write: <doc:UndoAndRedo> |
-| Metadata edits, a form repair and applied redactions can't be undone | <doc:UndoAndRedo> |
+| Separate calls can't be joined into one undo step | Prefer a batch call. See <doc:UndoAndRedo>. |
+| Most edits have no retry ID or check for an intervening change | Read again before retrying. Annotation and form field bundle imports accept `opId` for retries while the open document retains the outcome. See <doc:UndoAndRedo>. |
+| Metadata edits, form repair and applied redactions can't be undone | Keep an original copy. See <doc:UndoAndRedo>. |
 | An attached file's bytes and a placed stamp's picture can't be replaced | Delete it and add another: <doc:Annotations>, <doc:Stamps> |
 | No way to draw an annotation yourself in place of the engine | Lay a view over the page: <doc:ViewingPages> |
 | No standard stamps in the package | Import a library: <doc:Stamps> |
@@ -61,40 +58,34 @@ The zoom tool does nothing until you add a handler for it: <doc:ViewingPages>.
 
 ## Forms and signing
 
-`FormLayer`'s controls can't be replaced, and only its text boxes take the cursor. Some field settings
-go in as JSON only, and there's no helper that turns a `Date` into a field's text: <doc:BuildingForms>.
-Changes to a field's box send no event:
-<doc:FormsAndSignatures>.
-In a checkbox field with several boxes, a tap on "No" checks "Yes", and moving values turns a checked "No" into
-"Yes". Use a radio group: <doc:FormData>. Form data has no FDF or XFDF form: <doc:FormData>. XFA forms never run.
-
-The package has no signature pad, no test certificate authority and no standalone document timestamp. It
-doesn't read the EU or Adobe trusted lists on the device, and iOS can't list the system's root
-certificates. The protection a signature gives a document can't be turned off. See <doc:Signatures>.
+| Limit | What to do instead |
+|---|---|
+| You can't replace individual `FormLayer` controls. Only text boxes take the cursor | Build your own input UI with the calls in <doc:FormsAndSignatures>. |
+| Some field settings require JSON. No helper converts a `Date` to field text | Supply JSON and format dates in your app. See <doc:BuildingForms>. |
+| Box changes can go unreported | Refresh the form and read the boxes again. See <doc:FormsAndSignatures>. |
+| A multi-box checkbox can turn “No” into “Yes” on a tap or value transfer | Use a radio group. See <doc:FormData>. |
+| No FDF or XFDF exchange, and XFA forms don't run | Exchange values as JSON and request an AcroForm PDF. See <doc:FormData>. |
+| No signature pad, test certificate authority or standalone document timestamp | Supply your own input and test credentials. Arrange standalone timestamping separately. See <doc:Signatures>. |
+| No on-device EU or Adobe trust list reader. iOS can't list system root certificates | Supply your own trust anchors. See <doc:Signatures>. |
+| Signature protection can't be disabled | Make restricted edits before signing. See <doc:Permissions>. |
 
 ## Permissions and sync
 
-The scope and the identity belong to the viewer, so a document that needs another scope needs another
-viewer. There's no read-only switch: write a scope without the edit permissions (<doc:Permissions>). A
-thrown ``PDFError`` has no field for the permission that was missing: only its `detail` mentions it.
-
-Sync needs a transport, a server and a ``SyncStorage`` of your own, and it covers annotations, not form
-fields or stacking order. A change to some odd annotations from other apps, such as a text box that names no
-font or a highlight without its lines, can't be applied, nor can a snapshot that holds one:
-<doc:SyncingAnnotations>.
+| Limit | What to do instead |
+|---|---|
+| Scope and identity are fixed per viewer. There's no read-only switch | Create a viewer per access policy. Omit edit permissions for readers. See <doc:Permissions>. |
+| A thrown ``PDFError`` has no missing-permission field | Check permissions before offering an action. Use `detail` only for diagnostics. See <doc:Permissions>. |
+| Sync covers annotations and omits form fields and stacking order | Supply transport and a server. Add ``SyncStorage`` for durable server-order submissions. See <doc:SyncingAnnotations>. |
+| A change or snapshot can fail on a text box without a font or a highlight without lines | Check imported files before sharing a base. See <doc:SyncingAnnotations>. |
 
 ## Interface
 
-`PDFReaderView` takes no colors or layout options. It draws no outline or handles around a selected
-annotation, no selection handles on text, no mark on links, and no editor for text boxes. It has no
-panels for comments, styles, stamps, signatures or page organizing. The articles show the calls to build
-each. Only `HistoryControls` and `AttachmentPanel` bind keys: <doc:Commands>.
-
-VoiceOver can't read a page's text, its drawn annotations or its links. Form fields have labels.
-
-The viewer's setup takes no commands of your own, and no colors or fillable fields for forms. Register the commands, and
-call ``FormCapability/updateSettings(_:)``, once the viewer or document is open: <doc:Commands> and
-<doc:FormsAndSignatures>.
-
-You can't write a plugin of your own. Commands, tools, action executors and overlays are the places to
-add behavior: <doc:Concepts>.
+| Limit | What to do instead |
+|---|---|
+| `PDFReaderView` takes no colors or layout options | Build your own layout. See <doc:ViewingPages> and <doc:Theming>. |
+| No selection outlines or handles for annotations, text selection handles, link marks or text box editor | Add overlays. See <doc:Annotations>, <doc:Text>, <doc:LinksAndActions> and <doc:FreeText>. |
+| No panels for comments, styles, stamps, signatures or page organizing | Build panels with the capabilities in <doc:Comments>, <doc:AnnotationTools>, <doc:Stamps>, <doc:Signatures> and <doc:Pages>. |
+| Only `HistoryControls` and `AttachmentPanel` bind keys | Add your own shortcuts. See <doc:Commands>. |
+| VoiceOver can't read page text, drawn annotations or links | Supply accessible text and controls alongside the page. Form fields have labels. See <doc:Concepts>. |
+| Viewer setup takes no custom commands, form colors or list of fillable fields | Register commands after startup and call ``FormCapability/updateSettings(_:)`` after opening. See <doc:Commands> and <doc:FormsAndSignatures>. |
+| No custom plugins | Add commands, tools, action executors or overlays. See <doc:Concepts>. |

@@ -1,4 +1,4 @@
-// Open a PDF you can't trust: read only, no scripts, and nothing leaves the device.
+// Read a local PDF with URL fetching disabled and no actions plugin.
 
 import EmbedPDF
 import Foundation
@@ -18,7 +18,7 @@ final class NoNetwork: DocumentFetcher {
 }
 
 let viewer = try PDFViewer(
-  // No actions plugin: nothing in the file runs, and a link is only reported.
+  // No actions plugin or signature transport.
   ViewerConfigBuilder().scope(["doc.open", "doc.render", "doc.annotate.read"])
     .render(RenderConfig()).interaction().link(),
   documentFetcher: NoNetwork())
@@ -29,7 +29,7 @@ do {
   print("Opened", try await viewer.pages(of: document).count, "pages")
   print("May save a copy:", try await viewer.canDownload(document))
 } catch {
-  print("Refused:", error.code, error.detail)
+  print("Could not finish checking the PDF:", error.code, error.detail)
 }
 
 try await viewer.destroy()

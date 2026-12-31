@@ -34,6 +34,9 @@ wrote it. The points of a polygon, a polyline or an ink stroke come in the order
 | View points | Drawing and gestures. Convert to them at the moment you draw |
 | The file's own numbers | Other PDF tools, and nothing here |
 
+For your own canvas, build one transform from page space to canvas coordinates. Use it to
+draw, then invert it to map a tap back to a page point.
+
 Renders follow the same split. A page render is unrotated unless you pass the page's
 ``PageGeometry/turn`` as the rotation in its `RenderPageOptions`. A thumbnail render has no
 rotation option, so turn its image with ``PageGeometry/toDisplay(_:)-(CGImage)``.
@@ -78,22 +81,24 @@ and a different one is written as RGB.
 
 The engine names things by what survives an edit, and positions are a separate value.
 
-A document is its ``DocumentInfo``'s `id`. It holds while the tab is open, except that
-``PDFViewer/retry(_:)`` can hand back a new one. A ``DocumentInfo`` is a snapshot: read it again
-with ``PDFViewer/document(id:)`` after a ``DocumentEvent`` to see the current state.
+Keep tab state under ``DocumentInfo``'s `id`. A loading tab can have a temporary ID, including
+during ``PDFViewer/retry(_:)``. On `.idChanged(documentId:previousDocumentId:)`, move your state
+from the previous ID to the new one. A ``DocumentInfo`` is a snapshot. Read it again with
+``PDFViewer/document(id:)`` after a ``DocumentEvent``.
 
-A page is a ``PageRef``, the page's object number in the PDF. It stays the same when pages move,
-through saves and reopening. A deleted page's number isn't used again while the document is open, but
-after a `.rewrite` save a new page can get it, so drop the refs you stored for a page you delete.
-``PageInfo`` carries both the `page` ref and the current zero-based `index`. Keep the ref; read the
+A ``PageRef`` is the page's object number in the PDF. It stays the same when pages move,
+through saves and reopening. Drop refs for deleted pages. Their numbers stay reserved while
+the document is open, but reopening a rewritten file can make some available again.
+``PageInfo`` carries both the `page` ref and the current zero-based `index`. Keep the ref and read the
 index when you show a page number.
 
-An annotation is an ``AnnotationRef``. Nearly all are `.objectNumber`, the annotation's object in the
-file, and that one holds through edits, saves and reopening. A file can also write an annotation
-straight into its page, without an object. Its ref is `.index`, its place in the list the page had when
-it was opened, and it's good only until you save: the saved file can give it an object number. Read
-``AnnotationCapability/list(_:)`` again after opening a saved copy. As with pages, a deleted annotation's number isn't used again
-while the document is open, but a `.rewrite` save frees it, so drop the refs you stored for one you delete.
+New annotations get an ``AnnotationRef`` of kind `.objectNumber`. It holds through edits,
+saves and reopening. Another program can store an annotation directly in a page. Its `.index`
+ref names its original position on that page. It renders too, and adding, moving or deleting
+other annotations doesn't change its ref in the open document. A saved copy can give it an
+object number. Read ``AnnotationCapability/list(_:)`` again after reopening.
+Drop deleted refs. The document doesn't reuse their numbers while open, but reopening a
+rewritten file can make some numbers available again.
 
 Copies of a file edited apart from each other can use one object number for different annotations. To
 match annotations across copies, use the name, `nm` in ``AnnotationInfo/fieldsJSON``. Every annotation
@@ -117,15 +122,14 @@ object number: an annotation or a page has its ref once the call that creates it
 
 ## Permissions
 
-Two things limit what you can do with a document: the PDF's own permissions, set by its author
-and enforced by its password, and the scope you give the viewer with
-``ViewerConfigBuilder/scope(_:)``. `nil` follows the PDF's permission flags and adds what no flag
-governs, such as downloading. `["*"]` is everything.
+Set the viewer's scope with ``ViewerConfigBuilder/scope(_:)``. The default, `nil`, follows
+the PDF's permission flags and adds rights no flag governs, such as downloading.
+`["*"]` overrides the flags and narrower scope rules. Signature restrictions still apply.
 
 Ask before you offer an action. ``PDFViewer/allows(_:in:)`` answers for a ``DocumentPermission``, and
 most capabilities have a `can` call of their own, such as ``SearchCapability/canSearch(snippets:)``,
-which knows more. The engine checks again when you make the call, and a refused one throws
-``PDFError/Code/permissionDenied``.
+which knows more. Handle ``PDFError/Code/permissionDenied`` and check the operation's
+result even after a successful permission check.
 
 <doc:Permissions> lists every permission, its check, and the rules for one person's annotations or one
 group's fields.
@@ -138,19 +142,25 @@ empty list for it, `allows` answers `false`, and every per-document accessor, su
 `status`, or wait for `.opened` on ``PDFViewer/documentEvents``. Before the first open only the config, and the plugins that belong to the viewer,
 such as commands, can set anything.
 
-One document at a time is the active one: the last one opened, unless you passed `activate: false` or
-called ``PDFViewer/setActive(_:)``. It can be one that's loading, locked or failed. It matters only where you
-pass no document. A command run without one acts on it, and so does `allows`. With more than one document
-open, name the document.
+The first tab becomes active even with `activate: false`. Later opens normally take focus
+unless you pass that option. A failed or locked tab can stay active until you close it or
+activate another. Retrying a background tab leaves it in the background. Use
+``PDFViewer/setActive(_:)`` to show it.
+
+Commands and `allows` use the active document when you omit one. With several documents,
+name the one you mean. On an open document, `page(_:in:)` and `page(at:in:)` return `nil`
+for a missing page.
 
 ## Events
 
 The viewer pushes changes to you as `AsyncStream`s, in three kinds:
 
 - ``PDFViewer/documentEvents`` delivers tab lifecycle events: opened, open failed, locked, closed,
-  active changed and pages changed. Each read of the property is a new subscription. `.opened` carries the ``DocumentInfo``,
-  `.openFailed` the id and the error, `.closed` and `.pagesChanged` the id, and `.activeChanged` an id or `nil`.
-- Each capability's `events` delivers that plugin's events for one document, such as
+  `.idChanged`, active changed and pages changed. Each read starts a new subscription.
+  `.opened` carries the ``DocumentInfo``, `.openFailed` the ID and error, `.closed` and
+  `.pagesChanged` the ID, and `.activeChanged` an ID or `nil`. Move tab state on
+  `.idChanged` before handling `.opened`.
+- A document capability's `events` stream delivers that plugin's events for one document, such as
   ``SearchCapability/events``. It finishes when the document closes.
 - ``PDFViewer/observeStateRevisions()`` delivers a revision number whenever the viewer's state
   changes.
@@ -176,7 +186,8 @@ revision for the state as you found it. Treat one as "what you read is stale":
 3. For each revision, read it again.
 
 Subscribing first means a change made during the first read still arrives. Every observer takes
-its own subscription; nothing needs to forward revisions to anyone else.
+its own subscription. Revisions continue after the document closes. Cancel the task that
+reads them on close, and end the loop if a capability throws ``PDFError/Code/instanceClosed``.
 
 ``PDFViewer/observeReportedErrors()`` follows the same rules for errors the engine reports rather
 than throws, such as a callback of yours that threw. Each subscription keeps the newest 16, and
@@ -215,8 +226,11 @@ annotations and the form are read again a moment after `.undone`, and <doc:UndoA
 | actions | | `.executed`, `.openSequenceCompleted`, `.diagnosticReported`, `.scriptDiagnosticReported`, `.scriptFailed` |
 | shell | | `.surfaceOpened`, `.surfaceClosed`, `.menuOpened`, `.menuClosed` |
 
-`.resynced` means "read it all again": the first load, a change too broad to list, a repaired form, or an undo or redo that brought
-back an annotation or a page. Stamps, commands,
+On initial load, annotations send one `.resynced` instead of a `.created` per existing
+annotation. You can miss it if loading finishes before you subscribe. Wait for
+``AnnotationCapability/whenSynced()`` and check `status()` for `.ready` before listing.
+Read again on `.resynced` after a bulk change, a form repair or an undo or redo that brings
+back an annotation or page. Stamps, commands,
 translations and panes have streams for the whole viewer, which finish with it and not with a document.
 
 ### Who made a change
@@ -224,16 +238,24 @@ translations and panes have streams for the whole viewer, which finish with it a
 Outline and attachment changes carry an `origin`, a ``DocumentEventOrigin``. Its `kind` is always
 `.local` here: sync carries only annotations, so no outline or attachment change arrives as `.remote`. When one write
 makes several events, they share a `transaction` with an `index` and a `count`, so you can wait for the last.
-An event caused by an undo has `undoOf` set. `at` is the time, as ISO 8601 text, `sessionId` names the open document, and `subject` is
-`nil` for a change made here. Form events have the same as text, in `originJson`.
+On undo, `undoOf` names the original change. On redo it names the undo. Use the `redo`
+flag on history events to tell which way you're going. `at` is ISO 8601 text, `sessionId` names
+the open document and `subject` is `nil` for a local change. Form events carry the same
+information as text in `originJson`.
 
-Annotation, metadata and redaction events have no origin. To send only this person's annotation edits
-somewhere, use ``ClientDocumentSync/observeChanges()``, which leaves out what sync applied. To show who made one, compare the
-annotation's author, or `userId` in its fields, with the identity you gave the viewer.
+Annotation, metadata, redaction and signature events (including `.signed`) omit the origin,
+as does the render plugin's `.invalidated`. For local annotation edits in client sync,
+subscribe to ``ClientDocumentSync/observeChanges()`` before editing. While sync is running,
+the engine publishes the local change before the confirmed edit returns. Your loop may
+process it later. Incoming sync changes stay out of that stream. See <doc:SyncingAnnotations>.
+
+The annotation's author and `userId` name the original creator. Look for `modifiedBy` in
+``AnnotationInfo/fieldsJSON`` for the last recorded editor. It can be absent. Verify identity
+separately before relying on those values.
 
 ## Errors
 
-Every viewer and capability call throws ``PDFError``. Match its ``PDFError/Code`` in a `catch`,
+Viewer and capability calls report thrown errors as ``PDFError``. Match its ``PDFError/Code`` in a `catch`,
 the way you'd match a `URLError` code: `catch PDFError.Code.operationCancelled`, as the snippet
 above does.
 
@@ -247,21 +269,24 @@ matching.
 | ``PDFError/Code/permissionDenied`` | The scope, the PDF, a signature or a wrong password refused it | Check first with a `can` call. For a password, ask again |
 | ``PDFError/Code/unsupported`` | The plugin isn't in the config, the engine can't do this, or nobody saves or picks a file | Add the plugin, or set a ``ViewerFileSaver`` or a ``ViewerFilePicker`` |
 | ``PDFError/Code/notFound`` | No such document, page, annotation or field | Read the list again: yours is old |
-| ``PDFError/Code/notReady`` | The document is loading, locked or failed | Wait for `.opened`, or unlock it |
+| ``PDFError/Code/notReady`` | The document is loading, locked or failed, or you called `save` after closing it | Wait for `.opened`, unlock it or discard the closed handle |
 | ``PDFError/Code/invalidInput`` | An argument is wrong, a scope name is unknown, input is past a size limit, a URL didn't return a PDF, or a part of the file is too damaged to use | Fix the input. A retry fails the same way |
-| ``PDFError/Code/conflict`` | The document changed under the call, or its state doesn't allow it now | Read again, then retry once. If it still fails, see below |
+| ``PDFError/Code/conflict`` | The document changed under the call, or its state doesn't allow it now | Check the current state before retrying. If it still fails, see below |
 | ``PDFError/Code/instanceClosed`` | The document or the viewer is closed | Drop the capability |
-| ``PDFError/Code/operationCancelled`` | Your task was cancelled | Nothing. Don't show it |
+| ``PDFError/Code/operationCancelled`` | Cancellation was requested | Check for changes before retrying an edit |
 | ``PDFError/Code/operationFailed`` | Anything else, and opening bytes that aren't a PDF | Show a message and log `detail` |
 | ``PDFError/Code/invalidState`` | A value didn't survive the trip across the boundary | Report it: it's a bug in the bindings |
 
-Two of them deserve words of your own in an editor that several people use:
+Explain a refusal without guessing why it happened. If a target is missing, refresh the
+list before you ask the user to choose again.
 
 @Snippet(path: "EmbedPDF/Snippets/Concepts/ExplainARefusedEdit")
 
-A document can't grow without end: once its object numbers pass 8,000,000, a create throws ``PDFError/Code/conflict``
-however often you retry. The way
-out is a `.rewrite` save: open that file, and go on in it.
+The last object number the engine issues to a session is 8,000,000. Once you run out,
+retrying a create can keep giving ``PDFError/Code/conflict``. A `.rewrite` save can free numbers
+above the highest one still in use when you reopen. It preserves the numbers still in use.
+If that's too little room, keep the original and extract all pages to start a new file.
+It has fresh object numbers and leaves out bookmarks and document attachments. See <doc:Pages>.
 
 The package keeps no log. What you don't await arrives on ``PDFViewer/observeReportedErrors()``, timing goes to the
 signposts below, and the render plugin writes its warnings to standard error.
@@ -289,18 +314,18 @@ can change. An error inside an event has it in `permission`.
 
 ## Cancelling
 
-Cancelling the Swift task that awaits a long call cancels the engine's work. Opening from a URL,
-saving, and the long reads and writes of search, render, outline, attachments, page editing,
-metadata, selection, annotations, forms, redaction, measurement, stamps and signatures all pass
-your cancel on. The call then throws ``PDFError/Code/operationCancelled``.
+Cancelling the Swift task requests cancellation for a URL open, a save and long operations
+in search, render, outline, attachments, page editing, metadata, selection, annotations,
+forms, redaction, measurement, stamps and signatures. A call that observes cancellation can
+throw ``PDFError/Code/operationCancelled``. Some calls stop waiting while work continues.
 
-A cancelled edit may already be in the document, if the engine had taken it before the cancel arrived. Read
-again before you repeat it, or you can end up with two.
+``FormCapability/setFieldImage(_:image:)`` checks cancellation after reading the image.
+If it sees cancellation there, it queues no edit. Once an edit has been submitted, cancellation
+can arrive too late. Check the document before repeating it.
 
-The other calls run to completion once they've started, because the engine has no way to
-abandon them.
+Calls without cancellation support run to completion once started.
 
-No call takes a time limit. Cancel its task when the time is up:
+To set your own deadline, request cancellation when time runs out. The call can still finish.
 
 @Snippet(path: "EmbedPDF/Snippets/Concepts/GiveUpAfterADeadline")
 
@@ -310,25 +335,38 @@ No call takes a time limit. Cancel its task when the time is up:
 
 ## Settings
 
-The config you create a viewer with sets where each plugin starts. Most can change later through the
-same three calls on their capability: `settings()`, `updateSettings(_:)`, which changes the fields you
-pass, and `resetSettings()`, which goes back to the config. This one shows two facing pages at a time:
+Most plugins let you read `settings()`, change selected fields with `updateSettings(_:)` and
+restore the starting settings with `resetSettings()`. The form plugin has all three.
+The viewer builder lets you enable interaction, selection, history and commands without
+taking their settings. Configure commands after startup and the other three through an
+open document. `SearchConfig` takes `reveal` only. Set highlight colors with
+``SearchCapability/updateSettings(_:)`` after opening a document.
+
+This example shows facing pages and changes the whole-page width budget and tile size in
+device pixels. Omit `fullPage` or `tiles` from a render patch to keep that setting.
 
 @Snippet(path: "EmbedPDF/Snippets/Concepts/ChangeSettingsLater")
 
-Stage settings belong to one document, and a document you open later starts with those of the config, not with what you
-changed in another. The others apply to every document the viewer has, whichever
-document's capability you changed them through. The viewer's own ``PDFViewer/settings()`` are three
-colors for your interface to read. For a calm reading screen, keep that layout, leave `.tools` out of
-the reader's features, and restore the last position as `EmbedPDFUI`'s reader guide shows.
+Stage settings belong to one document. Later documents start from the config. Render and
+form settings are shared across documents. The viewer's ``PDFViewer/settings()`` gives your
+interface three colors. For a calm reading screen, keep the layout, leave `.tools` out of
+the reader's features and restore the last position as `EmbedPDFUI`'s reader guide shows.
+
+With translations enabled, use ``PDFViewer/i18n()`` after startup, even on an empty screen,
+while loading or at a password prompt. If all you changed was the language with
+`setLocale(_:)`, `resetSettings()` leaves that choice in place. Call `setLocale(_:)` with the
+original code to switch back. See <doc:Translations>.
 
 Only the stage and the history report a change, as `.settingsChanged`. For any other plugin, read `settings()` again on
 ``PDFViewer/observeStateRevisions()``. A new language does send `.localeChanged`. Turning a command off sends nothing.
 
-What you can't change is the set of plugins, the scope and the identity. For those, create another
-viewer. It starts empty: save the open documents, open them again in it, and expect the undo history and the reader's
-place to be gone. ``FormCapability/updateSettings(_:)`` with new tools, and turning JavaScript on or off with
-``ActionsCapability/updateSettings(_:)``, reach only documents you open afterwards.
+Choose the plugins, scope, identity and document fetcher when you create the viewer.
+To change them, create another viewer. Confirm pending edits and save your work before you
+reopen the documents there. Undo history and reading position don't transfer.
+
+Changes to tool definitions in annotation or form settings and changes to JavaScript in
+``ActionsCapability/updateSettings(_:)`` affect documents you open afterwards. To register a tool
+in an open document, see <doc:Annotations>.
 
 ## Your own additions
 
@@ -373,6 +411,19 @@ folder, the folder included, is the app's to remove.
 The default ``URLSessionDocumentFetcher`` uses `URLSession.shared`, so a downloaded PDF can land
 in the shared `URLCache` when the server's cache headers allow it. For documents that shouldn't
 reach disk, pass the fetcher a session made from `URLSessionConfiguration.ephemeral`.
+
+The default session times out after 60 seconds without new data. Each arrival restarts
+the timer. To change that idle limit, set `timeoutIntervalForRequest` on a session
+configuration and pass the session to ``URLSessionDocumentFetcher``.
+For download progress, supply a ``DocumentFetcher`` that reports it to your UI. The viewer
+reports only the outcome. See <doc:Security>.
+
+## Files your app saves
+
+A ``ViewerFileSaver`` gets a ``SaveFileContext``. The viewer currently sends `.document` and
+`.snapshot`. ``SaveFileKind`` also defines `.attachment`, `.pages`, `.signedRevision`,
+`.stampLibrary`, `.signature` and `.other(name:)`. Handle a missing `documentId`, especially
+for a stamp library or a saved signature. See <doc:OpeningAndSaving>.
 
 ## Profiling
 
