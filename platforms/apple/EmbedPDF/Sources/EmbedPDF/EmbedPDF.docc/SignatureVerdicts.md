@@ -19,10 +19,16 @@ Enable `interaction()`, `form(FormConfig())` and `signature(SignatureConfig())` 
 ``ViewerConfigBuilder``. Set the viewer's trust before opening the file. A scope needs
 `doc.forms.read`.
 
+By default the viewer uses revocation answers in the PDF. If it needs to ask the issuer,
+see <doc:SignatureVerdicts#Revocation> before opening the file. A lookup can disclose
+which certificate you're checking.
+
 This example checks one approval in a freshly opened PDF. Keep the document and settings
 fixed during the call. It judges the signer as of now and requires a revocation answer.
 An expired certificate or one that needs no answer can therefore give “Approval unknown”.
-The approval must seal the latest revision. Even a permitted edit rules it out.
+This example requires the approval to seal the latest revision. Even a permitted edit rules
+it out. A document timestamp added afterward also gives “Approval unknown”, although the
+approval itself can still be valid.
 The example doesn't establish when the approval was signed or check the other fields' results.
 
 @Snippet(path: "EmbedPDF/Snippets/SignatureVerdicts/CheckApproval")
@@ -71,8 +77,10 @@ establish either result. Even intact bytes can have forbidden changes after them
 ### Read a verdict
 
 > Important: Use the formatter below only for current rows that meet your evidence
-> requirements. For `.validUntrusted`, show “Signer unknown” or “Signer not trusted”
-> separately from the integrity result. Skip the formatter for those rows.
+> requirements. If withdrawal matters, require `.good` and `revocationAnswered` for
+> the signer and any timestamp authority you rely on.
+> For `.validUntrusted`, show “Signer unknown” or “Signer not trusted” separately
+> from the integrity result. Skip the formatter for those rows.
 > Check the timestamp authority's revocation result before showing its time.
 > If a required check is missing or out of date, show “Unknown” and withhold valid
 > labels, including the document headline. Keep explicit failures visible.
@@ -143,8 +151,13 @@ invalidates existing verdicts. Use the first matching row below.
 | `invalidationPredicted` is true | Warn before saving, even if `shownSummary` is `.valid`. |
 
 Check each row for predicted invalidation too. One already invalid signature can leave
-the document's prediction false when saving would break another. Otherwise use the
-document's `shownSummary` and `decidedBy` to explain which signature decided it.
+the document's prediction false when saving would break another.
+
+Before showing a valid headline, check that every row meets your evidence requirements.
+If withdrawal matters, require `.good` and `revocationAnswered`. For a missing or outdated
+check, show “Unknown” and keep explicit failures visible. See <doc:SignatureVerdicts#Read-a-verdict>.
+
+Otherwise use the document's `shownSummary` and `decidedBy` to explain which signature decided it.
 
 A successful manual check can return after an edit or a change of trust has overtaken it.
 Only a current check can update `verdicts()` and emit `.validated`. Publishing clears
@@ -158,6 +171,9 @@ is one current signature verdict. The examples print only what they can read. If
 certificate can't be decoded or an email lookup fails, show that detail as unknown.
 
 ### Who signed, and when
+
+Before showing “Signed by” or a trusted time, check the evidence for the signer and
+any timestamp authority you rely on. See <doc:SignatureVerdicts#Read-a-verdict>.
 
 `signerName` comes from the certificate. A certificate anybody made for themselves can carry any
 name too, so write "Signed by" only when `summary` and `persistedSummary` are both `.valid`. Trust
@@ -270,7 +286,8 @@ including data added with `addValidationInfo`. When a signer leads to several ce
 you trust, a withdrawal on any of those paths counts. `revocationReason` says in words
 which certificate it was, for a log.
 
-Show "not revoked" only when it's `.good` and `revocationAnswered` is `true`. A self-signed
+If withdrawal matters, require both `.good` and `revocationAnswered` before accepting
+the signature. Show "not revoked" only when both conditions hold. A self-signed
 certificate you trust reads `.good` with nobody asked, because nobody issued it.
 
 Some services issue a certificate for one signature, valid for minutes, that nobody can withdraw. Such a certificate
@@ -304,7 +321,8 @@ alone don't tell you when they were added. For collection and recovery, see
 <doc:Signatures#Keep-a-signature-checkable-for-years>.
 
 To show “LTV enabled”, check `longTerm.enabled` in a fresh verdict. Check signature
-validity separately. The times below are optional ISO 8601 strings.
+validity separately using <doc:SignatureVerdicts#Read-a-verdict>. The times below are
+optional ISO 8601 strings.
 
 The verdict's `longTerm` says where a signature stands:
 
@@ -334,6 +352,9 @@ signature. If trusted time evidence lapses, the default check can fall back to t
 An expired signing certificate can then leave the signature `.validUntrusted`.
 
 ### Why a signer isn't trusted
+
+Trust alone doesn't establish validity. Before showing a valid signature, see
+<doc:SignatureVerdicts#Read-a-verdict>.
 
 | `trustProblem` | `trust` | What happened |
 |---|---|---|
@@ -373,6 +394,9 @@ To report a whole list as `missing`, name it with `.trustList(name:list:)`, for 
 `trustGaps` hands that back.
 
 ## See what changed since a signature
+
+Neither `.unchanged` nor `.permitted` establishes signature validity.
+See <doc:SignatureVerdicts#Read-a-verdict>.
 
 Here `data` holds the saved PDF you want to compare. If a revision read throws, the
 example stops there.
