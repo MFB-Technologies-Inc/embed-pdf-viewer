@@ -1,34 +1,67 @@
-// A palette: type part of a command's label and run a match.
-
 import EmbedPDF
 import SwiftUI
 
 struct CommandPaletteView: View {
-  let commands: CommandsCapability
+  let viewer: PDFViewer
   let document: DocumentInfo
+  let formatShortcut: (String) -> String
   @State private var query = ""
   @State private var matches: [ResolvedCommand] = []
+  @State private var request: String?
+  @State private var failedRead = false
+  @State private var failure: String?
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     NavigationStack {
-      List(matches, id: \.id) { command in
-        Button {
-          Task {
-            _ = try? await commands.execute(command.id, document: document)
-            dismiss()
+      List {
+        if failedRead { Text("Can't load commands.") }
+        if let failure { Text(failure) }
+        ForEach(matches, id: \.id) { command in
+          Button { request = command.id } label: {
+            LabeledContent(command.label, value: command.shortcuts.first.map(formatShortcut) ?? "")
           }
-        } label: {
-          LabeledContent(command.label, value: command.shortcuts.first ?? "")
+          .disabled(!command.enabled || request != nil)
         }
-        .disabled(!command.enabled)
       }
       .searchable(text: $query)
       .navigationTitle("Commands")
     }
-    // An empty query matches every command that's visible.
     .task(id: query) {
-      matches = (try? await commands.search(query, document: document)) ?? []
+      matches = []
+      let revisions = viewer.observeStateRevisions()
+      do {
+        let commands = try await viewer.commands()
+        @MainActor func refresh() async throws {
+          let next = try await commands.search(query, document: document)
+          try Task.checkCancellation()
+          failedRead = false
+          if next != matches { matches = next }
+        }
+        try await refresh()
+        for await _ in revisions { try await refresh() }
+      } catch {
+        if !Task.isCancelled {
+          matches = []
+          failedRead = true
+        }
+      }
+    }
+    .task(id: request) {
+      guard let request else { return }
+      defer { self.request = nil }
+      do {
+        let commands = try await viewer.commands()
+        try Task.checkCancellation()
+        let result = try await commands.execute(request, document: document)
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .executed: dismiss()
+        case .rejected: failure = "Command unavailable."
+        }
+      } catch {
+        if !Task.isCancelled { failure = "Check the result before trying again." }
+      }
     }
   }
 }

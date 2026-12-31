@@ -34,7 +34,10 @@ final class Clipboard: StandardCommandsPlatform {
       UIPasteboard.general.string = text
       #else
       NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(text, forType: .string)
+      guard NSPasteboard.general.setString(text, forType: .string) else {
+        completion.fail(PDFError(.operationFailed, detail: "Check the clipboard"))
+        return
+      }
       #endif
       completion.finish()
     }
@@ -46,7 +49,10 @@ final class Clipboard: StandardCommandsPlatform {
       UIPasteboard.general.setData(png, forPasteboardType: "public.png")
       #else
       NSPasteboard.general.clearContents()
-      NSPasteboard.general.setData(png, forType: .png)
+      guard NSPasteboard.general.setData(png, forType: .png) else {
+        completion.fail(PDFError(.operationFailed, detail: "Check the clipboard"))
+        return
+      }
       #endif
       completion.finish()
     }
@@ -63,6 +69,9 @@ try viewer.setPlatform(FolderSaver(folder: .documentsDirectory))
 viewer.setCommandsPlatform(Clipboard(), savesFiles: false)
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 
 let commands = try await viewer.commands()
 for command in try await commands.commands(document: document) where command.visible {
@@ -70,8 +79,9 @@ for command in try await commands.commands(document: document) where command.vis
 }
 
 try await viewer.selection(for: document).selectAll()
-if try await commands.execute("selection:copy", document: document) == .executed {
-  print("Copied")
+switch try await commands.execute("selection:copy", document: document) {
+case .executed: print("Copy command ran")
+case let .rejected(reason): print("Copy unavailable:", reason)
 }
 
 try await viewer.destroy()

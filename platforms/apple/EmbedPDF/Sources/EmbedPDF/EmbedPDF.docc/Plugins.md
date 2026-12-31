@@ -51,7 +51,7 @@ This one sets several things together. Some colors aren't in the configuration, 
 | shell | which of your panels and menus are open | <doc:PanelsAndToolbars> |
 | i18n | your strings and the command labels in several languages | <doc:Translations> |
 | actions | what a PDF's buttons, links and scripts do | <doc:LinksAndActions> |
-| feedback | haptics, when your code asks for them, or dispatches a long press that selects a word | none; see ``FeedbackCapability`` |
+| feedback | haptics, when your code asks for them, or dispatches a long press that selects a word | [Haptics in Components](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdfui/components#haptics) and ``FeedbackCapability`` |
 
 ## Reach a plugin
 
@@ -65,7 +65,8 @@ document that's closed or still loading. So a capability you hold always has its
 
 ## What each plugin needs
 
-Some plugins need another beside them;
+Call the builder methods in any order. The viewer puts the plugins in dependency order.
+Some plugins need another beside them.
 ``PDFViewer/init(_:documentFetcher:)-(ViewerConfig,_)`` throws when one is
 missing. Some call back into your app through a protocol you implement or one the package ships.
 
@@ -178,6 +179,10 @@ reaches, and what needs a new viewer instead.
 | commands | commands and categories that are off, and how a disallowed one shows | <doc:Commands> |
 | actions | the policy, the triggers, the open sequence, JavaScript | <doc:LinksAndActions> |
 
+When you change `locales` through `I18nSettingsPatch`, send the whole configured list. The viewer
+removes codes you omit from the previous list. Separately registered codes outside that list
+stay, as do the loaders for lazy languages. See <doc:Translations>.
+
 ## One viewer or several
 
 One viewer holds any number of documents (<doc:SeveralDocuments>), and that's the usual choice for an
@@ -189,9 +194,11 @@ engine thread of its own, and a document open in both is loaded twice, with edit
 ## What the viewer doesn't have
 
 - Fonts of your own. There's no way to register a font or a fallback, and no list of a document's
-  fonts. For text whose font isn't embedded, the engine looks in the system's font folders. On a Mac
-  that covers Chinese, for example; on iOS try your own files on a device, since a script with no match
-  can draw blank.
+  fonts. The engine has built-in faces for the 14 standard PDF fonts. When a PDF doesn't
+  embed the font, the engine can also ask the system for a substitute, for example for
+  Chinese, Japanese or Korean text. Test the scripts you need on
+  each device. If no font covers a character, it can appear blank. For new text boxes and
+  changes to imported text, see <doc:FreeText>.
 - An engine on a server. The Swift package always runs on the device (<doc:Security>).
 - A setting for how images are encoded or for how edits to signed documents are treated.
   ``RenderCapability/renderPolicy()`` reads the render policy, and nothing sets it.

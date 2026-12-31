@@ -4,7 +4,7 @@ Give each action one id, with its label, state and shortcut, and run it from a b
 palette or a key.
 
 Install the commands plugin with ``ViewerConfigBuilder/commands(_:)`` and get the registry with
-``PDFViewer/commands()``. The registry belongs to the viewer, not to a document, so most calls take
+``PDFViewer/commands()``. The registry belongs to the viewer. Most calls take
 the document to act on and use the active one when you leave it out.
 
 You don't need commands for a toolbar with a few buttons: call the capability and be done. They
@@ -34,12 +34,18 @@ clipboard and the files:
 | | `snapshot:copy`, `snapshot:save`, `snapshot:clear` | `snapshot` |
 | `.document` | `document:download`, `document:print` | `document` |
 
-Each is enabled only when it can do something: `selection:copy` with a selection the user may copy, `annotation:delete` with a selected
-annotation they may delete, undo and redo with a step to take, the snapshot commands with a snapshot, and the page and zoom commands
-while there's another page or zoom step in that direction.
+The rotation commands turn the view. To turn pages in the file, see <doc:Pages>.
 
-A list doesn't install its plugin. Without the plugin its commands are there but disabled or
-hidden, so name only the lists whose plugins you install.
+A list doesn't install its plugin. Choose the lists for the plugins you install. Here's what to
+check when a button is missing or gray.
+
+| Command | What it needs |
+|---|---|
+| Page, zoom step, undo or redo | Another page or step in that direction |
+| `selection:copy`, `annotation:delete` | A selection the user may copy or delete |
+| `tool:<id>` | A registered tool the user can use |
+| `snapshot:copy`, `snapshot:save`, `snapshot:clear` | A snapshot |
+| `document:download` | An open document the user may download |
 
 `document:print` never prints, because printing isn't implemented. For an open document it's hidden by
 default, and shows disabled when the `notAllowed` setting in ``CommandsSettings`` is `.disable`. With
@@ -52,35 +58,81 @@ menus by its id.
 
 ### Store what a command saves
 
-`document:download` and `snapshot:save` hand their file to your ``ViewerFileSaver``, which you set with
-``PDFViewer/setPlatform(_:)``. The command waits for it. When it returns `.saved`, the command is `.executed`, and the document has no unsaved changes. When it throws,
-the command throws and the changes stay unsaved. For a user who cancels, return `.cancelled`: the command is `.executed` then too, and
-the changes stay unsaved. To tell the two apart, call ``PDFViewer/saveDocument(_:mode:)`` instead of the command. It returns `.saved` or `.cancelled`.
-If you keep a flag for unsaved changes, clear it for this command too, as <doc:OpeningAndSaving> shows.
+`document:download` and `snapshot:save` hand their file to your ``ViewerFileSaver``. Set it with
+``PDFViewer/setPlatform(_:)``. With `PDFReaderModel`, set it on `session.viewer` as soon as the
+session is ready, before enabling saves. Repeat for each new viewer. The saver runs off the viewer thread.
+Present dialogs on
+`@MainActor` and keep the main thread free while you await the save.
 
-> Warning: Check `context.kind` before you store the bytes as the document. It's `.document` for the document and `.snapshot`
-> for a snapshot, and a snapshot can overwrite the PDF otherwise. The `name` is the document's name, ending in `.pdf`, or
-> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`.
+> Warning: Check both `context.kind` and `context.documentId` before writing to a document's
+> destination. A `.snapshot` can otherwise overwrite the PDF. The standard download saves
+> incrementally. If the destination requires a rewrite, replace the command and use `.rewrite`
+> every time. A later incremental download can put the original revisions back.
 
-This one uploads:
+The command waits for your saver. Throw to fail it. Both `.saved` and `.cancelled` give an
+`.executed` command. Call ``PDFViewer/saveDocument(_:mode:)`` directly to tell them apart.
+Leave your own unsaved-changes flag alone for both commands. A snapshot doesn't save the
+document, and edits can arrive during a download. To clear the flag, have a replacement
+command use `changes.save(session, mode:)` from <doc:OpeningAndSaving>. Keep the document open on `false` or error.
+See that guide for pending edits and the checks before closing.
+
+The suggested `name` ends in `.pdf` for a document (`document.pdf` without a name). A snapshot
+adds the page number, as in `Report p2.png`. This saver uploads only one document. Give it a
+dedicated HTTPS address where a completed PUT confirms storage. Serialize uploads to that
+address so an older copy can't arrive last.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/UploadFromACommand")
 
-A ``StandardCommandsPlatform`` has a `saveFile(bytes:fileName:contentType:)` of its own, and it goes first for these commands. Pass
-`savesFiles: false` to ``PDFViewer/setCommandsPlatform(_:savesFiles:)``, as the first sample does, to leave files to the ``ViewerFileSaver``. An app
-that saves there already can stay as it is, but it runs on the viewer's thread and has two limits. Returning counts
-as saved, so a write that you start there and that fails later leaves the document marked as saved. And it can't say that the user cancelled.
-Throw to fail the command.
+A ``StandardCommandsPlatform`` takes precedence for these commands. Pass `savesFiles: false`
+to ``PDFViewer/setCommandsPlatform(_:savesFiles:)`` as in the first sample to leave files to the
+``ViewerFileSaver``. The commands platform's `saveFile(bytes:fileName:contentType:)` runs on the
+viewer thread. Returning counts as saved, even if a write you started fails later. It can't
+report cancellation. Throw to fail the command.
+
+### Add commands for other actions
+
+For actions outside the lists, register a command as in “Define a command” below. Use the
+document named by `context.documentId`. Check the current target and permissions in `run`.
+For edits, check the returned items and failures against what you asked to change. Throw if
+the work is incomplete so callers can report it and refresh before retrying.
+
+| To change what you see | What to call |
+|---|---|
+| Open a file | Pick it and call `viewer.open` (<doc:OpeningAndSaving>). Cancelling the waiting task doesn't stop an open from `Data`. Check the returned status and close an unwanted tab with `viewer.close(_:)` once it's safe to discard. |
+| Pair pages, leave the cover alone or scroll sideways | In `stage.updateSettings(_:)`, use `.odd` to pair pages or `.even` for a separate cover. Set `spread` to `StageSpreadMode.none` for single pages. Use `layout: .horizontal` for sideways scrolling and `flow: .paged` for one spread at a time (<doc:ViewingPages>). |
+| Zoom or jump to a page | Use `stage.zoomTo(.level(level: 1.5))` for 150%, `stage.zoomTo(.spec(spec: .mode(mode: .automatic)))` for automatic zoom, or `stage.goToPageIndex(_:)` with a zero-based index (<doc:ViewingPages>). |
+| Find | Focus your search field, call `search.search(_:from:)`, then use `nextHit()` and `previousHit()` (<doc:Text>). |
+| Show signature status | Read `signatures.signatures()` and `signatures.verdicts()`. A missing verdict list means you have no results yet (<doc:Signatures>). |
+| Go full screen or open a panel | Change your reader's presentation or route the command to a panel (<doc:PanelsAndToolbars>). |
+
+| To edit the document | What to call |
+|---|---|
+| Organize pages | Pass page references to `pageEdit.select(_:)`, `rotate(_:by:)`, `duplicate(_:at:)` or `deletePages(_:)`. Use `insertBlank(_:)` or `insert(contentsOf:options:)` to add pages. Save the bytes from `extract(_:)` (<doc:Pages>). |
+| Edit bookmarks | Use `outline.create(_:options:)` for a sibling or child, `update(_:_:)` to rename or retarget, and `delete(_:)` to remove. Show or hide children with `expandAll()` or `collapseAll()` (<doc:Outline>). |
+| Manage files | Use `attachments.add(_:)`, `reveal(_:)` or `remove(_:)`. Store the content from `download(_:)` yourself. For a file on an annotation use `annotations.drafts.readAttachment(_:)` (<doc:AttachmentsAndMetadata>). |
+| Review comments | On `annotations.threads`, use `setStatus(_:of:)`, `reply(to:_:)` or `deleteThread(_:)`. Check `deleted` and `failed` (<doc:Comments>). |
+| Mark selected text | Call `annotations.drafts.createFromSelection(tool: .highlight)` and check the marks. `tool:highlight` activates a tool for drawing (<doc:Annotations>). |
+| Group or copy marks | On `annotations.selection`, check `canGroup()`, `canUngroup()` or `canDuplicate()` before `group()`, `ungroup()` or `duplicate(offset:)`. Verify the group afterward. A call can return without grouping (<doc:AnnotationTools>, <doc:Annotations>). |
+| Change style or link | Read `annotations.selection.props()`, then use `update(_:)` or `updateLink(_:)` (<doc:AnnotationTools>, <doc:Annotations>). |
+| Rotate field boxes | In design mode use `annotations.selection.rotate(by: 90)` (<doc:BuildingForms>). |
+| Put a stamp away | Call `annotations.drafts.disarmStamp()` or, for a library stamp, `stamps.disarm(in:)` (<doc:Stamps>). |
+| Set a measurement scale | Use `measurement.startCalibration()` and `calibrate(_:options:)` with a known length. Check page and annotation failures (<doc:Measurements>). |
+| Apply redactions | Follow <doc:Redaction> before calling `redaction.apply(_:)` or `applyAll()`. Confirm every intended page reports `.applied` and verify the saved copy. |
 
 ## Show a command
 
 ``CommandsCapability/commands(document:)`` and ``CommandsCapability/resolve(_:document:)`` give a
 ``ResolvedCommand``: what a button needs right now. There's no stream of command changes. Read again
-after each ``PDFViewer/observeStateRevisions()``, as this toolbar does:
+after each ``PDFViewer/observeStateRevisions()``, as this toolbar does. Install `.stage` and
+`.history` and their command lists. Put `CommandBar(viewer: session.viewer, document: session.document)`
+in your toolbar and give it `.id(session.document.id)` so switching documents resets its state.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/CommandToolbar")
 
-A scroll is a revision too, so the read runs often. Compare before you redraw, as the snippet does.
+A scroll is a revision too, so compare before you redraw. Give VoiceOver the shortcut and any
+`disabledReason` in the accessibility hint. For an icon, use the label as its name and tooltip.
+The packaged outline and attachment rows have no tooltip for a long name. If you truncate one in
+your own panel, show it in full with `.help(_:)`.
 
 In a menu, a `Toggle` draws the check mark of a command that's on:
 
@@ -94,7 +146,7 @@ In a menu, a `Toggle` draws the check mark of a command that's on:
 | `active`, `pressable` | a pressed look; `pressable` says the command is a toggle at all |
 | `icon`, `iconAccent` | your own artwork |
 | `shortcuts` | a hint in the menu |
-| `menu` | the menu it opens, when it opens one |
+| `menu` | the id of the menu to show, as a submenu when this command is itself a menu item |
 
 `icon` is only a name, such as `zoom-in`. The package ships no artwork for it, so map the names you
 use to SF Symbols or images of your own. The standard commands use these:
@@ -116,12 +168,15 @@ use to SF Symbols or images of your own. The standard commands use these:
 ``CommandsCapability/commandIds()`` lists every id, ``CommandsCapability/hasCommand(_:)`` checks one, and
 ``CommandsCapability/command(_:)`` gives its definition. ``CommandsCapability/canExecute(_:document:)`` says whether it exists and is
 enabled and visible right now. ``CommandsCapability/resolve(_:document:)`` is `nil` for an id that no command has, so hide that
-button yourself.
+button yourself. With the `.interaction` list, even an unknown `tool:<id>` matches the family.
+It resolves to a hidden command and execution returns `.rejected(reason: .hidden)` unless you
+supply your own definition.
 
 ## Define a command
 
-A ``CommandDefinition`` with a ``CommandHandler`` is a command of yours. `run` is its work, in a
-`Task` of its own, and the other closures answer how it shows:
+A ``CommandDefinition`` with a ``CommandHandler`` is a command of yours. `run` does the work in
+a `Task` of its own. The other closures decide how to display it. Here `commands` comes from
+`viewer` and `document` is an open document. The action logs a request for review.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/DefineACommand", slice: "define")
 
@@ -136,43 +191,71 @@ for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `
 > thread. Answer from state you already have. A hook that
 > waits for the main actor stalls the engine.
 
-State the hooks need from your app goes in with ``CommandsCapability/setAppState(_:)``, as JSON. Each
-call replaces the whole value, every hook gets it as `appStateJson`, and the commands are worked out
-again.
+A hook that reads a property of your app can leave the button stale. The viewer can reuse its
+answer until viewer state changes. Send the values with ``CommandsCapability/setAppState(_:)``.
+Each call replaces the whole viewer's JSON, so combine the values for all your commands.
 
-A label is a fixed string or a translation key, with no slot for a value. For "Delete 3 pages", take
-the command's state and write that label yourself. <doc:Translations> says how a label is looked up.
+### Give a tool a shortcut
 
-A command can also open a panel, a menu or a sheet instead of running code. That's
-<doc:PanelsAndToolbars>.
+The `.interaction` list gives each registered tool a `tool:<id>` command. Add a translation
+under `commands.tool.<id>` for its label. To add a shortcut, supply the whole command, including
+the action and the hooks. This example follows the pin tool from <doc:PanelsAndToolbars> for
+one document. Run it in a task you cancel on close. It owns the viewer's command app state.
+Restart it if the tool registration or permission changes independently of a tool switch.
+With i18n installed, add a translation for `Pin` or change the key to `commands.tool.pin`.
 
-`register` also takes a list, under one ``Registration``. A tool you register gets a `tool:<id>` command by itself. Give it a label with
-the string `commands.tool.<id>` (<doc:Translations>), or a shortcut by registering a command of your own under that id.
+@Snippet(path: "EmbedPDF/Snippets/Commands/PinCommand")
+
+The Boolean closures on ``CommandHandler`` can't throw. If decoding `appStateJson` fails, return
+`false`. That disables the button for `enabled`, clears its check mark for `active` and hides it
+for `visible`. Disable a temporary action such as Copy with nothing selected. Hide or turn off a
+command a user may never run, and enforce that restriction in the action too.
+
+### Keep a command for the life of a screen
+
+Prefix your own ids, as in `review:approve`, to avoid collisions with future standard commands.
+The viewer keeps the handler and what it captures. Keep the ``Registration`` and call
+``Registration/unregister()`` when the screen goes away. Dropping it leaves the command installed.
+
+`register` also takes a list under one registration. A conflict partway through can leave earlier
+commands installed without returning a registration to remove them. Register individually if
+you need to undo a partial installation.
+
+For “Delete 3 pages”, supply the count in your view. Swift command labels have no parameter
+slots. To change a label in the palette and menus too, register the full definition again
+with a new `labelKey` and `replace: true`. With translations installed, supply the new string
+and check for a translation under the id, which takes precedence (<doc:Translations>).
+
+A command can also open a panel, a menu or a sheet. See <doc:PanelsAndToolbars>.
 
 ### Replace a standard command
 
-Registering an id that's taken throws ``PDFError/Code/conflict``, unless you pass `replace: true`. The
-`tool:<id>` commands are different: yours replaces one without an
-error, apart from `tool:pointer`, `tool:pan`, `tool:zoom` and, with the `.render` list, `tool:snapshot`.
+Registering an id that's taken throws ``PDFError/Code/conflict``, unless you pass `replace: true`. A
+generated `tool:<id>` lets you register your own definition once without `replace: true`.
+Explicit definitions such as `tool:pointer`, `tool:pan`, `tool:zoom` and, with the `.render` list,
+`tool:snapshot` still need it.
 The replacement is a whole new command: nothing carries over, its shortcuts included.
-``Registration/unregister()`` brings a standard command back.
+``Registration/unregister()`` brings a standard command back. A previous definition of your own
+is gone. To keep a translated standard label, reuse its key, such as
+`commands.document.download`, with the i18n plugin installed.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/DefineACommand", slice: "replace")
 
-Download and print are worth replacing: one to save your own way, the other because the standard one never prints. The standard ones also
-hide when the user may not download or print. A replacement doesn't, so ask ``PDFViewer/allows(_:in:)`` before you print. With your print
-code in a function, the command, its key and your button all call the same one:
+By default, the standard commands hide when the user may not download or print. Check
+permission in the replacement. This example takes your tracked save and print functions.
+Return `false` for an unconfirmed save and throw on failure. Keep both registrations so you
+can remove the commands.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/SaveAndPrintCommands")
 
 ## Keyboard shortcuts
 
-The package binds none of these keys. Two views in `EmbedPDFUI` bind their own: `HistoryControls` takes
+The registry binds no keys by itself. Two views in `EmbedPDFUI` bind their own: `HistoryControls` takes
 Command-Z and Shift-Command-Z, and `AttachmentPanel` Shift-Command-O. Pass each key press to
 ``CommandsCapability/matchStroke(_:isMac:inTextField:)``, which finds the command for the active
 document, and run what it returns:
 
-@Snippet(path: "EmbedPDF/Snippets/Commands/KeyboardShortcuts")
+@Snippet(path: "EmbedPDF/Snippets/Commands/KeyboardShortcuts", slice: "reader")
 
 SwiftUI wants to know at once whether you took the key, and the match is a call to the engine, so the
 sample takes every key the reader sees. The cost is that nothing behind it gets a key you don't use.
@@ -182,8 +265,7 @@ the one with the focus. If you do handle keys while text is being edited, pass
 
 A shortcut is modifiers and a key joined with `+`, such as `Mod+Shift+A`. The modifiers are `Mod`,
 `Ctrl` or `Control`, `Meta`, `Cmd` or `Command`, `Alt` or `Option`, and `Shift`; `Mod` is Command when
-`isMac` is `true`, which suits a hardware keyboard on an iPad too. Keys have the names the web gives
-them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `register` throw.
+`isMac` is `true`, which suits a hardware keyboard on an iPad too. Use key names such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `register` throw.
 
 | Shortcut | Command |
 |---|---|
@@ -213,14 +295,18 @@ menu then shows the keys, and you keep them in step yourself.
 ### List the shortcuts
 
 ``CommandsCapability/shortcuts()`` pairs each shortcut with its command's id. The strings are as you
-wrote them, `Mod+=` and all, and the package has no formatter for them:
+wrote them, `Mod+=` and all, and the package has no formatter for them. For
+`isMac: true`, show `Mod` as ⌘, `Ctrl` as ⌃, `Alt` as ⌥ and `Shift` as ⇧. The list includes
+commands you've turned off. Resolve each for the document and skip hidden or refused commands.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/KeyboardShortcuts", slice: "sheet")
 
 ## A command palette
 
 ``CommandsCapability/search(_:document:)`` returns the visible commands whose label or id contains
-the text, ignoring case in the label. An empty query returns all of them.
+the text, ignoring case in the label. An empty query returns all of them. Pass `shortcutLabel`
+from the sheet above for `formatShortcut`. Give the palette `.id(document.id)` and present a
+fresh sheet for each viewer. Dismissal after `.executed` says only that the command ran.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/CommandPalette")
 
@@ -270,3 +356,5 @@ A locked command shows disabled whatever `notAllowed` says, and still reads as `
 
 ``CommandsCapability/events`` yields `.executed` and `.executionFailed`, each with the command's id
 and the document's. `.executed` has the `argsJson` it ran with too. A refused command yields neither.
+On `.executionFailed`, branch on `error.code`. The error also has a `message`, the originating
+`capability` and an optional `permission`.

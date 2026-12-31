@@ -18,6 +18,9 @@ struct SavedPanel: Codable {
 let viewer = try PDFViewer(ViewerConfigBuilder().shell())
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 let shell = try await viewer.shell(for: document)
 
 try await shell.open("comments", exclusive: "side", props: CommentsProps(threadID: "a1"))

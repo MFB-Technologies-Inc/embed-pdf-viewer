@@ -18,12 +18,16 @@ A panel you build yourself starts from the capability: <doc:Comments>, <doc:Anno
 ## A toolbar
 
 Put the buttons in your own toolbar and call the capability. This one shows the zoom level and shares
-the edited document:
+the edited document. It uses the default reader without form editors. Finish pending edits
+before sharing and keep the document open until the transfer ends.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ZoomAndShareToolbar")
 
 ``PDFViewer/save(_:mode:)`` gives you bytes, and everything after that is the platform's.
 <doc:OpeningAndSaving> has `ShareLink`, `fileExporter` and printing in full.
+
+For a floating bar, put the zoom level beside the page number in an `.overlay`. Reserve the
+bar's height in the stage padding so the first page can scroll clear of it (<doc:ViewingPages>).
 
 To let buttons, menus and keys share one definition, build the toolbar from <doc:Commands>.
 
@@ -33,8 +37,19 @@ To let buttons, menus and keys share one definition, build the toolbar from <doc
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ToolbarPerMode")
 
-Change the active tool when the mode changes, as the snippet does. Otherwise the last mode's tool stays
-active with no button to show it.
+Change the active tool when the mode changes. Check the result before switching the row of
+buttons, or the last mode's tool can stay active with no button to show it.
+
+To enter a Review mode from a menu, register `mode:review`. Have its handler switch to your
+review tools on the main actor. Include the mode and document id in `setAppState(_:)` whenever
+either changes, including changes from the picker. Have `active` check both (<doc:Commands>).
+
+This example owns the command state for one document. Have `enterReview` check that the
+screen still shows that document, switch to the review tools and throw on failure. Publish
+`ModeState` on opening and after picker changes too. Serialize switches. If publishing fails,
+refresh from the current mode. Unregister on close.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ReviewMode")
 
 `ToolPicker` is a row, and a column only at the accessibility text sizes. For a column beside the pages, draw your own buttons over the
 `ToolModel`:
@@ -46,26 +61,41 @@ active with no button to show it.
 A panel can be plain SwiftUI state: a `Bool` and an `.inspector` or a `.sheet`. The shell plugin
 (``ViewerConfigBuilder/shell(_:)``) is worth its place when a command opens the panel, when each
 document remembers its own, or when code far from the view has to open one. It holds which panels are
-open and draws nothing.
+open and draws nothing. Add `.outline().shell()` in the reader model's `configure` closure.
+Show these buttons for a ready session. Give `SidePanels(session: session)` the modifier
+`.id(session.document.id)` to discard the previous panel models when you switch.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ShellPanels")
 
 A panel is an id you choose; there's nothing to declare. Panels opened with the same `exclusive` tag
 replace each other, so one side holds one panel. Without a tag they open independently.
 ``ShellCapability/closeAll()`` closes every one, and leaves menus open. The state belongs to one document, and a new document
-starts with nothing open, so open your default panel in the same place you start following events.
+starts with nothing open. For a default panel, call `try await shell.open("comments", exclusive: "side")`
+after each document opens, once you're listening for events. Do this only when the panel fits
+beside the pages. A sheet on a phone would cover them.
 
-``ShellCapability/open(_:exclusive:props:)`` hands the panel something to show, as a `Codable` struct,
-and ``ShellCapability/updateProps(of:props:)`` changes it while it's open. The panel reads it back with
-`props(as:)` on its ``ShellSurface``.
+Ask `shell.isOpen("comments")` or read `open` on the optional result of `shell.surface("comments")`.
+``ShellCapability/open(_:exclusive:props:)`` gives the panel a value to show. A second open replaces
+both the group and the value, clearing either you omit. Use
+``ShellCapability/updateProps(of:props:)`` to change only the value. Read it back with
+`props(as:)` on the ``ShellSurface``. Refresh after changing props, since an open panel won't
+send another opening event.
+
+`toggle` takes the same group and props when opening a closed panel. This button opens comments
+at the selected thread or closes the panel if it's already open. Give the button the same
+document identity as the panel. Decode the props as `[String: String]`.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ThreadButton")
 
 ### Open one from a command
 
-A ``CommandDefinition`` with a `panel`, `modal` or `menu` toggles it, and its button is `active` while
+By default, a ``CommandDefinition`` with a `panel`, `modal` or `menu` toggles it and is `active` while
 it's open. So pressing its key a second time closes the panel. It doesn't put the cursor back in it:
 
 ```swift
-CommandDefinition(
+import EmbedPDF
+
+let find = CommandDefinition(
   id: "panel:search", labelKey: "Search", shortcuts: ["Mod+F"],
   panel: CommandPanel(id: "search", exclusive: "side", focus: true))
 ```
@@ -75,12 +105,23 @@ again after it closes. Read it when the panel appears, and set your `@FocusState
 such option: only a command asks for focus. A command like this needs the shell plugin; without it the
 command runs and nothing opens.
 
+For Find to focus an already open panel, give the command a `run` handler instead of a panel
+target. Open the panel if needed, then increment a request counter in your view model on the
+main actor, even when the panel was already open. Reset the counter when the panel closes.
+On iOS 18 and macOS 15 or later, select the query so typing replaces it.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/FocusSearch")
+
 ### Menus
 
 ``ShellCapability/openMenu(_:)``, ``ShellCapability/closeMenu(_:)`` and
 ``ShellCapability/toggleMenu(_:)`` keep the open state of menus you draw yourself. SwiftUI's `Menu`
 keeps its own, so you rarely need them. ``ShellCapability/closeAllMenus()`` is for a click outside or Escape,
 ``ShellCapability/openMenus()`` lists the open ones with the topmost last, and ``ShellCapability/isMenuOpen(_:)`` asks about one.
+
+A menu command's `menu` names the submenu to draw inside another menu. Its `pressable` is
+`false`. Unless you override `active`, it follows the open menu. On a custom button, announce
+that state as expanded or collapsed to VoiceOver.
 
 ### Remember the layout
 
@@ -90,9 +131,12 @@ Store the open panels and open them again next time:
 
 ``ShellCapability/snapshot()`` also has the closed panels and the open menus, and
 ``ShellCapability/applySnapshot(_:)`` puts all of it back in one step. Use that pair within one run of
-the app: the snapshot isn't `Codable`.
+the app. The snapshot isn't `Codable`. It omits `focusRequest`, so restoring a layout doesn't
+ask for keyboard focus.
 
 ### Shell events
+
+Each event carries the `id` of the panel or menu that changed.
 
 | ``ShellEvent`` | When |
 |---|---|
@@ -108,9 +152,13 @@ and zoom. Put the menu itself in an overlay over the whole reader, at that view'
 button also reaches the page and clears the selection before the button's action reads it. <doc:Text> has one over selected text, and <doc:AnnotationTools> one over a selected
 annotation.
 
-There's no helper that flips a menu below the selection or keeps it on screen, so clamp its position
-yourself, and hide it once the selection has scrolled out of the reader. The same rectangle works for a `.popover`, which the system does place. A page's overlay isn't cut off at the page's edge, but
-the next page is drawn over what sticks out.
+The reader clips the overlay at the reader's edge. Each page can draw past its own edges,
+where later pages can cover it. Position the menu in reader coordinates with `.position`.
+This function tries above the visible selection, flips below it and stays inside the bounds
+you give it. On `nil`, hide the menu. If the selection is still visible but there's too little
+room, offer the actions in your toolbar or use a `.popover` for system placement.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/PlaceMenu")
 
 For a form field, ``FormCapability/widgetAnchor(_:)`` gives the box's page and rectangle.
 
@@ -140,14 +188,20 @@ a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 
 ``InteractionCapability/activateTool(_:)`` switches, and
 ``InteractionCapability/activateDefaultTool()`` goes back to ``InteractionCapability/defaultToolID()``. ``InteractionCapability/tools()``
-lists every registered tool, yours included, and ``InteractionCapability/tool(_:)`` and ``InteractionCapability/hasTool(_:)`` look one up.
+lists tools in registration order, built-ins first. Replacing one moves it to the end.
+``InteractionCapability/tool(_:)`` and ``InteractionCapability/hasTool(_:)`` look one up.
 ``InteractionCapability/canUseTool(_:)``
-says whether the document allows a tool, and `ToolModel` already grays out a button for you.
+returns `false` for an unknown tool or one you can't use. `ToolModel` grays out unavailable tools
+but lets you tap the active one to return to the default.
 
 To start in the pan tool, call `activateTool(.pan)` once the document is open. Or change the default:
 
 ```swift
-try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"))
+import EmbedPDF
+
+func setDefaultPan(_ interaction: InteractionCapability) async throws {
+  try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"))
+}
 ```
 
 It holds for the whole viewer, and documents you open later start in it. One that's already open keeps
@@ -163,34 +217,56 @@ have to go back to `pointer` to select text.
 ### Hold a tool for a moment
 
 ``InteractionCapability/pushTool(_:)`` remembers the active tool and
-``InteractionCapability/popTool()`` returns to it:
+``InteractionCapability/popTool()`` returns to it. With `.tools` enabled, apply
+`.modifier(SpaceToPan(session: session)).id(session.document.id)` to your reader. Reserve
+Space for this control only when you're outside a text field. This example owns the tool
+stack while the key is down.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/HoldSpaceToPan")
 
-Activating a tool in between forgets what was pushed.
+Activating a tool in between forgets what was pushed. Even a temporary switch drops the
+current gesture. The old handler can get neither `onUp` nor `onCancel`, with no end or cancel
+event. Clear any preview on `.toolChanged` too.
 
 ### Add a tool
 
-A tool is an id and the behaviors it turns on. A handler says which behaviors it answers to and gets
-the pointer while such a tool is active:
+A tool is an id and the behaviors it turns on. Of the handlers enabled for it, the hub
+asks higher priorities first, breaking ties in registration order. The first to accept
+`onDown` gets the drag.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool")
 
-`enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and editing
-working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
-``ToolPermission`` to `registerTool` to turn its button and command off for some users. ``InteractionCapability/activateTool(_:)``
-doesn't ask it, so check in your handler too.
+To keep other handlers available, include their tags in `enables`. Use `text-select` for text
+selection, `scroll` for panning, `annotation-edit` for editing marks, `form-fill` for fields and
+`link-nav` for links. Omit those tags to leave those behaviors out. Your handler can still
+compete with one that accepts the tool by id. Install the corresponding plugins and check
+which gestures your view forwards.
+
+Pass a ``ToolPermission`` to `registerTool` to turn its button and command off for some users.
+``InteractionCapability/activateTool(_:)`` doesn't ask it, so check in your handler too. Before
+removing the active tool, call `activateDefaultTool()` with a different, registered default.
+Removing the registration alone leaves the old tool id active.
 
 Tools and handlers belong to one document and have no place in the configuration, so register them again for each document you open. An id that's taken throws
 ``PDFError/Code/conflict`` unless you pass `replace: true`. A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
-under a tool other than the default goes to the tool.
+under a tool other than the default goes to the tool. In your own view, you can use `.draw`
+to send one finger to the tool and two to scrolling and zooming. For `.tap` or `nil`, send taps
+as clicks and let drags scroll. Your view decides. The hub doesn't route touches by this field.
 
 Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
 tap twice, so the handler above waits for the up and skips a repeat.
 
-For a ruler or a crop box, follow the drag: take the press in `onDown`, send on the `page` point of each `onMove`, and finish in `onUp`. Off the
-pages `page` is `nil`. `onHover` is for moves with no button pressed, and the package's readers never send those. It takes a view of
-yours that calls ``InteractionCapability/dispatchPointer(_:)``.
+### Measure a drag
+
+Register a tool with `enables: ["ruler"]` and its handler as for the pin above. This ruler
+reports distances in page points. The last sample on release sets the reading. A point off
+the page or on a different page clears it. Send readings to your view through a stream like
+the pin's. For real-world units, see <doc:Measurements>.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/Ruler")
+
+`onHover` is for moves with no button pressed. The package's readers never send these. Use a
+view that calls ``InteractionCapability/dispatchPointer(_:)``.
 
 > Important: ``InteractionHandler`` methods run on the viewer's kernel thread for every sample. Return
 > quickly, and never wait for the viewer or the main actor.
@@ -198,6 +274,12 @@ yours that calls ``InteractionCapability/dispatchPointer(_:)``.
 ### The pointer's shape
 
 ``InteractionCapability/cursor()`` names the cursor to show, and `.cursorChanged` says when it changes.
+While hovering over your handle, call
+`try await interaction.claimCursor("app.handle", cursor: "crosshair", priority: 10)`.
+The highest priority wins. Release your claim on exit or removal with
+`try await interaction.claimCursor("app.handle", cursor: nil)`. Switching tools clears all
+claims, so claim again on the next hover.
+
 No view in the package applies it, so on the Mac the pointer stays as it is until you map the names to
 `NSCursor`. <doc:AnnotationTools> covers changing a tool's names.
 
@@ -217,9 +299,21 @@ do most of the work. SwiftUI shows an `.inspector` as a sheet on an iPhone, and 
 `NavigationSplitView` collapses. Sheets need nothing special: put an `OutlinePanel` or a
 `ThumbnailStrip` in one and dismiss it from `onActivation` or `onSelect`.
 
-No view here folds a toolbar that's too wide. Put yours in SwiftUI's `ViewThatFits`, with the full row first
-and a shorter one after it, and move the rest into a `Menu`. Keep search, undo and the active tool out of the
-menu: people look for those first.
+In a sheet, a vertical `ThumbnailStrip` uses 96-point thumbnails and 8 points of padding on
+each side. Set the strip's width with `.frame(width: 120)` as above. For wider thumbnails,
+build your column with `ThumbnailCell` and pass `size:`.
+
+Give a custom sheet or overlay keyboard focus when it opens. Let Escape or your Back button
+close it and return focus to the button that opened it.
+
+No view here folds a toolbar that's too wide. Put your variants in `ViewThatFits`, widest
+first. Hide visible labels first, keeping the names for VoiceOver. Fold related buttons into
+a `Menu`, then move lower-priority groups into More. Keep search, undo and the active tool
+visible. Use the same resolved commands in the bar and the menu (<doc:Commands>).
+
+The reader has no primary input flag. A device with a touchscreen can also have a pointer.
+Use your app's input preference to choose control sizes, for example
+`.controlSize(prefersTouch ? .large : .regular)`. Update it when the user switches input.
 
 `ToolPicker`, `SearchBar` and `HistoryControls` stack vertically at the accessibility text sizes, so
 leave them room to grow.

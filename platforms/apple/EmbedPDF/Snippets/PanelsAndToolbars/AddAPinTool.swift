@@ -48,6 +48,9 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction())
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 let interaction = try await viewer.interaction(for: document)
 
 let (pins, continuation) = AsyncStream.makeStream(of: PointerPageHit.self)
@@ -58,7 +61,9 @@ let handler = try await interaction.registerHandler(
 try await interaction.activateTool("pin")
 
 // snippet.hide
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notFound, detail: "No page for the pin")
+}
 for phase in [PointerPhase.down, .up] {
   interaction.dispatchPointer(
     PointerSample(
@@ -72,6 +77,7 @@ for await pin in pins {
   break
 }
 
+try await interaction.activateDefaultTool()
 handler.unregister()
 tool.unregister()
 // snippet.hide

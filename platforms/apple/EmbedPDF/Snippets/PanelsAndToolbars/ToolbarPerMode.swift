@@ -22,22 +22,35 @@ struct ModesReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel(features: [.all, .forms])
   @State private var mode = Mode.read
+  @State private var requested: Mode?
+  @State private var failed = false
 
   var body: some View {
     VStack(spacing: 0) {
-      Picker("Mode", selection: $mode) {
+      Picker("Mode", selection: Binding(get: { mode }, set: { requested = $0 })) {
         ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
       }
       .pickerStyle(.segmented)
-      if let tools = session?.tools {
+      .disabled(session == nil || requested != nil)
+      if let session, let tools = session.tools {
         ToolPicker(model: tools, tools: mode.tools) { Label($0.rawValue, systemImage: symbol($0)) }
-          .task(id: mode) {
-            // Design mode has a resting tool of its own.
-            if mode == .fields { await tools.activate(.formEdit) } else { await tools.activateDefault() }
+          .disabled(requested != nil)
+          .task(id: requested) {
+            guard let requested else { return }
+            defer { self.requested = nil }
+            let target: ToolID = requested == .fields ? .formEdit : .pointer
+            guard tools.usable.contains(target), !Task.isCancelled else { failed = true; return }
+            await tools.activate(target)
+            guard !Task.isCancelled else { return }
+            failed = tools.error != nil || tools.activeToolID != target
+            if !failed { mode = requested }
           }
+          .id(session.document.id)
+        if failed { Text("Check the active tool before changing modes.") }
       }
       PDFReaderView(model: model)
     }
+    .onChange(of: session?.document.id) { mode = .read; requested = nil; failed = false }
     .task { await model.open(url) }
   }
 

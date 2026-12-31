@@ -1,34 +1,49 @@
-// Hold Space to pan, and go back to the tool that was active when it lifts.
-
+// Apply to the focused reader for one ready session, with .id(session.document.id).
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct SpaceToPanScreen: View {
-  let url: URL
-  @State private var model = PDFReaderModel(features: [.selection, .tools, .links])
+struct SpaceToPan: ViewModifier {
+  let session: PDFReaderModel.Session
   @FocusState private var focused: Bool
+  @State private var send: AsyncStream<Bool>.Continuation?
+  @State private var failure = false
 
-  var body: some View {
-    PDFReaderView(model: model)
+  func body(content: Content) -> some View {
+    content
       .focusable()
       .focused($focused)
       .onKeyPress(.space, phases: .all) { press in
-        guard let session else { return .ignored }
-        // Holding the key repeats it. A repeat nobody takes beeps on the Mac.
-        guard press.phase != .repeat else { return .handled }
-        let released = press.phase == .up
-        Task {
-          let tools = try? await session.viewer.toolSwitcher(for: session.document)
-          if released { try? await tools?.popTool() } else { try? await tools?.pushTool(.pan) }
-        }
+        guard let send else { return .ignored }
+        if press.phase != .repeat { send.yield(press.phase == .down) }
         return .handled
       }
-      .task { await model.open(url) }
-      .onChange(of: session?.document.id) { focused = session != nil }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+      .onChange(of: focused) { if !focused { send?.yield(false) } }
+      .overlay(alignment: .bottom) { if failure { Text("Check the active tool.") } }
+      .task {
+        do {
+          let tools = try await session.viewer.interaction(for: session.document)
+          try Task.checkCancellation()
+          let (keys, sender) = AsyncStream.makeStream(of: Bool.self)
+          send = sender
+          defer { sender.finish(); send = nil }
+          focused = true
+          var pushed = false
+          for await down in keys {
+            if Task.isCancelled { break }
+            if down && !pushed && focused {
+              guard try await tools.canUseTool(.pan) else { failure = true; continue }
+              try await tools.pushTool(.pan)
+              pushed = true
+            } else if !down && pushed {
+              try await tools.popTool()
+              pushed = false
+            }
+          }
+          if pushed { try await tools.popTool() }
+        } catch {
+          if !Task.isCancelled { failure = true }
+        }
+      }
   }
 }

@@ -2,8 +2,9 @@
 
 Which colors in the reader you can change, where each one is set, and what dark mode does.
 
-There's no theme type. The controls are SwiftUI's own, so they take your app's accent color, its fonts
-and light or dark by themselves, and each thing drawn over a page has a setting:
+SwiftUI supplies the controls and their corner shapes. The reader has no theme or corner radius
+setting. Set the accent and font on the view, and choose the colors over a page through the
+plugins that draw there.
 
 @Snippet(path: "EmbedPDF/Snippets/Theming/ThemeTheReader")
 
@@ -26,7 +27,9 @@ and light or dark by themselves, and each thing drawn over a page has a setting:
 > your brand color there and both follow, except on a Mac whose user has picked an accent color in System
 > Settings: theirs wins.
 
-Fonts are the system's text styles, such as `.headline` and `.caption`, and follow Dynamic Type.
+For a serif face, apply `.fontDesign(.serif)` as above. The search field, password field and
+Unlock button inherit your font. The search count, prompt heading and error messages set their
+own text styles, such as `.headline` and `.caption`, which follow Dynamic Type.
 
 `PDFReaderView` takes no color parameters of its own. For those marked "of your own" in the table,
 compose the reader from its parts instead; the `EmbedPDFUI` article on building your own reader shows
@@ -40,7 +43,7 @@ viewer started with. The colors are CSS strings: `#7c3aed`, or `rgb(124 58 237 /
 
 ``PDFViewer/updateSettings(_:)`` has an `accent`, a `pageBackground` and a `pageShadow`. They're hints
 for an interface you draw yourself, and no view in the package reads them. They start as `#3858e9`, `#ffffff` and
-`0 6px 18px rgb(0 0 0 / 0.18)`.
+`0 6px 18px rgb(0 0 0 / 0.18)`. In your own view, treat `pageShadow` set to `"none"` as no shadow.
 
 The search hits are multiplied with the page, which hides them on a dark or a dark scanned one. Set `blendMode` to `.normal` there, with translucent
 colors so that the text shows through.

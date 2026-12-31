@@ -5,29 +5,25 @@ import Foundation
 
 struct Uploader: ViewerFileSaver {
   let address: URL
+  let documentID: String
 
   func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
     // A snapshot arrives here too, and must not replace the PDF.
-    guard context.kind == .document else {
+    guard context.kind == .document, context.documentId == documentID else {
       throw PDFError(.unsupported, detail: "Only the document goes to the server")
     }
+    try Task.checkCancellation()
     var request = URLRequest(url: address)
     request.httpMethod = "PUT"
     request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
     let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
-    guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+    guard let status = (response as? HTTPURLResponse)?.statusCode, [200, 201, 204].contains(status) else {
       throw URLError(.badServerResponse)
     }
-    return .saved  // The document has no unsaved changes now.
+    return .saved  // The server accepted this copy.
   }
 }
 
-/// Runs the command. Returns what to tell the user, or `nil` when there's nothing to say.
-func download(_ document: DocumentInfo, in viewer: PDFViewer) async -> String? {
-  do {
-    _ = try await viewer.commands().execute("document:download", document: document)
-    return nil
-  } catch {
-    return "The document wasn't saved: \(error.localizedDescription)"
-  }
+func installUploader(for document: DocumentInfo, in viewer: PDFViewer, address: URL) throws {
+  try viewer.setPlatform(Uploader(address: address, documentID: document.id))
 }

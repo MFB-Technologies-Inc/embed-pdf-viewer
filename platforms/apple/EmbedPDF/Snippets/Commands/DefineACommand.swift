@@ -9,6 +9,9 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).commands().standardCommands([.stage]))
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 let commands = try await viewer.commands()
 
 // snippet.define
@@ -21,8 +24,9 @@ let approve = CommandDefinition(
   categories: ["review"],
   handler: CommandHandler(
     run: { context in
-      // Your work goes here. A throw fails the command, and `execute` throws a `PDFError`.
-      print("Approved", context.documentId ?? "nothing")
+      guard let id = context.documentId, let target = try await viewer.document(id: id),
+        target.status == .ready else { throw PDFError(.notFound, detail: "No document ready") }
+      print("Approval requested for", target.id)
     },
     enabled: { $0.documentId != nil }))
 
@@ -45,9 +49,20 @@ try await commands.enableCategory("review")
 // snippet.replace
 let bigger = CommandDefinition(
   id: "zoom:in", labelKey: "Bigger", shortcuts: ["Mod+="],
-  handler: CommandHandler(run: { _ in print("Your own zoom") }))
+  handler: CommandHandler(run: { context in
+    guard let id = context.documentId, let target = try await viewer.document(id: id),
+      target.status == .ready else { throw PDFError(.notFound, detail: "No document ready") }
+    let zoom = try await viewer.pageZoom(for: target)
+    guard try await zoom.canZoomIn() else {
+      throw PDFError(.invalidInput, detail: "Already at maximum zoom")
+    }
+    try await zoom.zoomIn()
+  }))
 let replacement = try await commands.register(bigger, replace: true)
-print(try await commands.execute("zoom:in", document: document))
+switch try await commands.execute("zoom:in", document: document) {
+case .executed: print("Zoom command ran")
+case let .rejected(reason): print("Refused:", reason)
+}
 
 // The standard command comes back.
 replacement.unregister()
