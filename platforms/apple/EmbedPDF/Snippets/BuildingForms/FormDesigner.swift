@@ -63,6 +63,9 @@ struct DesignedFields: View {
   }
 
   private func read(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Retry the read.")
+    }
     guard try await form.isDesigning() else {
       try Task.checkCancellation()
       boxes = []
@@ -136,6 +139,20 @@ private struct DesignedField: View {
 // snippet.end
 
 // snippet.designer
+private func requireReadableForm(_ form: FormCapability) async throws {
+  guard try await form.canRead() else {
+    throw PDFError(.permissionDenied, detail: "You can't read this form.")
+  }
+  if try await form.status() != .ready {
+    try Task.checkCancellation()
+    try await form.refresh()
+  }
+  try Task.checkCancellation()
+  guard try await form.status() == .ready else {
+    throw PDFError(.operationFailed, detail: "Couldn't read the form. Try again.")
+  }
+}
+
 struct ToolRequest: Identifiable {
   let id = UUID()
   let value: ToolID
@@ -191,9 +208,11 @@ private struct DesignScreen<Settings: View>: View {
         }
         // Captured, so that the outlines are drawn again when the selection changes.
         PDFReaderView(model: model) { [selection, retry] page, session in
-          DesignedFields(retry: retry, page: page, session: session)
-            .id(page.page)
-            .id(ObjectIdentifier(session.reader))
+          if form != nil {
+            DesignedFields(retry: retry, page: page, session: session)
+              .id(page.page)
+              .id(ObjectIdentifier(session.reader))
+          }
           if let info = session.pageInfo(for: page) {
             SelectedBoxes(
               places: selection.filter { $0.page == page.page }.map { page.localRect($0.rect, info: info) },
@@ -233,6 +252,7 @@ private struct DesignScreen<Settings: View>: View {
     guard !Task.isCancelled else { return }
     selection = []
     selectedField = nil
+    form = nil
     canDesign = false
     readError = error.localizedDescription
   }
@@ -250,7 +270,7 @@ private struct DesignScreen<Settings: View>: View {
     tool.rawValue.replacingOccurrences(of: "form-", with: "").capitalized
   }
 
-  private var isDesigning: Bool { session.form?.mode == .design }
+  private var isDesigning: Bool { form != nil && session.form?.mode == .design }
 
   private func activate(_ tool: ToolID) async throws {
     guard let tools = session.tools, let layer = session.form, let form else {
@@ -284,6 +304,7 @@ private struct DesignScreen<Settings: View>: View {
     let form = try await session.viewer.form(for: session.document)
     let annotations = try await session.viewer.annotations(for: session.document)
     let changes = annotations.drafts.overlayChanges
+    try await requireReadableForm(form)
     await reload(form, annotations)
     for await _ in changes {
       guard !Task.isCancelled else { return }
@@ -300,6 +321,9 @@ private struct DesignScreen<Settings: View>: View {
   }
 
   private func readSelection(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Retry the read.")
+    }
     let allowed = try await form.canDesign()
     let boxes = try await annotations.selected()
     let field = try await form.selectedField()

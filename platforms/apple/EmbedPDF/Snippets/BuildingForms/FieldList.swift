@@ -5,6 +5,20 @@ import EmbedPDFModels
 import SwiftUI
 
 // snippet.list
+private func requireReadableForm(_ form: FormCapability) async throws {
+  guard try await form.canRead() else {
+    throw PDFError(.permissionDenied, detail: "You can't read this form.")
+  }
+  if try await form.status() != .ready {
+    try Task.checkCancellation()
+    try await form.refresh()
+  }
+  try Task.checkCancellation()
+  guard try await form.status() == .ready else {
+    throw PDFError(.operationFailed, detail: "Couldn't read the form. Try again.")
+  }
+}
+
 /// Beside the reader, in design mode. A field with boxes on two pages is listed on both.
 struct FieldList: View {
   let session: PDFReaderModel.Session
@@ -82,6 +96,7 @@ private struct DocumentFields: View {
     let annotations = try await session.viewer.annotations(for: session.document)
     // Unlike the form's events, this also reports an undone delete.
     let changes = annotations.drafts.overlayChanges
+    try await requireReadableForm(form)
     await reload(form)
     for await _ in changes {
       guard !Task.isCancelled else { return }
@@ -98,6 +113,9 @@ private struct DocumentFields: View {
   }
 
   private func load(_ form: FormCapability) async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Retry the read.")
+    }
     let boxes = try await form.fields().flatMap { field in
       field.widgets.map { (field.name, $0.page, $0.annotationRef) }
     }

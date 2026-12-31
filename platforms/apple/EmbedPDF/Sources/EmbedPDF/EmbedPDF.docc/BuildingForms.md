@@ -115,9 +115,13 @@ Use `FormFieldPatch(takesImage: true)` on a push button and choose a layout that
 The patch keeps any existing picture. It needs `doc.forms.modify` alone. Changing an existing
 box's layout also needs permission to update that box.
 
-With the typed calls, use `exportValue` for a checkbox or radio button,
-`options` for a dropdown or list, `format` for text or a dropdown, and `takesImage` and `layout`
-for a push button. On creation or update, a setting the family can't take throws ``PDFError/Code/invalidInput``.
+In `FormCreateFieldInput` and `FormWidgetPlacement`, use `exportValue` for a checkbox
+or radio button and `layout` for a push button. Change an existing box's layout with
+``FormCapability/updateWidget(_:_:)``.
+
+In `FormCreateFieldInput` and `FormFieldPatch`, use `options` for a dropdown or list,
+`format` for text or a dropdown, and `takesImage` for a push button. A setting the family
+can't take throws ``PDFError/Code/invalidInput``.
 
 ### Create with JSON
 
@@ -443,10 +447,13 @@ the patch. If a value differs, correct the draft and choose Apply.
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/FieldSettingsPanel", slice: "actions")
 
-The rest of the sample reads the settings, shows any edits whose controls disappeared,
-validates the patch and checks every submitted value against the refreshed form.
+These excerpts show the owner, the submission task, the bindings and the buttons. Use the
+complete `FieldSettingsPanel.swift` sample for the definitions of `FieldEdit`, `load()`,
+`makePatch()`, `apply()` and `unavailableSettings`. Together they keep missing edits visible,
+validate the patch and check each submitted value against the refreshed form.
 
-What to draw for the other controls, and what to send:
+The sample edits text and switches. It leaves the other controls for you to build.
+Use this table for their values and for the rules the text and switch controls follow.
 
 | `control` | Draw | Write |
 |---|---|---|
@@ -469,9 +476,12 @@ and the alternatives you may choose. There's no menu without an alternative. Sig
 signing dates don't offer `.anyone`. Supply your own labels for `.anyone` and `.unassigned`,
 such as “Anyone” and “Nobody yet”.
 
-`purpose` offers the ids it knows and the field's own;
-``FormCapability/purposes()`` has labels to show for them. When ``FormCapability/canWriteScripts()``
-is `false`, hide what your app offers for scripts, submissions and links.
+Use the `purpose` control's `options` for the menu. It includes the field's own purpose,
+even one your app defined. Look up known ids in ``FormCapability/purposes()``. Supply your
+own label for a custom id. A field assigned to `.anyone` isn't offered `date-signed`.
+
+When ``FormCapability/canWriteScripts()`` is `false`, hide what your app offers for
+scripts, submissions and links.
 
 ## Purpose and placeholder
 
@@ -679,15 +689,19 @@ Acrobat's own functions work in a script. This field shows its number as an amou
 
 @Snippet(path: "EmbedPDF/Snippets/BuildingForms/AmountsAndButtons", slice: "price")
 
-Calculations run in the form's order. A new one joins at the end, so a total that was made
-before the tax it adds comes out one step behind. Move the tax:
-``FormCapability/reorderCalculations(_:to:)`` with `[tax.fieldRef]` and
-`.before(field: total.fieldRef)`. A field without a calculation isn't in the order, and naming one throws
-``PDFError/Code/notFound``. One leaves the order when you remove its `calculate` script or delete it.
+Calculations run in the form's order. Adding a `calculate` script puts the field at the end
+if it isn't already in the order. A total made before the tax it adds can come out one step
+behind. Move the tax with ``FormCapability/reorderCalculations(_:to:)``, passing
+`[tax.fieldRef]` and `.before(field: total.fieldRef)`.
 
-Only `reorderCalculations(_:to:)` returns the calculation order directly. After adding or
-removing a calculation, check that the form is ready and read `calculationOrder` from
-`snapshot()`. A missing snapshot or a `nil` entry leaves you without a complete order.
+Every field you name must already be in the order. A missing field or one outside the order
+throws ``PDFError/Code/notFound``. Removing a `calculate` script or deleting its field takes
+the field out of the order.
+
+`reorderCalculations(_:to:)` returns the new order. After adding or removing a calculation,
+check that `status()` is `.ready` and read `calculationOrder` from `snapshot()`. A missing
+snapshot or a `nil` entry leaves you without a complete order. In an existing PDF, check
+the fields' scripts too. An entry in the order alone doesn't establish that a script exists.
 
 A calculated value proves nothing to a server. Another app can skip the script and save any total, so work it
 out again from the fields it adds up.
