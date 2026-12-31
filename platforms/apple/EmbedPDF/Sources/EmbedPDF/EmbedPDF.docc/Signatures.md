@@ -277,16 +277,22 @@ authority. ``PDFViewer/setTimestampTrust(_:)`` limits which authorities the view
 for both signature and document timestamps it requests. Otherwise it uses the viewer's
 general trust. Without either, it doesn't require a trusted authority at signing.
 Use locally available anchors if your trust provider can be offline.
-Start the returned viewer before opening the PDF. After signing, pass the completion
-to `reportEvidence` and check the verdicts before describing what the file contains.
+
+A revocation answer reports a certificate's status. A lookup can disclose
+which certificate you're checking. This example requests answers after
+signing. With `validationRevocation`, a lookup can also happen when a
+document opens.
+
+Start the returned viewer before opening the PDF. After signing, pass the
+completion to `reportEvidence` and check the verdicts before describing
+what the file contains.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TimestampASignature")
 
-A revocation answer tells you what the issuer reported about a certificate's status.
-A lookup can disclose which certificate you're checking, even when the document opens.
-Timestamps and revocation answers come over the network, through one transport per viewer that
-you set with ``PDFViewer/setSignatureTransport(_:)``. The package ships
-``URLSessionSignatureTransport``. Without a transport every request fails with no reply.
+Set one transport per viewer with ``PDFViewer/setSignatureTransport(_:)``
+for timestamps and revocation answers. The package supplies
+``URLSessionSignatureTransport``. Without a transport every request fails
+with no reply.
 
 The authority and the routes are data. Set them on ``SignatureConfig``, or the authority on one call:
 
@@ -379,16 +385,24 @@ Keep `work` with the reader model. Show `SignatureControls(work: work) { … }` 
 and undo controls. The list keeps each result visible after its button disappears.
 Use a new `SignatureWork` for each open document, even if another viewer uses the same
 document ID. The view uses that instance to keep selections separate.
+Pause other edits and history commands while `work.running` or `work.needsReview` is true.
+Keep cancel and review actions outside the disabled controls. Call either wait method
+from a separate task, never from the operation or a callback it needs to finish.
 
-> Warning: Opening another document in the same reader closes the previous one. Before
-> switching or closing, disable new actions and call `await work.wait()`. To cancel,
-> use `await work.cancelAndWait()` instead and inspect the original document from an
-> uncancelled task. Review the messages and `work.completions`. Save completed
-> signatures, marks and stored evidence before closing.
+> Warning: Opening another document in the same reader closes the previous one.
+> Disable new actions before switching or closing. Call `await work.wait()`.
+> To stop an action before it submits a change, call `await work.cancelAndWait()`.
+> This example lets a change already submitted finish. Answer any open key prompt.
+>
+> Check the original document, the messages and `work.completions`. If
+> `work.needsReview` is true, keep the document open until you've established
+> the outcome of the undo. Call `work.reviewed()` only after that check.
+> Save completed signatures, marks and stored evidence before closing.
 
 This example offers the action for a valid, trusted signature with a proven time and
 incomplete evidence. If the signer isn't trusted, review the trust settings first.
-The returned counts and the next verdict tell you what the action achieved.
+`addValidationInfo` returns the counts and the new document timestamp's
+field, if any. Validate again or wait for `.validated` to read `longTerm`.
 
 Pass the snapshot's field reference and its current verdict from the panel
 (<doc:SignatureVerdicts#Show-them-in-a-panel>). Set `canAdd`
@@ -571,7 +585,10 @@ let reader = PDFReaderModel(
   })
 ```
 
-For the confirmation example below, change `.visual` to `.ask`.
+The picker below works in `.visual` mode. For the confirmation example,
+change `.visual` to `.ask` and use `AskingScreen` in place of the picker.
+Once it is listening, arm a saved mark as described in
+<doc:Signatures#Keep-a-persons-signatures> and tap an unsigned signature box.
 
 Pass the signature asset ID from `makeMarks` under “Keep a person's signatures” to this
 picker. Keep the document, target and mode fixed during placement. Only `.filled` for
@@ -762,17 +779,22 @@ see <doc:SignatureVerdicts#Read-a-verdict>.
 For subscriptions, matching fields to verdicts and clearing outdated results,
 see <doc:SignatureVerdicts#Show-them-in-a-panel>.
 
-For the headline, apply these checks in order. A broken chain (`chainValid == false`) or a signed field
-without a verdict makes the check incomplete. Don't give an all-clear.
+Read the snapshot, status, validation flags, verdicts and document verdict
+together. Discard the results if the document or trust settings change during
+the read. Match each signed field to exactly one verdict by `signature.field`,
+including document timestamps. Apply the first matching row below.
 
 | Check | What to show |
 |---|---|
 | A read failed, `status()` is `.error` or `.forbidden`, or `hasValidationFailed()` is true | Say the check failed or access was denied. Offer a retry when allowed. |
-| `status()` is `.loading`, `hasPendingVerdicts()` is true or the document changed during the read | Show “Checking” and read again. |
+| `status()` is `.loading`, `hasPendingVerdicts()` is true or the document or trust settings changed during the read | Show “Checking” and read again. |
 | The snapshot is missing or the status still isn't `.ready` | Show “Unknown” and retry the read. |
-| ``SignatureCapability/documentVerdict()`` is `nil` | Hide the headline only if a fresh, complete read found no signed fields. Otherwise show “Not checked”. |
+| `chainValid` is false | Show “Unknown”. |
+| There are no signed fields, no verdict rows and no document verdict | Show “No signatures”. |
+| ``SignatureCapability/documentVerdict()`` is `nil` | Show “Not checked”. |
+| A document verdict has no rows, or a verdict is missing, duplicated or has no matching signed field | Show “Unknown”. Refresh and check again. |
 | The document's `invalidationPredicted` is true | Warn that saving would invalidate a signature, even if `shownSummary` says `.valid`. |
-| Otherwise | Check the evidence requirements in <doc:SignatureVerdicts#Show-them-in-a-panel> before showing a valid headline. Use `shownSummary` and identify the deciding signature with `decidedBy`. |
+| Otherwise | Use `shownSummary` and identify the deciding signature with `decidedBy`, subject to the evidence checks below. |
 
 Apply the failure and pending checks to each row. Hide old verdicts until the new check
 succeeds. Check each row's `invalidationPredicted` before its `shownSummary`. When one
@@ -787,7 +809,13 @@ For certificate names, claimed attributes and trusted signing times, see
 ### Revocation
 
 A `.valid` summary can leave revocation unknown. When withdrawal matters,
-require `.good` and `revocationAnswered` before accepting the result.
+require `.good` and `revocationAnswered` for each signer and each timestamp
+authority you rely on. A signature's `timestamp` has its own results.
+Withhold a valid headline until every row meets your requirements. Show
+“Unknown” for missing or outdated evidence and keep explicit failures visible.
+
+Only describe the whole file as covered when the document verdict's
+`coverage.complete` is true. A permitted edit can leave unsigned bytes.
 See <doc:SignatureVerdicts#Revocation>.
 
 ## Decide whom you trust
@@ -799,11 +827,16 @@ Trust anchors are your app's own, set with `PDFViewer.setTrust(_:)`, usually as
 > system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
 > can't validate against the system store.
 
-``TrustAnchors`` vouches for every use under the name in each certificate, unless you pass `uses` or
-a `name`. To say more, build a ``SignatureTrustPort``. ``trustedCertificates(_:)`` takes your
-certificates, each with what it may vouch for (`uses`), which signers may sign under it, and the
-`name` a verdict gives it in `trustedThrough`. Left out, they mean every use, any signer and the certificate's own name.
-A certificate that can't be read throws `invalid-input` right there.
+By default, ``TrustAnchors`` allows signatures, certification and timestamps.
+Set `uses` to limit those uses. A `name` changes only the label in
+`trustedThrough`.
+
+For separate limits on each certificate, build a ``SignatureTrustPort`` with
+``trustedCertificates(_:)``. Each entry can limit `uses` and `signers`.
+Omit those limits to allow every use and any signer under that certificate.
+Without a `name`, the verdict uses the certificate's own name.
+An unreadable certificate passed to `trustedCertificates(_:)` throws
+`invalid-input`.
 
 ``combineTrust(_:)`` joins ports. `trustedThrough` names the first that vouches, so put your own certificates first. The
 other paths still count for revocation.
@@ -829,29 +862,34 @@ An issued seal certificate alone can't establish trust. List its issuer and rest
 
 ### Trust from your own server
 
-Use a ``SignatureTrustProvider`` when your app gets certificates from a directory or
-asks your server which issuers can vouch for a signer. See
-<doc:TrustLists#Trust-from-your-own-server> for the Swift provider, its limits and
-how to report an incomplete answer.
+Use a ``SignatureTrustProvider`` for a directory or a server that chooses
+issuers for each signer.
+
+> Important: Your server's reply decides whom the viewer trusts. Use an
+> HTTPS address you control. The trusted-list example sends your server
+> the signer's or timestamp authority's certificate and the other certificates
+> at hand. Fetching a whole directory can avoid disclosing those certificates.
+
+See <doc:TrustLists#Choose-what-your-server-supplies> for both providers,
+their limits and how to report an incomplete answer.
 
 ### Trusted lists
 
-Check the EU trusted lists and Adobe's files on your server. Start with
-<doc:TrustLists#Trusted-lists> to install the Swift provider. For the server route
-and how to keep the lists current, see
-<doc:TrustLists#Refresh-and-store-the-EU-lists-on-your-server>.
+Check the EU trusted lists and Adobe's files on your server. Read
+<doc:TrustLists#Choose-what-your-server-supplies> before installing the
+provider. The EU example sends certificates to your server. Adobe's files
+need additional restrictions. For the server route and refresh rules,
+see <doc:TrustLists#Refresh-and-store-the-EU-lists-on-your-server>.
 
 > Important: A trusted signer and a `.valid` signature don't establish qualified
 > status. Native verdicts leave `qualification` as `nil`. See
 > <doc:TrustLists#Check-qualified-status-on-your-server> for the server check.
 
-For the source that vouched for a signer and the reasons a check couldn't establish
-trust, see <doc:SignatureVerdicts>.
-
 ### Why a signer isn't trusted
 
-For `trustProblem`, missing sources and the reasons a check can stay unknown,
-see <doc:SignatureVerdicts#Why-a-signer-isnt-trusted>.
+For `trustedThrough`, `trustProblem`, missing sources and the reasons a
+check can stay unknown, see
+<doc:SignatureVerdicts#Why-a-signer-isnt-trusted>.
 
 ## See what changed since a signature
 
@@ -878,7 +916,17 @@ Pause edits and other history commands during undo. Subscribe to `history.events
 before calling `undo()`. The call submits the step. Wait for `.undone` or `.undoFailed`
 and check how many operations were skipped. This example waits up to five seconds
 for confirmation. If the wait ends without an answer, the outcome is unknown.
-Inspect the document and history before trying again. See <doc:UndoAndRedo#Undo-a-step>.
+The undo control calls `work.requireReview()`, which sets `work.needsReview` and blocks
+new actions. See <doc:UndoAndRedo#Undo-a-step>.
+
+Start with no other undo in progress. To catch a late answer, have the reader
+subscribe separately to `history.events` before submission and keep listening
+even if the view disappears. After `await work.wait()`, check for that undo's
+result (`redo == false`) and inspect the document and history. A change can
+appear before the engine answers. Once you've confirmed the outcome, call
+`work.reviewed()` on the same instance. If you can't establish the outcome,
+leave the controls disabled. To start over, ask permission to discard unsaved
+edits and reopen the last saved copy in a new session.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/SignatureControls", slice: "warning")
 

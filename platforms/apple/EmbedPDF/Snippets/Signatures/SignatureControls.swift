@@ -9,16 +9,32 @@ final class SignatureWork {
   private(set) var completions: [SignatureCompletion] = []
   private(set) var messages: [String] = []
   private var task: Task<Void, Never>?
+  private var cancellationRequested = false
+  private(set) var needsReview = false
+
   var running: Bool { task != nil }
+
+  func checkCancellation() throws {
+    try Task.checkCancellation()
+    if cancellationRequested { throw CancellationError() }
+  }
+
+  func requireReview() { needsReview = true }
+
+  func reviewed() {
+    guard !running else { return }
+    needsReview = false
+  }
 
   init(session: PDFReaderModel.Session) { self.session = session }
 
   func start(_ action: String, operation: @escaping @MainActor () async throws -> String) {
-    guard !running else { return }
+    guard !running, !needsReview else { return }
+    cancellationRequested = false
     task = Task {
       defer { task = nil }
       do {
-        try Task.checkCancellation()
+        try checkCancellation()
         let message = try await operation()
         report("\(action): \(message)")
       } catch {
@@ -34,7 +50,7 @@ final class SignatureWork {
 
   func cancelAndWait() async {
     guard let task else { return }
-    task.cancel()
+    cancellationRequested = true
     await task.value
   }
 }
@@ -46,7 +62,11 @@ struct SignatureControls<Content: View>: View {
   var body: some View {
     VStack {
       controls()
+        .disabled(work.running || work.needsReview)
       if work.running { ProgressView() }
+      if work.needsReview {
+        Text("Undo outcome unknown. Check the document and history before continuing.")
+      }
       List(work.messages.indices.reversed(), id: \.self) { index in
         Text(work.messages[index])
       }
@@ -95,7 +115,7 @@ struct VerificationInformation: View {
     guard eligible(before), try await session.viewer.canDownload(session.document),
       try await signatures.canAddValidationInfo(), try await !signatures.isBusy()
     else { return "Check the signature, trust, evidence settings and access." }
-    try Task.checkCancellation()
+    try work.checkCancellation()
     var message: String
     do {
       let info = try await signatures.addValidationInfo(field)
@@ -158,13 +178,13 @@ struct SavedMarkPicker: View {
       let signatures = try await session.viewer.signatures(for: session.document)
       guard try await signatures.target() == field else { return "Choose the field again." }
       guard let asset else {
-        try Task.checkCancellation()
+        try work.checkCancellation()
         try await signatures.setTarget(nil)
         return "Picker dismissed."
       }
       guard try await available(field, in: signatures), try await signatures.target() == field
       else { return "Check the field and mode." }
-      try Task.checkCancellation()
+      try work.checkCancellation()
       switch try await signatures.place(.asset(assetId: asset), at: .field(field: field)) {
       case .filled(let actual):
         return actual == field ? "Mark drawn. Save the copy." : "Check which field changed."
@@ -225,7 +245,7 @@ struct AskingScreen: View {
         for await event in signatures.events {
           guard !Task.isCancelled else { return }
           if case let .signRequested(field, mark) = event {
-            guard request == nil, !work.running else {
+            guard request == nil, !work.running, !work.needsReview else {
               work.report("Request skipped. Finish the current action and choose the mark again.")
               continue
             }
@@ -247,7 +267,7 @@ struct AskingScreen: View {
       let signatures = try await session.viewer.signatures(for: session.document)
       if answer == .dismiss {
         if try await signatures.target() == field {
-          try Task.checkCancellation()
+          try work.checkCancellation()
           try await signatures.setTarget(nil)
         }
         return "Request dismissed."
@@ -261,7 +281,7 @@ struct AskingScreen: View {
         guard let form = session.form, try await signatures.canSign(field),
           try await session.viewer.canDownload(session.document)
         else { return "Check form, signing and download access." }
-        try Task.checkCancellation()
+        try work.checkCancellation()
         let result = try await form.sign(SignatureSignInput(field: field, mark: mark), with: signer)
         work.keep(result)
         guard result.signature.signed, result.signature.field == box.field, result.status == .completed
@@ -271,7 +291,7 @@ struct AskingScreen: View {
         return message
       }
       guard try await signatures.canFill(field) else { return "Can't fill this field." }
-      try Task.checkCancellation()
+      try work.checkCancellation()
       try await signatures.fill(field, with: mark)
       return "Review the mark before saving."
     }
@@ -321,7 +341,7 @@ struct SignatureGuard: View {
     let history = try await session.viewer.history(for: session.document)
     guard try await history.canUndo() else { return "Nothing to undo." }
     let events = history.events
-    try Task.checkCancellation()
+    try work.checkCancellation()
     try await history.undo()
     let outcome = await withTaskGroup(of: HistoryEvent?.self) { group in
       group.addTask {
@@ -344,7 +364,9 @@ struct SignatureGuard: View {
     case .undone(_, _, 0): return "Undo applied. Check the document and its new verdicts."
     case let .undone(_, _, skipped): return "Undo skipped \(skipped) part(s). Check the document."
     case let .undoFailed(_, _, reason, error): return "Undo failed. \(reason) \(error.message)"
-    default: return "Undo outcome unknown. Check the document and history before retrying."
+    default:
+      work.requireReview()
+      return "Undo outcome unknown. Check the document and history before continuing."
     }
   }
 }
