@@ -11,11 +11,11 @@ A PDF can store a picture of an annotation, called its appearance. The engine no
 another app's picture until an edit needs a new one. Before you restyle an imported text box,
 keep an original copy of the PDF. Even an opacity change can replace the font. See <doc:FreeText>.
 
-Here `data` holds the bytes of a PDF you've read, from a file or the network:
+The annotation plugin needs interaction. Reach it with ``PDFViewer/annotations(for:)``.
+Create a draft, keep its ref, and use that ref to update or delete the annotation.
+Here `data` holds the bytes of a PDF you've read from a file or the network.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/CreateAndEditAnnotations")
-
-The annotation plugin needs interaction. Reach it with ``PDFViewer/annotations(for:)``.
 
 ## Kinds
 
@@ -39,6 +39,19 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 
 ## Read
 
+Annotations load when a document opens. Check `canRead()` before offering a list. A denied
+read can return an empty list without throwing. Call
+``AnnotationCapability/whenSynced()`` to wait for outstanding reads, then check that
+``AnnotationCapability/status()`` is `.ready` before treating the list as complete.
+Show a permission message for `.forbidden` and offer a retry for `.error`.
+``AnnotationCapability/refresh()`` requests another full read and waits for it. While the status is
+`.idle` or `.loading`, the list can be empty or out of date.
+
+This list reads again when annotations change. Tap a row to jump to it with
+``StageCapability/reveal(_:options:)``. A failed edit has its own message.
+
+@Snippet(path: "EmbedPDF/Snippets/Annotations/ListAnnotations")
+
 ``AnnotationCapability/get(_:)``,
 ``AnnotationCapability/list(_:)``,
 ``AnnotationCapability/selected()`` and
@@ -58,7 +71,8 @@ a subtype by the `rawValue` of its ``AnnotationSubtype``, such as `"free-text"`.
 nothing and doesn't throw. A list can hold more than what your users drew:
 
 - Replies and review verdicts, which are hidden notes. A list for people should start from
-  ``AnnotationThreadsCapability/threads()``.
+  ``AnnotationThreadsCapability/threads()``. When filtering a flat list, keep `.group`
+  relationships. Group members also have an `inReplyTo`.
 - The popups another app saved.
 - Links attached to other marks. Skip `.link` records with an `inReplyTo` to avoid listing
   these separately.
@@ -67,13 +81,6 @@ nothing and doesn't throw. A list can hold more than what your users drew:
   You can't update these marks, even if `canUpdate` is true.
 
 Form fields aren't in it. Their widgets belong to the form plugin: <doc:FormsAndSignatures>.
-
-A document's annotations load by themselves when it opens, and later changes arrive on their own. Until they're in,
-a list is empty. Check `canRead()` first. Without read permission the list can also be empty.
-If allowed, ``AnnotationCapability/whenSynced()`` waits for the records.
-``AnnotationCapability/status()`` tells without waiting: `idle`, `loading`, `ready`, `forbidden` when the user may not
-read annotations, or `error`. ``AnnotationCapability/refresh()`` re-reads every annotation from the engine and waits
-for it.
 
 ``AnnotationCapability/hitTest(at:on:)`` takes a page point and returns the topmost hit or `nil`.
 Other marks take precedence over text markup and redaction marks, even if you reorder them.
@@ -85,11 +92,6 @@ They treat notes and attachment icons as fixed in size and upright. Above 100% t
 enlarge the icon, and page rotation can turn it, so a tap near its edge can miss. If nothing was selected, try
 `hitTest(at:on:)` at the tap's page point. Check the returned mark before passing its ref to
 `selection.select(_:adding:)` in an array.
-
-A list of your own reads again after each event, and jumps to a row with ``StageCapability/reveal(_:options:)``. The
-same loop tells the user about an edit that wasn't saved:
-
-@Snippet(path: "EmbedPDF/Snippets/Annotations/ListAnnotations")
 
 ## Create and edit
 
@@ -118,15 +120,11 @@ Four members repeat across the drafts and patches:
 - `measure` is the ``PdfMeasurement`` scale of a dimension, on lines, polygons and polylines.
 
 Rich text sets `contents` to its plain text. A free-text note written with the rich text
-"Checked " and a bold "twice" reads back `"Checked twice"` in `contents`. A line drawn 144 points
-long with `intent: .value(.lineDimension)` and a scale of `1 in = 1 ft` reads back its scale in `measure` and
-the label the engine works out from it, `"2.00 ft"`, in `contents`. Without the intent it stays a plain line
-with no value. ``MeasurementCapability/createMeasurement(_:)`` sets both for you.
+"Checked " and a bold "twice" reads back `"Checked twice"` in `contents`.
 
-> Important: Each write is checked against the engine's schema. A scale needs its `x`, `distance`
-> and `area` formats, or the write throws ``PDFError/Code/invalidInput`` ("Missing x formats").
-> And `contents` passed beside `richText` has to equal its plain text, or it's refused the same
-> way.
+> Important: If you pass `contents` beside `richText`, it must equal the plain text.
+> The engine checks each write against its schema and throws ``PDFError/Code/invalidInput``
+> if they differ.
 
 A link and a stamp have no `blendMode`. The engine writes a blend mode while it draws an
 appearance, and it draws neither.
@@ -140,7 +138,7 @@ appearance, and it draws neither.
 | `nm` | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws ``PDFError/Code/invalidInput`` and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
 | `subject` | A short label that PDF apps show with the comment. `.null` clears it. |
 | `reply` | The mark this one answers or groups with. A reply across pages throws `invalidInput`. |
-| `groupID` | The group of people that owns the mark. Omit it on creation for the viewer user's group. To reassign it, set `groupID` to `.value("legal")` with update rights and `annotations:set-group:group=legal` (<doc:Permissions>). You can't clear an existing group with `.null`. |
+| `groupID` | Omit `groupID` to use your own group. Changing it requires update rights. For another group, you also need permission to assign that group. For example, `.value("legal")` needs `annotations:set-group:group=legal` if that's another group (<doc:Permissions>). You can't clear an existing group with `.null`. |
 | The flags | See Flags, below |
 
 Use the same nonempty `nm` when retrying a create on the same page. If that name is taken,
@@ -222,17 +220,26 @@ another. Several refs move together and end up in the order you pass them. Form 
 
 ### Copy
 
-``AnnotationCapability/duplicate(_:options:)`` copies annotations inside the document, by an offset, to
-another page, or both. All the copies are one step to undo. A copy has the original's look, text, flags,
-file and link, but its own ref and name, you as its author, and today's dates.
+Use ``AnnotationCapability/duplicate(_:options:)`` to copy marks within the document.
+For another page, set `page` in ``AnnotationDuplicateOptions`` to a `PageRef` from
+`viewer.pages(of:)`. An index won't do. The copy keeps its distance from the top left
+corner. Set `offset` in page points to move it. Without an offset on the same page, the
+copy covers the original. Use `select: true` to select the copies.
 
-Without an `offset` in ``AnnotationDuplicateOptions``, a copy lies exactly on its original, where nobody sees it. The
-offset is in page points. On another page, a copy keeps its distance from the page's top left corner. `select: true`
-selects the copies. For `page` pass a `PageRef` from `viewer.pages(of:)`. An index won't do.
+Before deleting an original, check the copy's page, position, text and replies, and look
+for omissions in `droppedJson`. The copies share one undo step. Each has its own ref and
+name, you as its author and today's dates. Check that the look, flags, file and link came
+across too.
 
 Ask ``AnnotationCapability/canDuplicate(_:)`` before you offer a Duplicate button. It's `false` for an empty list, when the
 user may not create annotations, and when one of them is locked or of a kind that can't be copied. `duplicate` itself
 does copy a locked one, and the copy is locked too.
+
+``AnnotationSelectionCapability/duplicate(offset:)`` copies what's selected, 10 points down and to the
+right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
+PDF, export them: <doc:ImportingAnnotations>.
+
+#### Check what was copied
 
 The `annotations` of the ``AnnotationDuplicateResult`` are in the order you named the originals, and a ref named twice is
 copied twice. A reply or group member points to the first copy. There's no ref map.
@@ -250,11 +257,8 @@ can fail the whole copy with `invalidInput`. Also handle a stamp without a pictu
 attachment without bytes. The default limits are 10,000 annotations and 2,000 resources
 (files and pictures), with 50 MiB per resource and 50 MiB for all resources together. A shared
 stamp drawing counts once. Each copy of a file counts again. Exceeding a limit throws
-`invalidInput` and copies nothing. Check `PDFError.detail` for the limit or file size.
-
-``AnnotationSelectionCapability/duplicate(offset:)`` copies what's selected, 10 points down and to the
-right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
-PDF, export them: <doc:ImportingAnnotations>.
+`invalidInput` and copies nothing. Check `PDFError.detail` for the limit's name or the
+maximum permitted file size.
 
 Creating from `fieldsJSON` also sends the original `nm`. If the page already has that name,
 the call throws ``PDFError/Code/invalidInput``, as it does for a kind or a value the engine can't write. A form field's box isn't copied by `duplicate` either: it throws
@@ -312,7 +316,8 @@ An ``AnnotationColor`` is `#rrggbb` and never holds transparency; that's what `o
 ## Mark text
 
 A mark takes one ``Quad`` for each line it covers, and at least one, or the call throws ``PDFError/Code/invalidInput``. A
-search match has them ready:
+search match has them ready. Use the matched spelling when the search returns a snippet.
+Otherwise this example uses the query as the comment.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/MarkSearchMatches")
 
@@ -326,14 +331,18 @@ With the selection plugin, activating a markup tool through `InteractionCapabili
 can immediately mark a completed selection and clear it. Treat that button as an edit.
 To mark the selection explicitly, use `createFromSelection`.
 
+For a selection made in code, call ``SelectionCapability/ensureLoaded(_:)`` on every page
+and check `isLoaded(_:)` before marking it. A failed read can return normally. An unloaded
+page gets no mark. Do this even after `selectAll()`.
+
 ```swift
 let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
 ```
 
 By default the call clears the selection. It makes one mark per selected page in the tool's
-style (`.insertText` makes one in all). With no selection it returns an empty list. It skips pages whose text isn't loaded, without an error, so call
-``SelectionCapability/ensureLoaded(_:)`` for each page before you mark a selection made in code, such as after
-`selectAll()`. With dozens of pages, the returned list can leave out some of the new annotations, so read
+style (`.insertText` makes one in all). With no selection it returns an empty list.
+With dozens of pages, the returned list can leave out some of the new annotations. Wait for
+reads to finish and check for `.ready` before using
 ``AnnotationCapability/list(_:)`` to find them all. Without the selection plugin the result is empty.
 
 `tool:` takes a text-marking tool of your own too. An unregistered tool or one without
@@ -341,7 +350,8 @@ selection behavior throws ``PDFError/Code/notFound``. Use `clear: false` to keep
 
 A mark stores where the text is, not what it says. If you want the words later, put them in `contents`
 when you create it. PDF apps then show them as the mark's comment. For that, create the marks yourself from the selection's
-quads:
+quads. This example selects one page. For several pages, read each page's words separately.
+`readText()` joins the whole selection with newlines.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/KeepTheMarkedWords")
 
@@ -409,13 +419,6 @@ draws nothing.
 A shape from another app can read `beveled` or `inset` as its border style. It draws solid, and you can't
 set either one. Sending the same value back in JSON preserves it.
 
-For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a cloud
-is `/BE`. Clearing a stroke stores an empty `/C` array. For a cloud, `/RD` gives the
-distances from the outer `/Rect` around the bumps to the shape inside. The turn and the box
-before it are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
-angles do. A suggestion is `/IRT` with `/RT /Group`, `/IT /Replace` on the caret and `/IT /StrikeOutTextEdit` on the
-strikeout.
-
 ### Turned shapes
 
 When you know the place on the page that a turned square, circle, text box or caret should fill, create it as
@@ -438,6 +441,13 @@ The points of a turned line, polyline, polygon or ink drawing read back as they 
 call gives them as the page shows them. To get those, turn each point clockwise by `rotation` about the middle of
 the box around all of them. With that middle at (cx, cy) and an angle r, a point (x, y) lands at
 cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r.
+
+For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a cloud
+is `/BE`. Clearing a stroke stores an empty `/C` array. For a cloud, `/RD` gives the
+distances from the outer `/Rect` around the bumps to the shape inside. The turn and the box
+before it are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
+angles do. A suggestion is `/IRT` with `/RT /Group`, `/IT /Replace` on the caret and `/IT /StrikeOutTextEdit` on the
+strikeout.
 
 ## Attach a file
 
@@ -492,7 +502,7 @@ Flags are members of `common`. They tell PDF apps how to treat an annotation:
 | `print` | Prints with the page. On for everything you create but a popup. |
 | `hidden` | Neither shown nor printed, and not found by ``AnnotationCapability/hitTest(at:on:)`` |
 | `noView` | Not shown on screen; it can still print |
-| `toggleNoView` | Saved for other apps. Hovering here doesn't flip `noView`. |
+| `toggleNoView` | Hovering doesn't change visibility. A selected annotation with both `noView` and `toggleNoView` can appear in the viewer's annotation layer. |
 | `locked` | People can't move, resize or delete it |
 | `lockedContents` | People can't change its text |
 | `readOnly` | People can't change it at all |
@@ -618,8 +628,8 @@ that carries one selects the shape.
 
 ``ViewerConfigBuilder/annotation(settingsJSON:)`` takes the plugin's settings as JSON, and
 ``AnnotationCapability/updateSettings(_:)`` changes shared settings while the app runs.
-Each document builds its tools only when it opens. To change one in an open document, use
-`tools.register(toolJSON:)` and keep the registration.
+Each document builds its tools only when it opens. To change a tool in an open document,
+use `tools.register(toolJSON:)`. Keep the returned registration if you want to undo that change.
 ``AnnotationCapability/resetSettings()`` goes back to what you built the viewer with. A key the engine
 doesn't know is kept and does nothing, so check your spelling.
 
@@ -663,7 +673,12 @@ panel for the style of what's selected.
 
 ## The parts of the capability
 
-``AnnotationCapability`` covers the document's annotations as a whole, and hands out four parts:
+For a list or inspector, read rows with ``AnnotationCapability/list(_:)`` and edit them with
+``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)``.
+`AnnotationModel` in `EmbedPDFModels` holds only whether the user may read and create
+annotations. Use it to enable controls.
+
+``AnnotationCapability`` gives you four parts for more specific tasks.
 
 - ``AnnotationCapability/selection``, an ``AnnotationSelectionCapability``, selects and edits the
   selected annotations. The select calls return at once. `update`, `delete` and `updateLink`
@@ -685,6 +700,13 @@ the reader says which gestures edit an annotation there.
 Three plugins build on annotations, each with a guide of its own: <doc:Measurements>, <doc:Stamps> and
 <doc:Redaction>.
 
+A line drawn 144 points long with `intent: .value(.lineDimension)` and a scale of
+`1 in = 1 ft` reads back its scale in `measure` and the label `"2.00 ft"` in `contents`.
+Without the intent it stays a plain line with no value.
+``MeasurementCapability/createMeasurement(_:)`` sets both for you. If you supply the scale
+yourself, include its `x`, `distance` and `area` formats or the write throws
+``PDFError/Code/invalidInput`` (for example, "Missing x formats").
+
 > Warning: Applying redactions doesn't make the file safe to share. What you removed can be recovered from
 > a plain save. <doc:Redaction> shows what to share instead.
 
@@ -695,6 +717,9 @@ annotation plugins, and its ready session's `tools` is a `ToolModel` over them. 
 `EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; <doc:GettingStarted>
 shows one above the reader.
 
+Use ``AnnotationCapability/events`` to keep your list current. Read affected rows again
+after changes and report failed writes even when the editor has closed.
+
 | ``AnnotationEvent`` | What it carries |
 |---|---|
 | `.created`, `.updated` | the annotation after the change, as ``AnnotationCapability/get(_:)`` returns it |
@@ -703,13 +728,6 @@ shows one above the reader.
 | `.reordered` | the page and all its annotations in the new order, from back to front |
 | `.resynced` | the pages that were read again, or `all`, so you can list only those |
 
-This activity list uses `.created`, `.updated` and `.deleted`.
+This activity list also shows which edits failed.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/ActivityLog")
-
-For a list or an inspector of your own, use the ``AnnotationCapability`` itself. Read the rows with
-``AnnotationCapability/list(_:)``, read them again after `.created`, `.updated`, `.deleted`,
-`.reordered` and `.resynced` on ``AnnotationCapability/events``, and edit with
-``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)``. `AnnotationModel`
-in `EmbedPDFModels` holds only whether the user may read and create annotations, for enabling your
-controls.

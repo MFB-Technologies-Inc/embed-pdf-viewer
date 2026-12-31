@@ -4,21 +4,97 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
+// snippet.store
+@MainActor @Observable
+final class TextDrafts {
+  struct Draft {
+    let revision = UUID()
+    let text: String
+    var refused = false
+  }
+
+  let session: PDFReaderModel.Session
+  let annotations: AnnotationCapability
+  private(set) var drafts: [AnnotationRef: Draft] = [:]
+  var failure: String?
+
+  init(session: PDFReaderModel.Session) async throws {
+    self.session = session
+    annotations = try await session.viewer.annotations(for: session.document)
+  }
+
+  func binding(for box: AnnotationInfo, send: @escaping (Draft) -> Void) -> Binding<String> {
+    let ref = box.annotationRef
+    return Binding {
+      self.drafts[ref]?.text ?? box.contents ?? ""
+    } set: { text in
+      let draft = Draft(text: text)
+      self.drafts[ref] = draft
+      send(draft)
+    }
+  }
+
+  // Run from the document root, even when no editor is on screen.
+  func watchFailures() async {
+    for await event in annotations.events {
+      guard !Task.isCancelled else { return }
+      if case let .writeFailed(refs, error) = event {
+        for ref in refs { drafts[ref]?.refused = true }
+        failure = "Couldn't save \(refs): \(error.message)"
+      }
+    }
+  }
+
+  func finish(_ ref: AnnotationRef, draft: Draft?) async throws {
+    try Task.checkCancellation()
+    guard try await annotations.drafts.editingRef() == ref else { return }
+    try Task.checkCancellation()
+    try await annotations.drafts.endTextEdit()
+    guard let draft else { return }
+    try Task.checkCancellation()
+    try await annotations.whenSynced()
+    guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
+      let saved = try await annotations.get(ref), saved.contents == draft.text
+    else { throw PDFError(.notReady, detail: "The text is still unconfirmed.") }
+    try Task.checkCancellation()
+    guard drafts[ref]?.revision == draft.revision, drafts[ref]?.refused == false else { return }
+    drafts[ref] = nil
+  }
+}
+// snippet.end
+
+// snippet.reader
 struct FreeTextReaderScreen: View {
-  let data: Data
-  @State private var model = PDFReaderModel()
-  @State private var annotations: AnnotationCapability?
+  let model: PDFReaderModel
+  let store: TextDrafts
+  var body: some View {
+    if case let .ready(session) = model.phase, session.reader === store.session.reader {
+      EditorOverlay(model: model, store: store)
+        .id(ObjectIdentifier(store))
+        .task(id: ObjectIdentifier(store)) { await store.watchFailures() }
+    }
+  }
+}
+
+private struct EditorOverlay: View {
+  let model: PDFReaderModel
+  let store: TextDrafts
   @State private var edited: AnnotationInfo?
-  @State private var text = ""
-  /// The latest text on its way to the viewer.
-  @State private var sending: Task<Void, Never>?
+  @State private var work: Work?
+  @State private var next: Work?
   @FocusState private var isTyping: Bool
+
+  private struct Work {
+    let id = UUID()
+    let locksEditor: Bool
+    let run: @MainActor () async throws -> Void
+  }
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model) { page, session in
         // Marks where the box is. The editor itself goes over the reader, below.
-        if let edited, edited.page == page.page, let info = session.pageInfo(for: page) {
+        if session.reader === store.session.reader, let edited, edited.page == page.page, let info = session.pageInfo(for: page) {
           let box = page.localRect(edited.rect, info: info)
           Color.clear
             .frame(width: box.width, height: box.height)
@@ -27,6 +103,8 @@ struct FreeTextReaderScreen: View {
             .allowsHitTesting(false)
         }
       }
+      .disabled(work?.locksEditor == true)
+      .allowsHitTesting(work?.locksEditor != true)
       // Not in the page overlay: a tap there also reaches the page, which ends the edit.
       .overlayPreferenceValue(EditedBoxKey.self) { anchor in
         GeometryReader { geometry in
@@ -39,65 +117,93 @@ struct FreeTextReaderScreen: View {
         }
       }
       .toolbar {
-        if edited == nil {
-          Button("Edit Text") { Task { await editSelected() } }
-        } else {
-          Button("Done") {
-            Task {
-              await sending?.value
-              try? await annotations?.drafts.endTextEdit()
+        Button(edited == nil ? "Edit Text" : "Done") {
+          let annotations = store.annotations
+          if let ref = edited?.annotationRef {
+            let draft = store.drafts[ref]
+            submit { try await store.finish(ref, draft: draft) }
+          } else {
+            submit {
+              let boxes = try await annotations.selected()
+              guard boxes.count == 1, let box = boxes.first, box.freeText != nil else { return }
+              try Task.checkCancellation()
+              try await annotations.drafts.beginTextEdit(box.annotationRef)
             }
           }
         }
+        .disabled(work != nil)
       }
+      if let failure = store.failure { Text(failure) }
     }
-    .task { await model.open(data) }
-    .task(id: session?.document.id) {
-      edited = nil
-      annotations = nil
-      guard let session else { return }
-      guard let capability = try? await session.viewer.annotations(for: session.document) else { return }
-      annotations = capability
-      // The freeText tool, beginTextEdit(_:) and a tap outside the box all report here.
-      for await event in capability.events {
-        guard case let .editingChanged(ref) = event else { continue }
-        if let ref, let info = try? await capability.get(ref) {
-          text = info.contents ?? ""
-          edited = info
-        } else {
-          edited = nil
-        }
+    .task(id: ObjectIdentifier(store)) { await followEditor() }
+    .task(id: work?.id) { [work] in
+      // Send one revision at a time. Only the newest waiting revision needs sending.
+      guard let work, work.id == self.work?.id else { return }
+      do {
+        try Task.checkCancellation()
+        try await work.run()
+      } catch {
+        if !Task.isCancelled { store.failure = String(describing: error) }
       }
+      guard !Task.isCancelled else { return }
+      self.work = next
+      next = nil
+    }
+    .onDisappear {
+      work = nil
+      next = nil
     }
   }
 
-  private func editor(for edited: AnnotationInfo) -> some View {
-    TextEditor(text: $text)
+  private func followEditor() async {
+    let events = store.annotations.events
+    await showEditor()
+    for await event in events {
+      if case .editingChanged = event { await showEditor() }
+    }
+  }
+
+  private func showEditor() async {
+    guard !Task.isCancelled else { return }
+    edited = nil
+    let annotations = store.annotations
+    do {
+      guard let ref = try await annotations.drafts.editingRef() else { return }
+      try await annotations.whenSynced()
+      guard try await annotations.status() == .ready, let box = try await annotations.get(ref),
+        box.freeText != nil else { throw PDFError(.notReady, detail: "Text box unavailable.") }
+      guard try await annotations.drafts.editingRef() == ref, !Task.isCancelled else { return }
+      edited = box
+    } catch {
+      if !Task.isCancelled { store.failure = String(describing: error) }
+    }
+  }
+
+  private func submit(_ run: @escaping @MainActor () async throws -> Void) {
+    guard work == nil else { return }
+    work = Work(locksEditor: true, run: run)
+  }
+
+  private func editor(for box: AnnotationInfo) -> some View {
+    let annotations = store.annotations
+    let ref = box.annotationRef
+    let text = store.binding(for: box) { draft in
+      let send = Work(locksEditor: false) {
+        guard try await annotations.drafts.editingRef() == ref,
+          store.drafts[ref]?.revision == draft.revision else { return }
+        try Task.checkCancellation()
+        try await annotations.drafts.draftContents(draft.text, of: ref)
+      }
+      if work == nil { work = send } else { next = send }
+    }
+    return TextEditor(text: text)
       .focused($isTyping)
-      // Opaque: the page image under the editor still shows the text.
       .scrollContentBackground(.hidden)
       .foregroundStyle(.black)
       .background(.white)
       .onAppear { isTyping = true }
-      .onChange(of: text) {
-        // One after the other, so an older text can't land on a newer one.
-        sending = Task { [previous = sending, text] in
-          await previous?.value
-          try? await annotations?.drafts.draftContents(text, of: edited.annotationRef)
-        }
-      }
-      .id(edited.annotationRef)
-  }
-
-  private func editSelected() async {
-    guard let annotations, let selected = try? await annotations.selected().first,
-      selected.subtype == .freeText
-    else { return }
-    try? await annotations.drafts.beginTextEdit(selected.annotationRef)
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+      .disabled(work?.locksEditor == true)
+      .id(ref)
   }
 }
 
@@ -107,3 +213,4 @@ private struct EditedBoxKey: PreferenceKey {
     value = value ?? nextValue()
   }
 }
+// snippet.end

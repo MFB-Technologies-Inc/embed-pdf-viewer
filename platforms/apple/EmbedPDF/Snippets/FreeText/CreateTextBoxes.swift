@@ -34,12 +34,18 @@ let callout = try await annotations.create(
         to: Point(x: 300, y: 162))),  // where the line meets the box
     lineEnding: .value(.openArrow)),
   on: page)
-print(try await annotations.get(callout)?.freeText?.intent.rawValue ?? "gone")
+guard let original = try await annotations.get(callout)?.freeText else {
+  throw PDFError(.notReady, detail: "Callout unavailable.")
+}
+print(original.intent.rawValue)
 
 // A plain box again. The intent and the line go together.
 try await annotations.update(
   callout,
   FreeTextAnnotationPatch(intent: .value(.freeText), calloutLine: .null, lineEnding: .null))
-print(try await annotations.get(callout)?.freeText?.calloutLine == nil ? "box" : "callout")
+guard let box = try await annotations.get(callout)?.freeText,
+  box.intent == .freeText, box.calloutLine == nil
+else { throw PDFError(.notReady, detail: "Conversion unconfirmed.") }
+print("box")
 
 try await viewer.destroy()

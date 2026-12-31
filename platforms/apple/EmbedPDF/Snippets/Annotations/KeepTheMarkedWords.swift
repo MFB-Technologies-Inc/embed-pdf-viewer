@@ -1,4 +1,4 @@
-// Mark a selection made in code as one annotation per page, and keep its words in the comment.
+// Mark one page selected in code, and keep its words in the comment.
 
 // snippet.hide
 import EmbedPDF
@@ -13,16 +13,26 @@ let annotations = try await viewer.annotations(for: document)
 // snippet.show
 let selection = try await viewer.selection(for: document)
 try await selection.ensureLoaded(page)
+guard try await selection.canSelect(), try await selection.canCopy(), try await selection.isLoaded(page)
+else { throw PDFError(.notReady, detail: "Page text is unavailable.") }
 try await selection.selectPage(page)
+let quads = try await selection.segments(on: page).map(\.quad)
+guard try await selection.selectedPages() == [page], !quads.isEmpty else {
+  throw PDFError(.notReady, detail: "Select text on this page only.")
+}
 
 // Read the words first: `createFromSelection(tool:)` would clear the selection.
 let words = try await selection.readText()
-for page in try await selection.selectedPages() {
-  _ = try await annotations.create(
-    HighlightAnnotationDraft(
-      quadPoints: try await selection.segments(on: page).map(\.quad), contents: .value(words)),
-    on: page, tool: .highlight)
-}
+try Task.checkCancellation()
+_ = try await annotations.create(
+  HighlightAnnotationDraft(quadPoints: quads, contents: .value(words)), on: page, tool: .highlight)
 // snippet.hide
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 print(try await annotations.list(AnnotationFilter(subtype: "highlight")).map { $0.contents?.prefix(20) ?? "" })
 try await viewer.destroy()

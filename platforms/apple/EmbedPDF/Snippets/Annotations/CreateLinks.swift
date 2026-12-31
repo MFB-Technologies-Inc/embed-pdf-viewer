@@ -26,6 +26,13 @@ let website = try await annotations.create(
 try await annotations.update(
   website, LinkAnnotationPatch(target: .value(.uri("https://example.com/pricing"))))
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list(AnnotationFilter(subtype: "link")) {
   do {
     switch try await annotations.threads.linkTarget(info.annotationRef) {

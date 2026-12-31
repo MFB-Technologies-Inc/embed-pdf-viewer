@@ -16,15 +16,16 @@ try await annotations.refresh()
 
 let phrase = "language"
 let search = try await viewer.search(for: document)
+var created = 0
 for match in try await search.findAll(SearchQuery(text: phrase)) {
   // One quad for each line the match covers.
   _ = try await annotations.create(
     UnderlineAnnotationDraft(
-      quadPoints: match.segments.map(\.quad), color: "#1d4ed8", contents: .value(phrase)),
+      quadPoints: match.segments.map(\.quad), color: "#1d4ed8", contents: .value(match.snippet?.matched ?? phrase)),
     on: match.page)
+  created += 1
 }
 
-let marks = try await annotations.list(AnnotationFilter(subtype: "underline"))
-print("\(marks.count) underlined")
+print("\(created) underlined")
 
 try await viewer.destroy()

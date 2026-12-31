@@ -102,16 +102,20 @@ func save(_ text: NSAttributedString, to box: AnnotationInfo, in annotations: An
     guard editing == ref else { throw StyledEditError.boxChanged }
     try await annotations.drafts.endTextEdit()
   }
-  guard let current = try await annotations.get(ref), current.canUpdate, current.freeText == original
+  try Task.checkCancellation()
+  guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
+    let current = try await annotations.get(ref), current.canUpdate, current.freeText == original,
+    try JSONDecoder().decode(AnnotationCommonFields.self, from: Data(current.fieldsJSON.utf8)).lockedContents != true
   else { throw StyledEditError.boxChanged }
 
   try Task.checkCancellation()
   try await annotations.update(ref, FreeTextAnnotationPatch(richText: draft))
   try Task.checkCancellation()
-  guard try await annotations.isPending(ref) == false,
+  guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
     let saved = try await annotations.get(ref)?.freeText?.richText,
     saved.plainText == draft.plainText
   else { throw StyledEditError.unconfirmedWrite }
+  try Task.checkCancellation()
   return saved
 }
 // snippet.hide

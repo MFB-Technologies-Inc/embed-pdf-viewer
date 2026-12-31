@@ -10,15 +10,42 @@ struct AttachButton: View {
   let session: PDFReaderModel.Session
   let page: PageRef
   let point: Point
+
+  var body: some View {
+    ImportButton(session: session, page: page, point: point)
+      .id(ObjectIdentifier(session.reader))
+      .id(page)
+      .id(point)
+  }
+}
+
+private struct ImportButton: View {
+  let session: PDFReaderModel.Session
+  let page: PageRef
+  let point: Point
   @State private var isPicking = false
+  @State private var url: URL?
+  @State private var active = false
 
   var body: some View {
     Button("Attach a File") { isPicking = true }
+      .disabled(url != nil)
       .fileImporter(isPresented: $isPicking, allowedContentTypes: [.data]) { result in
-        guard case let .success(url) = result else { return }
-        Task {
-          do { try await attach(url) } catch { print("Couldn't attach it:", error) }
+        guard active else { return }
+        do { url = try result.get() } catch { print("Couldn't open it:", error) }
+      }
+      .task(id: url) { [url] in
+        guard let url else { return }
+        do { try await attach(url) } catch {
+          if !Task.isCancelled { print("Couldn't attach it:", error) }
         }
+        if !Task.isCancelled { self.url = nil }
+      }
+      .onAppear { active = true }
+      .onDisappear {
+        active = false
+        isPicking = false
+        url = nil
       }
   }
 
@@ -28,21 +55,57 @@ struct AttachButton: View {
     let file = AnnotationAttachmentFile(
       bytes: try Data(contentsOf: url), name: url.lastPathComponent,
       mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType)
-    _ = try await session.viewer.annotations(for: session.document).drafts
-      .createAttachment(file, at: point, on: page)
+    let annotations = try await session.viewer.annotations(for: session.document)
+    try Task.checkCancellation()
+    _ = try await annotations.drafts.createAttachment(file, at: point, on: page)
   }
 }
 
-/// Saves the file of `attachment`, such as the one in `selected()`.
 struct SaveAttachmentButton: View {
   let session: PDFReaderModel.Session
   let attachment: AnnotationInfo
-  @State private var file: ExportedFile?
-  @State private var isExporting = false
 
   var body: some View {
-    Button("Save the File") { Task { await read() } }
-      .disabled(attachment.fileAttachment?.file == nil)
+    ExportButton(session: session, attachment: attachment)
+      .id(ObjectIdentifier(session.reader))
+      .id(attachment)
+  }
+}
+
+private struct ExportButton: View {
+  let session: PDFReaderModel.Session
+  let attachment: AnnotationInfo
+  @State private var file: ExportedFile?
+  @State private var reading = false
+  @State private var isExporting = false
+  @State private var owner: ObjectIdentifier?
+
+  var body: some View {
+    Button("Save the File") { reading = true }
+      .disabled(reading || attachment.fileAttachment?.file == nil)
+      .onAppear { owner = ObjectIdentifier(session.reader) }
+      .onDisappear {
+        owner = nil
+        reading = false
+        isExporting = false
+        file = nil
+      }
+      .task(id: reading) { [reading] in
+        guard reading else { return }
+        let id = ObjectIdentifier(session.reader)
+        do {
+          let annotations = try await session.viewer.annotations(for: session.document)
+          try Task.checkCancellation()
+          let data = try await annotations.drafts.readAttachment(attachment.annotationRef)
+          try Task.checkCancellation()
+          guard owner == id else { return }
+          file = ExportedFile(data: data)
+          isExporting = true
+        } catch {
+          if !Task.isCancelled { print("Couldn't read it:", error) }
+        }
+        if !Task.isCancelled { self.reading = false }
+      }
       .fileExporter(isPresented: $isExporting, document: file, contentType: .data, defaultFilename: name) { result in
         if case let .failure(error) = result { print("Couldn't save it:", error) }
         file = nil
@@ -53,16 +116,6 @@ struct SaveAttachmentButton: View {
   private var name: String {
     ((attachment.fileAttachment?.file?.name ?? "") as NSString).lastPathComponent
   }
-
-  private func read() async {
-    do {
-      let annotations = try await session.viewer.annotations(for: session.document)
-      file = ExportedFile(data: try await annotations.drafts.readAttachment(attachment.annotationRef))
-      isExporting = true
-    } catch {
-      print("Couldn't read it:", error)
-    }
-  }
 }
 
 struct ExportedFile: FileDocument {
@@ -70,7 +123,10 @@ struct ExportedFile: FileDocument {
   var data: Data
 
   init(data: Data) { self.data = data }
-  init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+  init(configuration: ReadConfiguration) throws {
+    guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+    data = bytes
+  }
   func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
     FileWrapper(regularFileWithContents: data)
   }

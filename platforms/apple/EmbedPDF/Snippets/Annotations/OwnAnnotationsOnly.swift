@@ -25,6 +25,13 @@ try await annotations.refresh()
 _ = try await annotations.create(
   NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), contents: "Mine"), on: page)
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list() {
   print(info.author ?? "unknown", info.canUpdate ? "can change" : "read only")
 }

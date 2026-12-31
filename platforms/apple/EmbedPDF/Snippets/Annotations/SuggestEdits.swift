@@ -19,7 +19,7 @@ _ = try await annotations.create(
   CaretAnnotationDraft(box: Rect(x: 208, y: 82, width: 8, height: 8), contents: "not "), on: page)
 
 // A replacement: a caret with the new text at the end of the old text, and the old text struck out.
-// `oldText` is the quad of those words, from a search match for example.
+// For this left-to-right line, put the caret at `lowerRight`. Use `lowerLeft` for a right-to-left line.
 let end = oldText.lowerRight
 let caret = try await annotations.create(
   CaretAnnotationDraft(
@@ -33,5 +33,12 @@ _ = try await annotations.create(
     quadPoints: [oldText], intent: .value(.strikeoutTextEdit), common: partOfCaret),
   on: page)
 // snippet.hide
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 print(try await annotations.list().map(\.subtype))
 try await viewer.destroy()

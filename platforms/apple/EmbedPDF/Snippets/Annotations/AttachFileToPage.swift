@@ -20,11 +20,24 @@ let attached = try await annotations.drafts.createAttachment(
   file, at: Point(x: 72, y: 72), on: page)
 try await annotations.update(attached, FileAttachmentAnnotationPatch(icon: .graph))
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list() {
-  // Another app can save an attachment without its file, and reading that one throws.
-  guard let file = info.fileAttachment?.file,
-    let bytes = try? await annotations.drafts.readAttachment(info.annotationRef)
-  else { continue }
+  try Task.checkCancellation()
+  guard info.subtype == .fileAttachment else { continue }
+  guard let attachment = info.fileAttachment else {
+    throw PDFError(.notReady, detail: "Unreadable attachment: \(info.annotationRef)")
+  }
+  guard let file = attachment.file else {
+    print("Missing file:", info.annotationRef)
+    continue
+  }
+  let bytes = try await annotations.drafts.readAttachment(info.annotationRef)
   print(file.name, bytes.count, "bytes")
 }
 

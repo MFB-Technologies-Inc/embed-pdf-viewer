@@ -31,6 +31,13 @@ _ = try await annotations.create(arrow, on: page)
 _ = try await annotations.create(cloud, on: page)
 _ = try await annotations.create(stroke, on: page)
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list(AnnotationFilter(pages: [page])) {
   print(info.subtype.rawValue, info.rect)
 }

@@ -23,6 +23,13 @@ let square = try await annotations.create(
 // A patch changes only the members you set.
 try await annotations.update(square, SquareAnnotationPatch(color: "#e5484d", strokeWidth: 2))
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list() {
   print(info)
 }

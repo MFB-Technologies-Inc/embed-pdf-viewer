@@ -27,7 +27,7 @@ let box = try await annotations.create(
   on: page)
 
 guard let info = try await annotations.get(box), let richText = info.freeText?.richText else {
-  fatalError("the box is gone")
+  throw PDFError(.notReady, detail: "Styled text unavailable.")
 }
 print(info.contents ?? "")
 for paragraph in richText.paragraphs {
