@@ -4,7 +4,10 @@ import EmbedPDF
 
 func deleteBookmark(_ ref: OutlineItemRef, in outline: OutlineCapability) async throws {
   try await outline.ensureLoaded()
-  guard try await outline.status() == .ready, try await outline.canEdit() else {
+  guard try await outline.status() == .ready,
+    try await !outline.isIncomplete(),
+    try await outline.canEdit()
+  else {
     throw BookmarkError.unavailable
   }
   try await outline.select([ref])

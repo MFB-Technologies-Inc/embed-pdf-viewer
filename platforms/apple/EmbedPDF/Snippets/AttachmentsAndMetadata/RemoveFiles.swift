@@ -1,8 +1,13 @@
-// Remove only files the reader has confirmed.
+// Remove only document files the reader has confirmed.
 
 import EmbedPDF
 
 func removeFiles(_ confirmed: [AttachedFile], from attachments: AttachmentCapability) async throws {
+  guard confirmed.allSatisfy({ file in
+    if case .document = file.home { return true }
+    return false
+  }) else { throw RemovalError.pageAttachment }
+  guard try await attachments.status() == .ready else { throw RemovalError.unavailable }
   try await attachments.select(confirmed)
   let selected = try await attachments.selectedFiles()
   guard selected == confirmed else { throw RemovalError.changed }
@@ -14,4 +19,4 @@ func removeFiles(_ confirmed: [AttachedFile], from attachments: AttachmentCapabi
   }
 }
 
-enum RemovalError: Error { case changed, denied }
+enum RemovalError: Error { case changed, denied, pageAttachment, unavailable }

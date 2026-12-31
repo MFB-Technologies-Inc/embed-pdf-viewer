@@ -10,6 +10,7 @@ struct PageOrganizer: View {
   @State private var pages: [PageInfo] = []
   @State private var selected: [PageRef] = []
   @State private var thumbnails: ThumbnailModel?
+  @State private var editing = false
   @State private var failure: String?
 
   var body: some View {
@@ -39,12 +40,13 @@ struct PageOrganizer: View {
           }
       }
     }
+    .disabled(editing)
     .toolbar {
       Button("Delete", systemImage: "trash") {
         let removing = selected
         edit { _ = try await $0.deletePages(removing) }
       }
-        .disabled(selected.isEmpty || selected.count == pages.count)
+      .disabled(editing || thumbnails == nil || selected.isEmpty || selected.count == pages.count)
     }
     .task(id: document.id) { await follow() }
   }
@@ -69,22 +71,25 @@ struct PageOrganizer: View {
       guard !Task.isCancelled else { return }
       pages = current
       thumbnails = ThumbnailModel(render: render, pages: current)
-      selected = selection
+      let visible = Set(current.map(\.page))
+      selected = selection.filter(visible.contains)
       failure = nil
     } catch {
       guard !Task.isCancelled else { return }
       thumbnails = nil
+      pages = []
+      selected = []
       failure = "Couldn't read the pages."
     }
   }
 
   private func toggle(_ page: PageRef) {
-    if selected.contains(page) { selected.removeAll { $0 == page } } else { selected.append(page) }
-    let selected = selected
-    edit { try await $0.select(selected) }
+    let next = selected.contains(page) ? selected.filter { $0 != page } : selected + [page]
+    edit { try await $0.select(next) }
   }
 
   private func drop(_ item: Dropped, to placement: PageEditPlacement) -> Bool {
+    guard !editing else { return false }
     switch item {
     case let .file(url):
       edit { pageEdit in
@@ -111,12 +116,17 @@ struct PageOrganizer: View {
   private func inOrder(_ refs: [PageRef]) -> [PageRef] { pages.map(\.page).filter(refs.contains) }
 
   private func edit(_ work: @escaping (PageEditCapability) async throws -> Void) {
+    guard !editing else { return }
+    editing = true
     Task {
+      defer { editing = false }
       do {
         try await work(viewer.pageEdit(for: document))
-        failure = nil
+        await read()
       } catch {
-        failure = "The pages weren't changed."
+        await read()
+        guard !Task.isCancelled, thumbnails != nil else { return }
+        failure = "Couldn't complete the edit. Check the current pages."
       }
     }
   }

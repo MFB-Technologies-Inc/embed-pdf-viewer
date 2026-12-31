@@ -28,6 +28,7 @@ struct CustomProperties: View {
     }
     .disabled(!editable || saving)
     .task {
+      editable = false
       do {
         try await metadata.ensureLoaded()
         guard try await metadata.customStatus() == .ready,
@@ -37,6 +38,7 @@ struct CustomProperties: View {
         guard !Task.isCancelled else { return }
         fields = current
         editable = allowed
+        failure = nil
       } catch {
         if !Task.isCancelled { failure = error.localizedDescription }
       }
@@ -60,7 +62,7 @@ struct CustomProperties: View {
         }
         failure = nil
       } catch {
-        failure = error.detail
+        failure = error.localizedDescription
       }
     }
   }

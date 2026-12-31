@@ -80,9 +80,10 @@ it stays right when other pages move first. Moving next to a page in the same mo
 ``PDFError/Code/invalidInput``.
 Inserts go to the end when you don't say, and duplicates right after the last page you copied.
 
-A blank page takes the unrotated size of the page it goes next to unless you pass a `size`, in points: Letter
-is 612 by 792, A4 is 595 by 842. Both dimensions must be positive and finite. Zero, negative
-values, infinity and NaN give `invalidInput`. Omit `count` to insert one page.
+A blank page takes its neighbor's unrotated size. In a document with no pages, the default
+is Letter. To choose a `size`, pass dimensions in points. Letter is 612 by 792 and A4 is
+595 by 842. Both dimensions must be positive and finite. Zero, negative values, infinity
+and NaN give `invalidInput`. Omit `count` to insert one page.
 
 ### When an edit is refused
 
@@ -102,9 +103,11 @@ hasn't started; one that has started lands.
 > them before inserting bytes. A PDF that opens without a password can go in even if its flags
 > forbid copying.
 
-The source's outline and document attachments stay behind. Files pinned to copied pages can
-come along. Here `others` holds the PDFs to append. The example saves the successful inserts to
-a new `output` URL, even if it skips a file.
+A merge leaves the source's outline and document attachment list behind. A copied page can
+still bring along a file it refers to, even one listed as a document attachment.
+
+Here `others` holds the PDFs to append. The example saves the successful inserts to a new
+`output` URL, even if it skips a file.
 
 @Snippet(path: "EmbedPDF/Snippets/Pages/MergeFiles")
 
@@ -122,6 +125,13 @@ the ready ``DocumentInfo`` and its own page refs to ``PageEditCapability/insert(
 > can extract pages even when the PDF forbids copying. To prevent extraction in this viewer,
 > set ``ViewerConfigBuilder/scope(_:)`` to a list that doesn't grant `doc.download`. That also
 > prevents saving (<doc:Permissions>).
+>
+> An extract has no outline or document attachment list. It can still contain files the copied
+> pages refer to, including page attachments.
+> Of the source metadata, only the title carries over. The new PDF has `PDFium` for both
+> `creator` and `producer` and a new creation date. To remove the title, open the extract,
+> call ``MetadataCapability/update(_:)`` with `MetadataPatch(clear: [.title])` and save
+> with `.rewrite`.
 
 An extract includes annotations and unsaved edits, as a duplicate does. It leaves the source
 unchanged and returns the entire new PDF in memory. To write one file per page, use a writable
@@ -153,8 +163,12 @@ What undo puts back depends on intervening edits (<doc:UndoAndRedo>).
 Form fields come along with a copied page, with their values. A name the document already uses is
 kept apart: duplicate a page with a field called `notes`, or insert the same form twice, and the
 copy is `notes_2`. In a name with dots the first part gets the number: `address.city` becomes `address_2.city`. A field with boxes on several
-pages comes along with only the boxes on the pages you copy. Listing a page twice in a duplicate makes two copies. Filling in one leaves the other alone. The cost is that a script looking a field
-up by name finds the original, not the copy.
+pages comes along with only the boxes on the pages you copy.
+
+Listing a page twice in a duplicate makes two pages. Their boxes can still share a field and
+its value. For independently fillable copies, duplicate the original page in separate calls.
+Each call keeps its field names apart from names already in the document. A script that looks
+up the original name still finds the original field.
 
 A web link still works on a copied page. A link to a page works only when it leads to its own page or to one copied
 earlier in the same call, and then it points to the copy. So when a contents page comes first, the "back to
@@ -175,22 +189,15 @@ An insert or a duplicate also changes the document's `producer` to `PDFium`, if 
 event tells you, a snapshot you loaded before still shows the old value, and an undo doesn't put it back. To keep it,
 read it with ``MetadataCapability`` before the edit and write it back with `MetadataPatch(producer:)`.
 
-Deleting a page doesn't delete the form fields shown on it. They stay in the form with their values
-and show nowhere, so delete a field you no longer want too. Outline items that go to the page
-stay as well, and stop working (<doc:Outline>).
+Deleting a page leaves its form fields and their values in the form. A field with boxes on
+other pages still shows there. Check those pages before deleting the field, since that removes
+all its boxes. Bookmarks to the deleted page stay but stop working (<doc:Outline>).
 
-> Warning: A deleted page is still in the file after an `.incremental` save, and PDF tools can get
-> it back. A `.rewrite` save isn't enough either: it keeps the page's content when anything still points
-> to the page, such as an outline item, a link, a named destination, a form field on it, or the
-> accessibility tags. A shared picture or drawing can stay even if nothing points at the page.
-> When a page has to be gone, hand out pictures of the pages you keep, which <doc:Redaction>
-> shows how to make. Calling ``PageEditCapability/extract(_:)`` on those pages leaves the deleted page out, but can
-> keep pictures, drawings and words from it. It keeps the document's title, and nothing else of the metadata: its
-> `creator` and `producer` are `PDFium`, and its creation date is new. If the title
-> has to go too, open the extract, clear it with ``MetadataCapability/update(_:)`` and
-> `MetadataPatch(clear: [.title])`, and save with `.rewrite`. The cost of an extract is that it has no
-> outline, and none of the files attached to the document. Files attached to the pages you keep come along,
-> and hidden layers show.
+> Warning: An `.incremental` save keeps the original PDF, including pages you deleted from it.
+> A `.rewrite` can also keep an original page's content when an outline item, link, named
+> destination, form field or accessibility tag still points to it. A shared picture or drawing
+> can survive even when nothing points to the page. When a page has to be gone, share rendered
+> pictures of the pages you keep (<doc:Redaction>).
 
 ## Select pages
 

@@ -14,20 +14,20 @@ Opening a document doesn't read its outline. Call ``OutlineCapability/ensureLoad
 view that needs it. The calls share a read in progress and skip a read that's already succeeded.
 An `OutlineModel` calls it for you. You need only `doc.open` to read and follow bookmark targets.
 
-Check ``OutlineCapability/status()`` before treating an empty list as an empty outline.
+Check ``OutlineCapability/status()`` and `isIncomplete()` before treating an empty list as final.
 `.idle` means no read yet, `.loading` means it's in progress and `.ready` means you can use the
 list. `.forbidden` means access was denied. After `.error`, call `ensureLoaded()` again to retry.
 
-``OutlineCapability/list()`` gives every ``OutlineItem``, depth first. To build a tree of your own,
-start with ``OutlineCapability/children(of:)`` for `nil`, the top level, and call it again for each
-item. ``OutlineCapability/item(_:)`` reads one by its ref, and is `nil` once it's gone. An item's fields:
+``OutlineCapability/list()`` returns each ``OutlineItem`` it could read, depth first.
+To build a tree, start with ``OutlineCapability/children(of:)`` for `nil`, the top level.
+Call it again for each item. ``OutlineCapability/item(_:)`` returns `nil` for a missing ref.
 
 | Field | What it is |
 |---|---|
 | `itemRef` | its ``OutlineItemRef``, the same for as long as the item lives, wherever it moves |
 | `parent` | the item it sits under, `nil` at the top level |
 | `title` | its title, as written |
-| `target` | where it goes, `nil` when it goes nowhere |
+| `target` | where it goes, `nil` when absent or when a direct destination no longer resolves |
 | `action` | its action, `nil` when it has none |
 | `open` | whether the file says its children show at first, always `false` without children |
 | `color` | `#rrggbb` or `nil`. Use your own text color for `nil`. |
@@ -83,8 +83,8 @@ order and omit items that are gone. Pass `select([])` to clear the selection.
 
 `EmbedPDFUI`'s `OutlinePanel` lists the items, opens and closes them, marks the current one and edits
 them, over an `OutlineModel`. <doc:GettingStarted> adds one
-to a reader. Leave its button out when ``OutlineCapability/list()`` is empty, the status is `.ready` and
-``OutlineCapability/canEdit()`` is `false`: there's nothing to see or do in it.
+to a reader. Leave its button out when ``OutlineCapability/list()`` is empty, the status is `.ready`,
+`isIncomplete()` is `false` and ``OutlineCapability/canEdit()`` is `false`.
 
 ## Follow an item
 
@@ -100,10 +100,11 @@ If the item has an action and you installed the actions plugin, activation retur
 even for a page or web address. That means the plugin took the action. It doesn't confirm that
 the view moved (<doc:LinksAndActions>).
 
-Otherwise the viewer follows the target. A link or bookmark to a missing page returns `.reported`
-and doesn't move. A missing bookmark itself throws ``PDFError/Code/notFound``. A valid page
-target moves the view with the stage plugin (`.revealed`). Without it you get `.destination`
-and move the view yourself. Handle names such as `NextPage` in your app. If your `ViewerURIOpener`
+Otherwise the viewer follows the target. A target that names a missing page returns `.reported`
+and the view stays put. A bookmark whose destination can no longer be read can have no target
+at all. Activating it returns `.none`. A missing bookmark itself throws ``PDFError/Code/notFound``.
+A valid page target moves the view with the stage plugin (`.revealed`). Without it you get
+`.destination` and move the view yourself. Handle names such as `NextPage` in your app. If your `ViewerURIOpener`
 accepts a web address, you get `.openedUri`. Don't open it again.
 
 ## Edit the outline
@@ -152,24 +153,32 @@ Each throws ``PDFError/Code/invalidInput``.
 A create returns only the new item, and a move returns nothing. Read ``OutlineCapability/rows()`` or
 ``OutlineCapability/children(of:)`` again for the new order.
 
-> Warning: ``OutlineCapability/delete(_:)`` takes everything under an item too. Undo brings it all
-> back, in the same place and with the same refs.
+> Warning: ``OutlineCapability/delete(_:)`` deletes a bookmark and its descendants. Check
+> `isIncomplete()` before offering deletion. With an incomplete outline you may be unable to
+> show everything that would go.
 
-Show the reader the whole branch before asking them to confirm deletion. Keep other edits
-paused from confirmation through deletion. Checking the selected ref won't detect a new child.
+Pause other edits before showing the whole branch for confirmation and until deletion finishes.
+Checking the selected ref alone won't detect a new child.
+
+Undo restores the branch with its original refs while its parent still exists. If the preceding
+sibling is no longer under that parent, the branch comes back first.
 
 @Snippet(path: "EmbedPDF/Snippets/Outline/DeleteBookmark")
 
 ## Bookmarks to deleted pages
 
-Deleting a page keeps its bookmarks. Call ``OutlineCapability/refresh()`` and check for
-`.ready` before inspecting them. A target can read as `.unsupported` or be absent if the
-destination is gone. Undoing the deletion restores the page. Other unreadable targets also
-give `.unsupported`, so this finds possible broken bookmarks without identifying the cause.
+After deleting a page, call ``OutlineCapability/refresh()`` and check for `.ready`.
+If `isIncomplete()` is true, the search covers only the items that loaded. Undoing the page
+deletion restores the page.
 
 ```swift
-let broken = try await outline.list().filter { $0.target == .unsupported }
+let possibleBroken = try await outline.list().filter {
+  $0.target == .unsupported || ($0.target == nil && $0.action == nil)
+}
 ```
+
+This also finds other unreadable targets and headings that deliberately go nowhere.
+Ask the reader to review the results before changing them.
 
 ## Follow changes
 

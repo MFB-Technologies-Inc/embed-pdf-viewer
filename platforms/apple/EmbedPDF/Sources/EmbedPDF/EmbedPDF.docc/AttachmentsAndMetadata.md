@@ -8,11 +8,11 @@ and keys of your own.
 > back. When it has to be gone, save with `.rewrite` (<doc:OpeningAndSaving>). A signed document
 > refuses a rewrite.
 >
-> A rewrite still keeps two kinds of removed attachment: one the PDF also lists as an associated file
-> (`/AF`), as electronic invoices do, and one pinned to a page of a PDF with accessibility tags.
-> ``AttachmentCapability/files()`` no longer shows it, but its bytes are there. An extract of every page
-> leaves both out, also for a signed document, at the cost <doc:Pages> describes. Only a file
-> that a page, or something on it, also points to stays even then.
+> A rewrite can keep a removed file when another part of the PDF still refers to it. Examples
+> include an associated file (`/AF`) and a page attachment named in accessibility tags. An
+> extract leaves the document attachment list behind, but a page or anything on it can still
+> bring the file along (<doc:Pages>). For confidential material, share rendered pictures of
+> the pages you keep (<doc:Redaction>).
 
 ## Attachments
 
@@ -39,12 +39,15 @@ in progress and reuse a loaded list. ``AttachmentCapability/refresh()`` reads it
 means it's underway, `.ready` means it loaded, `.forbidden` means access was denied and `.error`
 means the read failed.
 
-``AttachmentCapability/files()`` lists document files by name, then page attachments in page
-order. Listing doesn't decode the files. A page attachment is an annotation pinned to a spot on
-a page. Those files can appear independently of the document list. They're silently omitted
-without `annotation()` or `doc.annotate.read`. Before saying there are no files, check
+``AttachmentCapability/files()`` lists document attachments in the PDF's name-tree order,
+followed by page attachments in the annotation list's order. A document attachment's key
+can differ from its displayed `name`. Listing doesn't decode the files.
+
+A page attachment is an annotation pinned to a spot on a page. These files can appear
+independently of the document list. They're silently omitted
+without `.interaction().annotation()` or `doc.annotate.read`. Before showing an empty list, check
 ``AnnotationCapability/canRead()`` and that both the annotation and attachment statuses are
-`.ready`. If you only list document files, label the list that way.
+`.ready`. Label a document-only list as such. An empty list can still miss unreadable entries.
 
 An ``AttachedFile`` has no index. Count rows yourself and use `id` for identity, since adding
 or removing a file can shift later rows.
@@ -61,8 +64,8 @@ or removing a file can shift later rows.
 Everything after `name` is `nil` when the PDF doesn't say. Don't use `sizeBytes` as a limit: it's only what the file claims, and a small
 compressed file can decode to gigabytes. The download limit counts decoded bytes.
 
-Pass a file or its `id` to a call, never its `name`, which can differ from the name the PDF lists it under. That listed name is
-the `key` in a `.document` home. Store it to find the file again after a save:
+Pass a file or its `id` to a call, never its `name`. Store the `key` from its `.document` home
+to find the file again after a save:
 
 ```swift
 let key = "invoice.xml"
@@ -97,8 +100,8 @@ has none. This adds to the document. To pin a file to a page, create an annotati
 
 An addition appears in `files()` at once. Use ``AttachmentCapability/isPending(_:)`` for a
 progress mark on that row. For a document file it checks whether the confirmed list lacks
-the key. Don't use it to track removal. It stays `false` until the removal lands, then `true`
-while the key is absent.
+the key. Don't use it to track removal. For a previously confirmed document file, it
+stays `false` until the removal lands, then `true` while the key is absent.
 
 ``AttachmentCapability/download(_:)`` returns the bytes, cleaned name and declared type in memory.
 It and ``AnnotationDraftsCapability/readAttachment(_:)`` throw ``PDFError/Code/invalidInput``
@@ -106,10 +109,16 @@ above 256 MiB (268,435,456 decoded bytes). The same code can mean an entry names
 no stream. `PDFError` has no separate limit field. Report that file and continue with the others.
 Adding has no such check, so you can attach a file the package won't read back.
 
-``AttachmentCapability/remove(_:)`` takes one file. For a page attachment it deletes the
-annotation, comment included. To remove a selection, check each file and stop if it no longer
-matches what the reader confirmed. Pause other edits while removing files. A replacement can
-have the same ID and properties. Earlier removals stand if a later one fails.
+``AttachmentCapability/remove(_:)`` takes one file. Removing a page attachment deletes its
+annotation, including its comment, replies, grouped parts, review states and popups. Show
+everything that will go before asking for confirmation. Pause other edits while the reader
+reviews the selection and until removal finishes. A replacement can have the same ID and
+file properties.
+
+Earlier removals stand if a later call fails. After cancellation, read the list again before
+retrying. The last removal may already have reached the document.
+
+This example removes confirmed document attachments.
 
 @Snippet(path: "EmbedPDF/Snippets/AttachmentsAndMetadata/RemoveFiles")
 
@@ -161,7 +170,7 @@ about.
 Each read shares work in progress and skips data already loaded. Check
 ``MetadataCapability/status()`` for standard fields and ``MetadataCapability/customStatus()``
 for custom keys. Each can be `.idle`, `.loading`, `.ready`, `.forbidden` or `.error`.
-``MetadataCapability/snapshot()`` is `nil` before you have standard fields.
+``MetadataCapability/snapshot()`` returns `nil` until a read or an update supplies the standard fields.
 ``MetadataCapability/refresh()`` and ``MetadataCapability/refreshCustom()`` read them again. ``DocumentMetadata`` has:
 
 | Field | What it is |
@@ -213,9 +222,10 @@ wants it right.
 
 ### Keys of your own
 
-``MetadataCapability/customSnapshot()`` has every other key in the Info dictionary, yours and other
-apps'. Before loading you get `nil`. An empty dictionary with `.ready` means there are no custom keys.
-PDF apps show them as custom properties, so put nothing private in them.
+``MetadataCapability/customSnapshot()`` returns the other keys in the Info dictionary, including
+keys written by other apps. It returns `nil` until a read or an update supplies a snapshot.
+An empty dictionary with `.ready` means there are no custom keys. PDF apps show these
+properties, so put nothing private in them.
 
 ``MetadataCapability/updateCustom(_:)`` takes `[String: String?]`. A value sets a key, `nil`
 removes it, and a key you leave out stays. You get the full dictionary back. Writing an existing

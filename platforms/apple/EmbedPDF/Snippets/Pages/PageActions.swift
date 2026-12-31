@@ -36,12 +36,15 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).pageEdit())
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else { throw PDFError(.notReady, detail: "PDF isn't ready") }
 try await viewer.stage(for: document).setViewportSize(Size(width: 400, height: 600))
 let actions = PageActions(viewer: viewer, document: document)
-let first = try await viewer.pages(of: document)[0].page
+let sample = try await viewer.pages(of: document)
+guard sample.count >= 2 else { throw PDFError(.invalidInput, detail: "Use a PDF with two or more pages") }
+let first = sample[0].page
 try await actions.turnCurrentPage()
 try await actions.move(first, by: 1)
-print(try await viewer.index(of: first, in: document), try await viewer.pages(of: document)[1].rotation)
+print(try await viewer.index(of: first, in: document), try await viewer.page(first, in: document)?.rotation as Any)
 try await actions.move(first, by: -1)
 print(try await viewer.index(of: first, in: document))
 try await actions.insertAfterCurrentPage(data)

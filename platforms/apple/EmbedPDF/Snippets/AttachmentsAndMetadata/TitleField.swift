@@ -21,10 +21,10 @@ struct DocumentProperties: View {
       if let failure { Text(failure) }
       if let old = original {
         Section("Properties") {
-          TextField("Title", text: $title, prompt: Text("Not set"))
-          TextField("Author", text: $author, prompt: Text("Not set"))
-          TextField("Subject", text: $subject, prompt: Text("Not set"))
-          TextField("Keywords", text: $keywords, prompt: Text("Not set"))
+          TextField("Title", text: $title, prompt: Text(old.title == nil ? "Not set" : "Empty"))
+          TextField("Author", text: $author, prompt: Text(old.author == nil ? "Not set" : "Empty"))
+          TextField("Subject", text: $subject, prompt: Text(old.subject == nil ? "Not set" : "Empty"))
+          TextField("Keywords", text: $keywords, prompt: Text(old.keywords == nil ? "Not set" : "Empty"))
           LabeledContent("Creator", value: old.creator ?? "Not set")
           LabeledContent("Producer", value: old.producer ?? "Not set")
           LabeledContent("Trapped", value: String(describing: old.trapped))
@@ -46,6 +46,7 @@ struct DocumentProperties: View {
     }
     .disabled(!editable || saving)
     .task {
+      guard original == nil else { return }
       do {
         try await metadata.ensureLoaded()
         guard try await metadata.status() == .ready, let fields = try await metadata.snapshot()
@@ -106,7 +107,7 @@ struct DocumentProperties: View {
       keywords: value(.keywords, keywords, old.keywords), modifiedAt: modified, clear: clear)
     do {
       guard try await metadata.status() == .ready, try await metadata.snapshot() == old else {
-        failure = "Properties changed. Reopen the form before applying your edits."
+        failure = "Properties changed. Copy your edits before reloading the form."
         return
       }
       try Task.checkCancellation()

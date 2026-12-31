@@ -17,7 +17,8 @@ func bookmarks(
 ) async throws -> [BookmarkRow] {
   let outline = try await viewer.outline(for: document)
   try await outline.ensureLoaded()
-  guard try await outline.status() == .ready else { throw BookmarkReadError.unavailable }
+  guard try await outline.status() == .ready, try await !outline.isIncomplete()
+  else { throw BookmarkReadError.unavailable }
   let pages = try await viewer.pages(of: document).map(\.page)
   return try await outline.list()
     .filter { word.isEmpty || $0.title.localizedStandardContains(word) }
@@ -44,7 +45,8 @@ extension PageDestination {
 let viewer = try PDFViewer(ViewerConfigBuilder().outline())
 try await viewer.start()
 let document = try await viewer.open(try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf")))
-let page = try await viewer.pages(of: document)[4].page
+guard document.status == .ready, let page = try await viewer.page(at: 4, in: document)?.page
+else { throw BookmarkReadError.unavailable }
 let outline = try await viewer.outline(for: document)
 _ = try await outline.create(OutlineItemInput(title: "Chapter 1", target: .goto(destination: .fit(page: page))))
 _ = try await outline.create(OutlineItemInput(title: "Heading"))

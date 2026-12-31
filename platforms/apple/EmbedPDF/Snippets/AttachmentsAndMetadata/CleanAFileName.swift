@@ -19,8 +19,10 @@ func displayName(of file: AttachedFile) -> String {
 let viewer = try PDFViewer(ViewerConfigBuilder().attachment())
 try await viewer.start()
 let document = try await viewer.open(try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+guard document.status == .ready else { throw PDFError(.notReady, detail: "PDF isn't ready") }
 let attachments = try await viewer.attachments(for: document)
 try await attachments.ensureLoaded()
+guard try await attachments.status() == .ready else { throw PDFError(.notReady, detail: "Files unavailable") }
 _ = try await attachments.add([AttachmentFileSource(data: Data(), name: "invoice\u{202E}fdp.exe")])
 for file in try await attachments.files() { print(displayName(of: file)) }
 try await viewer.destroy()

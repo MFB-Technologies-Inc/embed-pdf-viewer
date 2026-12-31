@@ -16,7 +16,7 @@ let attachments = try await viewer.attachments(for: document)
 try await attachments.ensureLoaded()
 
 guard try await attachments.status() == .ready else { throw FileError.unavailable }
-print(try await attachments.files().count, "document attachments")
+print(try await attachments.files().count, "document attachments listed")
 
 if try await attachments.canAdd() {
   let added = try await attachments.add([

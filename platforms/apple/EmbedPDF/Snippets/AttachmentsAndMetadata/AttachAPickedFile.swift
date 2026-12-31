@@ -28,7 +28,7 @@ struct AttachButton: View {
       _ = try await attachments.add([file])
       failure = nil
     } catch {
-      failure = "The file wasn't attached."
+      failure = "Couldn't confirm the attachment. Check the file list before retrying."
     }
   }
 }
