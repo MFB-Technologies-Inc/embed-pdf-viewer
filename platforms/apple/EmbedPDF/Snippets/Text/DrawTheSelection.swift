@@ -36,3 +36,68 @@ struct UnderlinedSelection: View {
   }
 }
 // snippet.end
+
+// snippet.load
+struct TextReadyPage<Content: View>: View {
+  let page: PageRef
+  let selection: SelectionCapability
+  let content: Content
+  @State private var ready: PageRef?
+  @State private var failure = ""
+
+  var body: some View {
+    content
+      .allowsHitTesting(ready == page)
+      .overlay { if !failure.isEmpty { Text(failure) } }
+      .task(id: page) {
+        failure = ""
+        do {
+          try await selection.ensureLoaded(page)
+          if !Task.isCancelled { ready = page }
+        } catch {
+          if !Task.isCancelled { failure = error.localizedDescription }
+        }
+      }
+  }
+}
+// snippet.end
+
+// snippet.handles
+struct SelectionHandles: View {
+  let selection: SelectionCapability
+  let snapshot: SelectionSnapshot
+  let page: StageVisiblePage
+  let info: PageInfo
+  @State private var failure = ""
+
+  var body: some View {
+    ZStack {
+      Color.clear.allowsHitTesting(false)
+      if let start = snapshot.start, start.page == page.page {
+        let box = page.localRect(start.rect, info: info)
+        Circle().fill(.blue).frame(width: 12, height: 12)
+          .position(x: box.minX, y: box.minY).allowsHitTesting(false)
+      }
+      if let end = snapshot.end, end.page == page.page {
+        let box = page.localRect(end.rect, info: info)
+        Circle().fill(.blue).frame(width: 16, height: 16)
+          .gesture(DragGesture(coordinateSpace: .named("selectionPage")).onEnded { drag in
+            let point = page.pagePoint(drag.location, info: info)
+            Task {
+              do {
+                failure = ""
+                if snapshot.direction == .backward, let range = snapshot.range {
+                  try await selection.select(.range(range: range))
+                }
+                try await selection.extend(to: point, on: page.page)
+              } catch { failure = error.localizedDescription }
+            }
+          })
+          .position(x: box.maxX, y: box.maxY)
+      }
+      if !failure.isEmpty { Text(failure) }
+    }
+    .coordinateSpace(name: "selectionPage")
+  }
+}
+// snippet.end

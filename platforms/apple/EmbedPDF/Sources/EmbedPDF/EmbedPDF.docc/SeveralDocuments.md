@@ -12,12 +12,18 @@ layers `PDFReaderView` adds, such as search highlights and form fields, over the
 
 ## Open them
 
+All tabs share the viewer's engine and its thread. A long operation on that thread can hold up
+work on another tab.
+
 No call opens a list, so loop. Pass `activate: false` to leave the active tab as it is. Each open that
 fails leaves a failed tab in ``PDFViewer/documents()``, with the reason in its `error`, to
 ``PDFViewer/retry(_:)`` or ``PDFViewer/close(_:)``.
 
 A tab's `name` is what you pass, and `nil` when you pass none, also for a URL. The document's own title
 is metadata (<doc:AttachmentsAndMetadata>).
+
+The viewer also shares one file saver across tabs. For a one-off destination, call
+``PDFViewer/save(_:mode:)`` with the document and write the returned bytes yourself.
 
 ## A tab bar
 
@@ -32,6 +38,9 @@ is metadata (<doc:AttachmentsAndMetadata>).
 | exchange two tabs | ``PDFViewer/swap(_:_:)`` |
 | read or set the whole order | ``PDFViewer/documentOrder()``, ``PDFViewer/setDocumentOrder(_:)``, with every open document's id |
 | count the tabs, or check one, in any state | ``PDFViewer/documentCount()``, ``PDFViewer/hasDocument(id:)`` |
+
+A move past either end puts the tab at that end. For a whole new order, include each open id
+exactly once. A missing or repeated id throws ``PDFError/Code/invalidInput``.
 
 Being active changes nothing about a document. It's the one you mean when a call takes an optional
 document and you pass `nil`. With nothing open, ``PDFViewer/activeDocument()`` is `nil`, ``PDFViewer/documents()`` is empty, and such a call has nothing to
@@ -70,6 +79,11 @@ each pane:
 
 @Snippet(path: "EmbedPDF/Snippets/SeveralDocuments/ShowPanes")
 
+Before you create or split a pane, add a document or set the focus, check the ids with
+``PDFViewer/hasDocument(id:)`` and ``ViewManagerCapability/pane(_:)``. The latter reads one pane by id.
+Using stale ids can put a closed document back in a pane or give focus to an unknown pane.
+Creating or splitting a pane returns the new pane's id and gives it focus.
+
 - ``ViewManagerCapability/splitPane(showing:from:)`` moves a document into a new pane beside another.
 - ``ViewManagerCapability/createPane(documents:)`` makes a pane, empty or with documents moved in.
 - ``ViewManagerCapability/moveDocument(_:from:to:at:)`` drags a tab to another pane, which then shows it.
@@ -77,16 +91,18 @@ each pane:
   in another: the one you name, or else the focused pane, or the last one left when you close the focused pane.
 - ``ViewManagerCapability/addDocument(_:to:at:)`` puts an open document in a pane, out of the one it was in.
 - ``ViewManagerCapability/removeDocument(_:from:)`` takes a tab out of its pane. The document stays open, in no pane, until the
-  next open or close puts it in the focused one.
+  next open, close or tab reorder puts it in the focused one.
 - ``ViewManagerCapability/moveDocument(_:within:to:)`` and ``ViewManagerCapability/movePane(_:to:)`` change the order of a pane's tabs, and
-  of the panes.
+  of the panes. A pane index past the last pane moves it to the end. A negative index or one
+  above `UInt32.max` throws ``PDFError/Code/invalidInput``.
 
 A document is in one pane at a time, so this doesn't show one document twice. The first document you
 open makes the first pane. A new one lands in the focused pane, which
 ``ViewManagerCapability/setFocusedPane(_:)`` picks and ``ViewManagerCapability/focusedPaneId()`` names. Pass `nil` to leave none focused.
 
-The events are `.paneCreated`, `.paneRemoved`, `.focusChanged` and `.documentMoved`. The last has the document and the panes it left and
-entered, either of them `nil`. An open sends a few, the first ones with the tab's temporary id.
+In `.paneCreated` and `.paneRemoved`, `paneId` identifies the pane. In `.focusChanged`, it's
+the new focus or `nil`. A `.documentMoved` event identifies the document and the panes it
+left and entered, either of them `nil`. The first events for a new tab can use its temporary id.
 
 > Important: Panes and the active document don't follow each other. A pane goes on showing the tab it
 > showed when you open another into it, `activate: true` or not, and ``PDFViewer/setActive(_:)`` doesn't
@@ -103,5 +119,6 @@ with, large ones first. ``PDFViewer/close(_:)`` drops unsaved edits without aski
 (<doc:OpeningAndSaving>). Capabilities and models you still hold for that document throw
 ``PDFError/Code/instanceClosed``.
 
-When you close the active tab, another becomes active, and ``PDFViewer/documentEvents`` says which. To
-free the engine as well, call ``PDFViewer/destroy()``.
+When you close the active tab, the preceding tab becomes active. If you closed the first, the
+next becomes active. Close the last remaining tab and there's no active document.
+``PDFViewer/documentEvents`` reports the change. To free the engine too, call ``PDFViewer/destroy()``.

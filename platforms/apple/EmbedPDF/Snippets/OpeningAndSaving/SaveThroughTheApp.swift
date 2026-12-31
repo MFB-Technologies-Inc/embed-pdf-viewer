@@ -13,7 +13,7 @@ actor DocumentFiles: ViewerFileSaver {
   func remember(_ file: URL, for document: DocumentInfo) { homes[document.id] = file }
 
   func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
-    // Only `.document` is the document itself. A snapshot or an attachment comes here too.
+    // Only `.document` is the document itself. A snapshot can come here too.
     if context.kind == .document, let id = context.documentId, let home = homes[id] {
       try file.bytes.write(to: home, options: .atomic)
     } else {
@@ -22,6 +22,27 @@ actor DocumentFiles: ViewerFileSaver {
       try file.bytes.write(to: exports.appending(path: name), options: .withoutOverwriting)
     }
     // `.cancelled` is for a user who closes your dialog.
+    return .saved
+  }
+}
+
+actor LayerFile: ViewerFileSaver {
+  private weak var viewer: PDFViewer?
+  private let document: DocumentInfo
+  private let destination: URL
+
+  init(viewer: PDFViewer, document: DocumentInfo, destination: URL) {
+    self.viewer = viewer
+    self.document = document
+    self.destination = destination
+  }
+
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    guard context.kind == .document, context.documentId == document.id, let viewer else {
+      throw PDFError(.unsupported, detail: "Expected this document")
+    }
+    let layer = try await viewer.saveLayer(document)
+    try layer.write(to: destination, options: .atomic)
     return .saved
   }
 }

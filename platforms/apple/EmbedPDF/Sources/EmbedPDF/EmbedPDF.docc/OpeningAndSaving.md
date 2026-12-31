@@ -17,6 +17,11 @@ yours, so keep a table from your own key to the `id` if you need one. Take the `
 while a tab loads, ``PDFViewer/documents()`` can list it under a temporary one. ``PDFViewer/documentEvents`` then has
 `.idChanged(documentId:previousDocumentId:)` before `.opened`, for what you kept under the old one. Its `pageCount` is 0 until it's ready.
 
+> Important: Before opening a URL someone else supplies, check its scheme and host against
+> those you allow. Accept file URLs only for files the user chose or your app controls.
+> The viewer reads them with your app's access. For signed-in users, isolate each user's
+> cookies before the first download, as shown in “Fetch documents yourself” below.
+
 There are three ways in:
 
 - `open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` with `Data` opens bytes you already hold. Bytes that aren't a
@@ -27,6 +32,7 @@ There are three ways in:
   can ``PDFViewer/retry(_:)``. Cancelling the task closes the tab and cancels the download.
 - `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)` restores an editing layer from
   ``PDFViewer/saveLayer(_:)`` over the original PDF it was made from.
+  Pairing it with a different base throws ``PDFError/Code/invalidInput`` and leaves a failed tab.
 
 > Note: A file URL is read with your app's own access. In a sandboxed macOS app that takes User
 > Selected File for a file the user picked, plus the folder's entitlement for a protected folder
@@ -50,6 +56,8 @@ on when you pass `nil`. <doc:SeveralDocuments> has tabs, panes and opening a lis
 > remote one alike. There's no opening by byte range, so a large PDF takes as long as its download, and
 > its memory stays in use until you close the document.
 
+Retry uses the same source and options in the same tab position, without activating the tab again.
+
 > Important: Use the document ``PDFViewer/retry(_:)`` returns. The engine may give the retried tab
 > a new id, so the ``DocumentInfo`` you passed in can name a tab that's gone. Task cancellation
 > doesn't cancel a retry; close its loading tab instead.
@@ -64,7 +72,7 @@ files.
 
 ## Who opens it, and what they may do
 
-The viewer decides both, for every document it opens:
+Sign the user in before you set the viewer's identity. It applies to every document you open.
 
 ```swift
 let viewer = try PDFViewer(
@@ -76,7 +84,8 @@ let viewer = try PDFViewer(
 ``ViewerConfigBuilder/identity(_:)`` says who the user is. New annotations carry the name and the
 `groupId`, a rule ending in `:self` is checked against the `userId`, and a ``SyncStorage`` keeps its
 data under the `userId`. A `:group=<id>` rule looks at the annotation's group, not at the user's
-`groups`. The package takes your word for all of it, so sign the user in yourself. No call gives the identity back, so keep your own copy.
+`groups`. A rule naming a group works even without an identity. The package trusts the identity
+you supply. Keep your own copy because no call gives it back.
 
 ``ViewerConfigBuilder/scope(_:)`` says what they may do, and `nil` follows the PDF's own restrictions.
 Neither can change after the viewer is made, and no open takes its own. A document that needs another
@@ -106,16 +115,17 @@ throws ``PDFError/Code/invalidInput``.
 
 ## Save
 
-``PDFViewer/save(_:mode:)`` returns the whole document as PDF bytes, for you to write wherever
-your app keeps files. ``SaveMode`` picks how:
+> Warning: Before saving a signed PDF, wait for validation and check each verdict for
+> `invalidationPredicted` (<doc:Signatures>). A forbidden edit can invalidate a signature even
+> with an incremental save. Offer undo and check again. Keep the signed original.
 
-- `.incremental`, the default, appends your edits after the original bytes. Every existing
-  signature stays valid.
-- `.rewrite` writes a fresh, smaller file without the revision history. A signed document refuses
-  it with ``PDFError/Code/permissionDenied``.
+``PDFViewer/save(_:mode:)`` returns a complete PDF for you to store. Choose the ``SaveMode``
+according to what you need to keep.
 
-Stay with `.incremental` unless old content has to go or the file has to shrink. It's the faster one, and leaves everything you didn't
-touch as it was.
+| Mode | What the file contains | Signed PDF |
+| --- | --- | --- |
+| `.incremental` (default) | Original bytes with edits appended | Retains signed revisions |
+| `.rewrite` | Fresh PDF without revision history. No guarantee of a smaller file | Throws ``PDFError/Code/permissionDenied`` |
 
 > Warning: An `.incremental` file still holds the document as you opened it. Redacted text, a deleted
 > page, a removed attachment and an old author name are all in there, and PDF tools can get them back.
@@ -125,10 +135,12 @@ touch as it was.
 > how to get each out.
 
 A document you haven't changed saves incrementally as the exact bytes you opened, unless the file has stray bytes
-before its `%PDF-` header: the save leaves those out. Adding a mark and deleting it again saves as the bytes you
-opened too. Two edits leave a few hundred bytes behind even when you take them back, by hand or with undo: a text box
-in a PDF without form fonts, and turning a page that doesn't state its rotation. A `.rewrite` never gives the same bytes, not even twice in a row,
-so don't compare bytes or hashes to find changes.
+before its `%PDF-` header: the save leaves those out.
+
+Undo restores what you see. It makes no promise about the file's bytes. After you turn a page
+back or remove a text box, for example, don't assume the rotation entry or font resources
+match the original. Adding and removing a mark can also leave the bytes unchanged.
+Don't use a file hash to detect edits, especially across rewrites.
 
 Saving needs the ``DocumentPermission/download`` permission, which
 ``PDFViewer/canDownload(_:)`` asks about. Cancelling the task throws
@@ -152,47 +164,69 @@ no call that adds, changes or removes a password.
 ### Save through your app
 
 ``PDFViewer/save(_:mode:)`` gives you bytes and never learns what became of them. ``PDFViewer/saveDocument(_:mode:)`` hands
-them to a ``ViewerFileSaver`` of yours, and returns what that answers, `.saved` or `.cancelled`:
+them to your ``ViewerFileSaver`` and returns its answer, `.saved` or `.cancelled`.
+
+> Warning: Never await `saveDocument` for the same document inside `saveFile(_:context:)`.
+> It waits for your method to return. Neither save can finish, and later saves through the
+> saver wait behind them. You can call `save` or `saveLayer` directly inside the saver.
+
+The saver below writes PDFs and exports snapshots. For a layer instead, use `LayerFile` with
+a separate destination and keep the base PDF unchanged. The viewer still prepares the full
+PDF before calling your saver.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SaveThroughTheApp")
 
-Set the saver with ``PDFViewer/setPlatform(_:)`` before you open a document. The `document:download` command uses the same one
-(<doc:Commands>), unless you also set a commands platform that saves files. That command and `snapshot:save` then give their file to the commands
-platform, and `saveDocument` still goes to your saver. Pass `savesFiles: false` to
-``PDFViewer/setCommandsPlatform(_:savesFiles:)`` to send all of them to your saver. Return `.cancelled` when the user cancels. Whatever you throw fails the save, a time limit of your own included: `saveDocument` throws
-it with its message, and the document keeps its unsaved changes. Without a saver, or a commands platform that saves, it throws ``PDFError/Code/unsupported``.
+Install `DocumentFiles` with ``PDFViewer/setPlatform(_:)`` before opening documents.
+For `LayerFile`, set it after opening its document and before saving.
+The `document:download` and `snapshot:save` commands use that saver too (<doc:Commands>).
+If your commands platform also saves files, both commands go there and `saveDocument` still
+uses your saver. Pass `savesFiles: false` to ``PDFViewer/setCommandsPlatform(_:savesFiles:)``
+to route all three to your saver. With neither saver, `saveDocument` throws
+``PDFError/Code/unsupported``.
 
-Saves of one document take turns, so two never finish in the wrong order. The cost is that each waits for the one before, without a time limit: a
-`saveFile(_:context:)` that never ends holds up every later `saveDocument` of that document. ``PDFViewer/save(_:mode:)`` doesn't wait for it.
-Cancelling the task stops the save only until your saver has the file.
+Calls to `saveDocument` for one document take turns, with no timeout. Task cancellation
+stops the save only until your saver receives the file. Return `.cancelled` if the user
+backs out. Throw on failure, including a timeout you set yourself. The caller gets the
+error message and the document keeps its unsaved changes. `save` doesn't wait for the saver.
 
 ### Finish what's in progress
 
-Every save, ``PDFViewer/saveDocument(_:mode:)`` included, first waits for the changes already on their way to the engine, such as an undo you just
-called. It also finishes two kinds of work itself, so you don't have to: an ink drawing that waits
-for its next stroke, and text sent with ``AnnotationDraftsCapability/draftContents(_:of:)``.
+> Warning: Let the user lift the pen before saving. A stroke in progress is left out.
+> Calling ``AnnotationDraftsCapability/finishCreationDraft()`` can cut it short. Pause drawing
+> while you check ``AnnotationDraftsCapability/creationDraft()``. It returns a draft only for
+> a polygon or polyline. Finish it only when `canFinish` in `draftJson` is true, or you can
+> discard the shape.
+
+Use ``AnnotationDraftsCapability/draftContents(_:of:)`` for text boxes. For a sticky note use
+`AnnotationCapability.update` with a ``NoteAnnotationPatch`` that sets `contents`. Drafting a
+note can appear to succeed. Watch for `.writeFailed` on ``AnnotationCapability/events``.
+A refused edit doesn't fail the save. The file goes out without it.
+
+Every save, including ``PDFViewer/saveDocument(_:mode:)``, waits for pending edits such as an undo.
+It finishes ink waiting for another stroke and text box drafts.
 
 Three things aren't in the file unless you commit them first:
 
 - Text in a form layer's open editor. Call `commitDrafts()` on the `FormLayerModel`, which is
   `session.form` in a `PDFReaderModel` reader.
-- A polygon or polyline still being clicked. Call
-  ``AnnotationDraftsCapability/finishCreationDraft()``, or leave the shape out. A callout or a distance
-  line waiting for its next click is left out too, and only that click finishes it.
-  ``AnnotationDraftsCapability/hasCreationAwaitingClick()`` is `true` while any of them waits.
+- A polygon or polyline you haven't finished. A callout or distance line needs its last click.
+  ``AnnotationDraftsCapability/hasCreationAwaitingClick()`` tells you when a shape awaits a click.
 - Text in an editor of your own that you haven't sent to
   ``AnnotationDraftsCapability/draftContents(_:of:)`` yet.
-
-A stroke whose finger or pen is still down isn't in the file either, and no call commits it.
-
-> Note: A change the engine refuses doesn't fail the save. The file is written without it, and an
-> annotation's refusal arrives as `.writeFailed` on ``AnnotationCapability/events``.
 
 ### Know when there's something to save
 
 The package has no unsaved-changes flag. ``PDFViewer/observeStateRevisions()`` isn't one, because a
 scroll is a revision too, and neither is ``HistoryCapability/canUndo()``, which stays `true` after a
-save. Keep a flag of your own from the change events of the plugins you install:
+save. Keep a flag of your own from the change events of the plugins you install.
+
+> Warning: Before you edit the outline, await ``OutlineCapability/ensureLoaded()`` and listen
+> for `.changed`. Earlier edits can go unreported. Call the sample's `noteChange()` after
+> ``SignatureCapability/addValidationInfo(_:)`` succeeds too. The sample compares only pages,
+> annotations and form data, so it can miss outline and signature changes.
+
+This sample treats unavailable annotation, form and history plugins as absent. If your app
+requires one, propagate its lookup error before letting the user close.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/TrackUnsavedChanges")
 
@@ -204,15 +238,19 @@ A few form changes send no event, such as moving a field's box: <doc:FormsAndSig
 those only after you ask `needsSaving(_:)`, which compares. Call `noteChange()` after one to show it at once, and
 always after ``FormCapability/repair(bakeAppearances:)``, which the comparison can miss.
 
-What's still being typed or drawn hasn't sent an event, so ask `needsSaving(_:)` before you close, not
-the flag alone. It finishes that input, waits for edits that are still running and compares, at the cost of a save, so it needs the
+After the pen lifts, send any text from your own editor and ask `needsSaving(_:)` before
+closing. If the flag is clear, it commits form drafts, waits for pending edits and checks
+for unfinished input. It makes a PDF to do this, so it needs the
 ``DocumentPermission/download`` permission: where ``PDFViewer/canDownload(_:)`` is `false`, go by the flag.
-Text in an editor of your own is yours to send first.
 
 A save has to clear the flag whoever asks for it. The sample's `save(_:to:)` does, and its `TrackedSaver` passes ``PDFViewer/saveDocument(_:mode:)`` and
 the `document:download` command through it. The cost is that those two make the PDF twice. When something couldn't be finished, the file is written without it and the saver throws, so the save counts as failed. Without such a saver the flag stays set after them.
 
-Hand its answer to a dialog when the user closes a document:
+> Warning: Save on iOS as the app enters the background. On macOS, ask before closing the
+> window or quitting as well as before closing a tab. Neither the tab nor the app keeps
+> unsaved edits after it closes.
+
+Use the answer in your close dialog:
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/AskBeforeClosing")
 
@@ -239,7 +277,8 @@ To replace the stored PDF, send what ``PDFViewer/save(_:mode:)`` returns. To sto
 leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifact beside it, and
 reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
 
-An upload is a `PUT` with the bytes as its body:
+A timeout or cancellation can arrive after the server stored the file. Make retries replace the same copy,
+as this `PUT` does, so a second attempt doesn't create another document.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
 
@@ -265,23 +304,33 @@ form before you offer it if the answers matter.
 
 ### Print it
 
-The package doesn't print, so hand the saved bytes to the system. A saved copy keeps its
-passwords and restrictions, and the system refuses one that is locked or forbids printing, also when you
-opened it with the owner password. The sample prints an extract of the pages then:
+Your app handles printing. With the actions plugin, prepare the bytes before
+``ActionsCapability/runDocumentVerb(_:operation:)`` and present the print dialog inside it with
+`.print`. Saving inside the operation waits forever. The copy you prepared won't include changes
+from a before-print action, such as a print date.
 
-@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy")
-
-With the actions plugin, print inside ``ActionsCapability/runDocumentVerb(_:operation:)`` with `.print`, so that the PDF's own
-actions before and after printing run. Save before that call: a save inside it never returns.
-
-Check first: the system doesn't know your scope, and an extract no longer carries the PDF's restrictions.
+Check permissions first. The system doesn't know your scope, and an extract no longer carries the PDF's restrictions.
 ``DocumentPermission/print`` alone allows only pictures of the pages at 150 DPI.
 ``DocumentPermission/printHigh`` allows full quality, and printing the PDF itself takes
 ``DocumentPermission/download`` as well. Where a document grants less than that, render the pages
 (<doc:Rendering>) and print the images. That takes `doc.render` too: a scope with `doc.print` alone can't make the pictures.
 
+A saved PDF keeps its passwords and restrictions. The system can refuse to print it even if
+you opened it with the owner password. The sample falls back to an extract when the PDF
+reports that printing is restricted.
+
+> Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
+> drawing. If your protected documents have layers, print rendered pages instead.
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy", slice: "pdf")
+
 A `scale` of the DPI divided by 72 gives a print resolution, so 150 DPI is about 2.08 and 300 DPI about 4.17. An A4 page at 300 DPI
 takes about 35 MB, and a large drawing far more, so limit the `width` to the paper's.
+
+For a short document, this version keeps every page image until the print dialog opens.
+The Cancel button stops preparation between pages. Once the dialog opens, cancel there.
+
+@Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/PrintASavedCopy", slice: "images")
 
 To print some of the pages, pass only those to ``PageEditCapability/extract(_:)`` and print the PDF it returns. They
 come out in the order you list them. To print without the annotations, render the pages with
@@ -292,15 +341,14 @@ A rendered picture shows what the screen does. An annotation whose `print` flag 
 with `noView`, isn't. Nor is a layer the PDF shows only on paper, such as a watermark. No render option changes that, so print the PDF
 when those matter.
 
-> Important: An extract shows layers the PDF hides, such as an answer layer or an older revision of a
-> drawing. If your protected documents have layers, print rendered pages instead.
-
 > Note: The system draws the page here, not this package's engine, so an annotation or a form field can
 > look slightly different on paper.
 
 ## Close
 
 ``PDFViewer/close(_:)`` closes one tab in any state; closing a loading tab cancels its load.
+If your sync connector is still setting up, its task is cancelled too. Leave any room you
+joined and release the connection on cancellation.
 A ``PDFViewer/save(_:mode:)`` or ``PDFViewer/saveLayer(_:)`` that still runs finishes and returns its bytes. So does a
 ``PDFViewer/saveDocument(_:mode:)`` whose file your saver already has; one that still waits its turn is cancelled.
 Unsaved edits are gone, and the tab's capabilities throw ``PDFError/Code/instanceClosed`` from
@@ -308,20 +356,23 @@ then on. Closing a tab that's already closed does nothing. ``PDFViewer/closeAll(
 
 ## Fetch documents yourself
 
-The default fetcher is a ``URLSessionDocumentFetcher`` on `URLSession.shared`. To add headers,
-cookies or authentication, pass it a session of your own:
-`PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
+> Important: The default ``URLSessionDocumentFetcher`` uses `URLSession.shared`. It shares cookies
+> with other viewers and the rest of the app. Give each signed-in user a separate session with
+> isolated cookie storage, such as `URLSession(configuration: .ephemeral)`. Pass it to
+> `URLSessionDocumentFetcher(session:)` when you create the viewer.
 
-A session's headers are fixed when you make it. For a token that expires, write a fetcher that asks for
-one each time:
+For custom headers, cookies or authentication, use
+`PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
+The session's headers are fixed at creation.
+For a token that expires, ask for one on each request. One fetcher serves every URL, so check
+the HTTPS host before adding credentials.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SendABearerToken")
 
-A 401 or 403 leaves a failed tab whose `error` has the `permission-denied` code, and a 404 one with
-`not-found`. ``PDFViewer/retry(_:)`` calls your fetcher again, so it gets a fresh token.
-
-> Important: One fetcher serves every URL the viewer opens. Compare the host before you add a
-> credential, as the sample does, or a link to someone else's server gets your token.
+Check the failed tab's `error`. HTTP 401 and 403 give `permission-denied`, 404 gives `not-found`,
+and other unsuccessful statuses such as 500 give `operation-failed`. Even a successful response
+can give `invalid-input` if it contains a sign-in page instead of a PDF. In that case ask the user
+to sign in again and call ``PDFViewer/retry(_:)``. It calls your fetcher for a fresh token.
 
 To fetch some other way, conform to ``DocumentFetcher``. Your `fetch(url:completion:)` answers
 its ``DocumentFetchCompletion`` once, with `finish(status:bytes:)` for any HTTP status or

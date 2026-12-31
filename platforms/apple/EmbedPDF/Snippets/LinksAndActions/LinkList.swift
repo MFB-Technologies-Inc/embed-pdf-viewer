@@ -6,7 +6,7 @@ import SwiftUI
 
 struct LinkList: View {
   let session: PDFReaderModel.Session
-  let onActivation: (LinkActivation) -> Void
+  @State private var failure = ""
   @State private var links: [(item: LinkItem, label: String)] = []
 
   var body: some View {
@@ -14,15 +14,19 @@ struct LinkList: View {
       Button(link.label) { Task { await follow(link.item) } }
         .help(link.label)
     }
-    .task { try? await load() }
+    .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
+    .task {
+      do { try await load() } catch { failure = error.localizedDescription }
+    }
   }
 
   private func load() async throws {
     links = []
     let link = try await session.viewer.link(for: session.document)
-    // With the annotation plugin, which `.tools` installs, the links come from its list.
-    let annotations = try? await session.viewer.annotations(for: session.document)
-    try await annotations?.whenSynced()
+    // This reader uses .tools, so the annotation plugin owns the links.
+    let annotations = try await session.viewer.annotations(for: session.document)
+    try await annotations.whenSynced()
+
     for page in session.pages {
       // Leaving the screen stops the loop here, between two pages.
       try Task.checkCancellation()
@@ -34,7 +38,9 @@ struct LinkList: View {
   }
 
   private func follow(_ item: LinkItem) async {
-    guard let activation = try? await session.viewer.link(for: session.document).activate(item) else { return }
-    onActivation(activation)
+    do {
+      // The reader's onLinkActivation handles the same result, including addresses.
+      _ = try await session.viewer.link(for: session.document).activate(item)
+    } catch { failure = error.localizedDescription }
   }
 }

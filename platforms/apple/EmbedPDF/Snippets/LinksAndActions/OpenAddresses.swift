@@ -19,13 +19,16 @@ func action(for address: String) -> AddressAction {
   guard let url = URL(string: address), let scheme = url.scheme?.lowercased() else { return .ignore }
   switch scheme {
   case "http", "https":
-    return url.host()?.lowercased() == "app.example.com" ? .showInApp(path: url.path()) : .askToOpen(url)
+    if scheme == "https", url.host()?.lowercased() == "app.example.com", url.path() == "/help" {
+      return .showInApp(path: "/help")
+    }
+    return .askToOpen(url)
   case "mailto", "tel": return .askToOpen(url)
   default: return .ignore
   }
 }
 // snippet.hide
 for address in [
-  "https://app.example.com/orders/7", "www.example.com", "//example.com/a", "/help", "page2.html",
+  "https://app.example.com/help", "https://app.example.com/orders/7", "www.example.com", "//example.com/a", "/help", "page2.html",
   "javascript:alert(1)", "mailto:a@example.com", "https://app.example.com.evil.test/",
 ] { print(address, action(for: address)) }

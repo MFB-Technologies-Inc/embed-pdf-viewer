@@ -13,6 +13,14 @@ try await viewer.start()
 let document = try await viewer.open(data)
 let actions = try await viewer.actions(for: document)
 
+// Call this from a Next Page button.
+func nextPage(using actions: ActionsCapability) async throws {
+  if try await actions.canExecuteNamed("NextPage") {
+    let result = try await actions.executeNamed("NextPage")
+    print(result.status)
+  }
+}
+
 if let tree = try await actions.actionTree(for: .document(event: .open)) {
   print("starts with", tree.rootType() ?? "nothing")
   let context = ActionContext(origin: .lifecycle, source: .document, event: .document(event: .open))

@@ -4,6 +4,7 @@ import EmbedPDF
 import Foundation
 
 final class BearerDocumentFetcher: DocumentFetcher {
+  private let session = URLSession(configuration: .ephemeral)
   private let host: String
   private let token: @Sendable () async throws -> String
 
@@ -14,14 +15,14 @@ final class BearerDocumentFetcher: DocumentFetcher {
 
   func fetch(url: String, completion: DocumentFetchCompletion) -> any DocumentFetchCancellation {
     FetchTask(
-      task: Task { [host, token] in
+      task: Task { [session, host, token] in
         do {
           guard let url = URL(string: url) else { throw URLError(.badURL) }
           var request = URLRequest(url: url)
           if url.scheme == "https", url.host() == host {
             request.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
           }
-          let (data, response) = try await URLSession.shared.data(for: request)
+          let (data, response) = try await session.data(for: request)
           // The viewer decides what each status means, so pass it on as it is.
           let status = (response as? HTTPURLResponse)?.statusCode ?? 200
           completion.finish(status: UInt16(clamping: status), bytes: data)

@@ -72,3 +72,43 @@ struct ActiveMatchButton: View {
   }
 }
 // snippet.end
+
+// snippet.bar
+struct FindBar: View {
+  let search: SearchCapability
+  @State private var text = ""
+  @State private var matchCase = false
+  @State private var wholeWord = false
+  @State private var failure = ""
+
+  var body: some View {
+    VStack {
+      TextField("Find", text: $text)
+        .onKeyPress(keys: [.return]) { press in
+          let backwards = press.modifiers.contains(.shift)
+          Task { await submit(backwards: backwards) }
+          return .handled
+        }
+      Toggle("Match case", isOn: $matchCase)
+      Toggle("Whole words", isOn: $wholeWord)
+      Text(failure)
+    }
+  }
+
+  private func submit(backwards: Bool) async {
+    failure = ""
+    do {
+      let current = try await search.query()
+      if current?.text != text || current?.matchCase != matchCase || current?.wholeWord != wholeWord {
+        _ = try await search.search(SearchQuery(text: text, matchCase: matchCase, wholeWord: wholeWord))
+      } else if backwards {
+        _ = try await search.previousHit()
+      } else {
+        _ = try await search.nextHit()
+      }
+    } catch {
+      failure = error.localizedDescription
+    }
+  }
+}
+// snippet.end

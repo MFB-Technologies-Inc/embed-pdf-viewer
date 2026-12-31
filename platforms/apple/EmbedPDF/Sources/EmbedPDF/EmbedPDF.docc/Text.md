@@ -14,12 +14,15 @@ it and reads it back. Install interaction beside selection.
 A ``SearchCapability`` holds one search session per document.
 ``SearchCapability/search(_:from:)`` starts a search, superseding one that's running, and
 returns when the scan completes, is superseded or is cancelled. Cancelling keeps the hits found
-so far. An empty query text clears the session.
+so far. Check the returned `SearchResult.status` before displaying a total. Only `.complete`
+means `hitCount` covers the whole document. A newer search gives `.superseded`, and stopping
+the scan gives `.cancelled`. Empty query text clears the session.
 
 Step through the hits the way a find bar does, with ``SearchCapability/nextHit(reveal:)``,
 ``SearchCapability/previousHit(reveal:)`` and ``SearchCapability/goToHit(_:reveal:)``.
 ``SearchCapability/activeHit()`` is the hit the session is on. The first two wrap around at the ends and return the new
-active hit, or `nil` when there are none. The third takes a place in ``SearchCapability/hits(on:)``, counted from 0. With the stage plugin installed
+active hit, or `nil` when there are none. The third takes a zero-based index
+in the full list from `hits()`, even when you display only one page's matches. With the stage plugin installed
 too, search reveals each hit it moves to, and the scan starts from the stage's current page.
 
 Pass `from` to start at another page. The first hit from there becomes the active one, and the
@@ -32,7 +35,10 @@ A long scan works through a few pages at a time, so the reader and your other ca
 the end: you can't step it yourself, and no option limits the matches or pages. Cancel once you have enough.
 
 When you want every match without touching the session, for an index or an export, use
-``SearchCapability/findAll(_:snippets:)``.
+``SearchCapability/findAll(_:snippets:)``. Its array is a snapshot. Run it again after an edit.
+For positions alone, pass `snippets: .never` to the document's ``SearchCapability``, here called `search`.
+
+@Snippet(path: "EmbedPDF/Snippets/Text/SearchWithOptions", slice: "positions")
 
 Search needs the `doc.text.search` permission, which ``SearchCapability/canSearch(snippets:)``
 checks.
@@ -45,7 +51,12 @@ checks.
 ### Options
 
 A `SearchQuery` is forgiving by default. It ignores case and accents, and it matches across line
-breaks, soft hyphens and other characters nobody sees, such as zero-width spaces and text-direction marks. Every option is off until you turn it on:
+breaks, soft hyphens and other characters nobody sees, such as zero-width spaces and text-direction marks.
+A run of spaces or line breaks counts as one space. Punctuation still matters. Straight quotes
+differ from curly ones, and a hyphen differs from a dash. When the engine joins a word split
+at a line-end hyphen, it drops that hyphen too. Try "wellknown" for "well-known" split there.
+
+All five options default to `false`.
 
 | Option | What it does |
 | --- | --- |
@@ -55,10 +66,12 @@ breaks, soft hyphens and other characters nobody sees, such as zero-width spaces
 | `ignoreWhitespace` | Spaces and line breaks in the text and the query don't count, so "invoice" finds a letter-spaced heading or a scan that reads "i n v o i c e" |
 | `regex` | `text` is a regular expression |
 
-@Snippet(path: "EmbedPDF/Snippets/Text/SearchWithOptions")
+@Snippet(path: "EmbedPDF/Snippets/Text/SearchWithOptions", slice: "pattern")
 
 A regular expression uses JavaScript's syntax in Unicode mode, without lookaround and
-backreferences, in at most 512 characters. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
+backreferences, in at most 512 characters. `^` and `$` match line boundaries. A match of zero
+characters gives no hit. Use `due\s+date` to find "due date" across a line break.
+`\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
 `matchDiacritics` and `ignoreWhitespace` don't. Any of these that search can't run, and a pattern
 with a mistake in it, throws ``PDFError/Code/invalidInput`` with the reason in `detail`. There's
 no call that checks a pattern first, so run the search and show the error.
@@ -88,6 +101,10 @@ count and the arrows suits such a document better. `SearchBar` is one. Return in
 
 `SearchModel` searches with the default options. For the others, call
 ``SearchCapability/search(_:from:)`` on the same document, and the model follows the session.
+In your own find bar, submit a changed query with its options. For the same query, use
+Return to advance and Shift-Return to go back.
+
+@Snippet(path: "EmbedPDF/Snippets/Text/SearchResults", slice: "bar")
 
 ``SearchCapability/events`` tells you when something changes:
 
@@ -101,7 +118,8 @@ count and the arrows suits such a document better. `SearchBar` is one. Return in
 | `.activeHitChanged` | Another hit became the active one, or none is | `index` and `hit`, both `nil` for none |
 | `.cleared` | The query and the hits were dropped | Nothing |
 
-The plugin searches again by itself after an edit made through the package. Call
+After edits the session schedules a new search with a 250 ms delay from the last change.
+The old hits can still show while it waits. Call
 ``SearchCapability/refresh()`` only for a change it can't see.
 
 ### What a hit holds
@@ -143,6 +161,11 @@ Moving to a hit scrolls it to 35% from the top of the view, animated, and leaves
 `SearchConfig(reveal:)` changes that for every move, and the `reveal` argument for one: `SearchRevealOptions(behavior: .instant)` jumps. The `reveal`
 and `highlight` settings can also change later, with ``SearchCapability/updateSettings(_:)``. The
 highlight's colors are `#ffd500`, and `#ff9632` for the active hit.
+
+To keep the horizontal position and center the hit vertically, pass
+`SearchRevealOptions(anchor: SearchRevealAnchor(x: .keep, y: .center))`. An anchor replaces
+both axes. For each, choose `.start` (left or top), `.center`, `.end`, `.keep` or a fraction
+from 0 to 1 such as `.fraction(value: 0.35)`. The reveal settings take the same anchor.
 
 ## Read text
 
@@ -197,8 +220,9 @@ A selection, a search hit and a text mark have the same segments for the same ch
 hit covers exactly what selecting it covers.
 
 Indices are PDFium character indices, the space search hits use, not offsets into a Swift
-`String`. The two drift apart at emoji, at line breaks, at a character the font gives no text for, which has a
-number and adds nothing to the string, and at a hyphen that splits a word: the text has the whole word, while the range
+`String`. An emoji such as 😀 can take one PDF index and two UTF-16 units. A
+`\r\n` break takes two indices but reads as one `\n`. A glyph without text still takes an
+index. A line-end hyphen can also disappear: the text has the whole word, while the range
 and the segments cover the hyphen too. To get part of
 a page's text, pass the indices to ``SelectionCapability/readText(in:)`` instead of slicing a string
 you read earlier. No call turns an offset in such a string back into indices, so don't run your own
@@ -230,8 +254,8 @@ A point just beside a letter still counts, up to about three quarters of the hei
 ``SelectionCapability/isOverText(_:on:)`` makes the same check, for a text cursor under the pointer. It's `false` until the
 page's text is loaded.
 
-No call gives the character's index at a point: select the word there and read ``SelectionCapability/range()``. No
-call counts a page's characters either, but an end past the last one stops at the end of the page.
+No call gives the character's index at a point: select the word there and read ``SelectionCapability/range()``. There's no
+word or line lookup by index either. No call counts a page's characters either, but an end past the last one stops at the end of the page.
 
 ### Read, keep and clear the selection
 
@@ -239,7 +263,7 @@ call counts a page's characters either, but an end past the last one stops at th
 | --- | --- |
 | ``SelectionCapability/hasSelection()`` | Whether to enable a Copy or Highlight button |
 | ``SelectionCapability/range()`` | Both ends. Keep it, and pass it to `select(.range(range:))` to select the same text again |
-| ``SelectionCapability/selectedPages()`` | The pages it's on |
+| ``SelectionCapability/selectedPages()`` | Pages with loaded selection segments. After `selectAll()` the list can grow as text loads |
 | ``SelectionCapability/snapshot()`` | The range, the ends with their direction, and the segments on each page |
 
 ``SelectionCapability/clear()`` drops the selection and needs no permission. Selecting an empty range clears it too.
@@ -266,11 +290,21 @@ follow ``SelectionCapability/setHighlightVisible(_:)``: that only keeps a flag f
 
 ### Show a menu at the selection
 
-``SelectionCapability/anchor()`` has the page and the bounds to place a menu by:
+``SelectionCapability/anchor()`` gives the bounds of the selected text on the range's end page.
+If that page has no segments yet, it uses the last page with segments in document order.
+With none it returns `nil`.
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SelectionMenu")
 
 ## Highlight text for good
+
+Load text as each page appears, before you accept a drag with a text tool. Until it loads,
+a highlight drag can make no mark and the redaction tool can draw a rectangle over text.
+Pointer movement can start loading for a later drag, but some tools take the gesture first.
+In a custom reader, wrap the page and its gestures in this view. It waits for
+``SelectionCapability/ensureLoaded(_:)`` before accepting touches.
+
+@Snippet(path: "EmbedPDF/Snippets/Text/DrawTheSelection", slice: "load")
 
 A selection or a search match is only drawn on screen. To write it into the PDF, make it an
 annotation, with the annotation plugin installed.
@@ -301,14 +335,21 @@ For a find bar or a drag-to-select overlay in your own interface, `EmbedPDFModel
 `SearchModel` and `TextSelectionModel`, and `EmbedPDFUI` has `SearchBar`,
 `SearchHighlightOverlay` and `TextSelectionOverlay` built on them.
 
-The overlay draws no handles at the ends of a selection. To add them, take the ends from
+The overlay draws no handles. To add them, take the ends from
 ``SelectionCapability/snapshot()``, whose `start` and `end` each have a `rect`, and call
 ``SelectionCapability/extend(to:on:)`` as the end handle is dragged. That moves the end the selecting
 finished at, which is the `start` after a drag backward. When the snapshot's `direction` isn't
 `.forward`, select its range again with ``SelectionCapability/select(_:)-(SelectionInput)`` first.
 
+Extending to a point away from text leaves the selection unchanged. This overlay for horizontal,
+left-to-right text draws both handles and moves the end when you release it. Pass the
+latest snapshot and refresh it after each change.
+
+@Snippet(path: "EmbedPDF/Snippets/Text/DrawTheSelection", slice: "handles")
+
 The overlay also takes its color as `tint`, and ignores the `color` and `handles` in
 `SelectionSettings`; those are for a view of your own. `color` is a CSS color, and `nil` means the accent at 35%.
-`handles.color` is for the grips at the ends, `nil` for the accent, and `handles.shadow` is a CSS `box-shadow`. The third setting, `dragThresholdPx`, is how
+`handles.color` is for the grips at the ends, `nil` for the accent, and `handles.shadow` is a CSS `box-shadow`
+that defaults to `0 1px 4px rgb(0 0 0 / 0.35)`. The third setting, `dragThresholdPx`, is how
 far a press moves before it starts to select, 4 by default. It counts only for pointer samples you
 send through ``InteractionCapability/dispatchPointer(_:)``, not for the overlay's gestures.

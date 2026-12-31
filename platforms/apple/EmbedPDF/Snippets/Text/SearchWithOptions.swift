@@ -9,6 +9,7 @@ let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
 try await viewer.start()
 let document = try await viewer.open(data)
 // snippet.show
+// snippet.pattern
 let search = try await viewer.search(for: document)
 
 let events = search.events
@@ -29,6 +30,11 @@ do {
   print("Not a pattern search can run: \(error.detail)")
 }
 progress.cancel()
+// snippet.end
+// snippet.positions
+let positions = try await search.findAll(SearchQuery(text: "total"), snippets: .never)
+for hit in positions { print(hit.pageIndex, hit.start, hit.count) }
+// snippet.end
 // snippet.hide
 
 try await viewer.destroy()

@@ -91,7 +91,14 @@ final class UnsavedChanges {
   private func write(_ session: PDFReaderModel.Session, to url: URL) async throws -> Bool {
     // A save leaves out the text in an open form field and a polygon still being clicked.
     await session.form?.commitDrafts()
-    _ = try? await plugins(of: session).annotations?.drafts.finishCreationDraft()
+    // Keep drawing paused until the save ends. Only a polygon or polyline has this anchor.
+    if let drafts = await plugins(of: session).annotations?.drafts,
+      let shape = try await drafts.creationDraft()
+    {
+      struct Shape: Decodable { let canFinish: Bool }
+      let state = try JSONDecoder().decode(Shape.self, from: Data(shape.draftJson.utf8))
+      if state.canFinish { _ = try await drafts.finishCreationDraft() }
+    }
     let hadChanges = hasChanges
     // Cleared first, so a change made while the save runs sets it again.
     hasChanges = false
@@ -174,7 +181,9 @@ saver.open = (session, url, changes)
 try session.viewer.setPlatform(saver)
 try await Task.sleep(for: .milliseconds(300))
 let form = try await session.viewer.form(for: session.document)
-let text = try await form.fields().first { $0.name == "billing.name" }!
+guard let text = try await form.fields().first(where: { $0.name == "billing.name" }) else {
+  throw PDFError(.notFound, detail: "Missing billing.name")
+}
 for (value, viaCommand) in [("One", false), ("Two", true)] {
   _ = try await form.setValue(.value(value: value), for: text.fieldRef)
   try await Task.sleep(for: .milliseconds(100))
