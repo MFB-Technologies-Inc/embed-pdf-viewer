@@ -73,10 +73,18 @@ The form layer has the same trouble with a tap: a tap on "No" checks "Yes". So p
 field in a `PDFReaderView`, and nothing below can repair an answer that was wrong from the start. Use a radio
 group for a question with several answers, or draw the field yourself: <doc:FormsAndSignatures>.
 
-When your code or another app fills in such a field, put the checked box's export value in the JSON, here and before you send
-values to a server. Use this on forms with distinct
-export values. Filter the result to the answers you intend to send. After a bundle import, import
-those answers too and check the destination's widget states.
+Check each widget's `toggle` before moving answers. Different answers need distinct
+export values and distinct `onState` names. If two answers share an `onState`, writing
+"No" can check "Yes". Correct the form before moving answers.
+
+When your code or another app fills in such a field, put the checked box's export value
+in the JSON, here and before you send values to a server. Filter the result to the answers
+you intend to send.
+
+If a bundle creates the destination fields, import the bundle first. Check that each
+export value means the same answer in both forms and that the destination also has
+distinct `onState` names. Import the answers and check each destination widget's
+`toggle.checked` against the intended answer.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/MoveFormData", slice: "boxes")
 
@@ -108,10 +116,13 @@ can also fill read-only fields, such as a name you want to show without an edito
 | `date-signed` | Today in the device's time zone, in the field's date pattern or `yyyy-mm-dd` |
 | `email`, `organization`, `organization-title` | No identity member. Supply these yourself |
 
-Fields outside your fill rights don't appear in the result. For purposes it recognizes as
-sources, the call skips shared fields (`.forAnyone`), existing answers (`.filled`) and missing
-data (`.noValue`). Running it again tomorrow leaves today's date in place. `finish` updates
-the signing date separately (<doc:SigningFlow>).
+`applied` lists the fields written together in one undo step. `failed` gives an error for
+each failed write. Fields outside your fill rights don't appear in the result.
+
+For purposes it recognizes as sources, `skipped` gives a reason for each shared field
+(`.forAnyone`), existing answer (`.filled`) or missing value (`.noValue`). Running `prefill()`
+again tomorrow leaves today's date in place. `finish` updates the signing date separately
+(<doc:SigningFlow>).
 
 For this four-field template, pass the expected name and today's date in the field's format.
 Record any existing answers first. Compare the exact refs in `applied` and `skipped` with what
@@ -306,10 +317,10 @@ checks for drafts and compares every saved answer with the JSON. Use Edit to cor
 After a failure, confirm the saved answers, blanks included. The kiosk checks them again before
 offering Submit.
 
-Clear compares saved answers with the blank form and also checks for unsaved typing. End visit
-works even if a field keeps refusing an answer. Both ask before discarding saved answers and
-drafts. After confirmed discard or receipt, close the reader. Opening a fresh copy for the next
-visitor costs another open and resets the page and zoom.
+Clear becomes available when the saved answers differ from the blank form, typing remains
+or a write needs attention. End visit works even when the form is empty. Both ask before
+discarding answers and drafts. Confirming either ends the visit and closes the reader.
+To start again, have the attendant open a fresh copy. This resets the page and zoom.
 
 ### Send once and check the receipt
 
@@ -321,11 +332,17 @@ matching receipt. Only then may it return successfully.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "send")
 
-After a restart, require the attendant to sign in. Check the registration for a receipt or an
-outstanding request before opening a form. If the lookup fails, stop. A matching receipt means
-you're done. For an outstanding request, pass the saved `StoredSubmission` to `retrySubmission`.
-Never open another `Visit` to retry it. If the app stopped before `store` saved the request,
-nothing went out. Collect the answers again with the same ID.
+After a restart or a storage error, require the attendant to sign in. A storage error leaves
+the visit locked with `storageUncertain` set. Wait for the write to settle, then check the
+registration for a receipt or an outstanding request. If the lookup fails, stop.
+
+A matching receipt means you're done. For an outstanding request, pass the saved
+`StoredSubmission` to `retrySubmission`. Never open another `Visit` to retry it.
+
+If storage confirms that neither exists, nothing went out. Start a fresh visit with the same
+registration ID. The sample keeps answers in memory until `store` saves the request. To
+recover earlier answers after the app stops, save your own drafts securely with the
+registration and restore them before review. Otherwise the visitor must enter them again.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "recover")
 

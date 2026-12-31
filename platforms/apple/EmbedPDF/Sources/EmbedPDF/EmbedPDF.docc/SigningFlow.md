@@ -408,11 +408,15 @@ final class ContractRun {
 }
 ```
 
-Run `checkCopy` on your side with your own trust anchors (<doc:Signatures>). It opens a new
-viewer for each file, checks the answers and locks, and expects one approval after the buyer
-and two after the seller. This example uses approval signatures. For certification by the
-first signer, choose level `2` and include `.certification` in the trust anchor's `uses`.
-Level `1` prevents another signature.
+Run `checkCopy` on your side with your own trust anchors (<doc:Signatures>). It opens a fresh
+viewer and checks the template, answers and locks. After the buyer signs, the seller's fields
+must still be empty and available for their turn. After the seller signs, their signature
+must cover a later revision than the buyer's.
+
+This example accepts approval signatures only. For a workflow where the buyer certifies the
+document, change the buyer's signing and verification code together. Require certification
+level `2` and include `.certification` in the trust anchor's `uses`. Level `1` prevents
+another signature.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller", slice: "checker")
 

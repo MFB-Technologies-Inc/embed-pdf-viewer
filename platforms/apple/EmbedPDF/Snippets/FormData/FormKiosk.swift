@@ -27,10 +27,12 @@ final class Visit {
     self.submit = submit
   }
 
-  fileprivate func admit() { if action == .idle, !ended { unlocked = true } }
+  fileprivate func admit() {
+    if action == .idle, !ended, !storageUncertain { unlocked = true }
+  }
   func lock() { unlocked = false }
 
-  private func end() async {
+  fileprivate func end() async {
     lock()
     ended = true
     await reader.close()
@@ -53,6 +55,7 @@ final class Visit {
   fileprivate var changed = false
   fileprivate var review: [String: String]?
   fileprivate var pending: StoredSubmission?
+  private(set) var storageUncertain = false
 
   fileprivate var hasDrafts: Bool {
     guard let session, let layer = session.form else { return false }
@@ -121,7 +124,7 @@ final class Visit {
         do {
           try await send(form)
         } catch {
-          if pending == nil {
+          if pending == nil, !storageUncertain {
             try await form.updateSettings(FormSettingsPatch(fillable: .all))
             guard try await form.settings().fillable == .all else { throw Problem.unavailable }
           }
@@ -206,8 +209,14 @@ final class Visit {
         !troubled, !hasDrafts, unlocked else { throw Problem.unavailable }
       let json = String(decoding: try JSONEncoder().encode(review), as: UTF8.self)
       let request = StoredSubmission(id: id, json: json)
-      try store(request)
-      pending = request
+      do {
+        try store(request)
+        pending = request
+      } catch {
+        storageUncertain = true
+        lock()
+        throw error
+      }
     }
     guard let pending, unlocked else { throw Problem.unavailable }
     lock()
@@ -262,12 +271,24 @@ final class FrontDesk {
 @MainActor
 struct FormKiosk: View {
   @Environment(\.scenePhase) private var scene
+  @State private var ending = false
   let desk: FrontDesk
 
   var body: some View {
     Group {
       if let visit = desk.active, visit.unlocked, scene == .active {
         Registration(visit: visit).id(visit.id)
+      } else if let visit = desk.active, visit.storageUncertain, !visit.ended, scene == .active {
+        VStack {
+          Text("Locked. Please see the attendant.")
+          Button("End visit") { ending = true }
+            .alert("End this visit?", isPresented: $ending) {
+              Button("End visit", role: .destructive) { Task { await visit.end() } }
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text("The reader will close. The attendant must still check whether your answers were saved.")
+            }
+        }
       } else {
         Text("Locked. Please see the attendant.")
       }
