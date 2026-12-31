@@ -295,6 +295,10 @@ Call `leave()` as soon as someone walks away or their session expires. Keep the 
 the attendant's records. Only that visitor or an authorized attendant may resume it. Never
 give a new visitor the old visit, even if the form looks empty.
 
+If the reader opened but setup failed, check the same document again. If opening failed,
+have the attendant end the visit and start a fresh authorized visit after checking the
+registration.
+
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "session")
 
 When the visitor leaves, the locked screen replaces the whole registration, including the review

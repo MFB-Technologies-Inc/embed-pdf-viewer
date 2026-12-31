@@ -8,6 +8,7 @@ import SwiftUI
 final class RedactionWork {
   let model: PDFReaderModel
   let session: PDFReaderModel.Session
+  var preparing = false
   var operation: Task<Void, Never>?
   var message: String?
   var copy: Data?
@@ -74,7 +75,7 @@ struct RedactionReview: View {
         .disabled(marks.isEmpty)
       Button("Redact \(marks.count) marks…", role: .destructive) {
         let shown = review
-        run { try await prepare(shown, with: $0) }
+        run(preparing: true) { try await prepare(shown, with: $0) }
       }
         .disabled(marks.isEmpty)
       if let message = work.message { Text(message) }
@@ -89,7 +90,10 @@ struct RedactionReview: View {
     // A tap on a row with several buttons would press them all.
     .buttonStyle(.borderless)
     .disabled(work.operation != nil || !work.current || isConfirming)
-    .onDisappear { reset() }
+    .onDisappear {
+      if work.preparing { work.operation?.cancel() }
+      reset()
+    }
     .task(id: ObjectIdentifier(session.reader)) { await follow() }
     .task(id: ObjectIdentifier(session.reader)) {
       for await event in session.viewer.documentEvents {
@@ -202,6 +206,7 @@ struct RedactionReview: View {
     }
 
     guard work.current else { throw CancellationError() }
+    try Task.checkCancellation()
     guard try await reviewOnPages(
       session.document, session.viewer, shown.marks, shown.records
     ) else { return }
@@ -241,13 +246,21 @@ struct RedactionReview: View {
   }
 
   private func run(
+    preparing: Bool = false,
     _ action: @escaping @MainActor (RedactionCapability) async throws -> Void
   ) {
     guard work.current, work.operation == nil else { return }
-    guard work.copy == nil else { work.message = "Inspect the copy first."; return }
+    guard work.copy == nil else {
+      work.message = "Inspect the copy first."
+      return
+    }
     work.message = nil
+    work.preparing = preparing
     work.operation = Task { @MainActor in
-      defer { work.operation = nil }
+      defer {
+        work.preparing = false
+        work.operation = nil
+      }
       do {
         try Task.checkCancellation()
         let redaction = try await session.viewer.redaction(for: session.document)

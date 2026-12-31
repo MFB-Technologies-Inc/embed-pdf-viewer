@@ -33,7 +33,6 @@ private struct CustomFieldsForm: View {
   @State private var key = ""
   @State private var value = ""
   @State private var editable = false
-  @State private var source: MetadataCapability?
   @State private var failure: String?
 
   var body: some View {
@@ -67,7 +66,6 @@ private struct CustomFieldsForm: View {
         let allowed = try await metadata.canUpdate()
         guard !Task.isCancelled else { return }
         fields = current
-        source = metadata
         editable = allowed
         failure = nil
       } catch {
@@ -77,7 +75,7 @@ private struct CustomFieldsForm: View {
   }
 
   private func write(_ name: String, _ text: String?) {
-    guard let metadata = source, edits.operation == nil else { return }
+    guard editable, edits.operation == nil else { return }
     let expected = fields
     failure = nil
     edits.result = nil

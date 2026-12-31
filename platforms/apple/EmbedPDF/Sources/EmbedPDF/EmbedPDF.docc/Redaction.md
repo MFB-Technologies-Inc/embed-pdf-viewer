@@ -135,15 +135,17 @@ because the lines can change without changing the bounds. If any line has an emp
 the whole rectangle for approval.
 
 Return `true` only when the person approves every region. The sample checks that the
-records still match. It can't check what your app showed. If the task is cancelled,
-close your review interface without approving anything.
+records still match. It can't check what your app showed. Leaving the screen cancels this
+preliminary review. If the task is cancelled, close the review interface without approving
+anything.
 
 The confirmation dialog warns about other annotations that will be lost. Only its confirmation
 button starts the export. If the marks change, review them again. Keep one
 `RedactionWork(model: model, session: session)` per ready session and give the review
-`.id(ObjectIdentifier(session.reader))`. Keep the document open and pause edits and sync
-until the operation finishes, even if the view goes away. Supply `present` to open the
-result when the user chooses Inspect copy. Discard the working copy on failure.
+`.id(ObjectIdentifier(session.reader))`. Once the person confirms redaction, keep the working
+document open and pause edits and sync until the operation finishes, even if the view goes away.
+Supply `present` to open the result when the user chooses Inspect copy. Discard the working
+copy on failure.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ReviewMarks")
 

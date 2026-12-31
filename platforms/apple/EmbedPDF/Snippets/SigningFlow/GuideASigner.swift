@@ -169,6 +169,7 @@ final class SigningTurn {
       progress = result
       canFinish = available && allowed && !item.readOnly && !info.signed
     } catch {
+      guard !Task.isCancelled else { return }
       progress = nil
       canFinish = false
       if !busy { review = nil }

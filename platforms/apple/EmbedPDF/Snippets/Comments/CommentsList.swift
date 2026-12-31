@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor @Observable
 final class ReviewActions {
   let data: Data
+  var replies: [AnnotationRef: String] = [:]
   var busy = false
   var message = ""
   init(data: Data) { self.data = data }
@@ -25,14 +26,29 @@ struct ReviewScreen: View {
   var body: some View {
     HStack(spacing: 0) {
       PDFReaderView(model: model)
-      List(comments) { comment in
+      List {
         if let session {
-          CommentRow(comment: comment) { start($0, on: comment, in: session) }
+          ForEach(comments) { comment in
+            let ref = comment.info.annotationRef
+            CommentRow(
+              comment: comment,
+              answer: Binding(
+                get: { actions.replies[ref] ?? "" },
+                set: { actions.replies[ref] = $0.isEmpty ? nil : $0 }
+              )
+            ) { start($0, on: comment, in: session) }
+          }
+        }
+        if !isLoading {
+          ForEach(Array(actions.replies.keys), id: \.self) { ref in
+            if !comments.contains(where: { $0.id == ref }), let text = actions.replies[ref] {
+              Text("Thread unavailable. Unsent reply: \(text)").textSelection(.enabled)
+            }
+          }
         }
       }
       .frame(width: 320)
-      .overlay {
-        // An empty list says nothing until every annotation is in.
+      .safeAreaInset(edge: .top) {
         if isLoading {
           ProgressView()
         } else if loadFailed {
@@ -96,11 +112,19 @@ struct ReviewScreen: View {
     _ action: CommentAction, on comment: ReviewComment, in owner: PDFReaderModel.Session
   ) -> Task<Bool, Never>? {
     guard !actions.busy, owner.reader === session?.reader else { return nil }
+    if case .delete = action, actions.replies[comment.id] != nil {
+      actions.message = "Send or clear your reply before deleting the thread."
+      return nil
+    }
     actions.busy = true
     actions.message = ""
     return Task {
       defer { actions.busy = false }
       let ok = await run(action, on: comment, in: owner)
+      if ok, case let .reply(text) = action,
+        actions.replies[comment.info.annotationRef] == text {
+        actions.replies[comment.info.annotationRef] = nil
+      }
       actions.message = ok ? "Done." : "Check the comment before retrying."
       return ok
     }
@@ -153,9 +177,8 @@ enum CommentAction {
 
 struct CommentRow: View {
   let comment: ReviewComment
+  @Binding var answer: String
   let run: (CommentAction) -> Task<Bool, Never>?
-  @State private var answer = ""
-  @State private var isSending = false
 
   var body: some View {
     VStack(alignment: .leading) {
@@ -171,17 +194,18 @@ struct CommentRow: View {
         Text("\(reply.author ?? "Unknown"): \(reply.contents ?? "")").font(.callout)
       }
       if let status = comment.thread.status, status != "none" { Text(status).font(.caption) }
-      TextField("Reply", text: $answer)
-        .disabled(!comment.permissions.canReply || isSending)
-        .onSubmit {
-          guard !answer.isEmpty, let reply = run(.reply(answer)) else { return }
-          isSending = true
-          Task {
-            // A refused reply stays in the box.
-            if await reply.value { answer = "" }
-            isSending = false
+      if !comment.permissions.canReply, !answer.isEmpty {
+        Text("Can't send this reply: \(answer)").textSelection(.enabled)
+        Button("Discard reply", role: .destructive) { answer = "" }
+          .buttonStyle(.borderless)
+      } else {
+        TextField("Reply", text: $answer)
+          .disabled(!comment.permissions.canReply)
+          .onSubmit {
+            guard !answer.isEmpty else { return }
+            _ = run(.reply(answer))
           }
-        }
+      }
       HStack {
         Button("Show") { _ = run(.show) }
         Button("Accept") { _ = run(.accept) }.disabled(!comment.permissions.canSetStatus)

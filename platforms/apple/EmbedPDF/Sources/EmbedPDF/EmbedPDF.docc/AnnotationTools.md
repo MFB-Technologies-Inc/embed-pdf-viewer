@@ -42,6 +42,11 @@ Read ``InteractionCapability/activeTool()`` for the current tool's `id`, `cursor
 The eraser requires `doc.annotate.modify` even over your own ink. If people can edit only their
 own drawings, offer Delete for those that pass `canDelete(_:)`.
 
+For the complete reader and controls, use `MenuAboveTheSelection.swift`, `FinishAShape.swift`,
+`ToolbarFromTools.swift` and `StylePanel.swift` in `Snippets/AnnotationTools`. The examples below
+show parts of those files. Keep one `ReaderEdits` with each open file and pass its `perform`
+and `report` methods to the controls.
+
 Build your toolbar from `tools()`. Give the toolbar `.id(ObjectIdentifier(session.reader))`
 and increment `registrationRevision` after registering or removing a tool to reload the list.
 The toolbar shows a color and width for the active tool. It captures the tool when it builds
@@ -240,6 +245,9 @@ saving, add the conformance to that object. Setting another platform replaces it
 Pass two choices from your UI. Each receives a `PickFileRequest` and returns a `ViewerFile` or
 `nil` on cancellation. Only `.stamp` and `.attachment` requests arrive here. The `kind` is required.
 The `documentId` and `tool` can be absent. A prompt without `accept` gives you `nil` for any file.
+Bind both choices to the viewer on which you install the picker. If several viewers share a
+picker service, identify the destination by viewer and document together. Decline a request
+if you need a document and the request has no `documentId`.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/ViewerPicker")
 

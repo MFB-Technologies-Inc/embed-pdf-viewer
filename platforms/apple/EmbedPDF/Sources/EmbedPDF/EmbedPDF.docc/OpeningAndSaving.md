@@ -248,8 +248,9 @@ save. Keep a flag of your own from the change events of the plugins you install.
 > signature changes.
 
 Keep one `UnsavedChanges(session: session)` per reader. Run `observe()` in a
-`.task(id: ObjectIdentifier(session.reader))` on the document screen before editing.
-Keep that screen mounted across panel changes. If observation stops, check for unsaved edits.
+`.task(id: ObjectIdentifier(session.reader))` on the document screen. Enable editing only when
+`changes.ready` is true. Keep the screen mounted across panel changes. Report observation errors
+and offer to restart observation. If observation stops, check for unsaved edits before closing.
 If an installed plugin can't read its data, resolve the error before saving.
 The sample skips missing annotation, form and history plugins. If you require one, check
 for it first. Call `noteChange()` for edits to the outline, attachments, metadata,
@@ -291,9 +292,10 @@ Keep one `CloseDecision` per reader. Give `CloseButton` the identity
 Keep the button and document alive until the decision finishes.
 Check that the same reader is ready before saving and again before closing.
 
-In `needsSaving`, send any text your editor holds and wait for pending edits and their
-notifications. Then call `changes.needsSaving(session)`. The check needs no download
-permission and runs no save actions.
+Before enabling Close, have the document model finish sending text held by your editor.
+Keep the editor paused until the writes and their notifications finish. If a write fails,
+keep the text and report the failure. Make `needsSaving` a read-only check that throws if
+those writes failed. Otherwise call `changes.needsSaving(session)`. It needs no download permission.
 
 In `save`, call `changes.save` with the same mode as your other saves. Wait for the upload
 to finish before returning or throwing. In `close`, close that session's document.

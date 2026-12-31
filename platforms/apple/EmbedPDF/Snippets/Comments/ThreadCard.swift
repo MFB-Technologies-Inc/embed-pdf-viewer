@@ -39,7 +39,11 @@ struct ReaderWithThreadCard: View {
     guard let session,
       let annotations = try? await session.viewer.annotations(for: session.document)
     else { return }
-    for await event in annotations.events {
+    let events = annotations.events
+    let initial = await selectedThread(annotations)
+    guard !Task.isCancelled else { return }
+    thread = initial
+    for await event in events {
       switch event {
       case .selectionChanged, .updated, .created, .deleted, .resynced:
         let selected = await selectedThread(annotations)

@@ -16,7 +16,8 @@ final class UnsavedChanges {
   private var pending: Task<Bool, Error>?
   private let session: PDFReaderModel.Session
   private var observing = false
-  private var ready = false
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+  private(set) var ready = false
   private var revision = 0
   private(set) var writeFailed = false
 
@@ -24,14 +25,19 @@ final class UnsavedChanges {
 
   // Run it in one task for as long as the document is open.
   func observe() async throws {
-    guard !observing else {
-      throw PDFError(.invalidState, detail: "Check the reader and any work in progress.")
+    try Task.checkCancellation()
+    while observing {
+      await withCheckedContinuation { waiting.append($0) }
+      try Task.checkCancellation()
     }
     observing = true
     defer {
-      observing = false
       ready = false
       hasChanges = true
+      observing = false
+      let next = waiting
+      waiting.removeAll()
+      for waiter in next { waiter.resume() }
     }
     _ = await pending?.result
     try Task.checkCancellation()

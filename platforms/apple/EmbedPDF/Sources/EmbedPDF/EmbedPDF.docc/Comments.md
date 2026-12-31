@@ -190,6 +190,8 @@ and store the PDF. A new `open` closes the previous document. If saving fails, k
 review open.
 
 Keep one `ReviewActions(data: data)` per open review and use its identity for `ReviewScreen`.
+Keep unsent replies with the review. Before closing it, ask whether to discard any replies
+that haven't been sent.
 This screen puts the list beside the reader. It loads once, reads again when any annotation changes,
 and offers each action only when the user may do it:
 
@@ -263,7 +265,10 @@ comment. The displayed count helps the reviewer see what's left. Before recordin
 editing, confirm outstanding writes and read the comments again. Keep approval disabled if that read
 fails. Supply `prepareApproval` to hold the review still through that final check.
 
-Keep one `ReviewDecision` per session until its writes and approval finish.
+Keep one `ReviewDecision` per session until its operations finish and any draft is resolved.
+On cancellation, dismiss the prompt and return any confirmed text. Keep unconfirmed typing
+with the review until the user resumes or discards it. If a write fails, copy the draft
+before discarding it.
 Bind `verdict` to this review's permanent ID. Give the screen a new SwiftUI identity for each
 session with `.id(ObjectIdentifier(session.reader))`. This starts a fresh checklist and prevents an
 earlier session's count or prompt from carrying over.

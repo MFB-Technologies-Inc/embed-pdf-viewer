@@ -84,6 +84,6 @@ struct TabbedReader: View {
       }
     }
     .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
-    .task(id: ObjectIdentifier(model)) { await model.observe() }
+    .task { await model.observe() }
   }
 }

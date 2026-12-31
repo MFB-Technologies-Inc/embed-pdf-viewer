@@ -26,12 +26,14 @@ shares the edited PDF. The default reader has no form editors. Finish pending ed
 sharing.
 
 The system requests the PDF bytes when it prepares the transfer. Edits after the tap can be
-included. Keep the document open until preparation finishes. For a copy fixed at the tap,
-prepare the bytes first.
+included. For a copy fixed at the tap, prepare the bytes first.
 
 > Warning: This incremental copy includes the original PDF, even after you remove content.
 > If earlier content must stay private, follow <doc:OpeningAndSaving> and verify the saved
 > copy before sharing.
+
+Keep one `SharedPDF` with the open reader. The toolbar can disappear and return while the
+system prepares the transfer. Keep the document open and the reader alive until it finishes.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ZoomAndShareToolbar")
 

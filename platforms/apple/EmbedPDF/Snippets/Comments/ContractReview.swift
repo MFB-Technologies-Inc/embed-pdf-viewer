@@ -15,7 +15,9 @@ enum Verdict: String {
 @MainActor @Observable
 final class ReviewDecision {
   var approving = false
+  var prompting = false
   var writing = false
+  var pendingNote: (ref: AnnotationRef, text: String)?
   var failure: String?
 }
 
@@ -43,8 +45,14 @@ struct ContractReview<Comments: View>: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      bar.disabled(decision.writing)
+      bar.disabled(decision.writing || decision.prompting)
       if let failure = decision.failure { Text(failure) }
+      if let draft = decision.pendingNote, !decision.writing {
+        Text(draft.text).textSelection(.enabled)
+        Button("Discard saved draft", role: .destructive) {
+          decision.pendingNote = nil
+        }
+      }
       if !message.isEmpty { Text(message) }
       Divider()
         .task(id: session.map { ObjectIdentifier($0.reader) }) { await countOpenComments() }
@@ -76,7 +84,7 @@ struct ContractReview<Comments: View>: View {
       Button(requesting ? "Cancel Request" : "Request Changes") {
         requesting.toggle()
       }
-      .disabled(session?.tools == nil || openComments == nil || approving)
+      .disabled(session?.tools == nil || openComments == nil || approving || decision.pendingNote != nil)
       .task(id: requesting) {
         guard let tools = session?.tools else { return }
         guard requesting else {
@@ -95,7 +103,9 @@ struct ContractReview<Comments: View>: View {
         Button("Reload comments") { reload += 1 }
       }
       Button("Approve") {
-        guard let session, !approving, !decision.writing else { return }
+        guard let session, !approving, !decision.writing, !decision.prompting,
+          decision.pendingNote == nil else { return }
+        decision.failure = nil
         decision.approving = true
         message = ""
         let reader = session.reader
@@ -129,12 +139,12 @@ struct ContractReview<Comments: View>: View {
           } catch {
             guard self.session?.reader === reader else { return }
             openComments = nil
-            message = "Check the outstanding comments before approving."
+            decision.failure = "Check the outstanding comments before approving."
           }
         }
       }
       .buttonStyle(.borderedProminent)
-      .disabled(session == nil || requesting || approving
+      .disabled(session == nil || requesting || approving || decision.pendingNote != nil
         || !checks.allSatisfy { done.contains($0) } || openComments != 0)
     }
     .padding()
@@ -200,29 +210,42 @@ struct ContractReview<Comments: View>: View {
         requesting = false
         return
       }
-      let text = await prompt(note)
-      guard !Task.isCancelled, requesting else { return }
-      defer { if !Task.isCancelled { requesting = false } }
-      guard let text, !text.isEmpty else { return }
-      guard let current = try await annotations.get(ref), current.fieldsJSON == note.fieldsJSON,
-        try await annotations.threads.permissions(ref).canEditText
-      else {
-        message = "Check the note before editing it."
+      guard session?.reader === owner.reader, !decision.prompting, !decision.writing,
+        !approving, decision.pendingNote == nil else { return }
+      decision.prompting = true
+      let answer = await prompt(note)
+      decision.prompting = false
+      guard let text = answer, !text.isEmpty else {
+        if !Task.isCancelled { requesting = false }
         return
       }
-      guard !Task.isCancelled, requesting else { return }
-      openComments = nil
-      guard !decision.writing, !approving, session?.reader === owner.reader else { return }
+      decision.pendingNote = (ref, text)
       decision.writing = true
       decision.failure = nil
+      requesting = false
+      openComments = nil
+
       await Task { @MainActor in
         defer { decision.writing = false }
         do {
-          guard session?.reader === owner.reader else { throw CancellationError() }
+          guard session?.reader === owner.reader,
+            let current = try await annotations.get(ref),
+            current.fieldsJSON == note.fieldsJSON,
+            try await annotations.threads.permissions(ref).canEditText,
+            session?.reader === owner.reader
+          else {
+            throw PDFError(.invalidState, detail: "Check the note.")
+          }
+
           try await annotations.threads.setText(text, of: ref)
-          guard session?.reader === owner.reader else { throw CancellationError() }
+          guard session?.reader === owner.reader else {
+            throw CancellationError()
+          }
+          decision.pendingNote = nil
           verdict = .changesRequested
-        } catch { decision.failure = "Check the note before trying again." }
+        } catch {
+          decision.failure = "Check the note before trying again."
+        }
       }.value
     } catch {
       guard !Task.isCancelled else { return }

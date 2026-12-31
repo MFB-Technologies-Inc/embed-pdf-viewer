@@ -37,7 +37,6 @@ private struct PropertiesForm: View {
   @State private var keywords = ""
   @State private var modified: String?
   @State private var editable = false
-  @State private var source: MetadataCapability?
   @State private var failure: String?
 
   var body: some View {
@@ -61,8 +60,8 @@ private struct PropertiesForm: View {
           Section("Changes") {
             ForEach(changes, id: \.self) { Text($0) }
             Button("Apply") {
-              guard let source, edits.operation == nil else { return }
-              apply(to: old, in: source)
+              guard edits.operation == nil else { return }
+              apply(to: old, in: metadata)
             }
           }
         }
@@ -84,7 +83,6 @@ private struct PropertiesForm: View {
         let allowed = try await metadata.canUpdate()
         guard !Task.isCancelled else { return }
         load(fields)
-        source = metadata
         editable = allowed
       } catch {
         if !Task.isCancelled { failure = error.localizedDescription }

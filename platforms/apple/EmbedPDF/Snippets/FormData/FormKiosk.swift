@@ -115,7 +115,16 @@ final class Visit {
     do {
       guard unlocked else { return }
       if request == .discard, pending == nil { await end(); return }
-      if request == .open { await reader.open(blank) }
+      if request == .open {
+        switch reader.phase {
+        case .idle:
+          await reader.open(blank)
+        case .ready:
+          break
+        default:
+          throw Problem.unavailable
+        }
+      }
       guard let session, let layer = session.form,
         try await session.viewer.allows(.annotateRead, in: session.document)
       else { throw Problem.unavailable }

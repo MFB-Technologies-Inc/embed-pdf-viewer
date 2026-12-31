@@ -16,18 +16,39 @@ final class SharedPDF: Transferable {
     .suggestedFileName("Shared.pdf")
   }
 
+  let model: PDFReaderModel
   let session: PDFReaderModel.Session
   private(set) var saving = false
   private(set) var failed = false
 
-  init(session: PDFReaderModel.Session) { self.session = session }
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
 
   private func bytes() async throws -> Data {
-    guard !saving else { throw PDFError(.operationFailed, detail: "Already sharing") }
+    try Task.checkCancellation()
+    guard current, !saving else {
+      throw PDFError(.invalidState, detail: "Check the open document and pending share.")
+    }
     saving = true
     defer { saving = false }
+
     do {
-      let data = try await Task { try await session.viewer.save(session.document) }.value
+      let data = try await Task { @MainActor in
+        guard current,
+          try await session.viewer.canDownload(session.document),
+          current else { throw CancellationError() }
+        return try await session.viewer.save(session.document)
+      }.value
+
+      try Task.checkCancellation()
+      guard current else { throw CancellationError() }
       failed = false
       return data
     } catch {
@@ -40,18 +61,32 @@ final class SharedPDF: Transferable {
 struct ToolbarReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
+  @State private var copy: SharedPDF?
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
         .toolbar {
-          if case let .ready(session) = model.phase {
+          if let copy, copy.current {
             ToolbarItem {
-              ReaderToolbar(session: session)
-                .id(ObjectIdentifier(session.reader))
+              ReaderToolbar(copy: copy)
+                .id(ObjectIdentifier(copy.session.reader))
             }
           }
         }
+    }
+    .onChange(of: session.map { ObjectIdentifier($0.reader) }, initial: true) {
+      guard let session else {
+        copy = nil
+        return
+      }
+      if copy?.session.reader !== session.reader {
+        copy = SharedPDF(model: model, session: session)
+      }
     }
     .task {
       guard case .idle = model.phase else { return }
@@ -61,16 +96,12 @@ struct ToolbarReaderScreen: View {
 }
 
 private struct ReaderToolbar: View {
-  @State private var copy: SharedPDF
+  let copy: SharedPDF
   private var session: PDFReaderModel.Session { copy.session }
   @State private var canShare = false
   @State private var permissionFailed = false
   @State private var stepFailed = false
   @State private var stepping = false
-
-  init(session: PDFReaderModel.Session) {
-    _copy = State(initialValue: SharedPDF(session: session))
-  }
 
   var body: some View {
     HStack {
@@ -84,7 +115,7 @@ private struct ReaderToolbar: View {
 
       Button("Zoom in", systemImage: "plus.magnifyingglass") { step(inward: true) }
       ShareLink(item: copy, preview: SharePreview("Shared.pdf"))
-        .disabled(!canShare || copy.saving)
+        .disabled(!canShare || !copy.current || copy.saving)
       if permissionFailed { Text("Can’t check sharing permission.") }
       if copy.failed { Text("Couldn’t prepare PDF.") }
       if stepFailed { Text("Can’t change zoom.") }
