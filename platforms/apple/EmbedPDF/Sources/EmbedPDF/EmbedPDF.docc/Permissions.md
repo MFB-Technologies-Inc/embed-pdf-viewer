@@ -172,8 +172,7 @@ A field rule reads `fields:<action>:<which>`, where the action is `fill`, `sign`
 and which is `all` or `group=<id>`. There's no `self`: fields belong to groups, not to people. Any
 field rule includes `doc.forms.read`.
 
-Here `data` holds a form with at least one field. The first viewer prepares a copy. The second
-opens that copy with the buyer's permissions.
+Here `data` holds a form with at least one non-signature field. The first viewer prepares a copy. The second opens that copy with the buyer's permissions and checks the non-signature fields.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/FillYourGroupsFields")
 

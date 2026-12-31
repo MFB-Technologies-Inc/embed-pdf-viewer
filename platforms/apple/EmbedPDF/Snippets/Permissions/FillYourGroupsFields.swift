@@ -13,7 +13,8 @@ let template = try await author.open(data)
 let form = try await author.form(for: template)
 try await form.refresh()
 enum AssignmentCheck: Error { case unconfirmed }
-guard try await form.status() == .ready, let field = try await form.fields().first,
+guard try await form.status() == .ready,
+  let field = try await form.fields().first(where: { $0.family != .signature }),
   try await form.canAssign(.group(groupId: "buyer")) else { throw AssignmentCheck.unconfirmed }
 let assigned = try await form.assign([field.fieldRef], to: .group(groupId: "buyer"))
 guard assigned.count == 1, assigned.first?.fieldRef == field.fieldRef,
@@ -34,7 +35,7 @@ try await buyerForm.refresh()
 guard try await buyerForm.status() == .ready,
   let savedField = try await buyerForm.field(field.fieldRef), savedField.groupId == "buyer"
 else { throw AssignmentCheck.unconfirmed }
-for row in try await buyerForm.fields() {
+for row in try await buyerForm.fields() where row.family != .signature {
   let permitted = try await buyerForm.canFill(row.fieldRef)
   print("\(row.name): fill permission \(permitted)")
 }
