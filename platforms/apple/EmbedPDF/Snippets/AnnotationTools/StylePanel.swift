@@ -5,6 +5,7 @@ import SwiftUI
 
 struct StylePanel: View {
   let annotations: AnnotationCapability
+  @State private var targets: [AnnotationRef] = []
   @State private var properties: [StyleProperty] = []
   @State private var values: [String: JSONValue] = [:]
   @State private var mixed: Set<String> = []
@@ -17,6 +18,7 @@ struct StylePanel: View {
         }
       }
     }
+    .id(targets)  // Discard unfinished slider and color changes with the old selection.
     .task { await follow() }
   }
 
@@ -84,23 +86,30 @@ struct StylePanel: View {
   }
 
   private func write(_ patch: [String: JSONValue]) {
-    Task {
-      do {
-        let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
-        let result = try await annotations.selection.update(json)
-        for failure in result.failed { print("Not changed:", failure.error) }
-      } catch {
-        print("The change failed:", error)
-      }
-      await read()
+    edit { selection in
+      let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
+      let result = try await selection.update(json)
+      for failure in result.failed { print("Not changed:", failure.error) }
     }
   }
 
   private func toggle(_ format: String?) {
     let formats: [String: AnnotationTextFormat] = ["bold": .bold, "italic": .italic, "underline": .underline]
     guard let format = formats[format ?? ""] else { return }
+    edit { try await $0.toggle(format) }
+  }
+
+  private func edit(_ change: @escaping (AnnotationSelectionCapability) async throws -> Void) {
+    let expected = targets
     Task {
-      do { try await annotations.selection.toggle(format) } catch { print("The change failed:", error) }
+      do {
+        let selection = annotations.selection
+        guard !expected.isEmpty, try await selection.refs() == expected else { return }
+        try Task.checkCancellation()
+        try await change(selection)
+      } catch {
+        print("The change failed:", error)
+      }
       await read()
     }
   }
@@ -117,7 +126,17 @@ struct StylePanel: View {
   }
 
   private func read() async {
-    guard let props = try? await annotations.selection.props() else { return }
+    let selection = annotations.selection
+    guard let refs = try? await selection.refs(), let props = try? await selection.props(),
+      (try? await selection.refs()) == refs, !Task.isCancelled
+    else {
+      if !Task.isCancelled {
+        targets = []
+        properties = []
+      }
+      return
+    }
+    targets = refs
     let decoder = JSONDecoder()
     properties = props.properties.compactMap { try? decoder.decode(StyleProperty.self, from: Data($0.propertyJson.utf8)) }
     values = (try? decoder.decode([String: JSONValue].self, from: Data(props.valuesJson.utf8))) ?? [:]

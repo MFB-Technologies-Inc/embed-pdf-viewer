@@ -8,17 +8,19 @@ import UniformTypeIdentifiers
 @MainActor @Observable
 final class PlacedFilePicker: AnnotationFilePicker {
   var isPresented = false
+  var problem: String?
   private(set) var types: [UTType] = [.item]
   private var answer: CheckedContinuation<AnnotationPickedFile?, Never>?
 
   func pick(request: AnnotationFilePromptRequest) async -> AnnotationPickedFile? {
-    finish(nil)
+    guard answer == nil, !Task.isCancelled else { return nil }
     // The stamp tool accepts `image/png,image/jpeg,application/pdf`; an attachment takes any file.
     types = request.accept?.split(separator: ",").compactMap { UTType(mimeType: String($0)) } ?? [.item]
-    return await withCheckedContinuation {
+    let file = await withCheckedContinuation {
       answer = $0
       isPresented = true
     }
+    return Task.isCancelled ? nil : file
   }
 
   func finish(_ url: URL?) {
@@ -27,8 +29,10 @@ final class PlacedFilePicker: AnnotationFilePicker {
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-      file = (try? Data(contentsOf: url)).map {
-        AnnotationPickedFile(bytes: $0, name: url.lastPathComponent, mimeType: type)
+      do {
+        file = AnnotationPickedFile(bytes: try Data(contentsOf: url), name: url.lastPathComponent, mimeType: type)
+      } catch {
+        problem = error.localizedDescription
       }
     }
     answer?.resume(returning: file)
@@ -49,13 +53,22 @@ struct PlacingReaderScreen: View {
         do {
           try await session.viewer.annotations(for: session.document).setFilePicker(picker)
         } catch {
-          print("No file picker:", error)
+          picker.problem = error.localizedDescription
         }
       }
       .fileImporter(isPresented: $picker.isPresented, allowedContentTypes: picker.types, allowsMultipleSelection: false) {
-        picker.finish(try? $0.get().first)
+        switch $0 {
+        case .success(let urls): picker.finish(urls.first)
+        case .failure(let error):
+          picker.problem = error.localizedDescription
+          picker.finish(nil)
+        }
       } onCancellation: {
         picker.finish(nil)
       }
+      .onDisappear { picker.finish(nil) }
+      .alert("Couldn't pick a file", isPresented: Binding(
+        get: { picker.problem != nil }, set: { if !$0 { picker.problem = nil } })
+      ) { Button("OK") {} } message: { Text(picker.problem ?? "") }
   }
 }

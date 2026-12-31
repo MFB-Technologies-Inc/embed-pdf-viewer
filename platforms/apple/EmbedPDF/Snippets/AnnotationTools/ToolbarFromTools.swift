@@ -20,7 +20,7 @@ struct ToolBar: View {
       }
       if let color = style.color {
         ColorPicker("Color", selection: Binding(
-          get: { Color(cgColor: AnnotationColor(hex: color)?.cgColor ?? .black) },
+          get: { AnnotationColor(hex: color).map { Color(cgColor: $0.cgColor) } ?? .black },
           set: { if let hex = $0.hex { write(["color": .string(hex)]) } }), supportsOpacity: false)
       }
       if let width = style.strokeWidth {
@@ -57,17 +57,20 @@ struct ToolBar: View {
   }
 
   private func read() async {
-    active = (try? await interaction.activeToolID()) ?? .pointer
-    let defaults = try? await annotations.tools.defaults(for: active)
+    let tool = (try? await interaction.activeToolID()) ?? .pointer
+    let defaults = try? await annotations.tools.defaults(for: tool)
+    guard !Task.isCancelled else { return }
+    active = tool
     // The pointer and a tool without a color or a width leave these `nil`.
     style = defaults.flatMap { try? JSONDecoder().decode(ToolStyle.self, from: Data($0.utf8)) } ?? ToolStyle()
   }
 
   private func write(_ changes: [String: JSONValue]) {
+    let tool = active
     Task {
       do {
         let json = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
-        try await annotations.tools.updateDefaults(json, for: active)
+        try await annotations.tools.updateDefaults(json, for: tool)
       } catch {
         print("The tool didn't take it:", error)
       }

@@ -17,7 +17,9 @@ try await stamps.updateLibrary(library, StampLibraryPatch(name: "Review marks"))
 try await stamps.updateAsset(tick, StampAssetPatch(label: "Checked"))
 
 let copy = try await stamps.duplicateAsset(tick, label: "Checked twice")
-let moved = try await stamps.moveAsset(tick, to: archive)  // `tick` is no longer an id
+
+// Use disposable libraries here. A move doesn't confirm a save.
+let moved = try await stamps.moveAsset(tick, to: archive)
 
 try await stamps.deleteAsset(copy)
 try await stamps.deleteLibrary(archive)  // and `moved` with it

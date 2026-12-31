@@ -1,4 +1,4 @@
-// A toolbar button for one stamp, found by its name, that shows as on while the stamp is armed.
+// A toolbar button for one stamp, found by its id, that shows as on while the stamp is armed.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -16,34 +16,44 @@ struct ApprovedButton: View {
     )
     .toggleStyle(.button)
     .disabled(stamp == nil)
-    .task { await follow() }
+    .task(id: session.document.id) { await follow() }
   }
 
   private func follow() async {
-    guard let stamps = try? await session.viewer.stamps() else { return }
+    stamp = nil
+    isArmed = false
+    guard let stamps = try? await session.viewer.stamps(), !Task.isCancelled else { return }
     let events = stamps.events
-    // The name is the same in every language, the label isn't.
-    stamp = (try? await stamps.assets())?.first { $0.name == "Approved" }
-    let armed = try? await stamps.armedAsset(in: session.document)
-    isArmed = armed != nil && armed?.id == stamp?.id
+    await load(from: stamps)
     for await event in events {
+      guard !Task.isCancelled else { return }
       switch event {
       case let .armChanged(document, asset) where document == session.document.id:
         isArmed = asset != nil && asset?.id == stamp?.id
-      case .libraryChanged:
-        stamp = (try? await stamps.assets())?.first { $0.name == "Approved" }
+      case .libraryChanged: await load(from: stamps)
       default: break
       }
     }
+  }
+
+  private func load(from stamps: StampCapability) async {
+    stamp = nil
+    isArmed = false
+    let asset = try? await stamps.asset("house-stamps:Approved")
+    let armed = try? await stamps.armedAsset(in: session.document)
+    guard !Task.isCancelled else { return }
+    stamp = asset
+    isArmed = armed != nil && armed?.id == asset?.id
   }
 
   private func arm(_ isOn: Bool) async {
     guard let stamp else { return }
     do {
       let stamps = try await session.viewer.stamps()
+      guard try await stamps.asset(stamp.id) == stamp else { return }
       if isOn {
         try await stamps.arm(stamp.id, in: session.document, targetWidth: 120)
-      } else {
+      } else if try await stamps.armedAsset(in: session.document)?.id == stamp.id {
         try await stamps.disarm(in: session.document)
       }
     } catch {

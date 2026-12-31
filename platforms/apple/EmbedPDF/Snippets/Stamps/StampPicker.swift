@@ -27,14 +27,18 @@ struct StampPickerView: View {
         }
       }
     }
-    .task { await follow() }
+    .task(id: session.document.id) { await follow() }
   }
 
   private func follow() async {
-    guard let stamps = try? await session.viewer.stamps() else { return }
+    assets = []
+    previews.removeAll()
+    armed = nil
+    guard let stamps = try? await session.viewer.stamps(), !Task.isCancelled else { return }
     let events = stamps.events
     await load(from: stamps)
     for await event in events {
+      guard !Task.isCancelled else { return }
       switch event {
       case let .armChanged(document, asset) where document == session.document.id: armed = asset?.id
       case .libraryChanged: await load(from: stamps)
@@ -44,17 +48,26 @@ struct StampPickerView: View {
   }
 
   private func load(from stamps: StampCapability) async {
-    assets = (try? await stamps.assets(StampAssetFilter(kind: .stamp))) ?? []
-    armed = try? await stamps.armedAsset(in: session.document)?.id
-    for asset in assets where previews[asset.id] == nil {
-      previews[asset.id] = try? await stamps.assetPreview(asset.id)?.image
+    assets = []
+    previews.removeAll()
+    let current = (try? await stamps.assets(StampAssetFilter(kind: .stamp))) ?? []
+    let active = try? await stamps.armedAsset(in: session.document)?.id
+    guard !Task.isCancelled else { return }
+    assets = current
+    armed = active
+    for asset in current {
+      guard !Task.isCancelled else { return }
+      let image = try? await stamps.assetPreview(asset.id)?.image
+      guard !Task.isCancelled else { return }
+      previews[asset.id] = image
     }
   }
 
   private func arm(_ asset: StampAsset) async {
     do {
       let stamps = try await session.viewer.stamps()
-      if armed == asset.id {
+      guard try await stamps.asset(asset.id) == asset else { return }
+      if try await stamps.armedAsset(in: session.document)?.id == asset.id {
         try await stamps.disarm(in: session.document)
       } else {
         try await stamps.arm(asset.id, in: session.document)

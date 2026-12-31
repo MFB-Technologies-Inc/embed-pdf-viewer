@@ -44,7 +44,7 @@ struct EditingReaderScreen: View {
     // Not in the page overlay: a tap there also reaches the page, which clears the selection.
     .overlayPreferenceValue(SelectedBoxKey.self) { anchors in
       GeometryReader { geometry in
-        // Only while the box is in view, so that nobody deletes what they can't see.
+        // Show the menu only while the box is in view.
         let visible = anchors.map { geometry[$0] }.first { geometry.frame(in: .local).intersects($0) }
         if let box = visible, let session {
           menu(for: session).offset(x: box.minX, y: max(0, box.minY - 48))
@@ -70,20 +70,13 @@ struct EditingReaderScreen: View {
       }
       Button("Turn") { edit(session) { try await $0.rotate(by: 90) } }
         .disabled(!selected.contains(where: \.canUpdate))
-      Button("Delete", role: .destructive) {
-        edit(session, deleting: true) { selection in
-          let result = try await selection.delete()
-          for failure in result.failed { print("Not deleted:", failure.error) }
-        }
-      }
-      .disabled(!selected.allSatisfy(\.canDelete))
     }
     .buttonStyle(.bordered)
     .fixedSize()
   }
 
   private func edit(
-    _ session: PDFReaderModel.Session, deleting: Bool = false,
+    _ session: PDFReaderModel.Session,
     _ change: @escaping (AnnotationSelectionCapability) async throws -> Void
   ) {
     let expected = selected.map(\.annotationRef)
@@ -92,7 +85,6 @@ struct EditingReaderScreen: View {
         let annotations = try await session.viewer.annotations(for: session.document)
         let current = try await annotations.selected()
         guard !expected.isEmpty, current.map(\.annotationRef) == expected else { return }
-        if deleting && !current.allSatisfy(\.canDelete) { return }
         try Task.checkCancellation()
         try await change(annotations.selection)
         await read(annotations)

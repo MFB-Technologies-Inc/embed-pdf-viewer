@@ -1,4 +1,4 @@
-// Build a stamp library that's kept on disk, and place one of its stamps on every page.
+// Restore a stamp library, listen for changes and try to stamp each page.
 
 // snippet.hide
 import EmbedPDF
@@ -12,14 +12,15 @@ let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().stam
 try await viewer.start()
 let stamps = try await viewer.stamps()
 
-// `folder` is a directory in your app's container.
+enum RestoreError: Error { case needsRecovery }
+
+// Keep your app's storage folder unchanged during restore.
 let store = try FileStampLibraryStore(directory: folder)
+let stored = try store.list().map(\.id)
 let restored = try await stamps.restore(from: store)
-let stored = Set(try store.list().map(\.id))
-let missing = stored.subtracting(restored)
-if !missing.isEmpty { print("Couldn't restore:", missing) }
+guard restored == stored else { throw RestoreError.needsRecovery }
 try Task.checkCancellation()
-let persistence = try await stamps.persist(to: store, except: Array(missing))
+let persistence = try await stamps.persist(to: ReportingStore(store))
 
 if stored.isEmpty {
   let library = try await stamps.createLibrary("Review marks", options: StampCreateLibraryOptions(kind: "review"))
@@ -49,3 +50,27 @@ persistence.unregister()
 try await viewer.destroy()
 print("Stored:", try store.list().count)
 try FileManager.default.removeItem(at: folder)
+// snippet.show
+
+final class ReportingStore: StampLibraryStore {
+  private let files: FileStampLibraryStore
+  init(_ files: FileStampLibraryStore) { self.files = files }
+
+  func list() throws -> [StoredStampLibrary] { try files.list() }
+
+  func put(id: String, bytes: Data) throws {
+    do { try files.put(id: id, bytes: bytes) }
+    catch {
+      print("Couldn't save library", id, error)
+      throw error
+    }
+  }
+
+  func delete(id: String) throws {
+    do { try files.delete(id: id) }
+    catch {
+      print("Couldn't remove library", id, error)
+      throw error
+    }
+  }
+}

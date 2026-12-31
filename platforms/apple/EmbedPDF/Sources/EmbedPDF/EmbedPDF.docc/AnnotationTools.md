@@ -149,7 +149,9 @@ between launches. Register tools before restoring defaults. Replacing a tool, un
 registration or changing ink behavior can put registered values back over the user's choices.
 Reapply their color and width afterwards.
 
-Set stroke grouping and straightening with ``AnnotationToolsCapability/setInkBehavior(_:for:)``.
+Save stroke grouping and straightening separately from drawing defaults. Read them with
+``AnnotationToolsCapability/inkBehavior(for:)`` and set them with
+``AnnotationToolsCapability/setInkBehavior(_:for:)``.
 The ink highlighter uses `"ink":{"straighten":{"deviationThreshold":0.15,"axisSnapDegrees":15}}`.
 With at least three points and endpoints at least 3 points apart, it snaps to horizontal or vertical
 within 15 degrees if every point lies less than 15% of that distance from the line through the ends.
@@ -180,6 +182,7 @@ with `nil` once the shape is finished or dropped.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/FinishAShape")
 
+Keep other gestures from changing the draft while a button acts on it.
 A callout and a distance line are made in several taps too, but Done can't finish those early. Their last tap does, so
 only Cancel helps there.
 
@@ -261,7 +264,7 @@ again when you change the color. Swift sends no defaults event.
 | `crosshair` | over a point of a line or a shape |
 | `grab`, `grabbing` | over the rotation handle (`grab`), or before and during a pan |
 | `copy` | stamp tool |
-| `zoom-in`, `zoom-out` | zoom tool, with Option for zooming out |
+| `zoom-in` | the zoom tool. In your own zoom handler, claim `zoom-out` while Option is down and release the claim when it comes up |
 | `not-allowed` | over a signature or image field that can't take the armed mark |
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/CursorOnTheMac")
@@ -326,6 +329,24 @@ Deleting a comment by reference checks delete permission for every reply before 
 If permission is missing, `canDelete(_:)` is `false` and `delete(_:history:)` throws
 `permissionDenied`, leaving the thread intact.
 
+### Delete by reference
+
+Wait for pending edits to finish and load the annotations. From the moment you show the
+selection for confirmation through the last delete, keep the same document open. Pause
+other edits, sync and undo so targets, locks, replies and groups stay the same. Keep
+permissions fixed too. Show which replies and grouped children will go with each parent.
+Apply your app's `editable` rules first. Deleting by reference bypasses them.
+
+Pass the selection the user confirmed. `canDelete(_:)` checks permission and locks for each
+target and everything it takes with it. Once the references match, changing the selection
+can't redirect a delete. This example accepts only object numbers so it never reuses an
+index after a deletion. Delete form widgets through the form plugin instead.
+
+@Snippet(path: "EmbedPDF/Snippets/AnnotationTools/DeleteByReference")
+
+Each call is a separate undo step. On error or cancellation, refresh the annotations and
+check which references remain before asking again.
+
 ### Group, turn and duplicate
 
 Ungroup before regrouping members whose drawing order changed. Otherwise you can make them
@@ -355,7 +376,8 @@ the original.
 
 The reader draws no outline or handles. Draw outlines in the page overlay and put the menu
 over the whole reader. The menu checks the selection again when you press a button. Keep other
-input from changing it during the edit, especially for Delete.
+input from changing it until the edit finishes. For Delete, capture the intended references
+and use the checks in Delete by reference above.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/MenuAboveTheSelection")
 
@@ -414,7 +436,8 @@ To write a value back, pass `{key: value}` as the patch of
 - `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing. Turn the box
   with `rotate(by:)`, or only what's inside it with `rotation` and `box` together, as <doc:BuildingForms> shows.
 
-A panel with a control for each, all but `link` and `orientation`:
+This panel leaves out `link` and `orientation`. Give each document its own panel and keep
+selection changes out of each edit, as for the menu above.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel")
 
