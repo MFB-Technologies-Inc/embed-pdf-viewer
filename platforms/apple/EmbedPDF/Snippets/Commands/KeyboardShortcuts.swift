@@ -14,7 +14,10 @@ struct KeyboardReaderScreen: View {
   var body: some View {
     PDFReaderView(model: model)
       .modifier(ReaderKeys(model: model))
-      .task { await model.open(url) }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
   }
 }
 
@@ -23,9 +26,32 @@ private struct ReaderKeys: ViewModifier {
 
   @ViewBuilder func body(content: Content) -> some View {
     if case let .ready(session) = model.phase {
-      content.modifier(SessionKeys(session: session)).id(session.document.id)
+      content.modifier(SessionKeys(session: session)).id(ObjectIdentifier(session.reader))
     } else {
       content
+    }
+  }
+}
+
+@MainActor @Observable
+private final class KeyCommands {
+  private(set) var running = false
+  private(set) var failure: String?
+
+  func run(_ match: CommandShortcutMatch, using commands: CommandsCapability, for document: DocumentInfo) {
+    guard !running else { return }
+    if let refusal = match.refusal { failure = refusal.message; return }
+    running = true
+    Task {
+      defer { running = false }
+      do {
+        switch try await commands.execute(match.commandId, document: document) {
+        case .executed: failure = nil
+        case .rejected: failure = "Command unavailable."
+        }
+      } catch {
+        failure = "Check the document before trying again."
+      }
     }
   }
 }
@@ -34,38 +60,42 @@ private struct SessionKeys: ViewModifier {
   let session: PDFReaderModel.Session
   @FocusState private var focused: Bool
   @State private var send: AsyncStream<CommandKeyStroke>.Continuation?
-  @State private var failure: String?
+  @State private var actions = KeyCommands()
+  @State private var stopped = false
 
   func body(content: Content) -> some View {
     content
       .focusable()
       .focused($focused)
-      .onKeyPress(phases: [.down, .repeat]) { press in
-        guard let send else { return .ignored }
-        send.yield(CommandKeyStroke(press))
+      .onAppear { focused = true }
+      .onKeyPress(phases: .down) { press in
+        guard focused, let send else { return .ignored }
+        if !actions.running { send.yield(CommandKeyStroke(press)) }
         return .handled
       }
-      .overlay(alignment: .bottom) { if let failure { Text(failure) } }
-      .task {
+      .overlay(alignment: .bottom) {
+        if stopped { Text("Shortcuts unavailable.") }
+        else if let failure = actions.failure { Text(failure) }
+      }
+      .task(id: focused) {
+        send = nil
+        guard focused else { return }
         do {
           let commands = try await session.viewer.commands()
           try Task.checkCancellation()
-          let (keys, sender) = AsyncStream.makeStream(of: CommandKeyStroke.self)
+          let (keys, sender) = AsyncStream.makeStream(
+            of: CommandKeyStroke.self, bufferingPolicy: .bufferingNewest(0))
           send = sender
-          defer { sender.finish(); send = nil }
-          focused = true
+          stopped = false
+          defer { sender.finish() }
           for await stroke in keys {
-            guard focused, !Task.isCancelled else { continue }
-            guard let match = try await commands.matchStroke(stroke, isMac: true) else { continue }
-            if let refusal = match.refusal { failure = refusal.message; continue }
-            guard focused, !Task.isCancelled else { continue }
-            switch try await commands.execute(match.commandId, document: session.document) {
-            case .executed: failure = nil
-            case .rejected: failure = "Command unavailable."
-            }
+            guard focused, !Task.isCancelled else { break }
+            let match = try await commands.matchStroke(stroke, isMac: true)
+            guard focused, !Task.isCancelled else { break }
+            if let match { actions.run(match, using: commands, for: session.document) }
           }
         } catch {
-          if !Task.isCancelled { failure = "Shortcuts stopped. Check the last command." }
+          if !Task.isCancelled { send = nil; stopped = true }
         }
       }
   }
@@ -105,9 +135,12 @@ func shortcutLabel(_ shortcut: String) -> String {
 }
 
 struct ShortcutsSheet: View {
-  let commands: CommandsCapability
-  let document: DocumentInfo
-  @State private var rows: [(label: String, keys: String)] = []
+  let session: PDFReaderModel.Session
+  private struct Row: Equatable {
+    let label: String
+    let keys: String
+  }
+  @State private var rows: [Row] = []
   @State private var failed = false
 
   var body: some View {
@@ -117,22 +150,29 @@ struct ShortcutsSheet: View {
         LabeledContent(rows[index].label, value: rows[index].keys)
       }
     }
-    .task(id: document.id) {
+    .task(id: ObjectIdentifier(session.reader)) {
       rows = []
       failed = false
+      let revisions = session.viewer.observeStateRevisions()
       do {
-        var next: [(String, String)] = []
-        for binding in try await commands.shortcuts() {
+        let commands = try await session.viewer.commands()
+        let document = session.document
+        @MainActor func refresh() async throws {
+          var next: [Row] = []
+          for binding in try await commands.shortcuts() {
+            try Task.checkCancellation()
+            guard let command = try await commands.resolve(binding.commandId, document: document),
+              command.visible, try await commands.refusal(command.id, document: document) == nil
+            else { continue }
+            next.append(Row(label: command.label, keys: shortcutLabel(binding.shortcut)))
+          }
           try Task.checkCancellation()
-          guard let command = try await commands.resolve(binding.commandId, document: document),
-            command.visible, try await commands.refusal(command.id, document: document) == nil
-          else { continue }
-          next.append((command.label, shortcutLabel(binding.shortcut)))
+          if rows != next { rows = next }
         }
-        try Task.checkCancellation()
-        rows = next
+        try await refresh()
+        for await _ in revisions { try await refresh() }
       } catch {
-        if !Task.isCancelled { failed = true }
+        if !Task.isCancelled { rows = []; failed = true }
       }
     }
   }

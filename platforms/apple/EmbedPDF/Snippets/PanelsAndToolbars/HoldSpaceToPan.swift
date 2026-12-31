@@ -1,4 +1,4 @@
-// Apply to the focused reader for one ready session, with .id(session.document.id).
+// Apply to the focused reader for one ready session, with .id(ObjectIdentifier(session.reader)).
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI

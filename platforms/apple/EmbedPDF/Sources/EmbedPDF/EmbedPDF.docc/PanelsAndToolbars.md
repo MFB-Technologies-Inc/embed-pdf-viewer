@@ -17,9 +17,14 @@ A panel you build yourself starts from the capability: <doc:Comments>, <doc:Anno
 
 ## A toolbar
 
-Put the buttons in your own toolbar and call the capability. This one shows the zoom level and shares
-the edited document. It uses the default reader without form editors. Finish pending edits
-before sharing and keep the document open until the transfer ends.
+This screen owns one document. Before reusing it for another file, save or discard the edits.
+Give each file its own screen with `.id(url)`. The screen opens its URL only while the model is
+idle, so returning to it keeps your edits.
+
+Put the buttons in your toolbar and call the capability. This one shows the zoom level and
+shares the edited PDF. The default reader has no form editors. Finish pending edits before
+sharing. The transfer saves when the user chooses a destination. Keep the document open until
+it finishes. For a copy fixed at the tap, prepare the bytes first.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ZoomAndShareToolbar")
 
@@ -33,26 +38,30 @@ To let buttons, menus and keys share one definition, build the toolbar from <doc
 
 ### Switch the tools by mode
 
-`ToolPicker` shows the tools you name, so a mode is a different list:
+A mode chooses which buttons `ToolPicker` shows. Plugins, commands and shortcuts keep their
+own permissions. Check the active tool before changing the row. For Fields, check
+`form.canDesign()` before switching and `form.isDesigning()` afterward. Tapping the active
+tool returns to the default, so check design mode again before editing fields.
+
+If text is selected, choosing Highlight can mark it immediately. The tool model reports
+activation errors. Watch for `.writeFailed` to catch failed edits (<doc:Annotations>).
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ToolbarPerMode")
 
-Change the active tool when the mode changes. Check the result before switching the row of
-buttons, or the last mode's tool can stay active with no button to show it.
+To open Review from a menu, register `mode:review` in the session's viewer. Have `enterReview`
+compare the supplied reader identity with the one on screen, switch tools on the main actor
+and throw on failure.
+Use the same code for the picker and the command. Allow one switch at a time, including the
+call to `setAppState(_:)` (<doc:Commands>).
 
-To enter a Review mode from a menu, register `mode:review`. Have its handler switch to your
-review tools on the main actor. Include the mode and document id in `setAppState(_:)` whenever
-either changes, including changes from the picker. Have `active` check both (<doc:Commands>).
-
-This example owns the command state for one document. Have `enterReview` check that the
-screen still shows that document, switch to the review tools and throw on failure. Publish
-`ModeState` on opening and after picker changes too. Serialize switches. If publishing fails,
-refresh from the current mode. Unregister on close.
+This example owns one viewer's command state. Publish the mode and document id together
+when the reader opens and after each switch. The `active` hook checks both. If publishing
+fails, refresh from the current mode. Unregister on close.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ReviewMode")
 
 `ToolPicker` is a row, and a column only at the accessibility text sizes. For a column beside the pages, draw your own buttons over the
-`ToolModel`:
+`ToolModel`. Highlight can mark selected text as soon as you tap it.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ToolRail")
 
@@ -63,27 +72,27 @@ A panel can be plain SwiftUI state: a `Bool` and an `.inspector` or a `.sheet`. 
 document remembers its own, or when code far from the view has to open one. It holds which panels are
 open and draws nothing. Add `.outline().shell()` in the reader model's `configure` closure.
 Show these buttons for a ready session. Give `SidePanels(session: session)` the modifier
-`.id(session.document.id)` to discard the previous panel models when you switch.
+`.id(ObjectIdentifier(session.reader))` to discard the previous panel models when you switch.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ShellPanels")
 
-A panel is an id you choose; there's nothing to declare. Panels opened with the same `exclusive` tag
-replace each other, so one side holds one panel. Without a tag they open independently.
-``ShellCapability/closeAll()`` closes every one, and leaves menus open. The state belongs to one document, and a new document
-starts with nothing open. For a default panel, call `try await shell.open("comments", exclusive: "side")`
-after each document opens, once you're listening for events. Do this only when the panel fits
-beside the pages. A sheet on a phone would cover them.
+Choose a panel id for each panel. Each document starts with none open. Give panels on one
+side the same nonempty `exclusive` tag. Opening one closes the other. Untagged panels open
+independently. ``ShellCapability/closeAll()`` leaves menus open.
 
-Ask `shell.isOpen("comments")` or read `open` on the optional result of `shell.surface("comments")`.
-``ShellCapability/open(_:exclusive:props:)`` gives the panel a value to show. A second open replaces
-both the group and the value, clearing either you omit. Use
-``ShellCapability/updateProps(of:props:)`` to change only the value. Read it back with
-`props(as:)` on the ``ShellSurface``. Refresh after changing props, since an open panel won't
-send another opening event.
+To start with Comments open, subscribe to shell events and call
+`try await shell.open("comments", exclusive: "side")` when there's room beside the pages.
+On a phone, let the user open the sheet.
+
+Check `shell.isOpen("comments")` or read `open` on the optional `shell.surface("comments")`.
+Calling ``ShellCapability/open(_:exclusive:props:)`` again replaces the tag and props, clearing
+either you omit. Use ``ShellCapability/updateProps(of:props:)`` to change the props alone.
+Refresh the panel and read them with `props(as:)` on the ``ShellSurface``. An open panel sends
+no second opening event.
 
 `toggle` takes the same group and props when opening a closed panel. This button opens comments
 at the selected thread or closes the panel if it's already open. Give the button the same
-document identity as the panel. Decode the props as `[String: String]`.
+reader identity as the panel. Decode the props as `[String: String]`.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ThreadButton")
 
@@ -108,9 +117,13 @@ command runs and nothing opens.
 For Find to focus an already open panel, give the command a `run` handler instead of a panel
 target. Open the panel if needed, then increment a request counter in your view model on the
 main actor, even when the panel was already open. Reset the counter when the panel closes.
-On iOS 18 and macOS 15 or later, select the query so typing replaces it.
+Give the field the panel's reader identity. On iOS 18 and macOS 15 or later, select the
+query so typing replaces it.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/FocusSearch")
+
+Give a custom sheet or overlay keyboard focus when it opens. Let Escape or your Back button
+close it and return focus to the button that opened it.
 
 ### Menus
 
@@ -125,7 +138,8 @@ that state as expanded or collapsed to VoiceOver.
 
 ### Remember the layout
 
-Store the open panels and open them again next time:
+Store the open panels with the file and open them again next time. A document id is local
+to a viewer, so use your own file identifier for storage.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/RememberTheLayout")
 
@@ -218,7 +232,7 @@ have to go back to `pointer` to select text.
 
 ``InteractionCapability/pushTool(_:)`` remembers the active tool and
 ``InteractionCapability/popTool()`` returns to it. With `.tools` enabled, apply
-`.modifier(SpaceToPan(session: session)).id(session.document.id)` to your reader. Reserve
+`.modifier(SpaceToPan(session: session)).id(ObjectIdentifier(session.reader))` to your reader. Reserve
 Space for this control only when you're outside a text field. This example owns the tool
 stack while the key is down.
 
@@ -234,6 +248,9 @@ A tool is an id and the behaviors it turns on. Of the handlers enabled for it, t
 asks higher priorities first, breaking ties in registration order. The first to accept
 `onDown` gets the drag.
 
+Keep one `PinTool` per document. If switching back fails, it keeps the registration.
+Choose a different registered default and retry `remove()` before placing another pin.
+
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool")
 
 To keep other handlers available, include their tags in `enables`. Use `text-select` for text
@@ -247,8 +264,11 @@ Pass a ``ToolPermission`` to `registerTool` to turn its button and command off f
 removing the active tool, call `activateDefaultTool()` with a different, registered default.
 Removing the registration alone leaves the old tool id active.
 
-Tools and handlers belong to one document and have no place in the configuration, so register them again for each document you open. An id that's taken throws
-``PDFError/Code/conflict`` unless you pass `replace: true`. A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
+Register tools and handlers for each document. Registering a tool under an existing id
+throws ``PDFError/Code/conflict`` unless you pass `replace: true`. Keep each handler's
+registration and remove it before installing the handler again.
+
+A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
 under a tool other than the default goes to the tool. In your own view, you can use `.draw`
 to send one finger to the tool and two to scrolling and zooming. For `.tap` or `nil`, send taps
 as clicks and let drags scroll. Your view decides. The hub doesn't route touches by this field.
@@ -302,9 +322,6 @@ do most of the work. SwiftUI shows an `.inspector` as a sheet on an iPhone, and 
 In a sheet, a vertical `ThumbnailStrip` uses 96-point thumbnails and 8 points of padding on
 each side. Set the strip's width with `.frame(width: 120)` as above. For wider thumbnails,
 build your column with `ThumbnailCell` and pass `size:`.
-
-Give a custom sheet or overlay keyboard focus when it opens. Let Escape or your Back button
-close it and return focus to the button that opened it.
 
 No view here folds a toolbar that's too wide. Put your variants in `ViewThatFits`, widest
 first. Hide visible labels first, keeping the names for VoiceOver. Fold related buttons into

@@ -17,6 +17,9 @@ struct NightReaderScreen: View {
         .toolbar { Toggle("Night", systemImage: "moon", isOn: $isNight) }
     }
     .preferredColorScheme(isNight ? .dark : .light)
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 }

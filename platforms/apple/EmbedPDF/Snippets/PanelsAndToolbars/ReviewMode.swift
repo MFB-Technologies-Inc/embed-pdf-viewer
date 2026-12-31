@@ -1,4 +1,5 @@
 import EmbedPDF
+import EmbedPDFModels
 import Foundation
 
 struct ModeState: Codable {
@@ -10,10 +11,14 @@ struct ModeState: Codable {
   }
 }
 
+@MainActor
 func registerReview(
-  in viewer: PDFViewer, for document: DocumentInfo,
-  enterReview: @escaping @MainActor @Sendable (DocumentInfo) async throws -> Void
+  in session: PDFReaderModel.Session,
+  enterReview: @escaping @MainActor @Sendable (ObjectIdentifier, DocumentInfo) async throws -> Void
 ) async throws -> Registration {
+  let viewer = session.viewer
+  let document = session.document
+  let readerID = ObjectIdentifier(session.reader)
   let commands = try await viewer.commands()
   let definition = CommandDefinition(
     id: "mode:review", labelKey: "Review",
@@ -22,7 +27,7 @@ func registerReview(
         guard context.documentId == document.id,
           let current = try await viewer.document(id: document.id), current.status == .ready
         else { throw PDFError(.notFound, detail: "Review needs an open document") }
-        try await enterReview(current)
+        try await enterReview(readerID, current)
         try await ModeState(documentID: current.id, reviewing: true).publish(to: commands)
       },
       active: { context in

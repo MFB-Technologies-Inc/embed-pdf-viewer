@@ -21,28 +21,32 @@ try await viewer.start()
 
 let i18n = try await viewer.i18n()
 let commands = try await viewer.commands()
-_ = try await commands.register(
-  CommandDefinition(
-    id: "review:approve", labelKey: "review.approve",
-    handler: CommandHandler(run: { _ in print("Approved") })))
+do {
+  let approval = try await commands.register(
+    CommandDefinition(
+      id: "review:approve", labelKey: "review.approve",
+      handler: CommandHandler(run: { _ in print("Approved") })))
 
-// snippet.switch
-for language in try await i18n.locales() {
-  try await i18n.setLocale(language.code)
-  let zoom = try await commands.resolve("zoom:in")
-  let approve = try await commands.resolve("review:approve")
-  print(language.name, zoom?.label ?? "", approve?.label ?? "")
+  defer { approval.unregister() }
+
+  // snippet.switch
+  for language in try await i18n.locales() {
+    try await i18n.setLocale(language.code)
+    let zoom = try await commands.resolve("zoom:in")
+    let approve = try await commands.resolve("review:approve")
+    print(language.name, zoom?.label ?? "", approve?.label ?? "")
+  }
+  // snippet.end
+
+  // snippet.strings
+  // A dictionary under the same key replaces the package's own word.
+  try await i18n.addTranslations(
+    ["commands.zoom.in": "Größer", "found.one": "{count} Treffer", "found.other": "{count} Treffer"],
+    to: "de")
+  try await i18n.setLocale("de")
+  print(try await i18n.t("commands.zoom.in"))
+  print(try await i18n.t("found", params: ["count": .number(value: 3)]))
+  // snippet.end
 }
-// snippet.end
-
-// snippet.strings
-// A dictionary under the same key replaces the package's own word.
-try await i18n.addTranslations(
-  ["commands.zoom.in": "Größer", "found.one": "{count} Treffer", "found.other": "{count} Treffer"],
-  to: "de")
-try await i18n.setLocale("de")
-print(try await i18n.t("commands.zoom.in"))
-print(try await i18n.t("found", params: ["count": .number(value: 3)]))
-// snippet.end
 
 try await viewer.destroy()

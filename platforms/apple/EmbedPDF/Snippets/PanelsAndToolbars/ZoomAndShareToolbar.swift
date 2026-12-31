@@ -7,63 +7,113 @@ import EmbedPDFUI
 import SwiftUI
 
 /// The document as a PDF, saved only when the user picks where it goes.
-struct SharedPDF: Transferable {
-  let viewer: PDFViewer
-  let document: DocumentInfo
-  let form: FormLayerModel?
-
-  static var transferRepresentation: some TransferRepresentation {
+@MainActor @Observable
+final class SharedPDF: Transferable {
+  nonisolated static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      // Text in an open form field isn't in the document yet.
-      await pdf.form?.commitDrafts()
-      return try await pdf.viewer.save(pdf.document)
+      try await pdf.bytes()
     }
     .suggestedFileName("Shared.pdf")
+  }
+
+  let session: PDFReaderModel.Session
+  private(set) var saving = false
+  private(set) var failed = false
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  private func bytes() async throws -> Data {
+    guard !saving else { throw PDFError(.operationFailed, detail: "Already sharing") }
+    saving = true
+    defer { saving = false }
+    do {
+      let data = try await Task { try await session.viewer.save(session.document) }.value
+      failed = false
+      return data
+    } catch {
+      failed = true
+      throw error
+    }
   }
 }
 
 struct ToolbarReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
-  @State private var level = 1.0
-  @State private var canShare = false
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
         .toolbar {
-          Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom { try await $0.zoomOut() } }
-          Text(level, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-          Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
-          if let session {
-            ShareLink(
-              item: SharedPDF(
-                viewer: session.viewer, document: session.document, form: session.form),
-              preview: SharePreview("Shared.pdf")
-            )
-            .disabled(!canShare)
+          if case let .ready(session) = model.phase {
+            ToolbarItem {
+              ReaderToolbar(session: session)
+                .id(ObjectIdentifier(session.reader))
+            }
           }
         }
     }
-    .task { await model.open(url) }
-    .task(id: session?.document.id) {
-      guard let session else { return }
-      // Saving needs `doc.download`.
-      canShare = (try? await session.viewer.canDownload(session.document)) ?? false
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
     }
-    // The camera changes with every zoom, so read the level again when it does.
-    .task(id: session?.reader.camera) {
-      guard let session, let zoom = try? await session.viewer.pageZoom(for: session.document) else { return }
-      level = (try? await zoom.zoomLevel()) ?? level
+  }
+}
+
+private struct ReaderToolbar: View {
+  @State private var copy: SharedPDF
+  private var session: PDFReaderModel.Session { copy.session }
+  @State private var canShare = false
+  @State private var permissionFailed = false
+  @State private var stepFailed = false
+  @State private var readFailed = false
+  @State private var level: Double?
+
+  init(session: PDFReaderModel.Session) {
+    _copy = State(initialValue: SharedPDF(session: session))
+  }
+
+  var body: some View {
+    HStack {
+      Button("Zoom out", systemImage: "minus.magnifyingglass") { step(inward: false) }
+      if let level {
+        Text(level, format: .percent.precision(.fractionLength(0)))
+          .monospacedDigit()
+      }
+
+      Button("Zoom in", systemImage: "plus.magnifyingglass") { step(inward: true) }
+      ShareLink(item: copy, preview: SharePreview("Shared.pdf"))
+        .disabled(!canShare || copy.saving)
+      if permissionFailed { Text("Can’t check sharing permission.") }
+      if copy.failed { Text("Couldn’t prepare PDF.") }
+      if stepFailed { Text("Can’t change zoom.") }
+      if readFailed { Text("Zoom unavailable.") }
+    }
+    .task {
+      let allowed = try? await session.viewer.canDownload(session.document)
+      guard !Task.isCancelled else { return }
+      canShare = allowed == true
+      permissionFailed = allowed == nil
+    }
+    .task(id: session.reader.camera) {
+      let value = try? await session.viewer.pageZoom(for: session.document).zoomLevel()
+      guard !Task.isCancelled else { return }
+      level = value
+      readFailed = value == nil
     }
   }
 
-  private func zoom(_ step: @escaping @Sendable (PageZoom) async throws -> Void) {
-    guard let session else { return }
-    Task { try? await step(session.viewer.pageZoom(for: session.document)) }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  private func step(inward: Bool) {
+    Task {
+      do {
+        let zoom = try await session.viewer.pageZoom(for: session.document)
+        let available = try await (inward ? zoom.canZoomIn() : zoom.canZoomOut())
+        guard available else { stepFailed = true; return }
+        if inward { try await zoom.zoomIn() } else { try await zoom.zoomOut() }
+        stepFailed = false
+      } catch {
+        stepFailed = true
+      }
+    }
   }
 }

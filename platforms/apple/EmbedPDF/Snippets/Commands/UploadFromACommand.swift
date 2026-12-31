@@ -1,9 +1,11 @@
 // Send what the download command saves to a server. The command fails when the upload does.
 
 import EmbedPDF
+import EmbedPDFUI
 import Foundation
+import Observation
 
-struct Uploader: ViewerFileSaver {
+private struct Uploader: ViewerFileSaver {
   let address: URL
   let documentID: String
 
@@ -24,6 +26,32 @@ struct Uploader: ViewerFileSaver {
   }
 }
 
-func installUploader(for document: DocumentInfo, in viewer: PDFViewer, address: URL) throws {
-  try viewer.setPlatform(Uploader(address: address, documentID: document.id))
+@MainActor @Observable
+final class DocumentUpload {
+  let session: PDFReaderModel.Session
+  private(set) var running = false
+  private(set) var message: String?
+
+  init(session: PDFReaderModel.Session, address: URL) throws {
+    self.session = session
+    try session.viewer.setPlatform(Uploader(address: address, documentID: session.document.id))
+  }
+
+  func download() {
+    guard !running else { return }
+    running = true
+    message = nil
+    Task {
+      defer { running = false }
+      do {
+        let commands = try await session.viewer.commands()
+        switch try await commands.execute("document:download", document: session.document) {
+        case .executed: message = "Download command ran."
+        case .rejected: message = "Download unavailable."
+        }
+      } catch {
+        message = "Check the server before retrying."
+      }
+    }
+  }
 }

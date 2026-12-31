@@ -2,13 +2,13 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-// Put this beside the reader in the ready phase, with .id(session.document.id).
+// Put this beside the reader in the ready phase, with .id(ObjectIdentifier(session.reader)).
 struct SidePanels: View {
   let session: PDFReaderModel.Session
-  private enum Action: Equatable {
+  private enum Action {
     case toggle(String), close(String), visit(PageRef)
   }
-  @State private var action: Action?
+  @State private var running = false
   @State private var openPanel: String?
   @State private var outline: OutlineModel?
   @State private var thumbnails: ThumbnailModel?
@@ -16,31 +16,35 @@ struct SidePanels: View {
 
   var body: some View {
     HStack {
-      Button("Bookmarks") { action = .toggle("outline") }
-      Button("Pages") { action = .toggle("pages") }
+      Button("Bookmarks") { run(.toggle("outline")) }
+      Button("Pages") { run(.toggle("pages")) }
       if let failure { Text(failure) }
     }
-    .disabled(action != nil || thumbnails == nil)
+    .disabled(running || thumbnails == nil)
     .inspector(isPresented: Binding(
       get: { openPanel != nil },
-      set: { shown in if !shown, let openPanel { action = .close(openPanel) } }
+      set: { shown in if !shown, let openPanel { run(.close(openPanel)) } }
     )) {
       if openPanel == "outline", let outline {
         OutlinePanel(model: outline)
       } else if openPanel == "pages", let thumbnails {
         ThumbnailStrip(model: thumbnails, pages: session.pages, current: nil, axis: .vertical) {
-          action = .visit($0.page)
+          run(.visit($0.page))
         }
         .frame(width: 120)
       }
     }
     .task { await follow() }
-    .task(id: action) {
-      guard let action else { return }
-      defer { self.action = nil }
+  }
+
+  private func run(_ action: Action) {
+    guard !running else { return }
+    running = true
+    Task {
+      defer { running = false }
+      failure = nil
       do {
         let shell = try await session.viewer.shell(for: session.document)
-        try Task.checkCancellation()
         switch action {
         case .toggle(let id): try await shell.toggle(id, exclusive: "side")
         case .close(let id): try await shell.close(id)
@@ -48,7 +52,7 @@ struct SidePanels: View {
           try await session.viewer.pageNavigator(for: session.document).goToPage(page)
         }
       } catch {
-        if !Task.isCancelled { failure = "Check the panel and current page." }
+        failure = "Check the panel and current page."
       }
     }
   }

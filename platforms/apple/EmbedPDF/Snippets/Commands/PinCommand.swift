@@ -1,4 +1,5 @@
 import EmbedPDF
+import EmbedPDFModels
 import Foundation
 
 private struct PinState: Codable {
@@ -15,7 +16,10 @@ private struct PinState: Codable {
   }
 }
 
-func followPin(in viewer: PDFViewer, document: DocumentInfo) async throws {
+@MainActor
+func followPin(in session: PDFReaderModel.Session) async throws {
+  let viewer = session.viewer
+  let document = session.document
   let commands = try await viewer.commands()
   let tools = try await viewer.interaction(for: document)
   let definition = CommandDefinition(

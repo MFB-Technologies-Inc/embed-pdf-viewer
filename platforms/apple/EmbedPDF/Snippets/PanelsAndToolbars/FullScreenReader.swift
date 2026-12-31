@@ -33,6 +33,9 @@ struct FullScreenReader: View {
           }
         }
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 }

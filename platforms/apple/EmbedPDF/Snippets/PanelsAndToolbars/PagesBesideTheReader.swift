@@ -7,37 +7,64 @@ import SwiftUI
 struct PagesReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
-  @State private var thumbnails: ThumbnailModel?
 
   var body: some View {
     HStack(spacing: 0) {
-      if let session, let thumbnails {
-        ThumbnailStrip(
-          model: thumbnails, pages: session.pages, current: currentPage(in: session), axis: .vertical
-        ) { page in
-          Task { try? await session.viewer.pageNavigator(for: session.document).goToPage(page.page) }
-        }
-        .frame(width: 120)
+      if case let .ready(session) = model.phase {
+        ReaderThumbnails(session: session)
+          .id(ObjectIdentifier(session.reader))
       }
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
-    // One thumbnail model per document, made once its session is ready.
-    .task(id: session?.document.id) {
-      thumbnails = nil
-      guard let session,
-        let render = try? await session.viewer.render(for: session.document)
-      else { return }
-      thumbnails = ThumbnailModel(render: render, pages: session.pages)
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
     }
   }
+}
 
-  private func currentPage(in session: PDFReaderModel.Session) -> PageRef? {
-    let index = session.reader.pageIndex
-    return session.pages.indices.contains(index) ? session.pages[index].page : nil
-  }
+private struct ReaderThumbnails: View {
+  let session: PDFReaderModel.Session
+  @State private var thumbnails: ThumbnailModel?
+  @State private var failure: String?
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  var body: some View {
+    VStack {
+      if let failure { Text(failure) }
+      if let thumbnails {
+        if thumbnails.error != nil { Text("Thumbnail unavailable.") }
+        let index = session.reader.pageIndex
+        let current = session.pages.indices.contains(index)
+          ? session.pages[index].page : nil
+
+        ThumbnailStrip(
+          model: thumbnails,
+          pages: session.pages,
+          current: current,
+          axis: .vertical
+        ) { page in
+          Task {
+            do {
+              try await session.reader.stage.goToPage(page.page)
+              failure = nil
+            } catch {
+              failure = "Can’t go to that page."
+            }
+          }
+        }
+      }
+    }
+    .frame(width: 120)
+    .task {
+      guard thumbnails == nil else { return }
+      do {
+        let render = try await session.viewer.render(for: session.document)
+        try Task.checkCancellation()
+        thumbnails = ThumbnailModel(render: render, pages: session.pages)
+        failure = nil
+      } catch {
+        if !Task.isCancelled { failure = "Can’t load thumbnails." }
+      }
+    }
   }
 }

@@ -15,8 +15,11 @@ struct ThemedReaderScreen: View {
       .fontDesign(.serif)
       .background(.quaternary)
       .tint(.purple)
-      .task { await model.open(url) }
-      .task(id: session?.document.id) {
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
+      .task(id: session.map { ObjectIdentifier($0.reader) }) {
         colorError = false
         guard let session else { return }
         do { try await recolor(session) }

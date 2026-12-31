@@ -1,13 +1,41 @@
 // Give each open document its own toolbar.
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
+@MainActor @Observable
+final class DocumentCommands {
+  let session: PDFReaderModel.Session
+  private(set) var running = false
+  private(set) var failure: String?
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  func run(_ id: String, onExecution: @escaping () -> Void = {}) {
+    guard !running else { return }
+    running = true
+    Task {
+      defer { running = false }
+      do {
+        let commands = try await session.viewer.commands()
+        switch try await commands.execute(id, document: session.document) {
+        case .executed:
+          failure = nil
+          onExecution()
+        case .rejected:
+          failure = "Command unavailable."
+        }
+      } catch {
+        failure = "Check the document before trying again."
+      }
+    }
+  }
+}
+
 struct CommandBar: View {
-  let viewer: PDFViewer
-  let document: DocumentInfo
+  let actions: DocumentCommands
   @State private var items: [ResolvedCommand] = []
-  @State private var request: String?
-  @State private var failure: String?
+  @State private var readFailed = false
 
   private let symbols = [
     "zoom:out": "minus.magnifyingglass", "zoom:in": "plus.magnifyingglass",
@@ -21,15 +49,18 @@ struct CommandBar: View {
         ForEach(items, id: \.id) { item in
           let key = item.shortcuts.first.flatMap { keys[$0] } ?? ""
           let hint = [key, item.disabledReason ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
-          Button(item.label, systemImage: symbols[item.id] ?? "questionmark") { request = item.id }
-            .disabled(!item.enabled || request != nil)
+          Button(item.label, systemImage: symbols[item.id] ?? "questionmark") { actions.run(item.id) }
+            .disabled(!item.enabled || actions.running)
             .help(item.label + " " + hint)
             .accessibilityHint(Text(hint))
         }
       }
-      if let failure { Text(failure) }
+      if readFailed { Text("Can’t read the toolbar commands.") }
+      if let failure = actions.failure { Text(failure) }
     }
-    .task {
+    .task(id: ObjectIdentifier(actions.session.reader)) {
+      let viewer = actions.session.viewer
+      let document = actions.session.document
       let revisions = viewer.observeStateRevisions()
       do {
         let commands = try await viewer.commands()
@@ -37,6 +68,7 @@ struct CommandBar: View {
           let next = try await commands.commands(document: document)
             .filter { $0.visible && symbols[$0.id] != nil }
           try Task.checkCancellation()
+          readFailed = false
           if items != next { items = next }
         }
         try await refresh()
@@ -44,24 +76,8 @@ struct CommandBar: View {
       } catch {
         if !Task.isCancelled {
           items = []
-          failure = "Can't read the toolbar commands."
+          readFailed = true
         }
-      }
-    }
-    .task(id: request) {
-      guard let request else { return }
-      defer { self.request = nil }
-      do {
-        let commands = try await viewer.commands()
-        try Task.checkCancellation()
-        let result = try await commands.execute(request, document: document)
-        guard !Task.isCancelled else { return }
-        switch result {
-        case .executed: failure = nil
-        case .rejected: failure = "Command unavailable."
-        }
-      } catch {
-        if !Task.isCancelled { failure = "Check the document before trying again." }
       }
     }
   }

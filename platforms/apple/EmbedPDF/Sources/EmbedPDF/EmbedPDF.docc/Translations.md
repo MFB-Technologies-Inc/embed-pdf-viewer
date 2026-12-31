@@ -138,7 +138,8 @@ reword them, add `form.purposes.email` and the like, `form.hints.date-signed` an
 ## The SwiftUI views
 
 For labels that SwiftUI looks up in your app, use the English text as the key in your
-string catalog. Start with the views you show.
+string catalog. Your app’s extraction pass can miss keys inside the package. Add the keys
+for the controls you show and check them again when you upgrade.
 
 | View | Keys to look for |
 |---|---|
@@ -154,9 +155,9 @@ string catalog. Start with the views you show.
 "Undo" = "Widerrufen";
 ```
 
-These follow the app's language independently of `setLocale`. Check the views when you upgrade.
-Include interpolated strings such as the page number and search count. A computed `String`,
-such as the password heading that includes the document name, can still appear in English.
+These follow the app's language independently of `setLocale`. Include interpolated
+strings such as the page number and both search counts, `%lld of %lld` and `%lld of %lld+`.
+A computed `String`, such as the password heading that includes the document name, can still appear in English.
 To translate it yourself, supply your own prompt.
 
 The `detail` of a ``PDFError`` is always English. It's for a log; write your own message for the user

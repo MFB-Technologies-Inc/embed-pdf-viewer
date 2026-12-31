@@ -23,7 +23,8 @@ Its parameter list grows with every plugin we add, which is why the builder exis
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
 
-This one sets several things together. Some colors aren't in the configuration, so they follow once there's a viewer:
+This reader sets the layout at startup and the colors when the session is ready, even if the
+user has to unlock the file first. If text is selected, choosing Highlight can mark it immediately.
 
 @Snippet(path: "EmbedPDF/Snippets/Plugins/ConfigureSeveralPlugins")
 

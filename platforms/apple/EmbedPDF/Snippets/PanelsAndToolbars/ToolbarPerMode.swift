@@ -1,4 +1,4 @@
-// Swap the tools on offer by mode, and return to the default tool on a switch.
+// Swap the tools on offer by mode, and verify the switch before showing the new row.
 
 import EmbedPDF
 import EmbedPDFUI
@@ -21,37 +21,74 @@ struct ModesReaderScreen: View {
 
   let url: URL
   @State private var model = PDFReaderModel(features: [.all, .forms])
-  @State private var mode = Mode.read
-  @State private var requested: Mode?
-  @State private var failed = false
 
   var body: some View {
     VStack(spacing: 0) {
-      Picker("Mode", selection: Binding(get: { mode }, set: { requested = $0 })) {
-        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
-      }
-      .pickerStyle(.segmented)
-      .disabled(session == nil || requested != nil)
-      if let session, let tools = session.tools {
-        ToolPicker(model: tools, tools: mode.tools) { Label($0.rawValue, systemImage: symbol($0)) }
-          .disabled(requested != nil)
-          .task(id: requested) {
-            guard let requested else { return }
-            defer { self.requested = nil }
-            let target: ToolID = requested == .fields ? .formEdit : .pointer
-            guard tools.usable.contains(target), !Task.isCancelled else { failed = true; return }
-            await tools.activate(target)
-            guard !Task.isCancelled else { return }
-            failed = tools.error != nil || tools.activeToolID != target
-            if !failed { mode = requested }
-          }
-          .id(session.document.id)
-        if failed { Text("Check the active tool before changing modes.") }
+      if case let .ready(session) = model.phase, let tools = session.tools {
+        ModeBar(session: session, tools: tools)
+          .id(ObjectIdentifier(session.reader))
       }
       PDFReaderView(model: model)
     }
-    .onChange(of: session?.document.id) { mode = .read; requested = nil; failed = false }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+  }
+}
+
+@MainActor @Observable
+private final class ModeSelection {
+  typealias Mode = ModesReaderScreen.Mode
+  private(set) var mode = Mode.read
+  private(set) var switching = false
+  private(set) var failed = false
+
+  func choose(_ next: Mode, in session: PDFReaderModel.Session, tools: ToolModel) {
+    guard !switching else { return }
+    switching = true
+    Task {
+      defer { switching = false }
+      do {
+        let form = try await session.viewer.form(for: session.document)
+        let target: ToolID = next == .fields ? .formEdit : .pointer
+        if next == .fields {
+          guard try await form.canDesign() else { failed = true; return }
+        }
+        guard tools.usable.contains(target), !tools.submitting else { failed = true; return }
+        await tools.activate(target)
+        let designing = try await form.isDesigning()
+        guard tools.error == nil, tools.activeToolID == target, designing == (next == .fields)
+        else { failed = true; return }
+        failed = false
+        mode = next
+      } catch {
+        failed = true
+      }
+    }
+  }
+}
+
+private struct ModeBar: View {
+  let session: PDFReaderModel.Session
+  let tools: ToolModel
+  @State private var selection = ModeSelection()
+
+  var body: some View {
+    VStack {
+      Picker("Mode", selection: Binding(
+        get: { selection.mode },
+        set: { selection.choose($0, in: session, tools: tools) }
+      )) {
+        ForEach(ModesReaderScreen.Mode.allCases, id: \.self) { Text($0.rawValue) }
+      }
+      .pickerStyle(.segmented)
+      ToolPicker(model: tools, tools: selection.mode.tools) {
+        Label($0.rawValue, systemImage: symbol($0))
+      }
+      if selection.failed { Text("Check the active tool before changing modes.") }
+    }
+    .disabled(selection.switching || tools.submitting)
   }
 
   private func symbol(_ tool: ToolID) -> String {
@@ -65,9 +102,5 @@ struct ModesReaderScreen: View {
     case .formCheckbox: "checkmark.square"
     default: "signature"
     }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
   }
 }
