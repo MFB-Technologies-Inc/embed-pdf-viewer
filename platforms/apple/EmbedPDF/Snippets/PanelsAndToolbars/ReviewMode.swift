@@ -11,6 +11,11 @@ func registerReview(
   let id = session.document.id
   let reader = ObjectIdentifier(session.reader)
   let commands = try await viewer.commands()
+  @Sendable func selected(_ context: CommandContext) -> Bool? {
+    guard context.documentId == id else { return nil }
+    let data = Data(context.appStateJson.utf8)
+    return (try? JSONDecoder().decode([String: Bool].self, from: data))?[id]
+  }
   return try await commands.register(CommandDefinition(
     id: "mode:review", labelKey: "Review",
     handler: CommandHandler(
@@ -20,10 +25,6 @@ func registerReview(
         else { throw PDFError(.notFound, detail: "Review needs the open document") }
         try await enter(reader)
       },
-      active: { context in
-        let data = Data(context.appStateJson.utf8)
-        let state = try? JSONDecoder().decode([String: Bool].self, from: data)
-        return context.documentId == id && state?[id] == true
-      },
-      visible: { $0.documentId == id })))
+      active: { selected($0) == true },
+      visible: { selected($0) != nil })))
 }

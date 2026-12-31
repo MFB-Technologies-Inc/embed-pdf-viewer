@@ -21,15 +21,22 @@ struct SpaceToPan: ViewModifier {
         return .handled
       }
       .onChange(of: focused) { if !focused { send?.yield(false) } }
-      .overlay(alignment: .bottom) { if failure { Text("Check the active tool.") } }
-      .onAppear {
-        let previous = worker
-        worker = Task {
-          await previous?.value
-          await observe()
+      .overlay(alignment: .bottom) {
+        if failure {
+          Button("Retry Space to pan") { start() }
         }
       }
+      .onAppear { start() }
       .onDisappear { worker?.cancel() }
+  }
+
+  private func start() {
+    let previous = worker
+    previous?.cancel()
+    worker = Task {
+      await previous?.value
+      await observe()
+    }
   }
 
   private func restore(_ tools: InteractionCapability) async throws {
@@ -44,6 +51,7 @@ struct SpaceToPan: ViewModifier {
       try Task.checkCancellation()
       try await restore(tools)
       try Task.checkCancellation()
+      failure = false
       let (keys, sender) = AsyncStream.makeStream(of: Bool.self)
       send = sender
       defer { sender.finish(); send = nil }

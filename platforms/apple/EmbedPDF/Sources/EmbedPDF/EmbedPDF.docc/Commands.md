@@ -124,11 +124,18 @@ under `commands.tool.<id>` for its label. To add a shortcut, supply the whole co
 the action and the hooks. With i18n installed, translate `Pin` or use `commands.tool.pin`
 as the key.
 
-Use the reader under “Keyboard shortcuts” below. In the ready branch of `ReaderKeys`, put
-`PinControls(session: session, follow: followPin)` from <doc:PanelsAndToolbars> and the
-key-handling content in a `VStack`. Move `.id(ObjectIdentifier(session.reader))` to the stack.
-The controls install the tool and handler before calling `followPin`. Command-Shift-K selects
-Pin. Cancel Pin returns to the default and leaves the shortcut ready to use again.
+Use the reader under “Keyboard shortcuts” below. Keep one `PinTool` for that reader and
+pass it to `ReaderKeys`. In its ready branch, put
+`PinControls(session: session, follow: followPin, pin: pin)` from <doc:PanelsAndToolbars>
+and the key-handling content in a `VStack`. Move `.id(ObjectIdentifier(session.reader))`
+to the stack. The controls install the tool and handler before registering the command.
+Command-Shift-K selects Pin. Cancel Pin leaves the shortcut ready to use again.
+
+Make these three edits to pass the tool to the controls.
+
+1. In `KeyboardReaderScreen`, add `@State private var pin = PinTool()` after `let url: URL`.
+2. Replace `.modifier(ReaderKeys(model: model))` with `.modifier(ReaderKeys(model: model, pin: pin))`.
+3. In `ReaderKeys`, add `let pin: PinTool` after `let model: PDFReaderModel`.
 
 This example owns the viewer's command state. If you also publish the toolbar mode, send both
 in one value. Refresh when permissions change independently of a tool switch. When the

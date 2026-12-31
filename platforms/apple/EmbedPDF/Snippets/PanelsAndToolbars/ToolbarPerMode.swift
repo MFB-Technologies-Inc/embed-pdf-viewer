@@ -54,9 +54,10 @@ private struct ModeBar: View {
   @State private var worker: Task<Void, Never>?
   @State private var ready = false
   @State private var failed = false
+  @State private var verified = false
 
-  private func publish(_ next: Mode) async throws {
-    let state = [session.document.id: next == .review]
+  private func publish(_ next: Mode?) async throws {
+    let state = next.map { [session.document.id: $0 == .review] } ?? [:]
     try await session.viewer.commands().setAppState(JSONEncoder().encode(state))
   }
 
@@ -67,74 +68,118 @@ private struct ModeBar: View {
     let task = Task { try await apply(next) }
     switching = task
     defer { switching = nil }
-    try await task.value
+    do {
+      try await task.value
+    } catch {
+      failed = true
+      if !verified && ready {
+        ready = false
+        worker?.cancel()
+      }
+      throw error
+    }
   }
 
   private func apply(_ next: Mode) async throws {
+    let hub = try await session.viewer.interaction(for: session.document)
     let form = try await session.viewer.form(for: session.document)
     let target: ToolID = next == .fields ? .formEdit : .pointer
+
     if next == .fields, try await !form.canDesign() {
       throw PDFError(.permissionDenied, detail: "Field design unavailable")
     }
-    guard tools.usable.contains(target), !tools.submitting else {
-      throw PDFError(.conflict, detail: "Tool unavailable")
-    }
+    guard !tools.submitting, try await hub.canUseTool(target),
+      case let .ready(current) = model.phase,
+      current.reader === session.reader
+    else { throw PDFError(.conflict, detail: "Tool unavailable") }
+
+    verified = false
+    if switching != nil { try await publish(nil) }
     await tools.activate(target)
+    let active = try await hub.activeToolID()
     let designing = try await form.isDesigning()
-    guard ready, case let .ready(live) = model.phase, live.reader === session.reader,
-      tools.error == nil, tools.activeToolID == target, designing == (next == .fields)
+    guard case let .ready(live) = model.phase,
+      live.reader === session.reader, tools.error == nil,
+      active == target, designing == (next == .fields)
     else { throw PDFError(.operationFailed, detail: "Check the active tool") }
+
     try await publish(next)
     mode = next
-    failed = false
+    verified = true
+    if ready { failed = false }
   }
 
   var body: some View {
     VStack {
-      Picker("Mode", selection: Binding(
-        get: { mode },
-        set: { next in
-          Task {
-            do { try await choose(next, reader: ObjectIdentifier(session.reader)) }
-            catch { failed = true }
+      if ready && verified {
+        Picker("Mode", selection: Binding(
+          get: { mode },
+          set: { next in
+            Task {
+              do { try await choose(next, reader: ObjectIdentifier(session.reader)) }
+              catch { failed = true }
+            }
           }
+        )) {
+          ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
         }
-      )) {
-        ForEach(ModesReaderScreen.Mode.allCases, id: \.self) { Text($0.rawValue) }
+        .pickerStyle(.segmented)
+        .disabled(!ready || switching != nil || tools.submitting)
+
+        ToolPicker(model: tools, tools: mode.tools) {
+          Label($0.rawValue, systemImage: symbol($0))
+        }
+        .disabled(!ready || switching != nil || tools.submitting)
+      } else if failed {
+        Button("Return to Read") { start() }
+          .disabled(switching != nil || tools.submitting)
+      } else {
+        ProgressView()
       }
-      .pickerStyle(.segmented)
-      ToolPicker(model: tools, tools: mode.tools) {
-        Label($0.rawValue, systemImage: symbol($0))
-      }
+
       if failed { Text("Check the active tool before changing modes.") }
     }
-    .disabled(!ready || switching != nil || tools.submitting)
-    .onAppear {
-      let previous = worker
-      worker = Task {
-        await previous?.value
-        _ = await switching?.result  // The picker or command reports the outcome.
-        await register()
-      }
+    .onAppear { start() }
+    .onDisappear {
+      ready = false
+      worker?.cancel()
     }
-    .onDisappear { worker?.cancel() }
+  }
+
+  private func start() {
+    ready = false
+    verified = false
+    failed = false
+    let previous = worker
+    previous?.cancel()
+    worker = Task {
+      await previous?.value
+      _ = await switching?.result
+      await register()
+    }
   }
 
   private func register() async {
     do {
       try Task.checkCancellation()
       let events = try await session.viewer.interaction(for: session.document).events
-      try await publish(mode)
+      try await apply(.read)
       try Task.checkCancellation()
       let command = try await install(session) { reader in
         try await choose(.review, reader: reader)
       }
       defer { ready = false; command.unregister() }
       try Task.checkCancellation()
+      failed = false
       ready = true
       for await _ in events { }
-    } catch {
       if !Task.isCancelled { failed = true }
+    } catch {
+      if !Task.isCancelled {
+        ready = false
+        verified = false
+        failed = true
+      }
     }
   }
 

@@ -61,10 +61,10 @@ The bar registers `mode:review` for the ready reader. Run it from a menu as in <
 and show any refusal or error. The picker and command both wait for `choose`. A second
 switch fails while the first is changing tools or publishing the mode.
 
-The bar owns this viewer's command state. It publishes the document id and whether Review
-is selected on opening and after each verified switch. The command checks the reader and
-document before switching. If publication fails, check the tool and retry the switch.
-The command goes away with the bar or the document.
+The bar owns this viewer's command state. Each time it appears, it selects the pointer,
+checks that field design is off and publishes Read. The command checks the document and
+reader before switching. If a switch leaves the tool or published state uncertain, the bar
+hides its tools and offers Return to Read. The command goes away with the bar or document.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ReviewMode")
 
@@ -95,8 +95,9 @@ On a phone, let the user open the sheet.
 Check `shell.isOpen("comments")` or read `open` on the optional `shell.surface("comments")`.
 Calling ``ShellCapability/open(_:exclusive:props:)`` again replaces the tag and props, clearing
 either you omit. Use ``ShellCapability/updateProps(of:props:)`` to change the props alone.
-Pass a `Codable`, `Sendable` value as `props`. Refresh the panel and read the value with
-`props(as:)` on the ``ShellSurface``. An open panel sends no second opening event.
+Pass a `Codable`, `Sendable` value that encodes to a JSON object, such as a struct with
+a `threadID` property. Read it with `props(as:)` on the ``ShellSurface``. Refresh the panel
+yourself when its props change while it's open.
 
 `toggle` takes the same group and props when opening a closed panel. This button opens comments
 at the selected thread or closes the panel if it's already open. Give the button the same
@@ -242,8 +243,9 @@ have to go back to `pointer` to select text.
 ``InteractionCapability/popTool()`` returns to it. With `.tools` enabled, apply
 `.modifier(SpaceToPan(session: session)).id(ObjectIdentifier(session.reader))` to your reader. Reserve
 Space for this control only when you're outside a text field. This example owns the tool
-stack while the key is down. It waits for the previous observer to restore the tool before
-accepting another press. If restoration fails, check the active tool before continuing.
+stack while the key is down. It waits for the previous observer before accepting another
+press. If the previous tool was removed, register it again or activate a usable tool to
+clear the stack. Choose Retry Space to pan to resume keyboard handling.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/HoldSpaceToPan")
 
@@ -257,20 +259,28 @@ A tool is an id and the behaviors it turns on. Of the handlers enabled for it, t
 asks higher priorities first, breaking ties in registration order. The first to accept
 `onDown` gets the drag.
 
-With `.tools` enabled, put `PinControls(session: session)` beside `PDFReaderView` for the
-ready session. Give the controls `.id(ObjectIdentifier(session.reader))`. They own one
-`PinTool` and install it and its handler on the reader's document when they appear.
+Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. This handler reports a tap in page points.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool", slice: "handler")
+
+### Install the tool in a reader
+
+With `.tools` enabled, keep one `PinTool` in the model that owns the ready session. Put
+`PinControls(session: session, pin: pin)` beside `PDFReaderView`. Give the controls
+`.id(ObjectIdentifier(session.reader))`. Use a separate `PinTool` for each reader.
 
 Choose Pin and tap a page. The console shows the page and the position in page points
-from the top left of the unrotated page. Cancel Pin returns to the default even before
-the first tap. Neither action removes the tool. To select it by key, see <doc:Commands>.
+from the top left of the unrotated page. Pin stays active for another placement. Cancel Pin
+returns to the default, or to the pointer if the default is Pin or unavailable.
 
 Closing the document ends the event stream. Leaving the screen cancels the wait. Cleanup
-waits for any switch, leaves Pin if active and removes both registrations. If switching
-back fails, the controls keep the registrations. Choose another registered default and
-retry `remove()` before reinstalling.
+waits for a switch to finish, leaves Pin and removes both registrations. If it fails, keep
+the same `PinTool` until `try await pin.remove()` succeeds or the document closes.
+Finish any temporary tool pushes before removing Pin.
 
-@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool")
+To select Pin by key, see <doc:Commands>. Put the controls in the same file as the handler.
+
+@Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/AddAPinTool", slice: "controls")
 
 To keep other handlers available, include their tags in `enables`. Use `text-select` for text
 selection, `scroll` for panning, `annotation-edit` for editing marks, `form-fill` for fields and
@@ -292,8 +302,9 @@ under a tool other than the default goes to the tool. In your own view, you can 
 to send one finger to the tool and two to scrolling and zooming. For `.tap` or `nil`, send taps
 as clicks and let drags scroll. Your view decides. The hub doesn't route touches by this field.
 
-Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
-tap twice, so the handler above waits for the up and skips a repeat.
+Wait for the release. A drag and a pinch also start with a press. The reader can deliver
+a quick tap twice. This example filters a matching synthesized tap after a forwarded
+gesture. The filter is a heuristic. Confirm each placement if every tap matters.
 
 ### Measure a drag
 

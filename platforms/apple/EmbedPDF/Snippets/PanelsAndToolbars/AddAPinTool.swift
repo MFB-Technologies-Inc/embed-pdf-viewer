@@ -4,12 +4,13 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
+// snippet.handler
 /// Gets every pointer sample while a tool that enables `pin` is active.
 ///
 /// The hub calls it on the viewer's kernel thread only, which is what makes `@unchecked` safe here.
 final class PinHandler: InteractionHandler, @unchecked Sendable {
   private var start: PointerSample?
-  private var last: (at: Point, when: ContinuousClock.Instant)?
+  private var lastDrag: (hit: PointerPageHit, when: ContinuousClock.Instant)?
 
   func enabledFor(tool: InteractionTool) -> Bool { tool.enables.contains("pin") }
 
@@ -28,10 +29,16 @@ final class PinHandler: InteractionHandler, @unchecked Sendable {
   func onUp(sample: PointerSample) {
     defer { start = nil }
     guard let start, let hit = start.page, isNear(start.viewport, sample.viewport) else { return }
-    // The reader can deliver one quick tap twice.
+    // A forwarded gesture can be followed by a synthesized tap.
     let now = ContinuousClock.now
-    if let last, isNear(last.at, start.viewport), now - last.when < .milliseconds(500) { return }
-    last = (start.viewport, now)
+    if start.clickCount == nil {
+      lastDrag = (hit, now)
+    } else {
+      defer { lastDrag = nil }
+      if let lastDrag, lastDrag.hit.page == hit.page,
+        lastDrag.hit.point == hit.point,
+        now - lastDrag.when < .milliseconds(500) { return }
+    }
     Task { @MainActor in print("Pin at", hit.page, hit.point) }
   }
 
@@ -41,8 +48,12 @@ final class PinHandler: InteractionHandler, @unchecked Sendable {
   private func isNear(_ a: Point, _ b: Point) -> Bool { hypot(a.x - b.x, a.y - b.y) < 8 }
 }
 
+// snippet.end
+
+// snippet.controls
 @MainActor @Observable
 final class PinTool {
+  fileprivate var worker: Task<Void, Never>?
   private var tool: Registration?
   private(set) var handler: Registration?
   private(set) var change: Task<Void, Error>?
@@ -79,9 +90,17 @@ final class PinTool {
 
   private static func leave(_ hub: InteractionCapability) async throws {
     guard try await hub.activeToolID() == "pin" else { return }
-    try await hub.activateDefaultTool()
+    let preferred = try await hub.defaultToolID()
+    if preferred != "pin", try await hub.canUseTool(preferred) {
+      try await hub.activateTool(preferred)
+    } else {
+      guard try await hub.canUseTool(.pointer) else {
+        throw PDFError(.operationFailed, detail: "No return tool available")
+      }
+      try await hub.activateTool(.pointer)
+    }
     guard try await hub.activeToolID() != "pin" else {
-      throw PDFError(.operationFailed, detail: "Choose a different default tool")
+      throw PDFError(.operationFailed, detail: "Pin is still active")
     }
   }
 
@@ -112,7 +131,7 @@ struct PinControls: View {
     let hub = try await session.viewer.interaction(for: session.document)
     for await _ in hub.events { }
   }
-  @State private var pin = PinTool()
+  let pin: PinTool
   @State private var worker: Task<Void, Never>?
   @State private var failed = false
 
@@ -126,7 +145,8 @@ struct PinControls: View {
       if failed { Text("Check the active tool and default.") }
     }
     .onAppear {
-      let previous = worker
+      let previous = pin.worker
+      previous?.cancel()
       worker = Task {
         await previous?.value
         do {
@@ -140,6 +160,7 @@ struct PinControls: View {
         }
         do { try await pin.remove() } catch { failed = true }
       }
+      pin.worker = worker
     }
     .onDisappear { worker?.cancel() }
   }
@@ -153,3 +174,4 @@ struct PinControls: View {
     }
   }
 }
+// snippet.end
