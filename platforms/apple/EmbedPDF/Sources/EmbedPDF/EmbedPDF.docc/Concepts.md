@@ -9,7 +9,7 @@ Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 ## Coordinates
 
-Every geometry the engine gives you or takes from you is in page space: PDF points (1/72 inch),
+Positions on a page use page space: PDF points (1/72 inch),
 origin at the top left of the unrotated page, y pointing down. Annotation rects, text boxes,
 search hits and link destinations all use it, and all of them ignore the page's rotation.
 
@@ -30,8 +30,8 @@ wrote it. The points of a polygon, a polyline or an ink stroke come in the order
 
 | Coordinates | Use them for |
 |---|---|
-| Page points | Everything you store, and every call |
-| View points | Drawing and gestures. Convert to them at the moment you draw |
+| Page points | Positions you store or pass to calls that work on page content |
+| View points | Drawing, gestures and viewport calls such as ``StageCapability/page(at:)``. Convert to them at the moment you draw |
 | The file's own numbers | Other PDF tools, and nothing here |
 
 For your own canvas, build one transform from page space to canvas coordinates. Use it to
@@ -137,8 +137,9 @@ group's fields.
 ## Before a document is ready
 
 A document that is loading, locked or failed has a tab and no content. ``PDFViewer/pages(of:)`` gives an
-empty list for it, `allows` answers `false`, and every per-document accessor, such as
-``PDFViewer/annotations(for:)``, throws ``PDFError/Code/notReady``. Look at the ``DocumentInfo``'s
+empty list for it and `allows` answers `false`. Per-document accessors such as
+``PDFViewer/annotations(for:)`` throw ``PDFError/Code/notReady`` for an installed plugin and
+``PDFError/Code/unsupported`` for a missing one. Look at the ``DocumentInfo``'s
 `status`, or wait for `.opened` on ``PDFViewer/documentEvents``. Before the first open only the config, and the plugins that belong to the viewer,
 such as commands, can set anything.
 
@@ -270,7 +271,7 @@ matching.
 | ``PDFError/Code/unsupported`` | The plugin isn't in the config, the engine can't do this, or nobody saves or picks a file | Add the plugin, or set a ``ViewerFileSaver`` or a ``ViewerFilePicker`` |
 | ``PDFError/Code/notFound`` | No such document, page, annotation or field | Read the list again: yours is old |
 | ``PDFError/Code/notReady`` | The document is loading, locked or failed, or you called `save` after closing it | Wait for `.opened`, unlock it or discard the closed handle |
-| ``PDFError/Code/invalidInput`` | An argument is wrong, a scope name is unknown, input is past a size limit, a URL didn't return a PDF, or a part of the file is too damaged to use | Fix the input. A retry fails the same way |
+| ``PDFError/Code/invalidInput`` | An argument is wrong, a scope name is unknown, input is past a size limit, a URL didn't return a PDF, part of the file is too damaged to use, or an import ID is in use | Check the input. For an import ID, see <doc:UndoAndRedo> before retrying |
 | ``PDFError/Code/conflict`` | The document changed under the call, or its state doesn't allow it now | Check the current state before retrying. If it still fails, see below |
 | ``PDFError/Code/instanceClosed`` | The document or the viewer is closed | Drop the capability |
 | ``PDFError/Code/operationCancelled`` | Cancellation was requested | Check for changes before retrying an edit |

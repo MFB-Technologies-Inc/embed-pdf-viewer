@@ -87,7 +87,7 @@ needs `doc.forms.read`, in addition to the rendering permission.
 | `doc.download.flattened` | Nothing yet: no call here makes a flattened copy | |
 | `doc.print`, `doc.print.high` | The package has no printer. Check `doc.print` for 150 DPI and list both for 300 DPI. `doc.print.high` alone omits basic printing | ``PDFViewer/allows(_:in:)`` |
 | `doc.pages.modify` | Changing page content. Applying redactions also needs `doc.redact` and `doc.annotate.modify` | ``RedactionCapability/canApply()`` |
-| `doc.pages.assemble` | Adding, moving, rotating and deleting pages | ``PageEditCapability/canEdit()`` |
+| `doc.pages.assemble` | Adding, duplicating, moving, rotating and deleting pages. Inserting pages from another open document also needs `doc.download` on that document | ``PageEditCapability/canEdit()`` here and ``PageEditCapability/canExtract()`` on the source document |
 | `doc.forms.read` | Reading fields, their values and signatures | ``FormCapability/canRead()`` |
 | `doc.forms.fill` | Filling fields other than signature fields, subject to `fields:fill` rules. Includes `doc.forms.read` | ``FormCapability/canFill(_:)`` |
 | `doc.forms.modify` | Creating, changing and deleting fields. Includes `doc.forms.fill`. Check assignments, scripts and existing boxes separately | ``FormCapability/canDesign()`` |
@@ -190,7 +190,8 @@ A field update can repeat the existing assignment without a new group permission
 `assign(_:to:)` and `moveToGroup(_:groupID:)` check the requested assignment even when
 the field already has it.
 
-Without a narrower fill rule, `doc.forms.modify` grants fill permission for every field.
+Without a narrower fill rule, `doc.forms.modify` grants fill permission for non-signature fields.
+Signature locks still apply.
 Signing still needs its own permission. Give design rights only to whoever prepares the form.
 
 > Warning: Leave `pdf.permissions` out of a signer's scope too, beside the group rules. For most files it grants
@@ -231,8 +232,8 @@ select. Leave snippets out of the search and disable Copy.
 | Filling in forms | `doc.forms.fill`, `doc.sign` |
 | Changing and commenting together | `doc.forms.modify` |
 
-A PDF without encryption has no flags, so all of these are granted. So does one opened with its owner
-password: every restriction is lifted.
+A PDF without encryption has no flags. It grants all the rights in the table, as does a PDF
+opened with its owner password. Signature restrictions still apply.
 
 Your scope can override the flags, with `["*"]` or by naming a permission. Whether you should is
 between you and the document's author. No call changes or removes a file's password or its flags.
@@ -286,8 +287,14 @@ its children with it. When the scope refuses `document:download`, `document:prin
 
 ### Read-only
 
-There's no read-only switch. Use the scope at the top of this page, and leave the features that edit
-out of your reader. On a screen where adding an annotation is the only possible edit, use this label.
+There's no read-only switch. Use the scope at the top of this page and leave editing features out of
+your reader. For a screen that always opens documents read-only, show a fixed “View only” label.
+
+The example below checks whether the person may add annotations. Use it when that's the only edit
+your screen offers. It needs the interaction and annotation plugins. If you leave `.tools` out of
+`PDFReaderModel.Features`, add the plugins in the model's `configure` closure with
+`$0.interaction().annotation()`. The label disappears if the permission check fails.
+
 If you offer other edits, check them too, including `canFill(_:)` or `canSign(_:)` for each field.
 
 @Snippet(path: "EmbedPDF/Snippets/Permissions/ViewOnlyLabel")

@@ -71,8 +71,10 @@ get a refusal. After `.unavailable`, history drops that step and every earlier o
 Most editing calls make one step. Deleting five pages or attaching three files in one
 call makes one step for the batch. Typing in one place joins into one step. Scrolling, zooming and selecting
 aren't changes, so they aren't steps. Some calls that find nothing to change aren't steps either, such as a reset of form fields that are
-at their defaults. ``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` always is, even with the values the annotation already has, and so
-are a reorder to the same place and a status it already has. Skip redundant page rotations,
+at their defaults. With the default `history: true`,
+``AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`` makes a step
+even when the annotation already has those values. A reorder to the same place or setting the
+same status can make a step too. Skip redundant page rotations,
 page moves and bookmark updates too. They can leave an undo step with no visible effect.
 
 A few calls make several steps:
