@@ -37,7 +37,7 @@ struct SelectedMeasurement: View {
   private func read() async {
     readout = nil
     guard let selected = try? await annotations.selected(), selected.count == 1,
-      case let .value(value)? = try? await measurement.readout(selected[0])
+      case let .value(value)? = try? await measurement.readout(selected[0]), !Task.isCancelled
     else { return }
     readout = value
   }

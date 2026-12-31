@@ -31,7 +31,12 @@ struct ScaleBadge: View {
   }
 
   private func read() async {
-    guard let scale = try? await measurement.pageScale(page) else { return }
+    let scale = try? await measurement.pageScale(page)
+    guard !Task.isCancelled else { return }
+    guard let scale else {
+      text = "Unknown scale"
+      return
+    }
     let ratio = scale.measure?.ratio ?? "Unknown scale"
     text = scale.source == .default ? "\(ratio) (not set)" : ratio
   }

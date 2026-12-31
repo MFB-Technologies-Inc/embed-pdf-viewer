@@ -77,6 +77,7 @@ before any write. A scale error on a single page throws too. With multiple pages
 |---|---|
 | `.scaleFailed` | The page didn't get the scale. An invalid scale can rule out one page. The engine writes the remaining pages together, so a refused write fails that whole group. |
 | `.recalibrated` | The page got the scale. Check `ScaleRecalibration.error` first. If present, annotations didn't load and all the old labels remain. Load them and set the scale again. |
+| `failed` in the report | Check each annotation's error before you show its value as recalculated. |
 | `skipped` in the report | These keep their values. Check for locks (`.locked`), permissions (`.noAuthority`), another scale type (`.foreignMeasure`) or no usable value (`.unavailable`). |
 
 > Warning: `clearScale` doesn't bring back the values another app's scale gave. That scale returns, but the
@@ -176,7 +177,7 @@ A caption draws the value on the page. The measuring tools turn it on. Change it
 | Field | On | What it does |
 |---|---|---|
 | `captionEnabled` | all | draws the value. `false` hides it and keeps its place |
-| `captionPosition` | a distance | `.inline` in the line or `.top` to its left as you travel from start to end |
+| `captionPosition` | a distance | `.inline` in the line or `.top` beside it, normally to the left as you travel from start to end |
 | `captionOffset` | a distance | positive `along` moves toward the end, negative toward the start |
 | `captionCenter` | a perimeter or an area | the label's centre in page coordinates before the shape's rotation, like its vertices |
 | `leader` | a distance | the lines from the measured points to the drawn line |
@@ -194,10 +195,12 @@ The distance tool starts with a 12-point leader, a 5-point extension and zero of
 A leader's `extension` is how far its lines run past the drawn line, and its `offset` the gap between the measured points and
 where they start. A negative extension or offset throws `.invalidInput`.
 
-A positive `length` of the `leader`, and a positive `perpendicular` of the `captionOffset`, go to the left of the line as you
-travel from its start to its end. For a line drawn from left to right, that's above it.
-Like `.top`, they're below a right-to-left line. If the label won't fit, it sits outside the line
-even with `.inline`.
+A positive `length` of the `leader` and a positive `perpendicular` of the `captionOffset` go to the
+left as you travel from start to end. That's above a line drawn from left to right and below one
+drawn from right to left. `.top` normally puts the caption on that side too.
+
+If the label won't fit, it sits outside the line even with `.inline`. With a negative leader
+length, a label that won't fit goes on the opposite side.
 
 ## Where the scale is kept
 

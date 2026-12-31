@@ -38,8 +38,10 @@ let corners = [
 guard case .value = try await measurement.measureArea(on: page, vertices: corners) else {
   throw ScaleProblem.checkMeasurements
 }
+try Task.checkCancellation()
 let distance = try await measurement.createMeasurement(
   CreateMeasurementInput(kind: .distance, page: page, points: [start, end]))
+try Task.checkCancellation()
 let area = try await measurement.createMeasurement(
   CreateMeasurementInput(kind: .area, page: page, points: corners))
 

@@ -14,11 +14,11 @@ struct CalibrateButton: View {
   var body: some View {
     Button("Set scale") { Task { await start() } }
       .task(id: session.document.id) { await follow() }
-      .alert("How long is this line?", isPresented: $isAsking) {
+      .alert("How long is this line?", isPresented: $isAsking, presenting: request) { drawn in
         TextField("Length", value: $length, format: .number)
         TextField("Unit", text: $unit)
-        Button("Set scale") { Task { await calibrate() } }
-        Button("Cancel", role: .cancel) { Task { await dismiss() } }
+        Button("Set scale") { Task { await calibrate(drawn) } }
+        Button("Cancel", role: .cancel) { Task { await dismiss(drawn) } }
       }
   }
 
@@ -52,11 +52,11 @@ struct CalibrateButton: View {
     }
   }
 
-  private func calibrate() async {
-    guard let request else { return }
+  private func calibrate(_ request: MeasurementCalibrationRequest) async {
     do {
       let measurement = try await session.viewer.measurement(for: session.document)
       guard try await measurement.calibrationRequest() == request else { return }
+      try Task.checkCancellation()
       let reports = try await measurement.calibrate(
         MeasurementCalibrateInput(
           page: request.page, from: request.from, to: request.to, value: length, unit: unit),
@@ -76,10 +76,11 @@ struct CalibrateButton: View {
     }
   }
 
-  private func dismiss() async {
+  private func dismiss(_ request: MeasurementCalibrationRequest) async {
     do {
       let measurement = try await session.viewer.measurement(for: session.document)
       if try await measurement.calibrationRequest() == request {
+        try Task.checkCancellation()
         try await measurement.dismissCalibration()
       }
     } catch {

@@ -8,17 +8,24 @@ struct RedactionReview: View {
   let session: PDFReaderModel.Session
   /// `annotationsUnder` from the first sample, for this session's document.
   let annotationsUnder: ([AnnotationRef]) async throws -> [AnnotationRef]
-  /// Applies these marks, for good, and presents the copy for review.
-  let redact: ([AnnotationRef]) async throws -> Void
-  @State private var marks: [RedactionMark] = []
+  typealias Approval = @MainActor ([RedactionMark], Set<AnnotationInfo>) async throws -> Bool
+  let makeCopy: @MainActor (DocumentInfo, PDFViewer, Approval) async throws -> Data
+  let present: @MainActor (Data) -> Void
+
+  private struct Review: Equatable {
+    let marks: [RedactionMark]
+    let records: Set<AnnotationInfo>
+  }
+  @State private var review = Review(marks: [], records: [])
+  private var marks: [RedactionMark] { review.marks }
   /// The marks this person may remove.
   @State private var removable: Set<AnnotationRef> = []
   /// What the user is asked about, which is what gets applied.
-  @State private var confirmed: [RedactionMark] = []
+  @State private var confirmed: Review?
   @State private var collateral = Set<AnnotationRef>()
   @State private var failure: String?
   @State private var isConfirming = false
-  @State private var isApplying = false
+  @State private var busy = false
 
   var body: some View {
     List {
@@ -44,22 +51,30 @@ struct RedactionReview: View {
         }
       }
         .disabled(marks.isEmpty)
-      Button("Redact \(marks.count) marks…", role: .destructive) { run(prepare) }
+      Button("Redact \(marks.count) marks…", role: .destructive) {
+        let shown = review
+        run { try await prepare(shown, with: $0) }
+      }
         .disabled(marks.isEmpty)
       if let failure { Text(failure) }
     }
     // A tap on a row with several buttons would press them all.
     .buttonStyle(.borderless)
-    .disabled(isApplying)
+    .disabled(busy || isConfirming)
     .task(id: session.document.id) { await follow() }
     .task(id: session.document.id) {
       for await event in session.viewer.documentEvents {
         if case .pagesChanged(session.document.id) = event { await reload() }
       }
     }
-    .confirmationDialog("Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible) {
-      Button("Redact \(confirmed.count) marks", role: .destructive) { run(apply) }
-    } message: {
+    .confirmationDialog(
+      "Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible,
+      presenting: confirmed
+    ) { approved in
+      Button("Redact \(approved.marks.count) marks", role: .destructive) {
+        run { _ in try await apply(approved) }
+      }
+    } message: { _ in
       Text(
         """
         This can't be undone. We found \(collateral.count) overlapping annotations. You can also lose \
@@ -95,7 +110,7 @@ struct RedactionReview: View {
       let redaction = try await session.viewer.redaction(for: session.document)
       if refresh { try await annotations.refresh() }
       guard try await annotations.status() == .ready else {
-        marks = []
+        review = Review(marks: [], records: [])
         failure = "Can't load marks."
         return
       }
@@ -105,11 +120,14 @@ struct RedactionReview: View {
         allowed.insert(mark.annotationRef)
       }
       try Task.checkCancellation()
-      marks = current
+      let refs = Set(current.map(\.annotationRef))
+      let records = try await annotations.list().filter { refs.contains($0.annotationRef) }
+      try Task.checkCancellation()
+      review = Review(marks: current, records: Set(records))
       removable = allowed
     } catch {
       if Task.isCancelled { return }
-      marks = []
+      review = Review(marks: [], records: [])
       failure = error.localizedDescription
     }
   }
@@ -120,40 +138,44 @@ struct RedactionReview: View {
     if !result.failed.isEmpty || !result.skipped.isEmpty { failure = "Review remaining marks." }
   }
 
-  private func prepare(_ redaction: RedactionCapability) async throws {
+  private func prepare(_ shown: Review, with redaction: RedactionCapability) async throws {
     guard try await redaction.canApply() else {
       failure = "You can't apply these marks."
       return
     }
-    let reviewed = marks
+    let reviewed = shown.marks
     let affected = try await annotationsUnder(reviewed.map(\.annotationRef))
-    guard !reviewed.isEmpty, try await redaction.pending() == reviewed else {
-      failure = "Review the marks again."
-      await reload()
-      return
-    }
-    confirmed = reviewed
-    collateral = Set(affected)
-    isConfirming = true
-  }
-
-  private func apply(_ redaction: RedactionCapability) async throws {
-    isApplying = true
-    defer { isApplying = false }
-    let refs = confirmed.map(\.annotationRef)
-    guard Set(try await annotationsUnder(refs)) == collateral,
-      try await redaction.pending() == confirmed
-    else {
+    guard !reviewed.isEmpty, review == shown, try await redaction.pending() == reviewed else {
       failure = "Review the marks again."
       await reload()
       return
     }
     try Task.checkCancellation()
-    try await redact(refs)
+    confirmed = shown
+    collateral = Set(affected)
+    isConfirming = true
+  }
+
+  private func apply(_ approved: Review) async throws {
+    let refs = approved.marks.map(\.annotationRef)
+    guard !refs.isEmpty, Set(try await annotationsUnder(refs)) == collateral, review == approved else {
+      failure = "Review the marks again."
+      await reload()
+      return
+    }
+    try Task.checkCancellation()
+    let copy = try await makeCopy(session.document, session.viewer) { marks, records in
+      marks == approved.marks && records == approved.records
+    }
+    try Task.checkCancellation()
+    present(copy)
   }
 
   private func run(_ action: @escaping (RedactionCapability) async throws -> Void) {
+    guard !busy else { return }
+    busy = true
     Task {
+      defer { busy = false }
       failure = nil
       do {
         try await action(session.viewer.redaction(for: session.document))

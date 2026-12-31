@@ -31,8 +31,15 @@ the form plugin to check for XFA, plus page edit and metadata to make the copy. 
 the individual fields yourself. Deletions before the apply stand even if the apply or the copy fails.
 
 A search with no matches succeeds, as can `applyAll()` with no marks. Stop if an expected
-match is missing, even if you marked other areas. Compare the pending marks with every place
-you meant to cover before confirming. Check the returned scope and page results before sharing.
+match is missing, even if you marked other areas. In `markAndReview`, supply an `approve` closure that
+shows every mark on its page, including marks already in the file. Compare them with every
+place you meant to cover. Return `true` only when the person confirms that exact set.
+Keep editing and sync off through export. The check and the apply are separate calls.
+
+Both copy examples stop if a mark changes or has no usable region. They check the returned scope,
+require `.applied` on every expected page and check that no marks remain. On cancellation or
+failure, discard the working copy. On success, open the **copy for review**. Inspect every page
+for missed text and images and check the fields, comments and attachments that remain.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/RedactAndSave")
 
@@ -61,7 +68,7 @@ element of ``SelectionCapability/events``. A "Mark this page" button takes its p
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
 > `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't
 > rely on the list you get back either: with dozens of pages it can leave out marks that were made. Read
-> ``RedactionCapability/pending(on:)`` instead, compare its pages with the ones you expect, and apply those marks:
+> ``RedactionCapability/pending(on:)`` instead, compare its pages with the ones you expect, and review those marks before applying:
 >
 > ```swift
 > for info in try await viewer.pages(of: document) {
@@ -126,7 +133,7 @@ Applying can also remove a popup outside the mark along with its note.
 > the first sample, which finds those too.
 >
 > A mark can be empty as well: a box without a width or height, and no usable lines. It removes nothing, and when
-> it's the only mark on its page the apply throws ``PDFError/Code/operationFailed``. The sample refuses it with
+> it's the only mark on its page the apply throws ``PDFError/Code/operationFailed``. The first sample refuses it with
 > `emptyMark` before it deletes anything. Take it out with ``RedactionCapability/unmark(_:)``.
 >
 > Neither finds a form field without a width or height, and applying leaves it with its value. An app can hide a
@@ -138,10 +145,13 @@ each line. The sample deletes overlapping annotations in that box, though applyi
 corners. On a page with a large watermark this can cost most of the comments. Tell the
 user before you apply.
 
-The view estimates the loss before confirmation and passes the confirmed references to `redact`.
-Keep the document unchanged from review through export. A reference alone can't tell you
-whether someone moved the mark. If anything changes, review again. Have the `redact` closure
-show the resulting copy for inspection before sharing.
+Pass `annotationsUnder` for this document and `makeReviewCopy` as `makeCopy`. Supply `present`
+to open the copy for review. Give the view a separate identity for each document with
+`.id(session.document.id)`. Keep the reader open and pause edits from review through export.
+
+The dialog counts overlapping annotations. Only its confirmation button authorizes the copy.
+The view compares the full annotation records too, since the lines of a text mark can change
+without changing its bounds. If anything changes, review again.
 
 Add the plugins to the reader with
 `PDFReaderModel(configure: { $0.redaction(RedactionConfig()).form(FormConfig()).pageEdit().metadata() })`.
@@ -153,6 +163,11 @@ goes on top, in the style of its `overlayText`: white Helvetica that shrinks or 
 give a `fontSize`. Use a neutral label. Once applied, it becomes ordinary page text that
 people can search and select. Test it on a disposable copy first. Characters the standard fonts
 lack can appear as boxes without an error, and you can't edit the applied label.
+
+A mark from another app can carry its own drawing. Applying uses that drawing when present,
+otherwise the mark's fill and label. Changing the label or changing `repeat` can replace the
+drawing. With no fill or label, the new overlay is empty. Check the result on a disposable
+copy before changing imported marks.
 
 Set the text for one mark before applying. `updateLabel` returns the updated `RedactionMark`.
 
@@ -185,10 +200,6 @@ try await annotations.update(
 `interiorColor: .null` and `overlayText: .null`. A draft of your own starts out that way.
 If you add text to a draft, it defaults to black 12-point Helvetica aligned `.left`. Set
 `fontColor` to a contrasting color for a dark fill.
-
-A mark that another app made keeps its own look too: its drawing if it brings one, or else its own fill and label. With
-none of these, the content is removed and nothing shows in its place. Changing the label
-regenerates the overlay and replaces the imported drawing.
 
 ## Apply
 
@@ -287,16 +298,20 @@ explains the two save modes.
 
 ### Share pictures of the pages
 
-The surest copy holds a picture of each page and nothing else. Install the render plugin
-alongside interaction, annotation and redaction. Review the marks before running this example.
-It stops if there are none and applies only the reviewed references.
+Install the render plugin alongside interaction, annotation and redaction. Keep the viewer
+open on a private copy with editing and sync off until `makePicturesForReview` returns.
+In `approve`, show every pending mark on its page. Check each against the information you
+meant to remove. Return `true` only after the person confirms those marks.
+
+This example uses `box` and `regions(of:)` from the first sample.
 
 @Snippet(path: "EmbedPDF/Snippets/Redaction/ShareAsPictures")
 
-What a page doesn't show can't be in it: no hidden text, layers, attachments, title or shared originals. The cost is
-that people can't search, select or fill in anything, VoiceOver has nothing to read, and the file is large, often
-several megabytes. Raise `pixelsPerPoint` for print and lower it for size. Look at every page before you send it:
-whatever you didn't mark is still there to read.
+The copy for review holds only a picture of each page. It leaves out hidden text, layers,
+attachments, the title and shared originals. People can't search, select or fill in anything.
+VoiceOver has nothing to read, and the file is large, often several megabytes.
+Raise `pixelsPerPoint` for print and lower it for size. Open the resulting PDF
+and inspect every page before sharing it. Anything you missed can still be visible.
 
 ## Permissions
 
@@ -318,8 +333,9 @@ for annotations it deletes, `doc.download` to extract pages and `doc.metadata.mo
 
 ## Follow the marks
 
-Refresh annotations before your first read and whenever `viewer.documentEvents` sends
-`.pagesChanged` for this document. Read `pending()` again after the refresh.
+Refresh annotations before your first read. Deleting a page takes its marks with it without
+a redaction event. When `viewer.documentEvents` sends `.pagesChanged` for this document,
+refresh annotations and read `pending()` again.
 
 ``RedactionCapability/events`` delivers `.pendingChanged(pages:)` when a mark is created
 or updated. Deleting any annotation can send it too. Applying consumes marks without that
