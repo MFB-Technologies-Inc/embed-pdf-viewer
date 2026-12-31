@@ -1,40 +1,48 @@
-// Let the form's Tab order reach a text control the app draws itself.
+// Lend one control a focus target until the view task ends.
 
 import EmbedPDF
 
 // snippet.target
-/// Moves the app's cursor when the form asks. The form calls it on its own thread.
 final class ControlTarget: FormFocusTarget {
-  private let moveCursor: @MainActor @Sendable () -> Void
+  let request: AsyncStream<Bool>.Continuation
 
-  init(moveCursor: @escaping @MainActor @Sendable () -> Void) {
-    self.moveCursor = moveCursor
-  }
+  init(_ request: AsyncStream<Bool>.Continuation) { self.request = request }
 
   func focus(select: Bool) -> Bool {
-    let moveCursor = moveCursor
-    Task { @MainActor in moveCursor() }
+    if case .terminated = request.yield(select) { return false }
     return true
   }
 }
 
+@MainActor
 func mount(
-  _ item: FormFillItem, in form: FormCapability, moveCursor: @escaping @MainActor @Sendable () -> Void
-) async throws -> Registration? {
-  guard let widget = item.annotationRef else { return nil }
-  // Keep the registration while the control is on screen, then call its `unregister()`.
-  return try await form.attachFocusTarget(widget, target: ControlTarget(moveCursor: moveCursor))
+  _ widget: AnnotationRef, in form: FormCapability, moveCursor: (Bool) -> Void
+) async throws {
+  let (moves, request) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  defer { request.finish() }
+  try Task.checkCancellation()
+  let registration = try await form.attachFocusTarget(widget, target: ControlTarget(request))
+  defer { registration.unregister() }
+  for await select in moves {
+    try Task.checkCancellation()
+    moveCursor(select)
+  }
 }
+// snippet.end
 
-/// Call it once for each move of the cursor, so `focusNext(_:)` knows where to go on from. The control
-/// it left comes first, and `nil` stands for no control. Wait for one call before you make the next.
+enum CursorError: Error { case noWidget }
+
+// snippet.cursor
 func cursorMoved(
   from left: FormFillItem?, to entered: FormFillItem?, in form: FormCapability
 ) async throws {
-  if let left, let widget = left.annotationRef {
+  try Task.checkCancellation()
+  if let left {
+    guard let widget = left.annotationRef else { throw CursorError.noWidget }
     try await form.notifyWidgetEvent(left.fieldRef, widget: widget, event: .blur)
   }
-  if let entered, let widget = entered.annotationRef {
+  if let entered {
+    guard let widget = entered.annotationRef else { throw CursorError.noWidget }
     try await form.notifyWidgetEvent(entered.fieldRef, widget: widget, event: .focus)
   }
 }

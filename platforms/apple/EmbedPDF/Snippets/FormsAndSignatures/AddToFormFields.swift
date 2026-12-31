@@ -1,4 +1,4 @@
-// Show a calendar under the date field with the cursor, and a tag on each empty required field.
+// Offer a day beside an empty delivery date. The document owner keeps the proposed value.
 
 import EmbedPDF
 import EmbedPDFModels
@@ -6,100 +6,120 @@ import EmbedPDFUI
 import SwiftUI
 
 // snippet.overlay
-struct FormReaderWithExtras: View {
-  let data: Data
-  @State private var reader = PDFReaderModel(features: [.all, .forms])
-  /// The last box that took the cursor. A click in the calendar takes the cursor out of the box, and
-  /// the calendar has to stay.
-  @State private var openBox: AnnotationRef?
+struct DeliveryOverlay: View {
+  let page: StageVisiblePage
+  let session: PDFReaderModel.Session
+  let delivery: FormField
+  let zone: TimeZone
+  let propose: (DeliveryProposal) -> Void
 
   var body: some View {
-    PDFReaderView(model: reader) { page, session in
-      if let form = session.form, let info = session.pageInfo(for: page) {
-        ForEach(form.items(on: page.page), id: \.annotObjectNumber) { item in
-          let box = page.localRect(item.bounds, info: info)
-          if item.required, item.empty, item.yours {
-            Text("Required")
-              .font(.caption2).padding(.horizontal, 4)
-              .background(.yellow, in: .capsule)
-              .position(x: box.maxX, y: box.minY)
-              .allowsHitTesting(false)
+    if let layer = session.form, layer.mode == .fill, let info = session.pageInfo(for: page) {
+      ForEach(layer.items(on: page.page), id: \.annotObjectNumber) { item in
+        let box = page.localRect(item.bounds, info: info)
+        if item.required, item.empty, item.yours, item.purpose != "date-signed" {
+          Text("Required")
+            .font(.caption2).padding(.horizontal, 4)
+            .background(.yellow, in: .capsule)
+            .position(x: box.maxX, y: box.minY)
+            .allowsHitTesting(false)
+        }
+        if item.fieldRef == delivery.fieldRef, item.format == .date(pattern: "dd/mm/yyyy"),
+          case .text = item.control, item.purpose != "date-signed", item.empty, item.yours,
+          let widget = item.annotationRef, layer.draft(for: item) == nil,
+          layer.committedText(for: item) == nil
+        {
+          DayPicker(focused: layer.focusedWidget == widget, zone: zone) { date in
+            propose(DeliveryProposal(session: session, page: page.page, box: item,
+              text: deliveryText(date, in: zone)))
           }
-          if case let .date(pattern)? = item.format, let widget = item.annotationRef,
-            widget == openBox, form.mode == .fill, !item.disabled
-          {
-            DayPicker(pattern: pattern, value: form.draft(for: item) ?? fieldText(item)) { day in
-              openBox = nil
-              guard let day else { return }
-              Task { await form.commitText(formFieldText(for: day, pattern: pattern), for: item) }
-            }
-            .position(x: box.midX, y: box.maxY + 24)
-          }
+          .id(widget)
+          .position(x: box.midX, y: box.maxY + 24)
         }
       }
-    }
-    .task { await reader.open(data) }
-    .onChange(of: focusedWidget) { if let focusedWidget { openBox = focusedWidget } }
-  }
-
-  private var focusedWidget: AnnotationRef? {
-    if case let .ready(session) = reader.phase { session.form?.focusedWidget } else { nil }
-  }
-
-  private func fieldText(_ item: FormFillItem) -> String {
-    if case let .text(value, _, _, _, _) = item.control { value } else { "" }
-  }
-}
-
-struct DayPicker: View {
-  /// Gets `nil` when the user closes the calendar without a date.
-  let picked: (Date?) -> Void
-  private let pattern: String
-  private let value: String
-  @State private var day: Date
-
-  init(pattern: String, value: String, picked: @escaping (Date?) -> Void) {
-    self.picked = picked
-    self.pattern = pattern
-    self.value = value
-    // Starts on the date in the field, or today.
-    _day = State(initialValue: formFieldFormatter(pattern: pattern).date(from: value) ?? .now)
-  }
-
-  var body: some View {
-    HStack {
-      DatePicker("Pick a date", selection: $day, displayedComponents: .date)
-        .labelsHidden()
-      // A button, since choosing the day already shown changes nothing.
-      Button("Set") { picked(day) }
-      Button("Close", systemImage: "xmark") { picked(nil) }
-        .labelStyle(.iconOnly)
-    }
-    .padding(4)
-    .background(.regularMaterial, in: .rect(cornerRadius: 8))
-    .fixedSize()
-    // Follows a date typed in the field while the calendar is open.
-    .onChange(of: value) {
-      if let typed = formFieldFormatter(pattern: pattern).date(from: value) { day = typed }
     }
   }
 }
 // snippet.end
 
-// snippet.pattern
-/// `date` as a field with this date or time pattern takes it.
-func formFieldText(for date: Date, pattern: String) -> String {
-  formFieldFormatter(pattern: pattern).string(from: date)
+private struct DayPicker: View {
+  let focused: Bool
+  let zone: TimeZone
+  let picked: (Date) -> Void
+  @State private var open = false
+  @State private var day = Date.now
+
+  var body: some View {
+    Group {
+      if open {
+        HStack {
+          DatePicker("Delivery date", selection: $day, displayedComponents: .date)
+            .environment(\.timeZone, zone)
+            .environment(\.calendar, Calendar(identifier: .gregorian))
+          Button("Set") {
+            open = false
+            picked(day)
+          }
+          Button("Close") { open = false }
+        }
+        .padding(4)
+        .background(.regularMaterial, in: .rect(cornerRadius: 8))
+        .fixedSize()
+      } else {
+        Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+      }
+    }
+    .onChange(of: focused, initial: true) { if focused { open = true } }
+  }
 }
 
-func formFieldFormatter(pattern: String) -> DateFormatter {
+// snippet.pattern
+func deliveryText(_ date: Date, in zone: TimeZone) -> String {
   let formatter = DateFormatter()
   formatter.locale = Locale(identifier: "en_US_POSIX")
   formatter.calendar = Calendar(identifier: .gregorian)
-  // A field writes months `m` and minutes `M`, the other way round from `DateFormatter`.
-  formatter.dateFormat = String(
-    pattern.map { $0 == "m" ? "M" : $0 == "M" ? "m" : $0 }
-  ).replacingOccurrences(of: "tt", with: "a")
-  return formatter
+  formatter.timeZone = zone
+  formatter.dateFormat = "dd/MM/yyyy"
+  return formatter.string(from: date)
+}
+// snippet.end
+
+enum DeliveryError: Error { case changed, review }
+
+// snippet.commit
+@MainActor
+final class DeliveryProposal {
+  let session: PDFReaderModel.Session
+  let page: PageRef
+  let box: FormFillItem
+  let text: String
+  private var started = false
+
+  init(session: PDFReaderModel.Session, page: PageRef, box: FormFillItem, text: String) {
+    self.session = session
+    self.page = page
+    self.box = box
+    self.text = text
+  }
+
+  func apply() async throws {
+    guard !started else { throw DeliveryError.review }
+    started = true
+    guard let layer = session.form else { throw DeliveryError.changed }
+    let form = try await session.viewer.form(for: session.document)
+    try await form.refresh()
+    guard try await form.status() == .ready, try await form.layerMode() == .fill,
+      try await form.widgets(on: page).contains(box), layer.items(on: page).contains(box),
+      layer.mode == .fill, box.yours, box.empty, box.purpose != "date-signed",
+      box.format == .date(pattern: "dd/mm/yyyy"), case .text = box.control,
+      layer.draft(for: box) == nil, layer.committedText(for: box) == nil
+    else { throw DeliveryError.changed }
+    try Task.checkCancellation()
+    await layer.commitText(text, for: box)
+    try Task.checkCancellation()
+    guard layer.error == nil, layer.lastRejection == nil, layer.draft(for: box) == nil,
+      try await form.status() == .ready, try await form.value(of: box.fieldRef) == .value(value: text)
+    else { throw DeliveryError.review }
+  }
 }
 // snippet.end

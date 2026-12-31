@@ -1,46 +1,51 @@
-// A tag on the next required field that's still empty. A tap puts the cursor in it.
+// Put a small button beside the first missing text field on its page.
 
 import EmbedPDF
+import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
 // snippet.next
-struct ReaderWithNextTag: View {
-  let data: Data
-  @State private var reader = PDFReaderModel(features: [.all, .forms])
-  @State private var next: FormFieldRef?
+struct NextFieldTag: View {
+  let page: StageVisiblePage
+  let session: PDFReaderModel.Session
+  let missing: FormField
+  @State private var requested: FormFillItem?
+  @State private var failed = false
 
   var body: some View {
-    // Captured, so that the tag is drawn again when `next` changes.
-    PDFReaderView(model: reader) { [next] page, session in
-      if let form = session.form, let info = session.pageInfo(for: page),
-        let item = form.items(on: page.page).first(where: { $0.fieldRef == next })
-      {
-        let box = page.localRect(item.bounds, info: info)
-        Button("Next") {
-          Task { _ = try? await session.viewer.form(for: session.document).focus(item.fieldRef) }
-        }
+    if let layer = session.form, layer.mode == .fill, let info = session.pageInfo(for: page),
+      let item = layer.items(on: page.page).first(where: matches)
+    {
+      let box = page.localRect(item.bounds, info: info)
+      Button(failed ? "Retry" : "Next") { requested = item }
+        .disabled(requested != nil)
         .buttonStyle(.borderedProminent)
         .fixedSize()
         .position(x: box.minX - 32, y: box.midY)
-      }
-    }
-    .task {
-      await reader.open(data)
-      guard case let .ready(session) = reader.phase,
-        let form = try? await session.viewer.form(for: session.document)
-      else { return }
-      let events = form.events
-      // Before the form is read, nothing is missing.
-      try? await form.refresh()
-      next = try? await form.validate().missing.first?.fieldRef
-      for await event in events {
-        switch event {
-        case .valueChanged, .resynced: next = try? await form.validate().missing.first?.fieldRef
-        default: break
+        .task(id: requested) {
+          guard let request = requested else { return }
+          defer { requested = nil }
+          do {
+            let form = try await session.viewer.form(for: session.document)
+            guard try await form.status() == .ready,
+              try await form.validate().missing.first == missing,
+              layer.items(on: page.page).contains(request), layer.mode == .fill
+            else { failed = true; return }
+            try Task.checkCancellation()
+            let accepted = await layer.focus(request)
+            if !Task.isCancelled { failed = !accepted }
+          } catch {
+            if !Task.isCancelled { failed = true }
+          }
         }
-      }
     }
+  }
+
+  private func matches(_ item: FormFillItem) -> Bool {
+    guard case .text = item.control else { return false }
+    return item.fieldRef == missing.fieldRef && item.yours && item.empty && item.annotationRef != nil
+      && item.purpose != "date-signed"
   }
 }
 // snippet.end

@@ -2,40 +2,40 @@
 
 Read a PDF's form fields, fill them in, check them, and add your own interface to them.
 
-Here `data` holds the bytes of a PDF with a form, from a file or the network:
+Start a ``PDFViewer`` with `ViewerConfigBuilder().interaction().form(FormConfig())`.
+This example fills an empty `billing.name` in a fresh copy of a known PDF. Use a dedicated
+viewer and destroy it when done. Keep the original until you've checked the returned bytes.
 
-@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillAForm")
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillAForm", slice: "fill")
 
-The form plugin needs interaction. ``PDFViewer/form(for:)`` gives you a ``FormCapability`` over the
-document's AcroForm. The form is read after the document opens: until that's done
-``FormCapability/fields(_:)`` is empty and ``FormCapability/status()`` is `.loading`.
-``FormCapability/refresh()`` reads it again and returns once it's there.
+``PDFViewer/form(for:)`` gives you a ``FormCapability`` over the document's AcroForm.
+The first read starts after opening. During that read ``FormCapability/status()`` is
+`.loading` and ``FormCapability/fields(_:)`` is empty. Await ``FormCapability/refresh()``
+to request a fresh read and require `.ready` before relying on it.
 
-Ask `status()` before you tell people that a PDF has no form. `.forbidden` means this user may not read it
-(no `doc.forms.read`), and `.error` that reading it failed, so offer to try again with `refresh()`. `.idle` means
-nothing has read it yet. Until a read has worked, `fields(_:)` is empty in each of these, and
-``FormCapability/validate()`` answers that the form is valid. When a later read fails, both still answer from the last one that worked. A PDF without a form is `.ready` with an empty list, and
-its `formKind` below is `.none`.
+An empty list alone doesn't mean there's no form. `.idle` means the read hasn't started,
+`.forbidden` means the session lacks `doc.forms.read`, and `.error` means the read failed.
+Offer to retry a failed read. Before the first successful read, `fields(_:)` is empty and
+``FormCapability/validate()`` can report a valid form. After a later failure both can
+still reflect an earlier read. Look for `.ready`, an empty list and `formKind` of `.none`.
 
-This page covers reading and filling. <doc:BuildingForms> creates and changes fields,
-<doc:FormData> moves values and whole forms between documents, <doc:Signatures> validates and signs,
-and <doc:SigningFlow> has several people fill in one document.
+See <doc:BuildingForms> to create or change fields and <doc:CopyingFields> to copy or
+repeat them. <doc:FormData> moves answers or whole forms between documents.
 
 ## Read the form
 
-``FormCapability/snapshot()`` gives the whole form: every field, the calculation order,
-`needsAppearances` (the PDF asks apps to draw its fields themselves, which `repair(bakeAppearances:)` in
-<doc:BuildingForms> settles) and `formKind`, which is
-`.none`, `.acroform` or `.xfa`. An XFA form is an older XML format some PDFs carry as well. It never
-runs here; you get the document's regular fields.
+``FormCapability/snapshot()`` can be `nil` before the first read. A snapshot includes the
+fields, calculation order and `needsAppearances`, a request for apps to draw the fields.
+See `repair(bakeAppearances:)` in <doc:BuildingForms>. The `formKind` is `.none`, `.acroform`
+or `.xfa`. The viewer doesn't run XML forms (XFA). You can use the regular fields alongside one.
 
-Address a field by its full name with `FormFieldRef.fqn(name:)`, as in
-`form.field(.fqn(name: "billing.name"))`. ``FormCapability/field(_:)`` answers `nil` for a name the
-form doesn't have, and ``FormCapability/setValue(_:for:)`` throws ``PDFError/Code/notFound``.
-Prefer a field's own `fieldRef` once you hold one, since a rename changes the name.
+Address a field by its full name with `FormFieldRef.fqn(name:)`, including parent names.
+``FormCapability/field(_:)`` returns `nil` for a missing name. A write with
+``FormCapability/setValue(_:for:)`` throws ``PDFError/Code/notFound`` for it.
+Prefer the field's own `fieldRef` once you have it, since a rename changes the name.
 
-`fields(_:)` takes a `FormFilter` with a `family`, a `page` and a `name`, any of them alone or together. This gives the
-signature fields of one page: `form.fields(FormFilter(family: .signature, page: page))`.
+`fields(_:)` takes a `FormFilter` with any combination of `family`, `page` and `name`.
+For signature fields on one page, pass `FormFilter(family: .signature, page: page)`.
 
 | `FormField` | What it says |
 |---|---|
@@ -55,27 +55,30 @@ Besides the value, `detail` holds what a control has to know:
 | Family | Also in `detail` |
 |---|---|
 | Text | `defaultValue`, `maxLength` (`nil` for no limit), `multiline`, `password`, and `comb` for one character per cell |
-| Radio group | `noToggleToOff`, and `radiosInUnison`: buttons with the same export value turn on together. Without it only the first of them does |
+| Radio group | `noToggleToOff`, and `radiosInUnison`: buttons with the same `onState` turn on together. Otherwise only the chosen button turns on |
 | Dropdown | `defaultValue`, and `edit`: people may type a value that isn't an option |
 | List | `multiSelect`. `selectedValues` come in the order of the options, not in the order people chose them. `defaultValue` and `topIndex`, the first row in view, are only in `fieldsJson` |
 | Push button | `takesImage` marks an image field, one people put a picture in. `hasImage` says whether there's a picture, which an ordinary button can have too |
 
 An option has a `label` to show, a `value` to store, and `selected` when it's chosen now.
 
-`hasValuesList` on a checkbox or radio group only says that the PDF keeps the boxes' values in a list. Filling in is the
-same. In a box's `toggle`, use `exportValue`: `onState` is the PDF's internal name for the checked state.
+For a checkbox or radio button, write the widget's `toggle.exportValue`. Its `onState`
+names the checked appearance and can differ from the export value. The annotation's
+`appearanceState` (`/AS`) selects an appearance. A value write sets the PDF's `valueEntry`
+to the checked state name or `Off`. Read `toggle.checked` instead of comparing raw names.
+`hasValuesList` says only that the PDF keeps the boxes' values in a list.
 
-A field's creator has no typed member. `createdBy`, `createdAt` and `importedBy` are in
-`fieldsJson`, the engine's whole record of the field. `createdBy` is the `userId` of the ``SyncIdentity`` the
-viewer was built with, and `createdAt` is when the field was made. Both are null for a field made without a `userId` or in another app. `importedBy` is who imported the field while keeping its
-creator. The engine writes all three, you can't, and the boxes have none.
+Read the creator from `fieldsJson`. When the viewer has a ``SyncIdentity`` with a `userId`,
+`createdBy` and `createdAt` can tell you who created a field and when. They can be null,
+including for fields made elsewhere. `importedBy` identifies an importer who kept the
+original creator. The engine writes these entries on fields, not on individual widgets.
 
-Nothing in the PDF says who filled in a field. An app that needs to know has to write it down itself, for
-example the current user at each `.valueChanged`.
+The field doesn't record who filled it in or when. If you need that history, log the user
+and time in your app when you confirm a write.
 
 A widget is one box of a field. ``FormCapability/widgets(of:)`` and ``FormCapability/widget(_:)`` give
-its page, its `bounds` in page points and its style as JSON.
-Click actions and a button's `caption` and `layout` are in the `widgetsJson` of `snapshot()`, one entry per box.
+its page, `bounds` in page points, optional `layout` and style in `fieldsJson`.
+For click actions and a button's `caption`, read `snapshot()` and its `widgetsJson`.
 ``FormCapability/field(forWidget:)`` gives the field a box belongs to. All of this needs `doc.forms.read` only, not
 `doc.annotate.read`.
 For a tap handler of your own, ``FormCapability/widget(at:on:)`` answers which box is under a point of
@@ -83,39 +86,41 @@ the page, as a `FormWidgetHit` with the `field`, `bounds`, `frame` and `rotation
 
 ## Fill in a field
 
-What you read and what you write depend on the family:
+Render the page to see the current appearances (<doc:Rendering>). There's no single call
+for every widget image in every state.
+
+What you read and write depends on the family.
 
 | Family | Read in `detail` | Write | Clear |
 |---|---|---|---|
 | Text | `value` | `.value(value:)` | `.value(value: nil)` |
 | Checkbox | `checked`, `exportValue`; with several boxes, each widget's `toggle` | `.checked(checked:)` | `.checked(checked: false)` |
-| Radio group | `value`, `"Off"` for none | `.value(value:)` with a button's export value | `.value(value: nil)` |
+| Radio group | `value`, `"Off"` for none | `.value(value:)` with a button's export value | `.value(value: nil)` or `.value(value: "Off")` unless `noToggleToOff` |
 | Dropdown | `value`, `options` | `.value(value:)` with an option's `value` | `.value(value: nil)` |
 | List | `selectedValues`, `options` | `.selectedValues(values:)` | `.selectedValues(values: [])` |
-| Push button, signature | an image or a signature | not with `setValue` | |
+| Push button, signature | Picture or signature state | `setValue` throws ``PDFError/Code/invalidInput`` for these families | Use the picture or signature API |
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "read")
 
-@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "write")
+A value can appear while the write is pending. Check the result's `status`. A refusal
+(`.rejected`) keeps the previous answer. For `.applied` or `.unchanged`, compare the returned
+`field` with the answer you intended. With history enabled, a write and its calculations share one undo step.
+After cancellation or failure, refresh and check the values before retrying.
 
-`setValue(_:for:)` shows the value at once and draws the field again in the PDF itself, so every app shows it in the saved
-file. The totals it changes are part of the same step to undo.
+The PDF stores the answer and draws it separately. `FormLayer` edits in a system font.
+The PDF may embed only part of the field font. For missing characters the engine can try
+registered fallbacks and a standard face matching the family, weight and slant. Times New
+Roman maps to Times, Courier New to Courier and Arial to Helvetica. An unknown family uses
+Helvetica for the standard substitute. Width can change and even an `.applied` answer can
+show missing glyphs or blank text. Check the rendered page with the characters you expect.
 
-Characters the field's own font lacks, because the PDF embeds only part of it, are drawn in Helvetica in the same line.
-Those Helvetica lacks as well, such as Greek letters, show as an empty box, and with one kind of embedded font typed
-characters don't show on the page at all. The write still answers `.applied`. While someone types, `FormLayer` shows the
-system font, so the text can change width once the page draws it.
+The field's own limits still apply.
 
-Every write checks the value against the field:
-
-- An option has a `label` and a `value`. Write the value: the label throws
-  ``PDFError/Code/invalidInput``, unless the dropdown is editable and takes any text.
-- Text longer than the field's `maxLength` is cut to it, without an error.
+- Write an option's value. A label that isn't a value fails unless the dropdown accepts free text.
+- Text longer than `maxLength` is cut to fit without an error.
 - A list without `multiSelect` refuses two values.
-- A radio group with `noToggleToOff` can't be cleared once a button is chosen.
-- A value of another kind, such as `.checked` for a text field, and a radio value no button has throw
-  ``PDFError/Code/invalidInput`` and change nothing.
-- `readOnly` stops people, not your code. To keep a user out, use a permission or a group.
+- A wrong value type or unknown radio option throws ``PDFError/Code/invalidInput``.
+- `readOnly` stops manual edits. Use permissions or groups to restrict writes from code.
 
 A checkbox field can have several boxes with different export values, such as "Yes" and "No".
 Write `.value(value: "No")` to check that one: `.checked(checked: true)` always checks the first box. Each box's `toggle` says what it stands for and
@@ -125,67 +130,105 @@ checked. Moving such values takes care too: <doc:FormData>.
 > Warning: `FormLayer`, and so `PDFReaderView`, gets such a field wrong: a tap on "No" checks "Yes", and no tap
 > checks "No". Give people a radio group for a question with several answers, or draw the field yourself.
 
-``FormCapability/setValues(_:)`` writes several fields as one step to undo. It doesn't throw for one
-bad entry: read `failed`, which has each one's error. `applied` counts fields that already held the value, and `skipped`
-is always empty here. It also skips the fields' own keystroke and validate scripts, so call
-``FormCapability/validateValues()`` afterwards. Calculations still run, once, when all the values are in,
-and the new totals are part of the same step.
+### Write several answers
 
-A push button that takes an image, such as a logo or a signer's initials, is filled in with
-``FormCapability/setFieldImage(_:image:)``: a PNG, a JPEG or a one-page PDF, and `nil` to take it
-out. ``FormCapability/setButtonImage(_:image:)`` does the same for any push button, but undo
-steps over it. The picture is saved in the PDF for every app, and one put in elsewhere reads the same here.
+``FormCapability/setValues(_:)`` writes a batch as one undo step with history enabled. Check `failed` even if
+the call returns. `applied` includes accepted entries that already held the value.
+`skipped` is empty here, but an import can skip entries. Check all three lists and compare
+the stored answers. This example uses a fresh test form with a single subscribe
+box. It expects `en` before `fr` in the list's option order.
 
-Putting a picture in counts as filling in. Ask ``FormCapability/canFill(_:)`` first: `doc.forms.fill` is
-enough, or `fields:fill` for the field's group. `setFieldImage` throws
-``PDFError/Code/invalidInput`` for a button that isn't an image field, `setButtonImage` only for a field
-of another family. Both throw ``PDFError/Code/permissionDenied`` for a field a signature has locked.
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "write")
 
-A Submit button sends no form event. It hands the values to the ``ActionSubmitHandler`` of the actions
-plugin, and sending them is up to you: <doc:LinksAndActions>.
+`setValues` and `importValues` skip each field's keystroke and validation scripts, as a script
+assignment does. When scripts run, the form recalculates once after the batch. Use
+``FormCapability/validateValues()`` before relying on the answers.
+
+### Put a picture in a button
+
+Use ``FormCapability/setFieldImage(_:image:)`` for an image field, such as initials.
+Pass PNG, JPEG or a one-page PDF, or `nil` to remove the picture. Check `hasImage` in the
+returned field's `.pushbutton` detail. The box can report a picture while the write is
+pending. You see it when the page renders again. Check the picture itself after replacement.
+
+An imported button can have a normal icon (`/MK /I`) and a `FormWidgetRecord.layout`.
+That can give you `hasImage` without `takesImage`. `setFieldImage` rejects such a button
+with ``PDFError/Code/invalidInput``. ``FormCapability/setButtonImage(_:image:)`` accepts
+any push button and bypasses undo. Both calls need fill rights and refuse a locked field
+with ``PDFError/Code/permissionDenied``. Ask ``FormCapability/canFill(_:)`` first.
+
+### Handle Submit
+
+With the actions plugin, receive a permitted submission through `form.submissions` or
+``ActionSubmitHandler``. Both can receive it, so send from one place only. A listener can
+make the action count as executed even if you send nothing. See <doc:LinksAndActions>.
+
+The `entries` are a copy taken for that submission. Later edits don't update them.
+Check the names and values before sending. A checkbox can submit its stored state name
+instead of the export value you wrote. A submission omits `noExport` fields, push buttons
+and signatures.
 
 ## Check what's filled in
 
+> Important: Pause input before you save, export, submit or sign. Keep the answers you need
+> outside the page view. Await `session.form?.commitDrafts()` and finish your own writes.
+> Inspect `draft(for:)` on each edited box and compare the stored answers with what the person
+> entered using ``FormCapability/value(of:)`` or the individual toggles. Resolve differences
+> before proceeding. An unloaded page or disabled box can lose refused text. Later operations
+> can clear `error` or `lastRejection`. A completed commit or save can't tell you which edits landed.
+
+Refresh, require `.ready` and check that the expected fields exist. Keep input paused through
+the check and the operation it protects. If another edit arrives, check again.
+
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FillEveryKind", slice: "validate")
 
-``FormCapability/validate()`` looks for empty required fields. Only fields this user may fill in or
-sign count, in page order, so `missing` and `required` make a "2 of 5" counter. A field that is both
-required and read-only counts too, though nobody can type in it. While it's empty a form can't be
-finished, so make such a field one or the other. A `date-signed` field never counts, even when it's required and
-empty. ``FormCapability/prefill()`` and finishing a signature write it, so check it yourself if your app submits
-without either.
-``FormCapability/validateValues()`` also runs each field's own rules against the value it holds and
-lists the ones that fail, with the message the rule gives.
-A field a signature locked is in none of these lists. An empty field is never in `invalid`, and neither is a
-`date-signed` one.
+Choose the check by what you need to know.
 
-What counts as filled in is the same here and for `empty` in a `FormFillItem`: any text, a checked box, a
-chosen button or option, a picture in an image field, and a drawn mark or a signature in a signature field.
+| Call | What you learn |
+|---|---|
+| ``FormCapability/validate()`` | An immediate count from the current view. `required` and `missing` cover fields this user may fill or sign, in page order. A read-only field or a family excluded by `fillable` can still be missing. |
+| `validateValues()` without JavaScript | Required fields, plus recognized date and time checks against the pattern. No custom script rules. |
+| `validateValues()` with JavaScript | Required fields, text keystroke rules and validation rules, even after writes with `FormValidation.none`. Display scripts don't validate. `invalid` lists refusals in page order with an optional `message`. Check both `missing` and `invalid`. |
 
-`validateValues()` changes nothing. It writes and calculates nothing, sends no event, and hands a script's
-alert back as the `message` instead of showing it. Call it after `setValues(_:)` or an import, for
-a PDF that came with values in it, and after writing with `FormValidation.none`. The rules run in page order in a
-script engine of their own, where variables set by earlier writes don't exist. It waits for writes that
-are still on their way, while `validate()` answers at once from what the form shows. It throws when the form can't be read.
+These checks omit signature-locked fields. They also omit fields with purpose `date-signed`.
+``FormCapability/prefill()`` and finishing a signature can supply that date. Verify it
+separately. An empty field never appears in `invalid`. Avoid making an empty read-only
+field required unless you supply its value.
 
-To take people to a problem, bring the box into view and then ask for the cursor:
+Any nonempty text, a check, a selected radio button or option, a picture in an image field,
+or a signature or drawn mark counts as filled. Clearing the last mark on an unsigned field
+with ``SignatureCapability/clearField(_:)`` makes it empty again. The same test drives
+`FormFillItem.empty` and navigation to empty fields.
+
+`validateValues()` waits behind queued writes and checks one snapshot. It tries to load a
+form that isn't ready and can throw if the read fails. Recheck values that came with the
+PDF or through a batch. A rule comparing two fields doesn't run again just because the
+other field changed. A rule that reads the clock can give a different answer tomorrow.
+
+When there are script rules to check, the viewer runs document scripts afresh in a
+separate engine. Rules in that check can share variables. The next edit keeps its own
+script state. The check writes nothing, recalculates nothing and can return a rule's
+alert as a message instead of showing it.
+
+To show the first missing field, reveal a box before asking it to take focus. This helper
+needs the stage plugin. A `nil` result says only that the current list of missing fields
+is empty. Keep a record of failed writes as the kiosk in <doc:FormData> does.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "goToMissing")
 
-Don't submit the form just because this answers `false`. Text that a rule refused, or that couldn't be written,
-is gone once its page has scrolled away, and the layer remembers only the last such problem, until something
-else is written or pressed. Keep a record as they happen, as the kiosk in <doc:FormData> does, and ask before you submit.
-
 ## Move between fields
 
-``FormCapability/focusNext(_:)`` moves as Tab does, scrolling to the field when the stage plugin is
-on. `FormFocusNextOptions` can go `backward`, stop only at `empty` fields, `wrap` at the end and start
-`from` a field you name. It has no option for required fields only; take those from `missing`.
-``FormCapability/focus(_:options:)`` goes to one field, and ``FormCapability/focusedField()`` says where
-the cursor is. `FormFocusOptions` has `widget`, for one of several boxes, and `select`, which asks the control to select
-its text. `FormLayer` ignores `select`.
+In your Tab handler, call ``FormCapability/focusNext(_:)``. For Shift+Tab pass
+`FormFocusNextOptions(backward: true)`. Without `from`, it continues from the current
+or last box. With no previous box it starts at the first, or the last going backward.
+Use `empty` to skip filled fields, including marked signatures. For required fields only,
+use `missing`. Without `wrap`, reaching either end returns `false` and leaves focus where
+it is. Your handler can move it outside the form.
 
-The order is page by page, and on each page the one its `/Tabs` entry in the PDF names:
+``FormCapability/focus(_:options:)`` targets one field. Set `FormFocusOptions.widget` to
+choose a particular box. `select` asks the control to select the text. `FormLayer` ignores it.
+
+The PDF's `/Tabs` entry sets the order on each page.
 
 | `/Tabs` | Order on the page |
 |---|---|
@@ -198,27 +241,41 @@ Rows and columns are those of the page before its rotation. Fields this person c
 radio group is one stop on each page. No call reads or changes `/Tabs`. For an order of your own, call
 ``FormCapability/focus(_:options:)`` with the field you want next.
 
-All of them need a control on screen to take the cursor. Without one they return `false`, or `true` when
-the stage plugin is on and scrolls to a page whose control isn't there yet; `focusedField()` says whether
-the cursor arrived. In the
-built-in `FormLayer` only text boxes do. Checkboxes, radio buttons, lists, buttons and signature
-boxes are passed over, so a "Next" button there visits the text fields alone.
+| Result | What to do |
+|---|---|
+| `false` | No eligible stop was reached. A missing or ineligible target can return `false` without throwing. |
+| `true` | Check ``FormCapability/focusedField()`` or `.focusChanged` for arrival. With the stage plugin a scroll can leave the request pending for up to 2 seconds while the target attaches. |
+| Error | Stop using a closed document's capability. |
 
-For the arrow keys in radio buttons you draw yourself, ``FormCapability/moveInGroup(_:backward:)`` goes to
-the group's next button and chooses it. That button needs a focus target, as in "Draw every field
-yourself" below.
+Only text editors take focus in `FormLayer`. For custom controls register a target for
+every visible stop. A missing target can stop navigation, even when a later box could
+take focus. Have a mounted target decline with `takesCursor()` when it should be skipped.
+
+### Move through a radio group
+
+Use ``FormCapability/moveInGroup(_:backward:)`` for arrow keys. It wraps in Tab order,
+the same order `inGroup.position` counts from 1. A group needs at least two buttons.
+A `true` result queues the selection and the new button's click action. Don't call
+`activate` again. The action can run even if the write fails. Observe the action result
+and check the selected value separately.
 
 ## Calculations, formats and rules
 
-A PDF field can carry scripts that check, format and calculate values. They run only with the
-actions plugin and a JavaScript engine (see <doc:LinksAndActions>), and with
-`FormConfig(validation: .scripts)`, the default.
+The default, `FormConfig(validation: .scripts)`, uses the actions plugin's JavaScript
+engine when enabled (<doc:LinksAndActions>). The setting controls writes here. The PDF
+keeps its scripts, so another viewer can still run them during editing.
 
-| Set up | What a write does |
+| Single value write | What runs |
 |---|---|
-| Scripts on | Runs the field's keystroke, validate and format scripts, then recalculates the form |
-| No JavaScript | Checks date and time formats only. Totals don't update |
-| `validation: FormValidation.none` | Runs no scripts and checks no date or time formats |
+| JavaScript on | Text keystroke scripts, validation, calculations, then formatting. Scripts can see other pending edits. |
+| No JavaScript | The viewer checks and formats recognized dates and times. Totals don't update. A format of `.other` adds no restriction. |
+| `validation: FormValidation.none` | No field scripts or date and time checks. Even arbitrary text can pass a date field. Family and permission checks still apply. |
+
+The first `.focus` reported through `notifyWidgetEvent` can start the engine for a form
+with scripts. Document opening scripts may have started it already. Otherwise the first
+write can do that work. A form with no field scripts doesn't start it for these checks.
+With the default validation and no script engine, the form plugin warns once when it
+tries to use scripts. By default the warning goes to standard error.
 
 > Note: Write `FormValidation.none` and `FormFillable.none` in full. Both settings are optional, so a bare
 > `.none` is Swift's `Optional.none`: it means the default in a `FormConfig` and no change in a
@@ -230,43 +287,49 @@ fit its format. With JavaScript on, don't show `messages`. It's usually empty, a
 as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your ``ActionUiHandler``,
 or to your ``ViewerAlertPresenter`` when there is none (<doc:LinksAndActions>), so show a text of your own.
 
-A script with an error in it doesn't stop the write. A broken rule accepts any value, and a broken calculation leaves
-the old total. The error arrives only as `.scriptDiagnosticReported` on the `events` of ``ActionsCapability``.
-``FormCapability/validateValues()`` also takes a broken rule as passed, and reports nothing at all.
+Only part of the scripting API is available. `app.beep` reports a diagnostic and continues.
+Calling an undefined function can stop that script. An exception in a rule can leave a
+value accepted, and a failed calculation can leave the old total. Watch
+`.scriptDiagnosticReported` on the `events` of ``ActionsCapability``. Even `validateValues()`
+can pass a broken rule without reporting the exception. Check critical values yourself.
 
-A script that sets a field this user may not fill in, or one a signature locked, does stop it: `setValue` throws
-``PDFError/Code/permissionDenied`` and nothing is written. The other field can still show the script's value until
-``FormCapability/refresh()``.
+A calculation can update a total in another group. A forbidden script write can instead
+make `setValue` throw ``PDFError/Code/permissionDenied``. Refresh before trusting a value
+you saw while the write was pending.
 
-When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
-`importValues` list every entry in `failed`, and `reset` returns no fields. All the scripts of one write share the time:
-50 ms, unless you set another `budget` (<doc:LinksAndActions>).
+The scripts of a write share a budget, 50 ms by default (see `budget` in <doc:LinksAndActions>).
+A timeout can make `setValue` or `validateValues()` throw. Look for failed entries in a
+batch and check for skipped imports too. A failed recalculation during `reset` can leave
+an empty result. Check the stored fields before continuing.
 
 ## Dates
 
-A date field's `format` is `.date(pattern:)` and a time field's `.time(pattern:)`, also in PDFs made
-elsewhere. Write the value as text in that pattern. The package has no call that turns a `Date` into
-it. `DateFormatter` does, with one trap: PDF patterns write months as `m` and minutes as `M`.
+A text field or dropdown can have a `format` of `.date(pattern:)` or `.time(pattern:)`.
+See <doc:FieldFormats> for the pattern letters and how the viewer recognizes the PDF's
+format scripts. A calendar day carries no time zone. Use the picker's zone to turn a
+`Date` into text. For the PDF pattern `dd/mm/yyyy`, use this `DateFormatter`.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "pattern")
 
-<doc:BuildingForms> lists the pattern letters. The format is stored as Acrobat's own scripts, so a date field made in
-Acrobat reads as `.date` here.
+Check the stored text before sending it. A single write can keep `3 March` as typed and
+display a formatted date. The built-in parser supplies the current year or month and
+defaults the day to 1. Even `99` or `junk` can pass `yyyy-mm-dd`. One supplies a year and
+the other contains `Jun`. Parse the complete answer yourself when you need an exact date.
 
-> Note: What you read back isn't always in the pattern. A field takes other text it can read as a date,
-> such as `3 March`, and keeps it as typed, though the page shows it in the pattern. A missing year or month is
-> today's, and a missing day is the first. Parse leniently, or
-> check the text, before you send it to something that expects one form.
-
-A dropdown with a format is checked by the label people see. What's stored is still the option's value.
+| Where you write | What to expect |
+|---|---|
+| Text field with JavaScript | Its own scripts decide what passes. Use a format script to change the displayed text independently. Swift has no separate setter for appearance text. |
+| Dropdown | The built-in date check uses the option label, or unmatched typed text in an editable dropdown. The stored option is its value. |
+| Dropdown with JavaScript | The dropdown's keystroke script doesn't run. The viewer checks the pattern itself when it recognizes the corresponding date or time keystroke. A display script alone doesn't restrict free text. A separate validation rule can still refuse it. |
+| `setValues` or `importValues` | Supply the intended display text. These calls skip the input date check and don't format each entry. Fields in the calculation order can still be formatted. |
 
 ## Show the form in your app
 
 `PDFReaderModel(features: [.all, .forms])` puts a `FormLayer` on every page of a `PDFReaderView`.
 Name `.forms` yourself, since `.all` leaves it out. In a `StageReaderView` you add the layer to the
 page overlay. It draws a placeholder in empty fields, and a tint and an edge where the settings ask
-for them. A tap opens a text editor, a menu or a list. Typed text stays a draft until the cursor
-leaves the box, so call `FormLayerModel.commitDrafts()` before you save, export or submit.
+for them. A tap opens a text editor, a menu or a list. A text editor holds a draft until it commits.
+Follow “Check what's filled in” before leaving the document.
 
 ``FormCapability/updateSettings(_:)`` changes how it looks. `FormConfig` takes `validation` alone, so make the other
 changes once the first document is open. No event reports them: tell the rest of your app yourself.
@@ -286,89 +349,111 @@ Colors are CSS strings:
 | `fields.background` | `rgb(255 255 255 / 0.92)` | What stands behind the text being edited, in controls you draw. `FormLayer` ignores it |
 | `focus.color` | `nil` | The ring around the box with the cursor, in controls you draw. `nil` means your accent color. `FormLayer` ignores it |
 
-Only fields this user can fill in now get a tint. It's the group's color, else `anyoneTintColor` for a field anyone
-fills in, else `tintColor`. A `tint` of 0 turns them all off, and `clearAnyoneTintColor: true` gives fields for anyone the
-`tintColor`. A tint brings an edge of its color, so `fields.border` shows only on a field with neither a tint nor a border of
-its own. `fields.required` goes before both. Follow the same order in controls you draw.
+Only boxes marked `yours` get a tint. They use the group's color, `anyoneTintColor` for a
+shared field, or `tintColor` for an unassigned field. Set `tint` to 0 to turn tints off.
+`clearAnyoneTintColor: true` makes shared fields use `tintColor`.
 
-`fillable` is about the interface, not security: your code can still write, and
-``FormCapability/canFill(_:)`` doesn't change. To stop writes, leave `doc.forms.fill` out of the scope.
+The layer draws a one-point edge in the tint color even without `fields.border`.
+Without a tint, `fields.border` applies only to your boxes with no border of their own.
+`fields.required` takes priority while a required box of yours is empty.
 
-For a form with several signers, ``FormCapability/setGroups(_:)`` names the groups and gives each a
-color, which their fields show in. The names last for the session and aren't written to the PDF.
-<doc:SigningFlow> has the rest.
+Leaving `.signature` out of `fillable` also prevents picking a signature box in the layer.
+Disabled controls can still run click actions. Enforce write restrictions with permissions
+and action restrictions with the actions policy. `fillable` leaves `canFill(_:)` unchanged.
+
+``FormCapability/setGroups(_:)`` gives signers session names and colors. Repeating the
+same list sends no event. For a legend, add “Anyone” yourself in `anyoneTintColor`.
+``FormCapability/groups()`` lists only the groups. See <doc:SigningFlow>.
 
 ### What you can't change
 
-`FormLayer` has no way to replace one control. You can't swap a checkbox for a switch, or put a
-date picker inside a text box. An editable dropdown offers its options but no free text, and
-there's no focus ring. The keyboard offers no saved name or email either, since the layer sets no text content type. Nor does
-it have a way to take a picture out of an image field: offer a button that calls `setFieldImage(_:image:)` with `nil` while
-`hasImage` is `true`. On a turned field, a dropdown's menu still opens upright.
+`FormLayer` turns the controls with the field and page. The system menu and list popover
+keep their own size at every zoom. A dropdown opens upright and offers no free typing
+even when editable. The layer has no focus ring or text content type for saved names
+and email addresses. To remove a picture, provide a button that calls `setFieldImage`
+with `nil` while `hasImage` is true.
 
-You have two ways around that. Put views on top of the layer for a tag, a button or a picker, or draw every
-field yourself for controls of another kind.
+You can't replace just one control inside the layer. To style a dropdown's list or
+replace a checkbox with a switch, draw your own controls. For a calendar or a label
+beside a field, keep the layer and add an overlay.
 
-VoiceOver reads a field's `alternateName` or name, its group's label, its hint and its value. It
-doesn't say that a field is required. Say so in the field's `alternateName` when it matters.
-A radio button is read as its field's name and then the option it stands for, such as "plan: monthly". Its place
-in the group, "1 of 2", isn't read.
+The layer supplies VoiceOver with the field's `alternateName` or name, the group's
+label when available even on another person's disabled field, and any hint. It gives
+a password box an empty accessibility value. A radio button includes its option, such
+as “plan: monthly”, but omits its position. Include “Required” in `alternateName` when needed.
 
 ### Put your own views on a field
 
-The page overlay of a `PDFReaderView` lies above the form layer. This one tags empty required fields
-and shows a calendar under a date field once the cursor is in it:
+A `PDFReaderView` page overlay sits above the form. Tags keep their size as you zoom,
+so leave room at page edges. You can show a signer's name from `groupId`, a check mark
+for a filled field or a tag on each empty required box.
+
+This overlay offers a calendar for an empty delivery date. Give it the current page,
+session and delivery field. Its `propose` closure gives the document owner a
+`DeliveryProposal` for that session, box and day. Keep it until accepted or discarded.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "overlay")
 
-The calendar writes with `commitText(_:for:)`, since text still in the open editor would otherwise overwrite the day.
-The field keeps the cursor after Set or Close, so the calendar comes back only once people have been in another field.
-Other tags work the same way: the signer's name from the item's `groupId`, or a check mark once a field isn't `empty`.
+Close hides the picker until focus returns. On Set, pause input, finish pending drafts
+and check the answers before calling `apply()` once in the same session. Run one write at
+a time. `commitText(_:for:)` updates the editor too. Keep the proposal on cancellation,
+error or mismatch and ask the user to review the field.
 
-To lead people through a long form, tag only the next empty required field, as a button. In `FormLayer` only a text box
-takes the cursor from it:
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AddToFormFields", slice: "commit")
+
+For a single Next tag, pass the first field from `validate().missing`. Refresh the choice
+after edits. Key the view by document session and field, so requests can't carry over.
+The button appears for an eligible text box on its page. For other kinds, reveal the box
+as in “Check what's filled in”.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/NextFieldTag", slice: "next")
 
-A button in the overlay that clears a text box also uses `commitText(_:for:)`, then puts the cursor back in the box.
-Here `form` is `session.form` and `item` the box's:
+For a Clear button, confirm the exact box and current answer, retain the original and
+commit an empty string with `commitText(_:for:)`. Verify the empty text before restoring
+focus. Keep helper buttons outside the toolkit's Tab order and the form's focus targets.
 
-```swift
-Button("Clear", systemImage: "xmark.circle.fill") {
-  Task {
-    await form.commitText("", for: item)
-    await form.focus(item)
-  }
-}
-```
-
-Outside a page overlay, ``FormCapability/widgetAnchor(_:)`` gives the page and box to attach to. It's for one box, so a
-field with several needs a tag for each.
+``FormCapability/widgetAnchor(_:)`` works without `FormLayer`. It gives one box's page
+and bounds at that moment. Ask again after a move in design mode and remove the tag if
+the anchor is `nil`. A field with several boxes needs an anchor for each.
 
 ### Draw every field yourself
 
-``FormCapability/widgets(on:)`` returns one `FormFillItem` per box. That's what `FormLayer` draws
-from, and it's all you need for UIKit, AppKit or a layer of your own. Your controls change the screen only: prints, the saved
-PDF and other apps show the field as the PDF draws it. Read the items again after a
-`.valueChanged` or `.resynced` event. This draws the text fields of a page, writes what people type, and
-takes part in the Tab order:
+Use ``FormCapability/widgets(on:)`` in SwiftUI, UIKit or AppKit. For a custom reader,
+install the form plugin with `interaction()` and `form(FormConfig())` and omit the
+built-in `.forms` layer. A view changes only the screen. The PDF supplies the appearance
+for print and saved copies.
+
+Keep a `TextEdit` per field in the document owner, outside the page view. Supply its
+binding and the control's focus binding to this view. The example uses the system font
+and a 12-point fallback for automatic sizing. It leaves comb layout to your app.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawATextField", slice: "control")
+
+Finish one write at a time, with input paused. Keep the draft until the answer matches.
+If another box, a script or undo changed the field, show both answers for review.
+Recreate the editor from fresh items after success. On document change, finish or
+resolve outstanding edits before removing the old session's controls and drafts.
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/DrawATextField", slice: "write")
+
+Use these members to decide which controls to show and what input to accept.
 
 | `FormFillItem` | Use it for |
 |---|---|
 | `control` | Which control to draw, with its value, options and limits. See the next table |
 | `fieldRef`, `annotationRef` | `setValue` takes the first. `activate`, `moveInGroup` and `attachFocusTarget` take the second |
-| `bounds`, `frame`, `rotation` | Lay the control out in `frame`, then turn it by `rotation` about its center. `bounds` is the space it takes on the page |
-| `disabled` | Draw it, take no input. The field is read-only, as one placed for the signing date is, or locked, this user may not fill it in, or `fillable` leaves its kind out |
+| `bounds`, `frame`, `rotation` | Use `frame` and rotate about its center. At zero rotation `frame` equals `bounds` |
+| `disabled` | Take no edits. Check `purpose` too. Never accept input for `date-signed`, even when enabled. Finishing can overwrite it. |
 | `yours`, `required`, `empty` | Whether to ask this user for a value. `yours` is `true` when they may fill it in, it takes input, and it still takes a value: never for a plain button or a signed field |
-| `canFill` | Whether the user may fill the field in, whatever `fillable` and `readOnly` say |
+| `canFill` | Permission and no signature lock, independent of `readOnly` and `fillable`. For a signature this tests signing rights. Ask `SignatureCapability.canSign(_:)` separately from `FormCapability.canFill(_:)`. |
 | `groupId`, `assignment` | Whose field it is |
 | `purpose`, `format` | What belongs in it, for example to pick a keyboard and a text content type, and the date or time pattern of a text box or dropdown |
-| `placeholder`, `placeholderAlign` | The text to show and where, so that it sits where the value will: in the middle of signature and image boxes. It's `nil` unless the box is `yours` and empty, so draw it as it comes |
+| `placeholder`, `placeholderAlign` | Only empty boxes that are `yours` can show a placeholder. Center it for images and signatures. A drawn mark hides it even before signing, as does a mark preview. Use physical left and right within the box, including for right-to-left text. |
 | `accent` | The color and strength of its tint, only while the box is `yours`. Fill the box with it, or it has none |
-| `lookJson` | The author's `border`, `borderWidth`, `borderStyle`, `background`, `color`, `fontFamily`, `fontSize` and `textAlign` |
+| `lookJson` | The author's `border`, `borderWidth`, `borderStyle`, `background`, `color`, `fontFamily`, `fontSize` and `textAlign`. Map the family name to an installed font. The item supplies no font file. |
 | `label`, `hint` | Accessibility. `label` is the `alternateName` or else the full name, then the group's label or "Anyone". Only a `date-signed` field this user will sign has a `hint`, "Filled in when you sign" (<doc:Translations>) |
+
+Choose a view from the control case.
 
 | `control` | Draw | It holds |
 |---|---|---|
@@ -379,7 +464,7 @@ takes part in the Tab order:
 | `.image` | An image field | `hasImage` |
 | `.button` | Any other push button. A logo is one too | |
 
-A view in the page overlay moves with the page but doesn't grow with it. Multiply the `frame` and the
+To make a replacement control zoom with the page, multiply its `frame` and
 `fontSize` by the size `localRect(_:info:)` gives one page point, as the sample does. `rotation` is
 clockwise, and the page's own turn comes on top. The page image shows the field as well, so give the control an opaque
 background. If you render the pages yourself, `includeFormFields: false` leaves the fields out
@@ -391,78 +476,121 @@ fields but let touches through to the tool. In `.design`, draw nothing, since th
 VoiceOver needs two things from you that `FormLayer` leaves out: say when a field is `required`, and
 use `inGroup` for "1 of 2" on a radio button.
 
-A click on a box is a ``FormCapability/setValue(_:for:)`` for a checkbox or radio button, then
-``FormCapability/activate(_:)``, which runs the box's action.
+### Handle a press
 
-A press on a signature box is a ``SignatureCapability/setTarget(_:)`` with its `fieldRef`, unless it's
-`disabled` or already `signed`. Answer the `.targetChanged` that follows with your signature pad, as
-<doc:Signatures> shows. An image box works the same way: ask for a picture with a photo or file picker and pass its bytes to
-`setFieldImage`, and offer to take it out while `hasImage` is `true`.
+For a checkbox or radio button, write the choice and inspect the result. Run the click
+action once with ``FormCapability/activate(_:)``. For `.form`, check the result's `status`.
+For `.dispatched`, follow the actions plugin's events for blocking or failure.
+Activation omits press and release actions.
+Use ``FormCapability/notifyWidgetEvent(_:widget:event:)`` for `.mouseDown`, `.mouseUp`,
+`.cursorEnter` and `.cursorExit`. The actions plugin reports the outcomes.
+
+With the signature plugin, use ``SignatureCapability/setTarget(_:)`` for an enabled,
+unsigned signature box. Pass the `fieldRef` and check `target()` when opening your pad.
+Observe `.targetChanged` for changes. See <doc:Signatures>.
+
+An enabled image box accepts a first or replacement picture. `FormLayer` targets it
+through the signature plugin without running the button's click script. In your own
+picker, check the document, target and current picture again before calling `setFieldImage`.
+Offer removal when `hasImage` is true.
 
 In a checkbox field with several boxes, `control` says `checked` for all of them when one is. Take each box's
 state from its widget's `toggle`, in the `widgets` of ``FormCapability/field(_:)``. For a click, write
 `.value(value:)` with the `exportValue` in the box's `control`, or `.value(value: nil)` when that box is checked.
 
-To join the Tab order from UIKit or AppKit, lend
-the form a target for each control on screen. Its `takesCursor()` returns `false` when `focusNext(_:)` should pass over the
-control, and `true` in `focus(select:)` asks you to select the text too:
+### Report focus changes
+
+> Important: Report `.blur` on the old box before `.focus` on the new one. Use one ordered
+> queue per document, across pages. Finish the old editor's write first so a blur action
+> sees the stored answer. Wait for each notification before sending the next. Keep control
+> of printing and submission in your app.
+
+@Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AttachAFormControl", slice: "cursor")
+
+Run `mount` in a view task for each visible control, keyed by session and widget.
+Handle registration failures and cancel the task on removal. The target forwards requests
+to the main actor. A `true` argument asks `moveCursor` to select the text. Report actual
+focus changes back to the form and use ``FormCapability/isWidgetFocused(_:)`` for a ring.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/AttachAFormControl", slice: "target")
 
 ## Events
 
-`form.events` reports changes to values and fields, from your code, the user and undo alike. The exceptions are below the table. This saves the values each
-time one changes:
+> Warning: Save the PDF too when answers include pictures. JSON alone loses photos and
+> initials and can lose which checkbox was chosen (<doc:FormData>). Watch `.fieldUpdated`
+> as well as `.valueChanged`. Finish writes and check the answers before saving.
+
+Use `form.events` to request an autosave. Start one listener per document and stop it
+before closing. Have `requestCheckpoint` mark that document as needing a save. Combine
+requests into one save after a batch. Compare with your last saved snapshot so a refresh
+alone doesn't start another save. Keep work pending on error or cancellation. Check once
+more before closing even if no event arrived.
 
 @Snippet(path: "EmbedPDF/Snippets/FormsAndSignatures/FollowAForm", slice: "autosave")
 
-A write that throws sends no event. When the form layer made it, the error is in the `error` of
-`session.form`, the reader's `FormLayerModel`, and the last refused value is in its `lastRejection`.
+Use the event to decide what to read again. A thrown write needn't send any form event.
+Check the layer's `error` and `lastRejection` as failures happen.
 
-| `FormEvent` | When |
+| `FormEvent` | What it tells you |
 |---|---|
-| `.valueChanged` | A field has a new value, calculated ones included |
-| `.validationRejected` | A rule refused a value. With JavaScript on, `messages` isn't a reason to show |
-| `.focusChanged` | The cursor moved to another box, or left the form. It carries the `field` and the `widget`, both `nil` when it left |
-| `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | A field was made, changed or deleted. The first two carry the `field`, the last its `fieldRef`, and all three `originJson`. `.fieldUpdated` also comes when a box is added or removed and when a button's picture changes |
-| `.groupsChanged`, `.designGroupChanged` | The signers, or whom new fields are for, changed. The second carries the new `groupId` and `assignment` |
-| `.resynced` | The whole form was read again, so read what you keep again too |
+| `.valueChanged` | The updated `field` with its value and `originJson`. A batch can send several events. A reset sends one per changed field. Calculated values count. Writing the same value can also send it, so compare before writing back. |
+| `.validationRejected` | A rule refused the value. With JavaScript on, `messages` can contain technical notes. |
+| `.focusChanged` | The new `field` and `widget`, both `nil` when the cursor leaves. |
+| `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | The first two carry the `field`, deletion its `fieldRef`. All carry `originJson`. Updates include button pictures, drawn signature marks and appearance text, such as a formatted date or time. |
+| `.groupsChanged`, `.designGroupChanged` | The first carries the new `groups` list. The second carries the new `groupId` and `assignment` for new fields. |
+| `.resynced` | A fresh read, including after repair. There's no snapshot in the event. Check status and call `snapshot()` again. |
 
-> Important: A change to a field's box sends no event: its place, look, caption, actions or stacking. Neither
-> does an undo or redo that brings a field back, or ``FormCapability/reorderCalculations(_:to:)``. When you sync or save a form's
-> design, compare ``FormCapability/snapshot()`` with the last one you kept.
+Adding or removing a box updates its field. ``FormCapability/deleteWidget(_:)`` and
+widget restoration send an update only when the event includes an owning field. An
+orphan has none. Keep the operation result and fetch current widget records separately,
+including after repeating boxes. Design events omit the result and changed widget rows.
 
-``PDFViewer/save(_:mode:)`` writes the answers as ordinary form values, so other PDF apps open the form filled in.
+> Important: Compare snapshots after undo or redo. Restoring a field, changing a widget's
+> position, style, caption, actions or stacking, and ``FormCapability/reorderCalculations(_:to:)``
+> can leave no matching form event. Refresh the affected controls yourself.
+
+``PDFViewer/save(_:mode:)`` writes stored answers as ordinary PDF form values.
 
 ## Permissions
 
-Without a scope, the PDF's own flags decide. One with no restrictions allows all of this, and one that
-forbids filling in throws for a write. With a scope (see <doc:Permissions>):
+Check the PDF's own flags and any scope restrictions (<doc:Permissions>). The following
+rights still depend on document protection and field locks.
 
 | Permission | What it allows |
 |---|---|
 | `doc.forms.read` | Reading fields and values. Any of the ones below brings it along |
-| `doc.forms.fill` | Filling in every field, and reset |
-| `fields:fill:group=buyer` | Filling in the fields of the group `buyer` only |
+| `doc.forms.fill` | Filling in fields and resetting values. Signing needs its own permission. |
+| `fields:fill:group=buyer` | Filling in the buyer's fields and shared `.anyone` fields. Unassigned fields need separate rights. |
 | `doc.forms.modify` | Designing the form, and filling it in |
 
-A write without its permission throws ``PDFError/Code/permissionDenied``. Ask
+A single value write without permission throws ``PDFError/Code/permissionDenied``. Ask
 ``FormCapability/canRead()``, ``FormCapability/canFill(_:)`` and ``FormCapability/canDesign()`` first to
 hide what won't work.
 
 ## Signed documents
 
-A signature can lock the form or some of its fields. ``FormCapability/canFill(_:)`` is `false` for a
-locked field, a write to it throws ``PDFError/Code/permissionDenied``, and `lockedBy` names the
-signature. A certified document can also refuse design changes while its fields still fill in.
+A signature can lock the whole form or selected fields immediately. Signing here also
+marks locked fields read-only. Other writers can omit that flag. Check `lockedBy` for
+the signature and `canFill(_:)` for permission. A locked field refuses a write with
+``PDFError/Code/permissionDenied``. A certified document can allow filling but forbid
+design changes.
+
+If a later signer must change inputs to a calculated total, leave the total unlocked.
+With JavaScript on, a write that tries to change a locked total can fail with
+``PDFError/Code/permissionDenied`` even when the input itself is unlocked.
+See <doc:SigningFlow>.
 
 ## A field that reads but won't change
 
-A few PDFs store a field inside another object. You can read it, but a write throws
-``PDFError/Code/notFound``, and it makes a whole ``FormCapability/setValues(_:)``,
-``FormCapability/importValues(_:)`` or ``FormCapability/reset(_:)`` that includes it fail. `setValues` and
-`importValues` don't throw then: they list every entry in `failed`. ``FormCapability/repair(bakeAppearances:)`` can't fix
-it. Name the other fields in the call instead.
+Some PDFs store a field inside another object. You can read it, but `setValue` throws
+``PDFError/Code/notFound``. ``FormCapability/reset(_:)`` without a list can throw
+``PDFError/Code/invalidInput`` if it selects that field. A reset with an explicit list
+can fail too.
+
+A batch that reaches this field can fail every entry it tried to write. Inspect `failed`
+in `setValues` and ``FormCapability/importValues(_:)`` and check `skipped` on import.
+``FormCapability/repair(bakeAppearances:)`` can't give the field its own object.
+Name only the other fields and check the result.
 
 ## Sign and validate
 
