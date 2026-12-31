@@ -30,7 +30,8 @@ A highlighter button marks the selected text, and the page draws itself again wi
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "highlight")
 
-Saving returns the PDF as bytes, for you to write where you like:
+Choose a new `copyURL` for each saved copy. The write fails if a file already exists there,
+so it leaves the original and earlier copies alone.
 
 @Snippet(path: "EmbedPDF/Snippets/Components/ReaderStepByStep", slice: "save")
 
@@ -55,9 +56,9 @@ Offer a pinch, a double tap or zoom buttons.
 
 ``StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`` lays your view over
 each visible page, above the page image. The overlay gets the page's frame, origin at the page's
-top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in
-the overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers
-the page point, or `nil` when the location is off the page.
+top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` converts an overlay point to
+a viewport point. `StageCapability.viewportToPage(_:_:)` maps it onto a page in `visiblePages()`.
+The result can lie outside that page. Use `page(at:)` to find the page under a touch.
 
 SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's drag
 needs nothing more. A tap does: the reader still sees it, so it follows a link under your overlay,

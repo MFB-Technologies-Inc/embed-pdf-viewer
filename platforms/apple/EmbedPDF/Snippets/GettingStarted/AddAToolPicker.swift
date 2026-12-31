@@ -6,6 +6,14 @@ import SwiftUI
 
 struct AnnotatingReaderScreen: View {
   let url: URL
+
+  var body: some View {
+    AnnotatingReaderScreenContent(url: url).id(url)
+  }
+}
+
+private struct AnnotatingReaderScreenContent: View {
+  let url: URL
   @State private var model = PDFReaderModel()
 
   var body: some View {

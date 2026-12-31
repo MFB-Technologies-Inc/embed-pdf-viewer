@@ -177,6 +177,9 @@ It needs the interaction plugin, and both `doc.render` and `doc.content.copy`; c
 ``RenderCapability/canSnapshot()``. For a registered snapshot tool, `canUseTool(_:)` can
 return `true` even when the session may not take a snapshot.
 
+Keep the picture and share button in a view keyed to the ready session. When the document
+closes, the stream can end without sending a final `nil`.
+
 @Snippet(path: "EmbedPDF/Snippets/Rendering/TakeASnapshot")
 
 Activate ``ToolID/snapshot``, and ``RenderCapability/snapshotChanges`` delivers a

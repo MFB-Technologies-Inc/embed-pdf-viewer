@@ -28,12 +28,17 @@ Set them at launch with `StageConfig(settings:)`, or later with
 ``StageCapability/resetSettings()`` goes back to the launch values. A change of layout, spread or flow keeps the reader
 on the page it was showing.
 
+Put this binding in the same file as the layout and zoom menus. Both use it to mark the
+current choice. Pass `session.reader` to each menu.
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/ViewMenus", slice: "choice")
+
 A menu for these marks the current choice from ``StageCapability/settings()``, and reads it again when a setting changes:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/ViewMenus", slice: "layout")
 
-Only the pages in view and the next few are drawn, so a document of 2,000 pages scrolls and costs about
-as much as a short one.
+The reader draws the visible pages and nearby pages. The stage still keeps layout information
+for the document.
 
 ### One page at a time
 
@@ -56,22 +61,15 @@ Controls that float over the pages need room, or they cover the first and last l
 of the bar. At 600 points wide or less the default `compact` rule sets it back to 4, so also pass `responsive: []`, or a rule
 of your own with the padding you need. The sides get the same space, which costs width on a phone, so a bar beside the reader is often better.
 
-Show a floating bar on movement and hide it after a pause. In this example, increment
-`activity` on a tap or pointer movement and set `keepVisible` while a menu is open, someone is
-typing or the bar has keyboard focus. The bar stays visible for VoiceOver. The first camera
-event can come from placing the document, so the example skips it.
-
-@Snippet(path: "EmbedPDF/Snippets/ViewingPages/ReadingBar")
-
 `pageFrame` keeps room around each page for a label, in view points that don't grow with the zoom. The room counts as
 part of the page, so a fit leaves space for it, and going to a page shows its label:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/PageControls", slice: "numbers")
 
-For a button below the paper, reserve a bottom inset and put the button in an `.overlay` on the
-whole `StageReaderView`. Position it below `page.screenY + page.transform.viewHeight`, within
-that inset. The reader checks `overlayTakesTap` only inside a page. It won't ask about a tap
-in the margin.
+Reserve a bottom inset with `pageFrame`. To place a button there, try an `.overlay` on the whole
+`StageReaderView`, below `page.screenY + page.transform.viewHeight`. The reader asks
+`overlayTakesTap` about points inside a page only. Test the button and the reader's gestures
+together on each device you support.
 
 ### Move past the pages
 
@@ -119,15 +117,9 @@ standard arrow-key commands flip, so swap them yourself, as the keyboard sample 
 
 ## Zoom
 
-``StageCapability/zoomIn()`` and ``StageCapability/zoomOut()`` step through fixed levels from
-5% to 6400%. The steps are 5, 10, 15, 20, 25, 33⅓, 50, 66⅔, 75, 100, 125, 150, 200, 300, 400,
-600, 800, 1200, 1600, 2400, 3200, 4800 and 6400%. Zooming in picks the first level above the
-current zoom times 1.05, so 98% goes to 125%. Zooming out picks the first below the current
-zoom divided by 1.05.
-
 ``StageCapability/zoomTo(_:around:)`` sets a level, where 1 is 100%, or a `.spec(spec:)` as
 below. For steps of your own, ``StageCapability/zoomBy(_:around:)`` multiplies the level.
-`around` is the view point that stays put. The two step calls use the `zoomAlign` point.
+`around` is the view point that stays put.
 
 `minZoom` and `maxZoom` default to 0.05 and 64. The stage clamps both to that range. If the
 minimum exceeds the maximum, the maximum wins. The limits apply to steps, pinches, destinations
@@ -154,7 +146,7 @@ pair `.pageWidth(pageWidth: 150)` with `sizing: .uniform` to give each page the 
 ``StageCapability/canZoomIn()`` and ``StageCapability/canZoomOut()`` are `false` at `maxZoom` and `minZoom`,
 to disable your zoom buttons there, as the page controls further down do.
 
-A zoom menu has levels and fits, and a check mark on the one in force:
+The zoom menu uses the same `choice` binding as the layout menu to mark the active level or fit.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/ViewMenus", slice: "zoom")
 
@@ -162,6 +154,17 @@ At 100% a PDF point takes 1.333 view points, the size a web browser shows. Set `
 to 1 for one view point per PDF point. For a page as large as it prints, set it to your display's
 view points per inch divided by 72. The package doesn't know the display's physical size, so you
 supply that.
+
+### Choose zoom steps
+
+``StageCapability/zoomIn()`` and ``StageCapability/zoomOut()`` step through fixed levels from
+5% to 6400%. The steps are 5, 10, 15, 20, 25, 33⅓, 50, 66⅔, 75, 100, 125, 150, 200, 300, 400,
+600, 800, 1200, 1600, 2400, 3200, 4800 and 6400%. Zooming in picks the first level above the
+current zoom times 1.05, so 98% goes to 125%. Zooming out picks the first below the current
+zoom divided by 1.05.
+Both calls use the `zoomAlign` point.
+
+### Zoom into a box
 
 To zoom into a box the user drags, call ``StageCapability/beginZoomDrag(at:)``,
 ``StageCapability/moveZoomDrag(to:)`` and ``StageCapability/endZoomDrag(zoomOut:)`` from a gesture of your own, with
@@ -175,11 +178,13 @@ the reader. The `zoomBox` setting only stores a `fill` and a `stroke` for that d
 means the accent for the dashed edge and the accent at 8% opacity for the fill. Set both together to
 keep custom colors. Supplying just one resets the other.
 
-For a separate zoom mode, place `ZoomBox(stage:)` over the stage in the same frame. Give it the
-drag instead of forwarding the same gesture to a tool. Remove it when the mode ends and give
-each document its own view identity.
+For a separate zoom mode, place `ZoomBox(session:)` over the stage in the same frame. Give it the
+drag instead of forwarding the same gesture to a tool. Remove it when the mode ends. The sample gives
+each document its own view identity with `.id(ObjectIdentifier(session.reader))`.
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/ZoomBox")
+
+### Connect the zoom tool
 
 The zoom tool (``ToolID/zoom``) doesn't make those calls by itself, so it does nothing as it comes. To make it work,
 register a handler for tools that enable `zoom-box`, as the pin tool in <doc:PanelsAndToolbars> does for `pin`.
@@ -285,17 +290,21 @@ page's content in a PDF, and work here as `.fit`, `.fitH` and `.fitV`. A content
 
 In `.xyz`, pass `nil` for `x` or `y` to keep that axis in place. A `nil` zoom keeps the current zoom.
 
-``StageCapability/currentDestination()`` returns an `.xyz` with no zoom, or `nil` if it can't
-find a page. It maps the padded top-left corner of the view onto a page, clamping the point
-to its edges. It picks the first page in index order from `visiblePages()` whose bottom and
-right edges both extend past that corner. This can differ from the current page.
-During a glide you get a point along the way, so wait for the view to settle before storing
-`pageObjectNumber`, `x` and `y`. Returning keeps the zoom you have then. The `RestoreAPosition`
-example in the `EmbedPDFUI` reader guide saves the zoom too.
+### Save and restore a position
+
+Wait for the view to settle before reading ``StageCapability/currentDestination()``. During a
+glide you get a point along the way. The call returns an `.xyz` without a zoom, or `nil` if it
+can't find a page. Store `pageObjectNumber`, `x` and `y`. Pass the destination back to
+`goToDestination(_:behavior:)` to return at the zoom you have then. `RestoreAPosition` in the
+`EmbedPDFUI` reader guide also saves an explicit zoom level. It reopens fit modes as automatic.
 
 To put back everything, the layout and zoom settings included, read ``StageCapability/viewState()`` and pass
 it to ``StageCapability/applyViewState(_:)``. That's for as long as your app runs, such as when a tab comes
 back: the value isn't `Codable`. The responsive rules that match apply again on top of its settings.
+
+To choose the destination, the stage maps the padded top-left corner of the view onto a page,
+clamping the point to its edges. It picks the first page in index order from `visiblePages()`
+whose bottom and right edges both extend past that corner. This can differ from the current page.
 
 ### Choose where a document opens
 
@@ -392,6 +401,20 @@ without a fling, sends no `.motionEnded`, so also start the costly work after a 
 To count the pages people look at, wait a moment, so a page that only scrolls past doesn't count:
 
 @Snippet(path: "EmbedPDF/Snippets/ViewingPages/FollowTheView", slice: "count")
+
+### Hide a floating bar
+
+Show a floating bar on movement and hide it after a pause. In this example, increment
+`activity` on a tap or pointer movement and set `keepVisible` while a menu is open, someone is
+typing or the bar has keyboard focus. The bar stays visible for VoiceOver.
+
+Show the bar only for a ready session. It uses `.id(ObjectIdentifier(session.reader))` so a new
+document starts a new subscription. Each camera change restarts the timer, including one from
+the initial layout.
+
+@Snippet(path: "EmbedPDF/Snippets/ViewingPages/ReadingBar")
+
+### Draw a scrollbar or progress bar
 
 The readers draw no scrollbar. Build one from ``StageCapability/scrollMetrics()``, which has the
 offset, the content size and the view size, reading it on `.cameraChanged` and moving with

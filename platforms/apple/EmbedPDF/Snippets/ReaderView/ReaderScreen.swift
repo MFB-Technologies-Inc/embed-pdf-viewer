@@ -6,6 +6,14 @@ import SwiftUI
 
 struct ReaderScreen: View {
   let data: Data
+
+  var body: some View {
+    ReaderScreenContent(data: data).id(data)
+  }
+}
+
+private struct ReaderScreenContent: View {
+  let data: Data
   @State private var model = PDFReaderModel()
   @Environment(\.openURL) private var openURL
 

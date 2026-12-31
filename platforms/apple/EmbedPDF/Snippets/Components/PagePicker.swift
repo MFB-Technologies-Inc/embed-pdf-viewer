@@ -8,6 +8,18 @@ struct PagePicker: View {
   let viewer: PDFViewer
   let document: DocumentInfo
   @Binding var picked: PageRef?
+
+  var body: some View {
+    PageGrid(viewer: viewer, document: document, picked: $picked)
+      .id(document.id)
+      .id(ObjectIdentifier(viewer))
+  }
+}
+
+private struct PageGrid: View {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  @Binding var picked: PageRef?
   @State private var pages: [PageInfo] = []
   @State private var thumbnails: ThumbnailModel?
 
@@ -30,7 +42,7 @@ struct PagePicker: View {
     }
     .task(id: document.id) {
       guard let render = try? await viewer.render(for: document),
-        let pages = try? await viewer.pages(of: document)
+        let pages = try? await viewer.pages(of: document), !Task.isCancelled
       else { return }
       self.pages = pages
       thumbnails = ThumbnailModel(render: render, pages: pages)

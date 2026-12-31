@@ -10,6 +10,7 @@ struct ReaderWithScrollbar: View {
   var body: some View {
     StageReaderView(model: reader)
       .overlay(alignment: .trailing) { PageScrollbar(stage: reader.stage) }
+      .id(ObjectIdentifier(reader))
   }
 }
 
@@ -23,10 +24,13 @@ struct PageScrollbar: View {
 
   var body: some View {
     GeometryReader { track in
-      if let metrics, metrics.scrollableY {
+      if let metrics, metrics.scrollableY, metrics.scrollHeight > metrics.clientHeight {
         let range = metrics.scrollHeight - metrics.clientHeight
         // In a long document the true size would be too small to grab.
-        let thumb = max(36, track.size.height * metrics.clientHeight / metrics.scrollHeight)
+        let thumb = min(
+          track.size.height,
+          max(36, track.size.height * metrics.clientHeight / metrics.scrollHeight)
+        )
         let travel = track.size.height - thumb
         let top = travel * metrics.scrollTop / range
         ZStack(alignment: .top) {
@@ -41,6 +45,7 @@ struct PageScrollbar: View {
             .gesture(
               DragGesture(coordinateSpace: .global)
                 .onChanged { drag in
+                  guard travel > 0, range > 0 else { return }
                   let start = dragStart ?? metrics.scrollTop
                   dragStart = start
                   target = start + drag.translation.height / travel * range
@@ -67,13 +72,19 @@ struct PageScrollbar: View {
     }
   }
 
+  private func refresh() async {
+    let value = try? await stage.scrollMetrics()
+    if !Task.isCancelled { metrics = value }
+  }
+
   private func follow() async {
     let events = stage.events
-    metrics = try? await stage.scrollMetrics()
+    await refresh()
     for await event in events {
+      guard !Task.isCancelled else { return }
       switch event {
       case .cameraChanged, .settingsChanged, .viewportChanged:
-        metrics = try? await stage.scrollMetrics()
+        await refresh()
       default: break
       }
     }

@@ -6,38 +6,69 @@ import SwiftUI
 
 struct SnapshotReader: View {
   let model: PDFReaderModel
-  @State private var picture: CGImage?
-  @State private var canSnapshot = false
 
   var body: some View {
     PDFReaderView(model: model) { page, session in
       SnapshotBox(session: session, page: page)
+        .id(ObjectIdentifier(session.reader))
     }
     .toolbar {
       if case let .ready(session) = model.phase, let tools = session.tools {
-        Button("Snapshot", systemImage: "camera.viewfinder") {
-          Task { await tools.buttonTapped(.snapshot) }
-        }
-        .disabled(tools.isDisabled(.snapshot) || !canSnapshot)
-        // Your own button runs the model, as `ToolPicker` would. Until then every tool is disabled.
-        .task { await tools.task() }
-        .task { await follow(session) }
+        SnapshotControls(session: session, tools: tools)
+          .id(ObjectIdentifier(session.reader))
       }
-      if let picture {
-        ShareLink(
-          item: Image(decorative: picture, scale: 2),
-          preview: SharePreview("Snapshot", image: Image(decorative: picture, scale: 2)))
+    }
+  }
+}
+
+private struct SnapshotControls: View {
+  let session: PDFReaderModel.Session
+  let tools: ToolModel
+  @State private var picture: CGImage?
+  @State private var canSnapshot = false
+  @State private var activating = false
+
+  var body: some View {
+    Button("Snapshot", systemImage: "camera.viewfinder") { activating = true }
+      .disabled(tools.isDisabled(.snapshot) || !canSnapshot || activating)
+      .task { await tools.task() }
+      .task { await follow(session) }
+      .task(id: activating) {
+        guard activating else { return }
+        defer { activating = false }
+        if canSnapshot { await tools.buttonTapped(.snapshot) }
       }
+    if let picture, canSnapshot {
+      ShareLink(
+        item: Image(decorative: picture, scale: 2),
+        preview: SharePreview("Snapshot", image: Image(decorative: picture, scale: 2)))
     }
   }
 
   private func follow(_ session: PDFReaderModel.Session) async {
-    guard let render = try? await session.viewer.render(for: session.document) else { return }
-    // The model doesn't check this permission.
-    canSnapshot = (try? await render.canSnapshot()) ?? false
-    for await snapshot in render.snapshotChanges {
-      // `nil` arrives when the snapshot is cleared, as when the user picks another tool.
-      picture = try? await snapshot?.image().image
+    picture = nil
+    canSnapshot = false
+
+    guard let render = try? await session.viewer.render(
+      for: session.document
+    ) else { return }
+
+    let changes = render.snapshotChanges
+    let allowed = (try? await render.canSnapshot()) ?? false
+    guard !Task.isCancelled, allowed else { return }
+
+    canSnapshot = true
+    defer {
+      picture = nil
+      canSnapshot = false
+    }
+
+    for await snapshot in changes {
+      guard !Task.isCancelled else { return }
+      picture = nil
+      let image = try? await snapshot?.image().image
+      guard !Task.isCancelled else { return }
+      picture = image
     }
   }
 }
@@ -64,7 +95,9 @@ struct SnapshotBox: View {
     .task(id: page.page) {
       guard let render = try? await session.viewer.render(for: session.document) else { return }
       for await _ in session.viewer.observeStateRevisions() {
-        box = try? await render.snapshotBox(on: page.page)
+        let current = try? await render.snapshotBox(on: page.page)
+        guard !Task.isCancelled else { return }
+        box = current
       }
     }
   }

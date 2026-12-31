@@ -22,9 +22,10 @@ shows under its field. The screens for nothing open and for a failure have no bu
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/ScreensPerPhase")
 
 The model creates its own viewer. To use an existing viewer, start with <doc:Components>.
-Save any edits you need before another open or `close()`. A new open supersedes a pending open.
-`close()` returns the model to `.idle` and destroys the viewer unless a new open supersedes
-the close before it runs.
+Save your edits before opening another document or calling `close()`. A new open supersedes a
+pending open. `close()` sets the phase to `.idle` and attempts to destroy the viewer. An open
+that supersedes the close before it runs can reuse that viewer. Release sessions and
+capabilities you no longer need.
 
 The bar and the screens around it are fixed. ``PDFReaderView`` has no parameter that adds, removes or
 moves a control, and none for colors; the `EmbedPDF` article on theming has what you can recolor. Put
@@ -165,7 +166,7 @@ the values into a type of your own:
 
 It restores correctly in a window of another size, because it's a spot on the page and not a scroll offset.
 
-The snippet keeps one position. Key yours by document. A page index stops matching once pages are
+The snippet keys each position by file URL. A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
 store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
 The fractions across and down the page refer to the way it's turned. Save `viewRotation()` too
@@ -296,17 +297,18 @@ The layer shows no errors. `session.form?.error` holds the latest failure of a w
 move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
 
-> Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
-> `await session.form?.commitDrafts()` with input paused before you save or export. It waits for
-> writes to finish. Check `draft(for:)` on each edited box for text that hasn't landed.
-> Resolve failures before continuing. A later write can clear `error` or `lastRejection`.
-> The reader attempts a commit before its next open or `close()`, even though neither saves the file.
-> Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
-> rather than through the signature capability directly. A draft that doesn't land stops the
-> signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
-> `lastRejection`, and a write that fails throws its own error and shows in `error`. Either way
-> the next `sign` or `finish` tries the retained draft again. A newer draft takes its place.
-> The layer can't restore the failed text to a disabled box or an unloaded page.
+> Important: Pause input before saving, exporting or signing. Text in an open editor can still
+> be a draft. Call `await session.form?.commitDrafts()` to finish pending writes. It gives you
+> no list of failures. Check `draft(for:)` on each edited box. A later write can clear `error`
+> or `lastRejection`.
+>
+> A disabled box or an unloaded page can lose the failed text. Keep the answers you need and
+> compare them with `FormCapability.value(of:)` before you proceed. Resolve any differences first.
+> Another open or `close()` attempts a commit but doesn't save the file.
+>
+> Sign through `session.form?.sign(_:with:)` or `finish(_:with:)` to commit drafts before signing.
+> A rejection these calls detect throws `invalid-input`. A failed write they detect throws its
+> own error. The next call retries retained drafts unless newer text has replaced them.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll

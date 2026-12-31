@@ -1,8 +1,17 @@
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
 /// Place over the stage for as long as box zoom is active.
 struct ZoomBox: View {
+  let session: PDFReaderModel.Session
+
+  var body: some View {
+    ZoomGesture(stage: session.reader.stage).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct ZoomGesture: View {
   let stage: StageCapability
   private enum Input { case begin(CGPoint), move(CGPoint), end, cancel }
   @State private var input: AsyncStream<Input>.Continuation?
@@ -39,11 +48,13 @@ struct ZoomBox: View {
           input?.yield(.move(value.location))
           input?.yield(.end)
         })
-    .onChange(of: dragging) { _, active in
-      if !active && started {
-        started = false
-        input?.yield(.cancel)
-      }
+    .task(id: dragging) {
+      guard !dragging else { return }
+      // Give onEnded its turn before treating a reset as an interruption.
+      await Task.yield()
+      guard !Task.isCancelled, !dragging, started else { return }
+      started = false
+      input?.yield(.cancel)
     }
     .task { await followDrag() }
   }
@@ -51,22 +62,50 @@ struct ZoomBox: View {
   private func followDrag() async {
     let stream = AsyncStream<Input>.makeStream()
     input = stream.continuation
-    defer { input = nil; started = false; box = nil }
-    do {
-      for await event in stream.stream {
-        try Task.checkCancellation()
+    problem = nil
+    var accepting = false
+
+    for await event in stream.stream {
+      guard !Task.isCancelled else { break }
+
+      do {
         switch event {
-        case .begin(let p): try await stage.beginZoomDrag(at: Point(x: p.x, y: p.y))
-        case .move(let p): try await stage.moveZoomDrag(to: Point(x: p.x, y: p.y))
-        case .end: try await stage.endZoomDrag()
-        case .cancel: try await stage.cancelZoomDrag()
+        case .begin(let p):
+          problem = nil
+          try await stage.beginZoomDrag(at: Point(x: p.x, y: p.y))
+          accepting = true
+
+        case .move(let p):
+          guard accepting else { continue }
+          try await stage.moveZoomDrag(to: Point(x: p.x, y: p.y))
+
+        case .end:
+          guard accepting else { continue }
+          try await stage.endZoomDrag()
+          accepting = false
+
+        case .cancel:
+          try await stage.cancelZoomDrag()
+          accepting = false
         }
-        box = try await stage.zoomBox()
+
+        guard !Task.isCancelled else { break }
+        let current = try await stage.zoomBox()
+        guard !Task.isCancelled else { break }
+        box = current
+      } catch {
+        accepting = false
+        box = nil
+        guard !Task.isCancelled else { break }
+        problem = error.localizedDescription
+        try? await stage.cancelZoomDrag()
       }
-    } catch {
-      if !Task.isCancelled { problem = error.localizedDescription }
     }
-    // The view's task can already be cancelled.
+    stream.continuation.finish()
+    input = nil
+    started = false
+    box = nil
+    // Only cleanup runs outside the cancelled view task. Wait for it to finish.
     _ = await Task { try? await stage.cancelZoomDrag() }.value
   }
 }

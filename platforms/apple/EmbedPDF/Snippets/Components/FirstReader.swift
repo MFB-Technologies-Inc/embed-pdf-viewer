@@ -16,15 +16,26 @@ final class SmallReader {
       let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig()))
       try await viewer.start()
       let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
-      pages = StageReaderModel(
+      let pages = StageReaderModel(
         stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+      try Task.checkCancellation()
+      self.pages = pages
     } catch {
+      guard !Task.isCancelled else { return }
       failure = (error as? PDFError)?.detail ?? error.localizedDescription
     }
   }
 }
 
 struct SmallReaderScreen: View {
+  let url: URL
+
+  var body: some View {
+    SmallReaderScreenContent(url: url).id(url)
+  }
+}
+
+private struct SmallReaderScreenContent: View {
   let url: URL
   @State private var reader = SmallReader()
 

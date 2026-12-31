@@ -10,6 +10,15 @@ import SwiftUI
 
 struct MacReaderScreen: View {
   let url: URL
+
+  var body: some View {
+    MacReaderScreenContent(url: url).id(url)
+  }
+}
+
+private struct MacReaderScreenContent: View {
+  let url: URL
+  @State private var copying = false
   @State private var model = PDFReaderModel()
 
   var body: some View {
@@ -19,11 +28,16 @@ struct MacReaderScreen: View {
         .toolbar { copyButton.keyboardShortcut("c", modifiers: .command) }
     }
     .task { await model.open(url) }
+    .task(id: copying) {
+      guard copying else { return }
+      defer { copying = false }
+      await copy()
+    }
   }
 
   // Disabled with nothing selected, so Command-C is left to the search field.
   private var copyButton: some View {
-    Button("Copy") { Task { await copy() } }
+    Button("Copy") { copying = true }
       .disabled(session?.selection?.rects.isEmpty ?? true)
   }
 
@@ -31,7 +45,8 @@ struct MacReaderScreen: View {
     // Throws `permission-denied` when the document forbids copying.
     guard let session,
       let selection = try? await session.viewer.selection(for: session.document),
-      let text = try? await selection.readText(), !text.isEmpty
+      let text = try? await selection.readText(), !text.isEmpty,
+      !Task.isCancelled, self.session?.reader === session.reader
     else { return }
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)

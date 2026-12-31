@@ -36,6 +36,6 @@ if let hit = hits.first {
 }
 
 // A copy with the highlight in it. The file you opened isn't touched.
-try await viewer.save(document).write(to: output)
+try await viewer.save(document).write(to: output, options: .withoutOverwriting)
 try await viewer.close(document)
 try await viewer.destroy()

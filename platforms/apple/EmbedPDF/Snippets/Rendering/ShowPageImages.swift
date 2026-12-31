@@ -46,6 +46,15 @@ struct SinglePage: View {
 // snippet.strip
 struct ReaderWithThumbnails: View {
   let session: PDFReaderModel.Session
+
+  var body: some View {
+    ReaderWithThumbnailsContent(session: session).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct ReaderWithThumbnailsContent: View {
+  let session: PDFReaderModel.Session
+  @State private var target: PageRef?
   @State private var thumbnails: ThumbnailModel?
 
   var body: some View {
@@ -60,7 +69,7 @@ struct ReaderWithThumbnails: View {
                   model: thumbnails, page: info,
                   isCurrent: Int(info.index) == session.reader.pageIndex
                 ) {
-                  Task { try? await session.reader.stage.goToPage(info.page) }
+                  target = info.page
                 }
                 .id(info.index)
               }
@@ -74,8 +83,13 @@ struct ReaderWithThumbnails: View {
         }
       }
     }
+    .task(id: target) {
+      guard let target else { return }
+      try? await session.reader.stage.goToPage(target)
+      if !Task.isCancelled { self.target = nil }
+    }
     .task {
-      guard let render = try? await session.viewer.render(for: session.document) else { return }
+      guard let render = try? await session.viewer.render(for: session.document), !Task.isCancelled else { return }
       thumbnails = ThumbnailModel(render: render, pages: session.pages)
     }
   }

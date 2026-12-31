@@ -16,6 +16,19 @@ struct Place: Identifiable {
 struct ReaderWithPlaces: View {
   let model: PDFReaderModel
   let places: [Place]
+
+  var body: some View {
+    if case let .ready(session) = model.phase {
+      PlacesContent(model: model, places: places).id(ObjectIdentifier(session.reader))
+    } else {
+      PDFReaderView(model: model)
+    }
+  }
+}
+
+private struct PlacesContent: View {
+  let model: PDFReaderModel
+  let places: [Place]
   @State private var chosen: Place.ID?
 
   var body: some View {
@@ -44,6 +57,16 @@ struct ReaderWithPlaces: View {
 // snippet.contents
 /// The contents of one known document, which has three pages or more.
 struct ContentsList: View {
+  let reader: StageReaderModel
+  let pages: [PageInfo]
+
+  var body: some View {
+    ContentsRows(stage: reader.stage, pages: pages).id(ObjectIdentifier(reader))
+  }
+}
+
+private struct ContentsRows: View {
+  @State private var target: StagePageDestination?
   let stage: StageCapability
   let pages: [PageInfo]
 
@@ -54,10 +77,15 @@ struct ContentsList: View {
       row("Method", .xyz(page: pages[1].page, x: 0, y: pages[1].height / 2, zoom: nil))
       row("Figure 1", .fitR(page: pages[2].page, x: 72, y: 120, width: 300, height: 200))
     }
+    .task(id: target) {
+      guard let target else { return }
+      try? await stage.goToDestination(target)
+      if !Task.isCancelled { self.target = nil }
+    }
   }
 
   private func row(_ title: String, _ destination: StagePageDestination) -> some View {
-    Button(title) { Task { try? await stage.goToDestination(destination) } }
+    Button(title) { target = destination }
   }
 }
 // snippet.end

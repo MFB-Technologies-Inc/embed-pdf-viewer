@@ -23,16 +23,31 @@ final class OpenAtPage: StageInitialViewProvider {
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "Sample.pdf"))
 // snippet.show
 let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()))
-try await viewer.start()
-let document = try await viewer.open(data)
-let stage = try await viewer.stage(for: document)
+do {
+  try await viewer.start()
+  let document = try await viewer.open(data)
+  enum OpeningError: Error { case notReady, noPages }
 
-let last = try await stage.pageCount() - 1
-let provider = OpenAtPage(pageIndex: UInt32(last), settings: try await stage.settings())
-_ = try await stage.provideInitialView(provider)
+  guard document.status == .ready else {
+    throw OpeningError.notReady
+  }
 
-// The first size places the document, so register before a reader view shows it.
-try await stage.setViewportSize(Size(width: 390, height: 700))
-print("opened at page", try await stage.currentPageIndex() + 1)
-// snippet.hide
+  let stage = try await viewer.stage(for: document)
+  let count = try await stage.pageCount()
+
+  guard count > 0, let last = UInt32(exactly: count - 1) else {
+    throw OpeningError.noPages
+  }
+
+  let provider = OpenAtPage(
+    pageIndex: last, settings: try await stage.settings())
+  _ = try await stage.provideInitialView(provider)
+
+  // The first size places the document, so register before a reader view shows it.
+  try await stage.setViewportSize(Size(width: 390, height: 700))
+  print("opened at page", try await stage.currentPageIndex() + 1)
+} catch {
+  try? await viewer.destroy()
+  throw error
+}
 try await viewer.destroy()

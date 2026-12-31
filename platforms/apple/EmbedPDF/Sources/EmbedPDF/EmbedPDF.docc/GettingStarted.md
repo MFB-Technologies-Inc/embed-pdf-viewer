@@ -6,7 +6,8 @@ input one step at a time.
 The engine runs inside your app: documents open on the device, offline, and nothing is uploaded.
 <doc:Security> lists every address the package can contact.
 
-Here `url` is the file URL of the PDF to open:
+Here `url` is the file URL of the PDF to open. Use `ReaderScreen(url: url).id(url)` to give each
+file its own model and cancel the old view's task when the URL changes.
 
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/ShowAReader")
 
@@ -22,6 +23,8 @@ You can start with the first and drop down later, since all three share the same
 
 ## Add the package
 
+> Important: The package needs Xcode 27.1 or later.
+
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
 your `Package.swift`. Choose an exact version, such as `0.0.0-swift.23`. The
 [Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
@@ -35,14 +38,6 @@ In a `Package.swift`:
 .product(name: "EmbedPDF", package: "embed-pdf-swift"),
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
-
-> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
-> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
-> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
-> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
-
-Check any command, tool, category or panel IDs you store when you upgrade. They're strings, so a
-renamed ID can break a saved toolbar even when the app still compiles.
 
 The package runs on iOS 17 and macOS 14 or later, and has three products:
 
@@ -58,19 +53,6 @@ The package runs on iOS 17 and macOS 14 or later, and has three products:
 > declared in that module, and without the import the compiler reports "property 'id' is not available
 > due to missing import of defining module 'EmbedPDFBindings'". The snippets in these articles leave
 > it out. There's no product to add: the module comes with `EmbedPDF`.
-
-The engine is a prebuilt binary, `EmbedPDFBindings.xcframework.zip`, which SwiftPM downloads from
-the release the manifest pins and checks against its checksum. Nothing builds Rust on your
-machine.
-
-> Important: The package needs Xcode 27.1 or later.
-
-> Note: The engine archive is a download of about 125 MiB, with three slices: `ios-arm64`,
-> `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86_64 simulator slice, so an iOS
-> simulator on an Intel Mac can't run it.
-
-The engine makes a finished iOS app about 48 MB larger, or about 21 MB in a zip. Turning features or plugins off doesn't change that,
-because the engine is prebuilt. App Store Connect shows the real size for each device after an upload.
 
 ## Let a macOS app read the file
 
@@ -110,6 +92,23 @@ A UIKit or AppKit app shows the same reader by hosting `PDFReaderView` in a `UIH
 or an `NSHostingView`. To draw the pages with your own views instead, start from the
 `EmbedPDFModels` article on using the models with UIKit and AppKit.
 
+SwiftPM downloads the prebuilt `EmbedPDFBindings.xcframework.zip` (about 125 MiB) from the
+pinned release and checks its checksum. You don't need to build Rust. It includes `ios-arm64`,
+`ios-arm64-simulator` and `macos-arm64_x86_64`. An Intel Mac can't run the iOS simulator build.
+
+The engine adds about 48 MB to an iOS app, or 21 MB zipped. Disabling features or plugins
+doesn't shrink the binary. App Store Connect shows each device's size after upload.
+
+### Upgrade the package
+
+> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
+> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
+> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
+> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
+
+Check any command, tool, category or panel IDs you store when you upgrade. They're strings, so a
+renamed ID can break a saved toolbar even when the app still compiles.
+
 ## Add a tool picker
 
 The reader places no tool picker, because which tools to offer is up to you. A ready session
@@ -120,23 +119,22 @@ already has a `ToolModel`, so give it to a `ToolPicker`:
 `.tools` installs interaction (`pointer`, `pan`, `zoom`) and annotation (`ink`, `square`, `freeText`
 and `note`, among others). You don't make a `ToolModel` or an `InteractionCapability` yourself.
 
-For the highlighter, keep `.selection` alongside `.tools`, as the default reader does. Without
-the selection plugin, annotation skips `highlight`, `underline`, `strikeout`, `squiggly`,
-`insertText`, `replaceText` and `redact`, even for area redaction. Their buttons stay disabled.
-Calling `activateTool(_:)` for a missing tool throws ``PDFError/Code/notFound`` even if the redaction plugin's
-`canMark()` says you may mark the page.
+Keep `.selection` with `.tools` for highlighting and other text tools. Without selection the
+reader skips `highlight`, `underline`, `strikeout`, `squiggly`, `insertText`, `replaceText` and
+`redact`, even for area redaction. Their buttons stay disabled.
 
-`ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
-registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
-buttons over the `ToolModel` instead, run its `task()` in a `.task` of the view. Until it has run,
-`isDisabled(_:)` is `true` for every tool. ``ToolID/builtIn``
-lists every tool id the package names, which is more than any one reader registers, so name
-the tools you want to offer.
+`ToolPicker` shows each tool you name with your label. It disables unregistered tools, such as
+form tools without `.forms`. ``ToolID/builtIn`` lists more tools than any one reader registers.
+For custom buttons, run the `ToolModel`'s `task()` in your view's `.task` or `isDisabled(_:)`
+stays `true` for every tool.
 
 ## Add zoom and share buttons
 
 The session's viewer has the rest. ``PDFViewer/pageZoom(for:)`` gives the zoom steps and the level, and
-``PDFViewer/save(_:mode:)`` the edited PDF as bytes:
+``PDFViewer/save(_:mode:)`` the edited PDF as bytes.
+
+This example uses the default reader, which has no form editors. For a reader with `.forms`,
+finish and verify the field writes before offering the saved copy.
 
 @Snippet(path: "EmbedPDF/Snippets/PanelsAndToolbars/ZoomAndShareToolbar")
 
@@ -152,7 +150,7 @@ The features cover search, selection, tools, links and forms. For any other plug
 @Snippet(path: "EmbedPDF/Snippets/GettingStarted/AddAnOutline")
 
 The model belongs to one document, so the snippet makes a new one each time a document becomes
-ready, keyed on its id. The cost is one more async step per open, and the panel stays empty
+ready, keyed on the session's reader. The cost is one more async step per open, and the panel stays empty
 until it lands.
 
 Undo and redo take the same steps. `.tools` makes edits but doesn't install the history plugin,
@@ -195,9 +193,11 @@ A field can take another edit while a write is pending. In your own controls, ca
 ``FormCapability/setValue(_:for:)`` for one change at a time in the order you received them.
 Handle errors and check the result's `status`. A form can return `.rejected` without throwing.
 
-Before saving, pause input and call `await session.form?.commitDrafts()` to write text still in
-open editors. Check for remaining drafts with `draft(for:)` and resolve any failures before saving.
-The layer's `error` and `lastRejection` can change on the next write. See <doc:FormsAndSignatures>.
+Pause input before saving. Call `await session.form?.commitDrafts()` to finish pending draft
+writes. Check `draft(for:)` for text the layer kept. A failed write can leave no draft if its
+page unloaded or its box became disabled. Keep the answers you need and compare them with
+`FormCapability.value(of:)` before saving. Resolve any differences first. A later write can
+clear `error` or `lastRejection`. See <doc:FormsAndSignatures>.
 
 ## Work with the viewer directly
 
@@ -220,7 +220,8 @@ to every call that works on one document, including each plugin's accessor, such
 ``SearchCapability``, that keeps the viewer alive for as long as you hold it.
 
 Call ``PDFViewer/destroy()`` when you're done. It closes every document and finishes every
-stream the viewer handed out. After it, every call throws ``PDFError/Code/instanceClosed``.
+stream the viewer handed out. After destruction, calls that need the running viewer throw
+``PDFError/Code/instanceClosed``. The immediate stage movement calls in <doc:ViewingPages> do nothing.
 
 You can make the viewer and start it before you have a document, such as at launch, so that the first open has less to wait for.
 
@@ -228,7 +229,7 @@ In a unit test, use the real engine: it runs on the Mac and in a simulator. Make
 test bundle, and `destroy()` it, once per test. A test of scrolling or zoom also calls ``StageCapability/setViewportSize(_:)``, because
 without a view the stage has no size.
 
-> Note: Every document call is `async` and safe from any task or actor. The engine runs on a
+> Note: Most document calls are `async` and safe from any task or actor. The engine runs on a
 > thread of its own and starts your calls in the order you make them, but a call that waits on
 > document work, such as an open, a save or a close, can finish after a later call.
 
@@ -260,6 +261,7 @@ Each step has a guide: <doc:OpeningAndSaving>, <doc:Rendering>, <doc:Text> for r
 | An accessor throws ``PDFError/Code/unsupported``, with `No capability "search"` | The plugin isn't in the configuration | Add its builder method |
 | A failed tab, or `.failed` in a reader, for a file that's there | On macOS, no sandbox entitlement. On iOS, no security-scoped access | The section on macOS above, or <doc:OpeningAndSaving> |
 | Tool buttons that stay disabled, or a panel that stays empty | Nothing runs the model's `task()` | Run it in a `.task` of your view. The package's own views do it for their model |
+| `activateTool(_:)` throws ``PDFError/Code/notFound`` even though `canMark()` allows redaction | The tool isn't registered | Include `.selection` with `.tools` |
 | Nothing at all | A document was opened before ``PDFViewer/start()`` returned | Await `start()` first |
 
 The last one is easy to miss. An open before `start()` isn't refused, and much of the viewer works anyway, but the

@@ -14,6 +14,19 @@ struct PinnedReplyCount: Identifiable {
 
 struct ReaderWithReplyCounts: View {
   let model: PDFReaderModel
+
+  var body: some View {
+    if case let .ready(session) = model.phase {
+      ReplyCounts(model: model, session: session).id(ObjectIdentifier(session.reader))
+    } else {
+      PDFReaderView(model: model)
+    }
+  }
+}
+
+private struct ReplyCounts: View {
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
   @State private var counts: [PinnedReplyCount] = []
 
   var body: some View {
@@ -30,45 +43,50 @@ struct ReaderWithReplyCounts: View {
         }
       }
     }
-    .task(id: session?.document.id) { await follow() }
+    .task(id: ObjectIdentifier(session.reader)) { await follow() }
   }
 
   private func follow() async {
     counts = []
-    guard let session,
-      let annotations = try? await session.viewer.annotations(for: session.document)
+    guard let annotations = try? await session.viewer.annotations(for: session.document)
     else { return }
     let events = annotations.events
     try? await annotations.refresh()
-    counts = await replyCounts(annotations)
+    await refresh(annotations)
     for await event in events {
+      guard !Task.isCancelled else { return }
       switch event {
       case .created, .updated, .deleted, .resynced, .threadChanged:
-        counts = await replyCounts(annotations)
+        await refresh(annotations)
       default: break
       }
     }
   }
 
-  private func replyCounts(_ annotations: AnnotationCapability) async -> [PinnedReplyCount] {
+  private func refresh(_ annotations: AnnotationCapability) async {
     var counts: [PinnedReplyCount] = []
     for thread in (try? await annotations.threads.threads()) ?? [] where !thread.replies.isEmpty {
+      guard !Task.isCancelled else { return }
       guard let root = try? await annotations.get(thread.root.annotationRef) else { continue }
       counts.append(
         PinnedReplyCount(
           id: "\(root.id)", page: root.page, rect: root.rect, replies: thread.replies.count))
     }
-    return counts
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    if !Task.isCancelled { self.counts = counts }
   }
 }
 // snippet.end
 
 // snippet.hover
 struct ReaderWithHoverCards: View {
+  let session: PDFReaderModel.Session
+
+  var body: some View {
+    ReaderWithHoverCardsContent(session: session).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct ReaderWithHoverCardsContent: View {
   let session: PDFReaderModel.Session
   @State private var pointer: CGPoint?
   @State private var hovered: AnnotationInfo?
@@ -100,7 +118,10 @@ struct ReaderWithHoverCards: View {
     guard let pointer else { return hovered = nil }
     guard let hit = try? await session.reader.stage.page(at: Point(pointer)),
       let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return hovered = nil }
+    else {
+      if !Task.isCancelled { hovered = nil }
+      return
+    }
     let found = try? await annotations.hitTest(at: hit.point, on: hit.page)
     if !Task.isCancelled { hovered = found }
   }
@@ -110,6 +131,15 @@ struct ReaderWithHoverCards: View {
 // snippet.author
 /// Shows who placed a stamp while the pointer is on it. The card stays while the pointer moves onto it.
 struct ReaderWithStampAuthors: View {
+  let session: PDFReaderModel.Session
+  let ask: (AnnotationInfo) -> Void
+
+  var body: some View {
+    ReaderWithStampAuthorsContent(session: session, ask: ask).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct ReaderWithStampAuthorsContent: View {
   let session: PDFReaderModel.Session
   let ask: (AnnotationInfo) -> Void
   @State private var pointer: CGPoint?
@@ -145,7 +175,7 @@ struct ReaderWithStampAuthors: View {
 
   private func lookUp() async {
     guard !isOnCard else { return }
-    if let found = await stamp(at: pointer) { return hovered = found }
+    if let found = await stamp(at: pointer), !Task.isCancelled { return hovered = found }
     // Time to reach the card. A new position cancels the wait, and `isOnCard` keeps the card up.
     try? await Task.sleep(for: .milliseconds(300))
     if !Task.isCancelled, !isOnCard { hovered = nil }

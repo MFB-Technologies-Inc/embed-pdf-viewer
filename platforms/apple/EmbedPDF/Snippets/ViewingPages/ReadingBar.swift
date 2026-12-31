@@ -1,25 +1,43 @@
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
 /// Change activity on a tap or pointer movement. Keep the bar while a menu
 /// is open, a field is being edited or the keyboard is in the bar.
 struct ReadingBar<Controls: View>: View {
-  let stage: StageCapability
+  let session: PDFReaderModel.Session
   let activity: Int
   let keepVisible: Bool
   @ViewBuilder let controls: Controls
+
+  var body: some View {
+    TimedBar(stage: session.reader.stage, activity: activity, keepVisible: keepVisible, controls: controls)
+      .id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct TimedBar<Controls: View>: View {
+  let stage: StageCapability
+  let activity: Int
+  let keepVisible: Bool
+  let controls: Controls
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @State private var movement = 0
   @State private var hidden = false
 
   var body: some View {
+    let visible = !hidden || keepVisible || voiceOver
+
     controls
-      .opacity(hidden && !keepVisible && !voiceOver ? 0 : 1)
+      .opacity(visible ? 1 : 0)
+      .allowsHitTesting(visible)
+      .accessibilityHidden(!visible)
       .task {
-        var placing = true
         for await event in stage.events {
-          guard case .cameraChanged = event else { continue }
-          if placing { placing = false } else { movement += 1 }
+          guard !Task.isCancelled else { return }
+          if case .cameraChanged = event {
+            movement += 1
+          }
         }
       }
       .task(id: [activity, movement, keepVisible || voiceOver ? 1 : 0]) {
