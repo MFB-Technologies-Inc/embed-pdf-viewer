@@ -3,7 +3,9 @@
 Sign a field, save the signed PDF and check its signatures.
 
 A mark is the picture in a box. A digital signature lets you check the bytes it covers.
-You can have either without the other.
+You can have either without the other. To sign, you need a private key and a certificate
+that ties the matching public key to a name. The viewer reports the result of
+checking a signature in a verdict.
 
 The signature plugin needs the form plugin, which needs interaction. ``PDFViewer/signatures(for:)``
 gives you a ``SignatureCapability`` over one document. Call ``SignatureCapability/refresh()`` before
@@ -43,7 +45,9 @@ without signing again. Choose a new file URL for each attempt.
 @Snippet(path: "EmbedPDF/Snippets/Signatures/SignAField", slice: "store")
 
 The next five pieces define `approve`. Call it once with the PDF bytes, a PNG mark and your signer.
-Supply the trusted root and expected signer certificate in DER from your own records.
+A trust anchor is a certificate your app accepts as the end of a chain of certificates.
+For this example, use the root as the anchor. Supply the root and the expected signer's
+certificate from your own records, both in DER (binary certificate format).
 Have your app retain the viewer and document in `keepOpen` and the completion in
 `keepResult`, even if a later step throws.
 
@@ -65,7 +69,10 @@ This configuration requests no extra evidence.
 @Snippet(path: "EmbedPDF/Snippets/Signatures/SignAField", slice: "saveInvoice")
 
 Reopen the file in the same viewer with the same trust settings. Check who signed,
-the answer and which signature locked it.
+the answer and which signature locked it. The verdict's `summary` covers the working
+copy, and `persistedSummary` covers the loaded bytes. Require both to be `.valid`.
+Check that saving won't invalidate the signature and that the first certificate in
+the trusted chain (`path`) matches the signer you expected.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/SignAField", slice: "checkInvoice")
 
@@ -75,8 +82,9 @@ the file you successfully wrote and repeat the checks above with the field from 
 completion you kept. Move `read` and the reopened-copy check into separate functions
 if your app retries after `approve` returns.
 
-Hold the copy for review if a check fails. Check any additional requirements, such as
-revocation evidence, before sending it. See <doc:Signatures#Validate-signatures>.
+Hold the copy for review if a check fails. Before sending it, check any additional
+requirements, such as evidence that the issuer hasn't withdrawn (revoked) the certificate.
+See <doc:Signatures#Validate-signatures>.
 When you're done with both documents, call `try await viewer.destroy()`.
 
 The mark fits whole in the field's box. Crop empty margins so it doesn't look small.
@@ -156,8 +164,9 @@ two steps, takes them all:
 | `digest` | `.sha256`, `.sha384` or `.sha512`. `sign` and `finish` use what the signer's `digest()` says, always `.sha256` for `KeychainSigner`. | `.sha256` |
 | `subFilter` | `"ETSI.CAdES.detached"` or `"adbe.pkcs7.detached"`. | `"ETSI.CAdES.detached"` |
 
-The device supplies the claimed signing time. A trusted timestamp can show that the
-signature existed by a given time.
+The device supplies the claimed signing time. A timestamp authority signs a statement
+that it saw a hash by a particular time. A trusted timestamp can show that the signature
+existed by then.
 
 ### Room for the signature
 
@@ -273,6 +282,8 @@ to `reportEvidence` and check the verdicts before describing what the file conta
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TimestampASignature")
 
+A revocation answer tells you what the issuer reported about a certificate's status.
+A lookup can disclose which certificate you're checking, even when the document opens.
 Timestamps and revocation answers come over the network, through one transport per viewer that
 you set with ``PDFViewer/setSignatureTransport(_:)``. The package ships
 ``URLSessionSignatureTransport``. Without a transport every request fails with no reply.
@@ -292,7 +303,7 @@ signatures are checked.
 
 `SignatureTimestampAuthority` takes a `url` and optional `headers`. Its `hash` defaults to
 `.sha256`. You can choose `.sha384` or `.sha512`. Check that `policy` is the authority's
-dotted OID before signing. The viewer doesn't validate that setting before sending
+dotted object identifier (OID) before signing. The viewer doesn't validate that setting before sending
 the request. A typo may surface only when the request or its reply fails. Omit it to
 let the authority choose. Set `maxCmsBytes` for an expected token larger than the
 default 10 KiB sizing allowance.
@@ -350,6 +361,8 @@ a later signature's timestamp, store that signature's evidence first. Only evide
 available in the file can support that use, and the viewer must be able to verify the later
 signature, its certificate binding and the revocation evidence for both paths.
 
+An issuer can report certificate status individually through the Online Certificate Status
+Protocol (OCSP) or publish a certificate revocation list (CRL).
 The viewer checks signed replies for the signer and timestamp authority paths.
 An authorized responder can sign an OCSP reply on the issuer's behalf. Before writing,
 the viewer checks the proposed evidence again using what a reader would have. An added
@@ -377,7 +390,8 @@ This example offers the action for a valid, trusted signature with a proven time
 incomplete evidence. If the signer isn't trusted, review the trust settings first.
 The returned counts and the next verdict tell you what the action achieved.
 
-Pass the snapshot's field reference and its current verdict from the panel. Set `canAdd`
+Pass the snapshot's field reference and its current verdict from the panel
+(<doc:SignatureVerdicts#Show-them-in-a-panel>). Set `canAdd`
 only when `canAddValidationInfo()` and `canDownload(_:)` allow it and `isBusy()` is false.
 Refresh those checks on viewer revisions. Pass `nil` for the verdict during a failed or
 pending check. Pause edits and trust changes while adding evidence.
@@ -388,34 +402,9 @@ The `added` counts can be zero. Check `documentTimestamp` separately. After an e
 cancellation, validate again from an uncancelled task before retrying. Answers may already be stored.
 Inspect `longTerm.enabled`, `missing` and `documentTimestampedAt` in the fresh verdict.
 Undo doesn't remove evidence. Save the whole PDF to keep it.
-See <doc:SignatureVerdicts> for the missing evidence, the time it proves and when to renew it.
 
-The verdict's `longTerm` says where a signature stands:
-
-| Member | What it is |
-|---|---|
-| `enabled` | The file holds the required evidence under your trust settings. |
-| `provenAt` | The earliest trusted time that covers the signature. |
-| `expiresAt` | When the last covering timestamp's certificate expires, and the proof of when gets weaker. |
-| `documentTimestampedAt` | The last document timestamp over it. |
-| `missing` | What stands in the way: a certificate and a `reason`, as below. |
-
-| `reason` | What it means | What to do |
-|---|---|---|
-| `.noTimestamp` | No timestamp you trust covers the signature | Set a `timestampAuthority` when you sign, and trust its root |
-| `.untrusted` | A certificate doesn't lead to one you trust | Check the issuer against your trust policy |
-| `.noAnswer` | The file has no answer about a certificate | Read the error's `detail`: the issuer may not have answered, or have said that it's withdrawn |
-| `.revoked` | A certificate was revoked by the proven time | Check the revocation time. A later withdrawal alone doesn't establish this |
-
-An answer can stay missing if the certificate lists no address, the issuer doesn't
-recognize it or a fetched revocation list exceeds 1 MiB. Swift exposes no setting for
-that limit. Use `detail` for diagnostics. `missing` describes gaps in the file, which
-can differ from the reason a request failed.
-
-Check `enabled` and `documentTimestampedAt` separately. Each document timestamp has its
-own `longTerm`. Passing `expiresAt` doesn't erase evidence or by itself invalidate the
-signature. If trusted time evidence lapses, the default check can fall back to today.
-An expired signing certificate can then leave the signature `.validUntrusted`.
+For the evidence a verdict reports, what can still be missing and when to renew it,
+see <doc:SignatureVerdicts#Keep-a-signature-checkable-for-years>.
 
 A document timestamp shows up as a signature of its own, of kind `.timestamp`, in a field without a
 size such as `Timestamp1`. There's no standalone timestamp or renewal call. Repeating
@@ -445,7 +434,9 @@ allows.
 
 ## Sign in two steps
 
-Use two steps when a service returns a complete detached CMS signature.
+Use two steps when a service returns a complete signature in Cryptographic Message
+Syntax (CMS) format. A detached CMS holds the signature separately from the PDF bytes
+it covers.
 A check before `sign` can miss an intervening edit. For a final review, commit drafts,
 prepare the signing and check the values while the document is read-only. Cancel if you
 can't verify them. Give this operation exclusive use of the document. Before preparing,
@@ -763,62 +754,25 @@ have are still current, they stay and the flag stays `false`.
 
 ### Read a verdict
 
-`summary` is one of four:
-
-| `summary` | What it means |
-|---|---|
-| `.valid` | The bytes are intact, you trust the signer, and nothing changed that the signature forbids. |
-| `.validUntrusted` | The signature is good, and its signer isn't one you trust, or couldn't be checked. |
-| `.invalid` | There's proof: changed bytes, a signature that doesn't match, a forbidden change, or a withdrawn certificate. |
-| `.indeterminate` | Something couldn't be established. |
-
-For `.validUntrusted`, look at `trust`. `.untrusted` means the signer didn't meet your terms.
-`.unknown` means nobody could say, so don't show it as a refusal. The other members answer one
-question each:
-
-| Member | What it answers |
-|---|---|
-| `integrity` | Are the signed bytes unchanged? |
-| `cryptography` | Does the signature match its own certificate? `.unsupported` when this version can't tell. |
-| `trust`, `trustProblem`, `trustReason` | Does the certificate lead to one you trust, and if not, why? |
-| `trustedThrough`, `path` | Which of your sources vouches for it, through which certificates (DER, signer first)? |
-| `trustGaps` | Which sources couldn't answer? |
-| `modifications` | What changed since, and is it allowed? |
-| `revocation`, `revocationAnswered` | Was a certificate withdrawn, and did an answer say so? |
-| `timestamp` | When did an authority see it? |
-| `longTerm` | Can the file prove it alone? |
-| `persistedSummary`, `invalidationPredicted`, `shownSummary` | What will a save do to it? |
-
-Use this formatter only after the panel checks below. Pass it the verdicts whose `signature.kind` is
-`.signature`: a document timestamp has a verdict too, and its authority isn't a signer. In a list, call one of kind
-`.timestamp` "Timestamp authority: name" with the verdict's `signerName` when `summary` and `persistedSummary` are both
-`.valid`, and "Certificate holder: name" otherwise. Its time is `timestamp.stampedAt`.
-
-@Snippet(path: "EmbedPDF/Snippets/Signatures/ReadAVerdict")
+For the four summaries, the checks behind them and how to label a signature,
+see <doc:SignatureVerdicts#Read-a-verdict>.
 
 ### Show them in a panel
 
-Subscribe to `viewer.observeStateRevisions()` before the first read. Refresh signatures
-once. Read the snapshot, status, validation flags, working-copy verdicts and document
-verdict together initially and on each revision. If a revision arrives during the reads,
-discard that display and read again. Cancel observation and clear the panel when either
-the viewer or the document changes.
+For subscriptions, matching fields to verdicts and clearing outdated results,
+see <doc:SignatureVerdicts#Show-them-in-a-panel>.
 
-Match rows by `signature.field` and show document timestamps separately. With the stage
-plugin, offer “Go to signature” for a widget with a page and a nonempty box. Pass the
-field reference to `reveal(_:)`. For a retry, call `validate()` and show any error.
-
-Read <doc:SignatureVerdicts> for the panel's subscriptions, row matching and navigation.
 For the headline, apply these checks in order. A broken chain (`chainValid == false`) or a signed field
 without a verdict makes the check incomplete. Don't give an all-clear.
 
 | Check | What to show |
 |---|---|
 | A read failed, `status()` is `.error` or `.forbidden`, or `hasValidationFailed()` is true | Say the check failed or access was denied. Offer a retry when allowed. |
-| The snapshot isn't ready, `hasPendingVerdicts()` is true or the document changed during the read | Show “Checking” and read again. |
+| `status()` is `.loading`, `hasPendingVerdicts()` is true or the document changed during the read | Show “Checking” and read again. |
+| The snapshot is missing or the status still isn't `.ready` | Show “Unknown” and retry the read. |
 | ``SignatureCapability/documentVerdict()`` is `nil` | Hide the headline only if a fresh, complete read found no signed fields. Otherwise show “Not checked”. |
 | The document's `invalidationPredicted` is true | Warn that saving would invalidate a signature, even if `shownSummary` says `.valid`. |
-| Otherwise | Use `shownSummary` and identify the deciding signature with `decidedBy`. |
+| Otherwise | Check the evidence requirements in <doc:SignatureVerdicts#Show-them-in-a-panel> before showing a valid headline. Use `shownSummary` and identify the deciding signature with `decidedBy`. |
 
 Apply the failure and pending checks to each row. Hide old verdicts until the new check
 succeeds. Check each row's `invalidationPredicted` before its `shownSummary`. When one
@@ -827,77 +781,14 @@ would break another. Name those fields alongside the headline.
 
 ### Who signed, and when
 
-`signerName` comes from the certificate. A certificate anybody made for themselves can carry any
-name too, so write "Signed by" only when `summary` and `persistedSummary` are both `.valid`. Trust
-alone isn't enough: a file changed after signing still holds its trusted certificate. It's the certificate's common
-name, or else its organization, and `nil` when it has neither or can't be read.
-
-`signature.signer.name` is what the file claims. When it differs, or `signerName` is `nil`, show it on a line of its
-own, as "Name stated in the PDF". Differing is ordinary: a signing service signs with its own certificate, so "Signed by
-Acme Ltd" above "Name stated in the PDF: Ada Lovelace" is right, and the verdict vouches only for the first. Before the
-first check, show no name or mark the file's the same way.
-
-The first entry of `path` is the signer's certificate. Security reads its name and email addresses:
-
-```swift
-if let der = verdict.path?.first, let certificate = SecCertificateCreateWithData(nil, der as CFData) {
-  var emails: CFArray?
-  SecCertificateCopyEmailAddresses(certificate, &emails)
-  print(SecCertificateCopySubjectSummary(certificate) as Any, emails as Any)
-}
-```
-
-To list the certificates from the signer to the one you trust, go through the whole `path`. A self-signed signer you
-trust is in it twice:
-
-```swift
-var shown: Set<Data> = []
-for der in verdict.path ?? [] where shown.insert(der).inserted {
-  guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else { continue }
-  print(SecCertificateCopySubjectSummary(certificate) as String? ?? "A certificate without a name")
-}
-```
-
-iOS has no call for the organization and the country (`SecCertificateCopyValues` is macOS only), so read those with a
-parser such as [swift-certificates](https://github.com/apple/swift-certificates). `path` is `nil` unless the signer is
-trusted, and nothing else holds the certificate, so you can't show an untrusted signer's.
-
-`signature.signer.signedAt` is the time claimed in the PDF. `timestamp.stampedAt` is an authority's, and
-counts when `timestamp.summary` is `.valid`. It places an upper bound on when the signature value existed.
-A failed signature timestamp doesn't by itself invalidate the signature. It can change
-which time the viewer uses to judge the signer. `timestamp` has its own `trust`,
-`trustProblem`, `trustedThrough`, `path`, `revocation`, `authorityName` and `authorityCertificate`, which say why one
-doesn't count.
-
-By default the viewer uses the earliest trusted time covering the signature, so a certificate that expired
-since can still read `.valid`. That can be the signature's own timestamp, a later document timestamp, or the one in a later
-signature when the file holds enough evidence about it. Without such a timestamp it's judged now. A timestamp can't prove its
-own age: its authority is judged at the time a later timestamp proves, or else now, so an old one whose authority's
-certificate expired needs a later one over it. `validationTime` says which time it
-was. Pass `SignatureValidateRequest(validationTime: .now)` to judge everything as of today, or `.timestamp(genTime:)` with an
-ISO 8601 time to judge it as of then. Check a revocation answer's validity at the time being judged. A stored
-answer past its next update may no longer suffice for a check as of today.
+For certificate names, claimed attributes and trusted signing times, see
+<doc:SignatureVerdicts#Identify-the-signer>.
 
 ### Revocation
 
-`revocation` is `.good`, `.revoked` or `.unknown`, at the time the signature is judged. `.revoked`
-makes an otherwise valid signature `.invalid`. If other checks are inconclusive,
-the summary can still be `.indeterminate`. Inspect `revocation` separately.
-`.unknown` alone doesn't prevent `.valid`. It means that a certificate has no answer that counts, or that the
-signer doesn't lead to one you trust, so there's no issuer to check an answer against. Answers count from inside the
-signature, from `addValidationInfo` and from Acrobat. When a signer leads to several certificates you trust, a withdrawal
-on any of those paths counts. `revocationReason` says in words which certificate it was, for a log.
-
-Show "not revoked" only when it's `.good` and `revocationAnswered` is `true`. A self-signed
-certificate you trust reads `.good` with nobody asked, because nobody issued it.
-
-Some services issue a certificate for one signature, valid for minutes, that nobody can withdraw. Such a certificate
-says so itself, with "validity assured, short term", or with `noRevAvail` and no
-address to ask. Nobody is asked about it, so it can read
-`.good` while `revocationAnswered` is `false`.
-
-By default the answers come from the file. Set `validationRevocation` to ask for the ones it lacks.
-A lookup can disclose which certificate you're checking, even on open.
+A `.valid` summary can leave revocation unknown. When withdrawal matters,
+require `.good` and `revocationAnswered` before accepting the result.
+See <doc:SignatureVerdicts#Revocation>.
 
 ## Decide whom you trust
 
@@ -931,220 +822,41 @@ is a public issuer and only your own certificate under it should count:
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TrustOneSeal")
 
-The issuer's other customers then read `.untrusted`, with `trustProblem` `.outsideLimits`. A renewed seal is a new
-certificate, so list the old and the new one while both are in use. Don't list the seal's own issued certificate as an anchor: it reads `.untrusted`, because nobody could say whether it was withdrawn. Only a self-signed one is listed as
-it is.
-
-For trust from your server, trusted lists and their refresh rules, see <doc:TrustLists>.
+With this setup, the issuer's other customers read `.untrusted`, with `trustProblem`
+`.outsideLimits`. A renewed seal has a new certificate. List both while both are in use.
+An issued seal certificate alone can't establish trust. List its issuer and restrict
+`signers` as above. For a self-signed seal, list the seal itself.
 
 ### Trust from your own server
 
-``foreignTrust(_:)`` asks a ``SignatureTrustProvider`` of yours for each check, so the anchors can
-come from a list your app fetches:
-
-@Snippet(path: "EmbedPDF/Snippets/Signatures/FetchTrustAnchors")
-
-Set it with `viewer.setTrust(foreignTrust(DirectoryTrust(roots: …)))`. The provider is asked for each
-signature and each timestamp, and can be asked again for the same one, with the same `check` number.
-Return everything you have, or filter by the request's `use`, `at` and `certificate`. Each anchor's
-limits are checked again either way. Don't drop an anchor because it expired: a signature is judged
-at its timestamp.
-
-`candidates` in the request holds the other certificates at hand, from the signature, the file and any fetched since.
-`atKind` says whether `at` is a trusted timestamp's time or the present. It's never the time the signer claims. With
-`.timestamp` you may still answer from a list that has run out when `at` lies before its next update. Add an
-`.outOfDate` gap then. A provider that sends `certificate` to a server discloses that certificate. One that fetches the whole set
-of anchors, as above, needn't send that certificate. Finding nothing isn't final either: with `validationRevocation` set, a missing issuer is fetched
-and arrives in the next request's `candidates`.
-
-The answer has two more lists. `candidates` are certificates between a signer and an anchor that the PDF may lack, and
-`restrictions` are limits on certificates that end no path. If you filter, keep the entries that limit a certificate on
-the way, not only those a path can end at.
-
-A `SignatureTrustAnchor` can also carry `signers`, `policies` (OIDs the certificates must name) and
-`periods`, the times it counted. `policiesOn` says which certificates have to name one of the `policies`:
-
-| `policiesOn` | Who must name the policy |
-|---|---|
-| `.path`, the default | The signer's certificate and every one between it and the anchor. Those between may say "any policy" (`2.5.29.32.0`) instead |
-| `.signer` | The signer's certificate alone |
-
-The anchor's own certificate isn't checked. An empty `policies` list matches nothing, so leave it `nil` for no
-limit. A signer who falls short reads `.untrusted`, with `trustProblem` `.outsideLimits`.
+Use a ``SignatureTrustProvider`` when your app gets certificates from a directory or
+asks your server which issuers can vouch for a signer. See
+<doc:TrustLists#Trust-from-your-own-server> for the Swift provider, its limits and
+how to report an incomplete answer.
 
 ### Trusted lists
 
-The EU trusted lists and Adobe's AATL are not read on the device. Read them on your server, with
-`@embedpdf/core-trust-lists`. This JavaScript route reads the EU lists of three countries once a day, and answers which
-of their services could vouch for one certificate:
+Check the EU trusted lists and Adobe's files on your server. Start with
+<doc:TrustLists#Trusted-lists> to install the Swift provider. For the server route
+and how to keep the lists current, see
+<doc:TrustLists#Refresh-and-store-the-EU-lists-on-your-server>.
 
-```js
-import { trustList } from '@embedpdf/core-trust-lists';
-import { readEuTrustedLists } from '@embedpdf/core-trust-lists/eu';
-import { publisherFetch } from '@embedpdf/core-trust-lists/server';
+> Important: A trusted signer and a `.valid` signature don't establish qualified
+> status. Native verdicts leave `qualification` as `nil`. See
+> <doc:TrustLists#Check-qualified-status-on-your-server> for the server check.
 
-let snapshot = { version: 1, lists: [], failed: [] };
-
-async function refresh() {
-  const next = await readEuTrustedLists({ fetch: publisherFetch(), countries: ['DE', 'EE', 'FR'] });
-  if (next.failed.length > 0) console.warn(next.failed);
-  // A list that didn't load this time keeps its last good copy, until its own next update.
-  const kept = snapshot.lists.filter((old) => !next.lists.some(({ list }) => list === old.list));
-  snapshot = { ...next, lists: [...next.lists, ...kept] };
-}
-await refresh();
-setInterval(refresh, 24 * 3600 * 1000);
-
-const bytes = (base64) => new Uint8Array(Buffer.from(base64, 'base64'));
-
-export async function POST(request) {
-  const { use, at, atKind, certificate, candidates } = await request.json();
-  const { anchors, missing } = await trustList(snapshot).trustAnchors({
-    use, at, atKind, check: {},
-    certificate: bytes(certificate),
-    candidates: candidates.map(bytes),
-  });
-  return Response.json({
-    anchors: anchors.map((anchor) => ({
-      ...anchor,
-      certificate: Buffer.from(anchor.certificate).toString('base64'),
-    })),
-    missing,
-  });
-}
-```
-
-In the app, a provider puts each question to it. Set it with
-`viewer.setTrust(foreignTrust(ServerListTrust(route: …)))`:
-
-@Snippet(path: "EmbedPDF/Snippets/Signatures/TrustListsFromYourServer")
-
-A signer from a country you don't read gets a gap, so they read `.unknown`. Without `countries` it reads them all, about
-33 MB. The same package's `trustListRoute` is no help here: it answers a list's raw XML, for a browser that reads it itself.
-Keep the package up to date, because it holds the certificates that may sign the EU's list of lists. The cost of
-asking is that your server sees the certificate of every signer checked, and that a signer reads `.unknown` offline.
-
-> Important: The app trusts whatever this route sends. Serve it over HTTPS from an address only you control: whoever can
-> change the reply decides whose signatures read as trusted.
-
-`trustedThrough` in a verdict is the `source` you gave the anchor: here `.euTrustedList`, with the country, the provider
-and the service. `publisherChecked` is `false` because the device took your server's word for the list. The other
-cases are `.app(name:)` for certificates of your own, `.adobeApproved`, `.adobeEu`, `.trustList` and `.other(name:)`.
-
-To check without a connection, send the app the certificates instead, and answer from those. What you send decides
-what is trusted:
-
-- Send a granted `CA/QC` service for signatures or seals with `.signatures` and `.certification`,
-  and a granted `TSA/QTST` service with `.timestamps`. A service for website certificates vouches
-  for neither.
-- Send a withdrawn service too, with the `periods` it was granted for. Drop it, and signatures made
-  while it was good stop being trusted. Each of its records lasts until the next one starts. A period includes its `from`
-  and ends before its `until`, `nil` for no end. Before July 1, 2016 "under supervision", "supervision in cessation" and
-  "accredited" count as granted. A history out of order, or one you can't read, is a `.notUnderstood` gap and not an anchor.
-- Send every certificate the list gives a service that was reissued. An anchor stands for exactly the one you send.
-- Send the list's next update and its issue date with it. Look for a newer list every day, not only when the next update
-  is due, since a copy on the device can miss a recent withdrawal. The device trusts what it was
-  given until you replace it. A list counts for six months after its issue at most, which the `nextUpdate` from
-  `readEuTrustedLists` keeps to.
-- When a list can't be read or is out of date, answer with a `SignatureTrustSourceGap` in `missing`,
-  not with fewer anchors. A signer then reads `.unknown`, not `.untrusted`. On the server, look at `failed` in what
-  `readEuTrustedLists` returns: a list that didn't load looks like one with no services. Report a missing
-  national list only for a signer whose issuer is from that country, or for a timestamp whose authority is. The lists write
-  Greece as `EL` and the United Kingdom as `UK`, where certificates say `GR` and `GB`. A gap on every request turns every untrusted signer
-  into `.unknown`.
-
-``trustedCertificates(_:)`` has no `periods`, so a list with withdrawn services needs a
-``SignatureTrustProvider``.
-
-Adobe's files take another function, `readAdobeTrustList` from `@embedpdf/core-trust-lists/adobe`. It returns the
-entries in `lists[0].identities`, and a file it refused in `failed`. Let `trustList(snapshot, { lists: ['adobe/approved'] })`
-answer from it, as the route above does for the EU's, because it applies the limits of each entry. The answer then also has `candidates` and `restrictions`, and
-anchors with `policies` and `policiesOn`. The route above leaves `candidates` and `restrictions` out, and the provider all four. Add them, with
-their certificates as base64 again: without them, a signer Adobe limits can read `.trusted`. In the provider, also give an
-anchor whose source has the `kind` `adobe-approved` the source `.adobeApproved`.
-
-To answer from the entries yourself instead, send them like this:
-
-- Only an entry marked `root` is an anchor. Put any other in `candidates` and `restrictions`.
-- Give each `.signatures` and `.timestamps`, and `.certification` only when it's marked `certifiedDocuments`.
-- Copy `certificatePolicies` into `policies`, unless it's empty, with `policiesOn: .signer` when the entry says
-  `nonExplicitProcessing` and `.path` otherwise.
-- Leave `periods` out, since Adobe gives no history. Join the EU's lists with ``combineTrust(_:)`` if you need it.
-- Don't leave out an entry with anything in `notUnderstood`: it has a limit your server can't read, and without the entry a
-  signer it rules out can read `.trusted`. When the public key in its certificate is the signer's, or that of a certificate on the
-  signer's way up, answer with no anchors and a `.notUnderstood` gap, so the signer reads `.unknown`.
-
-An Adobe file names no next update. It counts for 30 days after Adobe signed it (`issuedAt`), so have your server refuse
-an older one.
-
-> Important: Native verdicts carry no qualified status. A `.valid` summary and a trusted signer don't make a signature a
-> qualified one in EU law. `qualification` is always `nil`, also on a `timestamp`, because
-> no native trust port answers it. Where qualified status matters, check the file on a JavaScript
-> server, with `validateSignatures` from `@embedpdf/core-signature` and `euTrustedLists` from
-> `@embedpdf/core-trust-lists/eu`, and send the app the answer.
+For the source that vouched for a signer and the reasons a check couldn't establish
+trust, see <doc:SignatureVerdicts>.
 
 ### Why a signer isn't trusted
 
-| `trustProblem` | `trust` | What happened |
-|---|---|---|
-| `.noneConfigured` | `.unknown` | You set no trust. |
-| `.sourceUnavailable` | `.unknown` | Nothing vouches, and a source that might have couldn't answer. |
-| `.sourceOutOfDate` | `.unknown` | The same, and every such source is out of date. |
-| `.noPath` | `.untrusted` | The certificate doesn't lead to one you trust. |
-| `.outsideDates` | `.untrusted` | A certificate was outside its dates when judged. |
-| `.outsideLimits` | `.untrusted` | An anchor's `uses`, `signers`, `policies` or `periods` leave it out. |
-| `.notForSigning` | `.untrusted` | The certificate is made for something else, such as a web server. |
-| `.notForTimestamping` | `.untrusted` | The authority's certificate isn't made for timestamps alone. |
-| `.other` | either | Anything else. `trustReason` has it in words, for a log. |
-
-``TrustAnchors`` with no certificates, or `combineTrust` with no ports, counts as no trust set.
-`trustedCertificates([])` says no to everyone. A provider that answers with no anchors and
-nothing `missing` has said no, so the signer reads `.untrusted` with `.noPath`.
-
-A source that fails never fails the check. The verdict lists it in `trustGaps`, with a `reason` and a
-`detail`, and another source can still vouch. Show it as "couldn't ask", since the answer may change once the source works
-again:
-
-```swift
-for gap in verdict.trustGaps {
-  print("couldn't ask \(gap.source): \(gap.reason), \(gap.detail ?? "")")
-}
-```
-
-| `reason` | What it means |
-|---|---|
-| `.notLoaded` | It couldn't be fetched, or was left out. |
-| `.outOfDate` | It's past its date. |
-| `.notAuthentic` | Its publisher's signature doesn't hold. |
-| `.notUnderstood` | A format or a restriction that can't be read. An anchor from your provider that isn't a readable certificate ends up here too. |
-| `.other` | Anything else. |
-
-To report a whole list as `missing`, name it with `.trustList(name:list:)`, for Germany's with the `list` `eu/DE`.
-`trustGaps` hands that back.
+For `trustProblem`, missing sources and the reasons a check can stay unknown,
+see <doc:SignatureVerdicts#Why-a-signer-isnt-trusted>.
 
 ## See what changed since a signature
 
-Here `data` holds the saved PDF you want to compare. If a revision read throws, the
-example stops there.
-
-@Snippet(path: "EmbedPDF/Snippets/Signatures/ReviewSignedChanges")
-
-``SignatureCapability/analyzeChanges(since:until:)`` takes the signature's index:
-
-| `verdict` | What it means |
-|---|---|
-| `.unchanged` | Nothing changed. |
-| `.permitted` | The signature allows what changed, such as a filled field or another signature. |
-| `.forbidden` | It doesn't, such as a rotated page. `primary` is the change that decided it. |
-| `.indeterminate` | Part of the file can't be read. |
-
-It always compares from a signature: to the document with your unsaved edits, or to the saved file with
-`until: .persisted`. It can't compare two versions of the file with each other. You get the verdict and the one change that decided it,
-not a list of everything that changed, and you can't ask how another certification level would judge the same changes.
-
-``SignatureCapability/readRevision(_:)`` returns the file as that signature sealed it, a complete PDF
-you can open next to the current one. It needs `doc.download`. It takes a signed field, so a revision
-that no signature seals can't be read. Neither can a signature's raw CMS or the digest it covers.
+To compare a signature with the working copy or saved bytes and open the
+revision it sealed, see <doc:SignatureVerdicts#See-what-changed-since-a-signature>.
 
 ### Warn before an edit breaks a signature
 
