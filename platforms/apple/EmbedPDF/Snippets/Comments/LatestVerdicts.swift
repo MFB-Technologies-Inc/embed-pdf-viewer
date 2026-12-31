@@ -9,6 +9,10 @@ let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments.dropF
 extension AnnotationCapability {
   /// Use separate keys for user IDs and names, even when their text matches.
   func latestVerdicts(on comment: AnnotationRef) async throws -> [String: String] {
+    try await whenSynced()
+    guard try await status() == .ready else {
+      throw PDFError(.notReady, detail: "Verdicts didn't load.")
+    }
     // Each verdict is a hidden note, and `replies` leaves them out. The first answers the comment,
     // and the next can answer the one before it, so ask which thread each is in.
     let verdicts = try await list()

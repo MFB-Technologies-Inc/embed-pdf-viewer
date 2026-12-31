@@ -5,7 +5,12 @@ import Foundation
 
 /// Call it before the user edits: only then does a failed edit wait for retry().
 func watchStorage(
-  of sync: ServerDocumentSync, freeSomeSpace: @escaping @Sendable () async -> Void,
+  of sync: ServerDocumentSync,
+  // Ask the user to make room. Return to retry, even on dismissal.
+  // Set a deadline within the decision window and respond to cancellation.
+  freeSomeSpace: @escaping @Sendable () async -> Void,
+  // Return after saving the separate PDF durably. Throw on failure,
+  // timeout or cancellation.
   keepCopy: @escaping @Sendable (Data) async throws -> Void
 ) async throws -> Task<Void, any Error>? {
   // nil for a document opened without storage.

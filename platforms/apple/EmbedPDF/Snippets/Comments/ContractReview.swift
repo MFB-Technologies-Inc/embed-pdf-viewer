@@ -96,8 +96,12 @@ struct ContractReview<Comments: View>: View {
       let annotations = try? await session.viewer.annotations(for: session.document)
     else { return }
     let events = annotations.events
-    do { try await annotations.whenSynced() }
-    catch {
+    do {
+      try await annotations.whenSynced()
+      guard try await annotations.status() == .ready else {
+        throw PDFError(.notReady, detail: "Comments didn't load.")
+      }
+    } catch {
       if !Task.isCancelled { message = "Couldn't load comments." }
       return
     }
@@ -114,8 +118,9 @@ struct ContractReview<Comments: View>: View {
     }
   }
 
+  private struct Fields: Decodable { let userId: String? }
+
   private func askForText(_ note: AnnotationInfo, in annotations: AnnotationCapability) async {
-    struct Fields: Decodable { let userId: String? }
     guard note.subtype == .text, note.inReplyTo == nil, note.contents?.isEmpty != false,
       !userID.isEmpty
     else { return }
@@ -153,8 +158,12 @@ struct ContractReview<Comments: View>: View {
   }
 
   private func count(_ annotations: AnnotationCapability) async {
-    guard let threads = try? await annotations.threads.threads() else {
-      if !Task.isCancelled { openComments = nil }
+    guard !Task.isCancelled else { return }
+    openComments = nil
+    guard (try? await annotations.status()) == .ready,
+      let threads = try? await annotations.threads.threads()
+    else {
+      if !Task.isCancelled { message = "Couldn't load comments." }
       return
     }
     guard !Task.isCancelled else { return }

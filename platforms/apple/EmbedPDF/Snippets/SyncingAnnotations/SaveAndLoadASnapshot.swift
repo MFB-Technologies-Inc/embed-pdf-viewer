@@ -11,11 +11,14 @@ let current = try await viewer.open(data, sync: .client)
 let late = try await viewer.open(data, sync: .client)
 let page = try await viewer.pages(of: current)[0].page
 let square = #"{"subtype":"square","box":{"x":72,"y":72,"width":100,"height":50}}"#
-let ref = try await viewer.annotations(for: current).create(square, on: page)
+_ = try await viewer.annotations(for: current).create(square, on: page)
 // snippet.show
 // On a copy that's up to date. A snapshot past the size limits comes in several parts.
 func snapshotParts(
   of document: DocumentInfo, in viewer: PDFViewer,
+  // Check each expected write with editing paused. Use an independent
+  // listener or check the expected value with isPending false. Throw on
+  // refusal, timeout or cancellation.
   confirmEdits: @Sendable () async throws -> Void
 ) async throws -> [String] {
   _ = try await viewer.save(document)
@@ -35,9 +38,7 @@ func load(_ parts: [String], into joining: ClientDocumentSync) async throws {
   }
 }
 // snippet.hide
-struct MissingEdit: Error {}
-let parts = try await snapshotParts(of: current, in: viewer) {
-  guard try await viewer.annotations(for: current).get(ref) != nil else { throw MissingEdit() }
-}
+// The only write was the awaited create above.
+let parts = try await snapshotParts(of: current, in: viewer) {}
 try await load(parts, into: viewer.clientSync(for: late))
 try await viewer.destroy()

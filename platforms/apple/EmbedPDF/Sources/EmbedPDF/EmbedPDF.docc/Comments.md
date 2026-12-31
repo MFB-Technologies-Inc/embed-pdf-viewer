@@ -203,9 +203,10 @@ again, so use the comment list for replies that arrived before you subscribed or
 
 ### Loading
 
-``AnnotationCapability/refresh()`` returns when every annotation is in. Until then an empty list
-doesn't mean there are no comments, so show that you're loading. ``AnnotationCapability/status()``
-answers the same question without waiting.
+Await ``AnnotationCapability/refresh()`` to read the annotations again. Show a loading
+indicator while the read runs. Check that ``AnnotationCapability/status()`` is `.ready` before
+treating an empty list as a document without comments. If the read fails or access is refused,
+keep approval disabled.
 
 ### Events
 
@@ -245,10 +246,9 @@ comment and accepts it. Nothing but the PDF passes between them:
 
 @Snippet(path: "EmbedPDF/Snippets/Comments/ReviewDocument")
 
-Request Changes activates the note tool. Supply the signed-in user's ID and a `prompt` that
-shows the new note and asks what to change. Run this review one person at a time. Checking
-the note again before writing can't prevent a simultaneous edit. Cancelling the prompt leaves
-the empty note for the reviewer to edit or delete. It doesn't count as an open comment.
+Request Changes activates the note tool. Supply the signed-in user's ID. Run this review one
+person at a time. Checking the note again before writing can't prevent a simultaneous edit.
+Cancelling the prompt leaves an empty note. It doesn't count as an open comment.
 
 A document has no verdict of its own. Whether a review is finished is your app's rule, such as the one
 above: no comment without a status. Keep the final Approve button disabled until it holds, as this screen does. It

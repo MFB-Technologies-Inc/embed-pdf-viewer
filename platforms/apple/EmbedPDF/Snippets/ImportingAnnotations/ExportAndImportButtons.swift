@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 
 struct CommentsMenu: View {
   let session: PDFReaderModel.Session
+  /// Check writes tracked independently from the start of editing.
+  /// Reject pending reads and throw on refusal, timeout or cancellation.
+  let confirmEdits: @MainActor () async throws -> Void
   @State private var bundle: CommentsFile?
   @State private var isExporting = false
   @State private var isImporting = false
@@ -35,10 +38,13 @@ struct CommentsMenu: View {
     do {
       let annotations = try await session.viewer.annotations(for: session.document)
       try await annotations.drafts.finishInkDraft()
-      bundle = CommentsFile(json: try await annotations.export())
+      let json = try await annotations.export()
+      try await confirmEdits()
+      try Task.checkCancellation()
+      bundle = CommentsFile(json: json)
       isExporting = true
     } catch {
-      message = "Couldn't export the comments."
+      message = "Check the outstanding edits before exporting."
     }
   }
 

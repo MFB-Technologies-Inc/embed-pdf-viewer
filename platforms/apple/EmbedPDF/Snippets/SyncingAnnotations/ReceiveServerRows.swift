@@ -13,10 +13,15 @@ struct ServerRows: Sendable {
   let text: String
 }
 
-/// Run it beside `sendPendingEdits`. `load` returns every row the server has for the document, and `follow`
-/// what it accepted after a position, in order.
+/// Run beside `sendPendingEdits`.
 func receiveRows(
-  into sync: ServerDocumentSync, load: @Sendable () async throws -> ServerRows,
+  into sync: ServerDocumentSync,
+  // Return every accepted row at one position. Throw on timeout, failure
+  // or cancellation. Restart receiveRows with a fresh snapshot on disconnect.
+  load: @Sendable () async throws -> ServerRows,
+  // Replay later rows in order, including changes during load. Finish on
+  // request without waiting for close. Treat any other end as a disconnect,
+  // even a normal end. Report it by throwing and honor cancellation.
   follow: @Sendable (_ position: Int) -> AsyncThrowingStream<ServerRows, any Error>
 ) async throws {
   let start = try await load()
@@ -50,6 +55,11 @@ try await receiveRows(into: viewer.serverSync(for: mine)) {
     stream.finish()
   }
 }
-print("rows:", try await viewer.annotations(for: mine).list().count)
+let annotations = try await viewer.annotations(for: mine)
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations didn't load.")
+}
+print("rows:", try await annotations.list().count)
 try await viewer.close(mine)
 try await viewer.destroy()

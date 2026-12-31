@@ -14,10 +14,17 @@ struct IncompleteRestore: Error {}
 struct StoredAnnotations {
   let document: DocumentInfo
   let viewer: PDFViewer
+  /// Track expected writes independently of this event loop. Skip a pending
+  /// background save by throwing. At close, wait with edits paused. For a
+  /// read-back, require isPending to be false and the value to match.
+  /// Throw on refusal, mismatch, timeout or cancellation.
   let confirmEdits: @Sendable () async throws -> Void
-  /// Replaces what's stored for this file.
+  /// Commit all parts together or leave the previous snapshot intact.
+  /// Throw NeedsNewFile if a test restore fails or drops records.
+  /// For both writes, set a deadline, throw on failure or cancellation
+  /// and settle or version late requests so they can't overwrite newer data.
   let store: @Sendable ([String]) async throws -> Void
-  /// Replaces the file, and deletes what's stored for the old one, in one step.
+  /// Return after committing the file and deleting the old snapshot atomically.
   let replaceFile: @Sendable (Data) async throws -> Void
   /// The file the stored parts belong to.
   private let file: SyncBase
@@ -152,13 +159,19 @@ func session(_ edit: (AnnotationCapability, DocumentInfo, ExpectedText) async th
   let expected = ExpectedText()
   let stored = try await StoredAnnotations(of: document, in: viewer, stored: await database.parts) {
     // All edits here are awaited directly except the text draft.
-    if let ref = await expected.ref, try await annotations.get(ref)?.contents != "typed last" {
-      throw IncompleteRestore()
+    if let ref = await expected.ref {
+      guard try await annotations.status() == .ready,
+        try await !annotations.isPending(ref),
+        try await annotations.get(ref)?.contents == "typed last"
+      else { throw IncompleteRestore() }
     }
   } store: {
     await database.write($0)
   } replaceFile: { await database.replace($0) }
   try await annotations.refresh()
+  guard try await annotations.status() == .ready else {
+    throw PDFError(.notReady, detail: "Annotations didn't load.")
+  }
   print(try await annotations.list().map { $0.contents ?? "" })
   print("can undo:", try await viewer.history(for: document).canUndo())
   try await edit(annotations, document, expected)
@@ -166,6 +179,7 @@ func session(_ edit: (AnnotationCapability, DocumentInfo, ExpectedText) async th
 }
 try await session { annotations, _, _ in
   let notes = try await annotations.list().map(\.annotationRef)
+  guard notes.count >= 2 else { throw IncompleteRestore() }
   try await annotations.update(notes[0], NoteAnnotationPatch(contents: .value("changed")))
   _ = try await annotations.threads.reply(to: notes[0], "a reply")
   try await annotations.delete(notes[1])
@@ -173,7 +187,13 @@ try await session { annotations, _, _ in
 try await session { annotations, document, _ in
   let pages = try await viewer.pages(of: document).map(\.page)
   _ = try await viewer.pageEdit(for: document).rotate(pages, by: .clockwise)
-  try await annotations.delete(try await annotations.list()[1].annotationRef)
+  try await annotations.refresh()
+  guard try await annotations.status() == .ready else {
+    throw PDFError(.notReady, detail: "Annotations didn't load.")
+  }
+  let notes = try await annotations.list()
+  guard notes.count >= 2 else { throw IncompleteRestore() }
+  try await annotations.delete(notes[1].annotationRef)
 }
 // Typing waits for a pause, so this is still pending when the session closes.
 try await session { annotations, document, expected in

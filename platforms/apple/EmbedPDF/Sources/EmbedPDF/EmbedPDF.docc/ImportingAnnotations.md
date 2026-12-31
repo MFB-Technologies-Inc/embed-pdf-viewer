@@ -12,8 +12,8 @@ bundle, so use it only with data you trust. For a paste, choose `"attribution": 
 > typing and queued writes, but the pen can still be waiting to join another stroke. Its
 > configurable `joinWindow` defaults to 800 ms for `.ink`. Await `drafts.finishInkDraft()` first.
 > It leaves a stroke in progress alone and returns before confirmation. Watch for `.created` or
-> `.writeFailed` from the start of drawing. Check that the edits you expected
-> arrived before relying on the bundle. Keep the original until you resolve any failed writes.
+> `.writeFailed` from the start of drawing. A visible edit can still be pending. Confirm each
+> expected write before relying on the bundle. Keep the original until you resolve any failures.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/CopyAnnotationsToAnotherFile")
 
@@ -162,7 +162,8 @@ and counts as one in `skipped` of `.undone`. After an import that restored the a
 `doc.annotate.import`, not the right to delete other people's annotations. A redo brings the annotations back under the same
 refs.
 
-This menu exports and imports in one open document. Importing here makes copies each time, because of `"stamp"`:
+Keep editing paused while this menu exports. It offers the file only after `confirmEdits`
+succeeds. Importing makes copies each time because it uses `"stamp"`.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/ExportAndImportButtons")
 
@@ -180,19 +181,43 @@ A bundle carries a format version, and this engine reads exactly version 1. Anot
 
 ## Keep annotations in your own database
 
-The file stays as it was, and your database holds what people added. There are three ways.
+A snapshot keeps annotations apart from the PDF. Nothing is sent anywhere.
 
-One snapshot per document is the simplest. Open the document with `sync: .client`, apply the stored
-snapshot, and store a new one when something changes. Nothing is sent anywhere.
+Start with one editor and one programmatic change. Here `viewer` has started with annotations
+enabled, `data` is an unlocked PDF with a page and `url` is a new local file URL. The awaited
+`create` returns the note's ref after confirmation. Save the parts together and restore them
+over the original bytes. If restoration fails, keep the stored parts and discard the partial copy.
 
-> Warning: Follow “Close a synced document” in <doc:SyncingAnnotations>. This example has
-> no transport. Supply `confirmEdits` to wait for the writes you track from the start of editing.
-> Throw on cancellation, timeout or an unresolved failure. A successful save alone can't
-> confirm those writes. Keep the document open on failure.
+```swift
+let original = try await viewer.open(data, sync: .client)
+let page = try await viewer.pages(of: original)[0].page
+let note = try await viewer.annotations(for: original).create(
+  NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), contents: "Check this"),
+  on: page)
+let sync = viewer.clientSync(for: original)
+guard let key = try await sync.keyOf(note) else {
+  throw PDFError(.notFound, detail: "Missing note key.")
+}
+let parts = try await DocumentSync.splitSnapshot(sync.snapshot()).map(DocumentSync.stringifySnapshot)
+try JSONEncoder().encode(parts).write(to: url, options: .atomic)
+try await viewer.close(original)
 
-Have `store` replace all parts together so a failed write leaves the previous snapshot intact.
-The sample stops background stores before the final write. Make all callbacks respond to
-cancellation and give database calls a deadline.
+let restored = try await viewer.open(data, sync: .client)
+let target = viewer.clientSync(for: restored)
+for part in try JSONDecoder().decode([String].self, from: Data(contentsOf: url)) {
+  let result = try await target.apply(DocumentSync.parseSnapshot(part))
+  guard result.dropped.isEmpty else { throw PDFError(.operationFailed, detail: "Incomplete restore.") }
+}
+guard try await target.refOf(key) != nil else {
+  throw PDFError(.notFound, detail: "Note missing after restore.")
+}
+```
+
+When people draw or type, start a confirmation listener before they edit. Use the next example
+if you also want background saves. Skip a save if someone is still typing or a write is pending.
+
+> Warning: Follow “Close a synced document” in <doc:SyncingAnnotations>, skipping the transport
+> steps. A successful save alone can't confirm the edits. Keep the document open on failure.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/KeepAnnotationsInYourDatabase")
 
@@ -212,11 +237,9 @@ After a redaction, pass the copy <doc:Redaction> makes to `close(replacingFile:)
 can keep what you removed. Otherwise, with edits paused, pass a fresh `viewer.save(document)`.
 
 An edit to an odd annotation from another app can make a snapshot that no longer applies, with everyone's edits in
-it. <doc:SyncingAnnotations> gives examples. In a file you didn't make, have `store` apply each snapshot to a second
-copy of the file before it replaces the last good one. Open that copy with `sync: .client` and `activate: false`, and
-close it afterwards. If applying fails or drops records, throw `NeedsNewFile` from `store`.
-If the initial restore fails, discard the partially restored viewer and keep the stored parts
-intact. Don't let anyone edit that copy.
+it. <doc:SyncingAnnotations> gives examples. To test a snapshot from an unfamiliar file,
+open a second copy with `sync: .client` and `activate: false`. Apply the parts before replacing
+the last good snapshot. Close the test copy afterwards.
 
 Each store writes the whole snapshot, so with many annotations wait for a pause in the edits. Two
 people replacing the same snapshot overwrite each other. For concurrent reviews, use
@@ -228,19 +251,21 @@ one whole version wins, even if one person moved it and the other changed only t
 > dropped with it, and a deleted one is back. If you then export and store again, the edits are lost
 > for good.
 
-One row per annotation fits when you query them on the server. Key it by page and name: a name is unique only on its
-page, and a duplicated page repeats them. Write from the events: `.created` and
-`.updated` carry the annotation, and `.deleted` its refs. An event means the engine applied the
-change. When `.resynced` arrives, after a load, applied redactions, or an undo or redo that
-brings an annotation back, read
-``AnnotationCapability/list(_:)`` again. Events don't say who made a change: one that sync applied
-looks like the user's own.
+Use one row per annotation as a query index during editing. Key each row by page and name.
+A duplicated page has a new page ref but can repeat annotation names. `.created` and `.updated`
+carry the annotation. The key table lets you delete a row when `.deleted` gives you only a ref.
+These events report applied changes, including synced edits, without identifying the sender.
 
-Moving or deleting a page, or undoing one that was added, sends none of these. When ``PDFViewer/documentEvents`` delivers
-`.pagesChanged`, call ``AnnotationCapability/refresh()``. The `.resynced` it sends makes you read everything again. Await
-`mirror` before editing. If its task fails, restart it to replace all rows. After confirming
-the final edits, cancel and await the task, refresh the annotations and await `replaceRows`
-before closing. Keep the document open if that last write fails.
+Moving or deleting a page or undoing a page addition sends no annotation event. On `.pagesChanged`
+from ``PDFViewer/documentEvents``, call ``AnnotationCapability/refresh()``. It sends `.resynced`,
+as do loads and applied redactions. Undo and redo can bring annotations back, so rebuild the
+key table from ``AnnotationCapability/list(_:)`` on `.resynced`. The next full replacement removes
+a deleted page's rows.
+
+Pause edits for the initial and final replacements. Await `mirror` before editing. If its task
+fails, pause and restart it. After confirming the last edits, cancel and await the task, refresh
+and await `replaceRows` before closing. `whenSynced()` waits even for failed loads. Replace rows
+only when `status()` is `.ready`. Keep the document open if the final replacement fails.
 
 @Snippet(path: "EmbedPDF/Snippets/ImportingAnnotations/OneRowPerAnnotation")
 

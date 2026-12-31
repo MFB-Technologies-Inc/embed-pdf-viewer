@@ -16,6 +16,9 @@ func openForReview(_ data: Data, as reviewer: SyncIdentity) async throws -> (
   let document = try await viewer.open(data)
   let annotations = try await viewer.annotations(for: document)
   try await annotations.refresh()
+  guard try await annotations.status() == .ready else {
+    throw PDFError(.notReady, detail: "Annotations didn't load.")
+  }
   return (viewer, document, annotations)
 }
 
@@ -48,6 +51,9 @@ for thread in try await annotations.threads.threads() {
 }
 
 // The review is finished when no comment waits for an answer.
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations didn't load.")
+}
 let comments = try await annotations.threads.threads().filter(hasText)
 let open = comments.filter { $0.status == nil || $0.status == "none" }
 print("\(comments.count) comments, \(open.count) open")

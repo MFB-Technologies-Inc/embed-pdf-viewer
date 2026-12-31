@@ -10,6 +10,7 @@ struct ReviewScreen: View {
     $0.identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
   })
   @State private var comments: [ReviewComment] = []
+  @State private var loadFailed = false
   @State private var isLoading = true
 
   var body: some View {
@@ -23,6 +24,8 @@ struct ReviewScreen: View {
         // An empty list says nothing until every annotation is in.
         if isLoading {
           ProgressView()
+        } else if loadFailed {
+          Text("Couldn't load comments.")
         } else if comments.isEmpty {
           Text("No comments")
         }
@@ -32,34 +35,44 @@ struct ReviewScreen: View {
     .task(id: session?.document.id) {
       comments = []
       isLoading = true
-      guard let session,
-        let annotations = try? await session.viewer.annotations(for: session.document)
-      else { return }
-      let events = annotations.events
-      try? await annotations.refresh()
-      await reload(annotations)
-      isLoading = false
-      for await event in events {
-        switch event {
-        case .created, .updated, .deleted, .reordered, .resynced: await reload(annotations)
-        default: break
+      loadFailed = false
+      guard let session else { return }
+      do {
+        let annotations = try await session.viewer.annotations(for: session.document)
+        let events = annotations.events
+        try await annotations.refresh()
+        try await reload(annotations)
+        isLoading = false
+        for await event in events {
+          switch event {
+          case .created, .updated, .deleted, .reordered, .resynced: try await reload(annotations)
+          default: break
+          }
         }
+      } catch {
+        guard !Task.isCancelled else { return }
+        comments = []
+        loadFailed = true
+        isLoading = false
       }
     }
   }
 
-  private func reload(_ annotations: AnnotationCapability) async {
-    guard let threads = try? await annotations.threads.threads() else { return }
+  private func reload(_ annotations: AnnotationCapability) async throws {
+    guard try await annotations.status() == .ready else {
+      throw PDFError(.notReady, detail: "Annotations didn't load.")
+    }
+    let threads = try await annotations.threads.threads()
     var loaded: [ReviewComment] = []
     for thread in threads {
       // Every annotation starts a thread, so leave out the ones nobody wrote on.
       guard ([thread.root] + thread.groupedParts).contains(where: { $0.contents?.isEmpty == false })
-          || !thread.replies.isEmpty,
-        let info = try? await annotations.get(thread.root.annotationRef),
-        let permissions = try? await annotations.threads.permissions(thread.root.annotationRef)
-      else { continue }
+          || !thread.replies.isEmpty else { continue }
+      guard let info = try await annotations.get(thread.root.annotationRef) else { continue }
+      let permissions = try await annotations.threads.permissions(thread.root.annotationRef)
       loaded.append(ReviewComment(thread: thread, info: info, permissions: permissions))
     }
+    try Task.checkCancellation()
     comments = loaded
   }
 

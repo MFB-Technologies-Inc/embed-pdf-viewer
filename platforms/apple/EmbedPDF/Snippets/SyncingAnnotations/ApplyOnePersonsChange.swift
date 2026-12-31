@@ -38,10 +38,18 @@ for await change in changes {
   let text = try DocumentSync.stringifyChange(change)
   let target = viewer.clientSync(for: theirs)
   let refused = try await apply(text, from: Sender(userID: "alex", name: "Alex", scope: ["doc.annotate.read"]), to: target)
-  print("refusals:", refused.count, try await viewer.annotations(for: theirs).list().count)
+  let annotations = try await viewer.annotations(for: theirs)
+  func count() async throws -> Int {
+    try await annotations.whenSynced()
+    guard try await annotations.status() == .ready else {
+      throw PDFError(.notReady, detail: "Annotations didn't load.")
+    }
+    return try await annotations.list().count
+  }
+  print("refusals:", refused.count, try await count())
   let drops = try await apply(
     text, from: Sender(userID: "alex", name: "Alex", scope: ["annotations:create:self"]), to: target)
-  print("remaining drops:", drops.count, try await viewer.annotations(for: theirs).list().count)
+  print("remaining drops:", drops.count, try await count())
   break
 }
 try await viewer.destroy()

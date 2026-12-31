@@ -5,10 +5,17 @@ import EmbedPDF
 import Foundation
 
 // snippet.show
+/// Give each operation a deadline and throw on failure or cancellation.
+/// Settle any request still running on the server or check versions there
+/// so an older request can't overwrite the final replacement.
 protocol AnnotationRows: Sendable {
+  /// Insert or replace this document's row. Return after it commits.
   func put(_ key: String, json: String) async throws
+
+  /// Remove this row and wait for commit. An absent row is already deleted.
   func delete(_ key: String) async throws
-  /// Makes these the document's only rows.
+
+  /// Replace this document's rows in one transaction and wait for commit.
   func replaceAll(_ rows: [String: String]) async throws
 }
 
@@ -19,12 +26,20 @@ func replaceRows(_ annotations: AnnotationCapability, in rows: some AnnotationRo
   -> [AnnotationRef: String]
 {
   try await annotations.whenSynced()
+  try Task.checkCancellation()
+  guard try await annotations.status() == .ready else {
+    throw PDFError(.notReady, detail: "Annotations didn't load.")
+  }
   var keys: [AnnotationRef: String] = [:]
   var all: [String: String] = [:]
   for info in try await annotations.list() {
     guard let key = rowKey(of: info) else { continue }
     keys[info.annotationRef] = key
     all[key] = info.fieldsJSON
+  }
+  try Task.checkCancellation()
+  guard try await annotations.status() == .ready else {
+    throw PDFError(.notReady, detail: "Annotations are unavailable.")
   }
   try await rows.replaceAll(all)
   return keys
@@ -80,7 +95,6 @@ func mirror(_ document: DocumentInfo, of viewer: PDFViewer, to rows: some Annota
   }
 }
 
-/// The page and the name, since a name is unique only on its page and a duplicated page repeats them.
 /// `nil` for an annotation from another app that has no name. It's in the file, and gets no row.
 func rowKey(of info: AnnotationInfo) -> String? {
   struct Fields: Decodable { var nm: String? }

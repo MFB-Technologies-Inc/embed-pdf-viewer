@@ -9,6 +9,8 @@ struct IncompleteChange: Error { let drops: [SyncDrop] }
 
 func exchange(
   _ sync: ClientDocumentSync, incoming: AsyncStream<String>,
+  // Return after delivery or durable storage. Set a deadline and throw on
+  // failure or cancellation. On uncertain delivery, reconcile by snapshot.
   send: @escaping @Sendable (String) async throws -> Void
 ) async throws -> (sending: Task<Void, any Error>, receiving: Task<Void, any Error>) {
   let changes = try await sync.observeChanges()
@@ -17,6 +19,7 @@ func exchange(
     for await change in changes {
       try await send(DocumentSync.stringifyChange(change))
     }
+    try Task.checkCancellation()
   }
   let receiving = Task {
     // Only changes your server has checked.
@@ -25,6 +28,7 @@ func exchange(
       let result = try await sync.apply(DocumentSync.parseChange(text))
       guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped) }
     }
+    try Task.checkCancellation()
   }
   return (sending, receiving)
 }
@@ -42,11 +46,13 @@ let second = try await exchange(viewer.clientSync(for: theirs), incoming: toThei
 let page = try await viewer.pages(of: mine)[0].page
 let square = #"{"subtype":"square","box":{"x":72,"y":72,"width":100,"height":50}}"#
 let ref = try await viewer.annotations(for: mine).create(square, on: page)
+// Only mine edits. Finish its input independently of either viewer's close.
+back.finish()
+try await first.receiving.value
+_ = try await viewer.save(mine)
 // The only edit was the confirmed create above. Keep a copy until delivery.
 let key = try await viewer.clientSync(for: mine).keyOf(ref)
 let snapshot = try await viewer.clientSync(for: mine).snapshot()
-back.finish()
-try await first.receiving.value
 try await viewer.close(mine)
 try await first.sending.value
 wire.finish()

@@ -18,7 +18,7 @@ off by default. The order is fixed when the document opens.
 |---|---|---|
 | Open with | `sync: .client` | `sync: .server` |
 | Who decides | Each copy orders its own edits | Your server accepts or refuses each edit |
-| You send | Each ``SyncChange``, once | Each ``SyncSubmission``, until it's answered |
+| You send | Each ``SyncChange`` | Each ``SyncSubmission``, until it's answered |
 | Survives a restart | To rejoin, apply a saved snapshot to the original PDF and layer | Unanswered edits too, with a ``SyncStorage`` |
 
 If you set a connector on the viewer, omit `sync:` when opening. An explicit order silently
@@ -32,6 +32,10 @@ let viewer = try PDFViewer(
 try await viewer.start()
 let document = try await viewer.open(data, sync: .client)
 ```
+
+An open can return a locked document. Unlock it before starting a manual exchange. A viewer
+connector runs during a successful unlock. Closing a document that remains locked needs no
+sender or snapshot.
 
 Without an identity, new annotations have no user ID. A rule such as `annotations:update:self`
 can't match any annotation without one, including one imported without an owner.
@@ -51,10 +55,8 @@ After signing, start a new exchange on the signed file.
 Pass the document's ``ClientDocumentSync`` and a stream that buffers changes your server
 has checked. Await `exchange` before enabling edits so
 ``ClientDocumentSync/observeChanges()`` is already listening. It buffers every local change,
-including undo and redo. Supply a `send` that returns only after delivery or durable storage.
-Give it a deadline and throw on failure. Monitor both tasks for errors even while editing.
-If either fails or the incoming stream ends unexpectedly, pause editing. Keep the position
-of the last applied change for reconnecting.
+including undo and redo. Monitor both tasks while editing. If either fails or the incoming
+stream ends unexpectedly, pause editing and reconnect with a full trusted snapshot.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ExchangeChanges")
 
@@ -62,27 +64,35 @@ of the last applied change for reconnecting.
 
 > Warning: A successful save can leave out a refused edit. From the start of editing, track
 > the writes you expect and listen for `.writeFailed` on ``AnnotationCapability/events``.
-> Keep the document open if you can't confirm a write or store the snapshot.
+> Give each wait a deadline. If it expires, keep the document open. Let any operation
+> still running finish and check its outcome before retrying.
 
-1. Let the user finish the current stroke and stop editing. Buffer new incoming changes and
-   finish any apply in progress. Keep the position of the last change you applied.
+1. Let the user finish drawing and pause editing. Stop delivering changes to this document.
+   Keep later changes for reconnecting. Finish the incoming stream and await the receiver
+   so it applies everything buffered. If it fails or you can't establish what it applied,
+   keep the document open and reconcile with a trusted snapshot. Cancelling an apply
+   doesn't tell you whether it wrote.
 2. Await `viewer.save(document)` to finish waiting ink and typing. Keep the original PDF and layer.
-3. Confirm each expected write from its result, a matching event or a fresh read. For example,
-   check for the drawing's `.created` or read back the text you expected. Resolve any failures.
-   If confirmation times out or is cancelled, stop here.
-4. Store every part of the final snapshot together. Keep it until the other copies have your
-   changes, including if sending fails. Save edits outside sync separately.
-5. Finish the incoming stream and await the receiver. Close with `viewer.close(document)`.
-   That ends the outgoing stream. Await the sending task without cancelling it, then release
-   the transport. A manual close doesn't wait for sends.
+   On error or cancellation, keep the document open and retry once you can save.
+3. Wait for each write you expected. Use the result of an awaited write or its matching
+   confirmation event. For a read-back, keep editing paused, check that `isPending(_:)` is
+   `false` and check the value you expected. A new annotation can appear in `get(_:)` before
+   the engine accepts it. Resolve refusals before you continue. If confirmation times out
+   or is cancelled, keep the document open.
+4. Store every part of the final snapshot together. Save work outside sync separately.
+   If storage fails, preserve the previous copy and retry before closing.
+5. Call `viewer.close(document)`. If it throws, check whether the document closed before
+   waiting for the sender. If still open, resolve the error and retry close. A manual close
+   ends the outgoing stream without waiting for sends.
+   Await the sending task without cancelling it, then release the transport. Keep the snapshot
+   until delivery is confirmed. If sending fails, use it to reconnect.
 
-These steps use client order. For a close that waits for sends, use
-``ClientDocumentSync/observeSends()`` in a connector as in “Connect every document”.
-For server order, see “Let a server order the edits”.
+These steps use manual client order. For a connector, use “Connect every document” for steps
+1 and 5. For server order, follow “Let a server order the edits” below.
 
 ### Reconnect after a break
 
-> Warning: A failed send isn't retried, and you may have missed other people's edits too.
+> Warning: The viewer won't retry a failed send, and you may have missed other people's edits too.
 > Subscribe in both directions before taking either snapshot or a new edit can be missed.
 
 1. Resume sending local changes and buffer incoming ones.
@@ -91,7 +101,8 @@ For server order, see “Let a server order the edits”.
    from a trusted copy and apply each part here. Inspect every entry in `dropped` for each part.
    Resolve refusals and retain records that need another attempt before continuing.
 3. Apply the buffered changes in order, checking `dropped` after each apply. Keep messages
-   you still need to retry. A record you already have is harmless.
+   you still need to retry. A retry can deliver a change twice. Client order
+   ignores a record you already have.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
 be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
@@ -115,10 +126,10 @@ for record in result.applied {
 Subscribe the joining copy to incoming changes before you ask for the snapshot. Buffer them
 until you've applied all its parts. A change already in the snapshot does nothing the second time.
 
-On the sending copy, follow steps 1 through 3 of “Close a synced document”. `snapshotParts`
-performs the save and calls the `confirmEdits` function you supply. Have it wait for outstanding
-confirmations and throw on timeout, cancellation or unresolved failure. Send the returned parts
-in order. On the joining copy, pass them to `load`.
+On the sending copy, pause editing, buffer new changes and finish any apply in progress.
+Use `snapshotParts` for steps 2 and 3 of “Close a synced document”. Resume receiving after
+taking the snapshot. Send the parts in order. On the joining copy, pass them to `load`. If
+loading fails or is cancelled, discard that partial copy or reconcile it before editing.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/SaveAndLoadASnapshot")
 
@@ -149,7 +160,8 @@ authenticated session for the sender, never from the records, which can claim to
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ApplyOnePersonsChange")
 
 Inspect every returned drop as described below. The `author:` argument takes a nonoptional value.
-If the lookup fails, stop before applying.
+If the lookup fails, stop before applying. Keep the authenticated message until you know the
+outcome, even if you cancel the apply.
 
 If an edit can reach a copy before the annotation it edits, open each person's document with an
 `annotationNamePrefix` of their own, such as `alice:`, and pass the same value as the `namePrefix`
@@ -213,19 +225,24 @@ for drop in result.dropped {
 In server order each local edit shows at once and waits as a submission until your server answers.
 
 > Warning: Closing doesn't wait for answers. A server snapshot omits pending submissions.
-> Follow steps 1 through 3 of “Close a synced document”. Stop receiving, cancel the live
-> sender and await both tasks. Without ``SyncStorage``, call `drain` once and check that
-> `pending()` is empty before closing. Give `submit` a deadline. On failure, keep the document
-> open and retry from the queue. With storage, keep the original PDF, layer and checkpoint
-> so the queue can resume on the next open.
+> Follow step 1 of “Close a synced document” for `receiveRows`. Keep the request channel open
+> so `submit` can return an answer independently of that stream. Cancel and await the live
+> sender. The sample lets its current drain finish. Resolve any failure before continuing.
+>
+> Follow steps 2 and 3 to confirm local writes. Without ``SyncStorage``, call `drain` once and
+> check that `pending()` is empty. On failure or an uncertain answer, keep the document open,
+> reread the queue and retry. With storage, check for `.active` or follow “Recover from a
+> storage failure”. Keep the original PDF, layer and checkpoint. Only now take a final snapshot,
+> save other work and close as in steps 4 and 5. There's no sender left to await. Release
+> the transport only once the document has closed.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/AnswerPendingEdits")
 
-Run one sender per document. After an interruption, read `pending()` again, even if nobody edited
-since. Retry each outstanding submission in order with its original ID and change. The server may
-already have saved the answer. Never rebuild a retry from the current annotation. A `.settled`
+Run one sender per document. If `submit` throws, the submission stays in the queue. Restart
+the sender after reconnecting. Reread `pending()` after any interruption, even if nobody edited
+since. Work in queue order. Never rebuild a retry from the current annotation. A `.settled`
 answer removes the submission even when the server refused the edit. An `.ignored` answer matched
-nothing waiting under its ID. Check the queue before declaring it empty.
+nothing waiting under its ID.
 
 The answer decides every key in the submission exactly once. The row the server now holds goes in
 `records`, and a key it has no row for goes in `none`. To accept an edit, answer with its record
@@ -236,8 +253,7 @@ the file has it, also after a deletion. Other people's rows arrive through
 
 This example assumes the initial snapshot fits in one message. For a larger snapshot, load all
 parts at the same stream position. Apply them in order and check every result before following
-later changes. Have `follow` replay from the supplied position, including changes made during
-the load. If the stream breaks, run `receiveRows` again with a fresh snapshot.
+later changes.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ReceiveServerRows")
 
@@ -431,13 +447,12 @@ retry, the document needs reopening. Normal engine calls, including ``PDFViewer/
 throw ``PDFError/Code/recoveryRequired``. Use ``ServerDocumentSync/recovery()`` before closing.
 
 Await `watchStorage` before enabling edits so ``SyncRecovery/failures()`` is listening.
-Supply a prompt to free space and a `keepCopy` that saves a separate file or throws.
-Monitor the returned task for errors. If it fails, stop editing and check recovery again.
-A failed edit waits for ``SyncRecovery/retry()`` while the listener is active.
+Keep the listener running through the last write. Monitor its task and await it after closing.
+If it fails or you cancel it during recovery, stop editing and check `status()` before closing.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/RecoverAFailedStore")
 
-Read ``SyncRecoveryStatus`` again after a retry or cancellation. While `canRetry` is true,
+Read ``SyncRecoveryStatus`` again after a retry. While `canRetry` is true,
 `retry()` stores the same batch without repeating the edit. Success during `.failed` resumes the
 edit. In `.reopen` a late success only saves the batch. You still have to close and reopen.
 
@@ -461,19 +476,19 @@ come before it.
 > `doc.download`. Otherwise the sample's subscription can fail every open with `operationFailed`
 > without naming the missing permission.
 
-Identify the room by both `base.sha256` and `base.layerSha256`, distinguishing no layer from
-any saved layer. If setup throws after joining, leave the room yourself. The viewer has no
-cleanup until you return one.
+Choose the shared room by authenticated review ID, `base.sha256` and `base.layerSha256`.
+Distinguish an absent layer from any saved layer. Each open document needs its own receiver
+and close state so closing one copy leaves the other connected. If setup fails after joining,
+the viewer has no cleanup yet.
 
-> Warning: Have `Room.enqueue` keep each outgoing change across restarts until the server
-> acknowledges it. A failed send ends the viewer's wait for that change. It won't retry.
-> In `stopForRecovery`, record the cause, stop editing and block ordinary close. Follow
-> “Close a synced document” to preserve a complete snapshot before closing. Keep it for
-> reconnecting even if the queue fails during close.
+> Warning: A failed send ends the viewer's wait for that change. If the queue fails during
+> close, reconnect from the saved snapshot.
 
-Have `Room` retain the receiving task in `trackReceiver` so the app can await it in step 5.
-On a disconnect, keep your position and call `stopForRecovery`. Leaving the room must preserve
-the queue. Make room operations respect cancellation and use deadlines so cleanup can finish.
+In step 1 of “Close a synced document”, call `finishIncoming()`, await the tracked receiver
+and check for a recorded failure. Reconcile a disconnect from a trusted snapshot. If enqueue
+failed, secure the unsent changes in step 4 before allowing close. In step 5, call
+`viewer.close(document)` with the sender running. The viewer invokes cleanup. Don't wait
+for the sender or leave the room first.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ConnectEveryDocument")
 
@@ -481,8 +496,10 @@ The document stays loading until the closure returns. Wait only for the setup: o
 open to finish never does. A throw fails the open with ``PDFError/Code/operationFailed``.
 
 On a client-order document, the close waits for each ``SyncSend`` you haven't answered with
-``SyncSend/sent()`` or ``SyncSend/failed(_:)``. The whole close has 10 seconds, your ``SyncCleanup``
-included. Record the cause in your send handler before calling `failed(_:)`. The report on
+``SyncSend/sent()`` or ``SyncSend/failed(_:)``. The viewer shares a
+10-second deadline between finishing edits, waiting for outstanding sends and waiting for
+cleanup. Once that deadline expires, closing can continue while cleanup is still running.
+Keep the final snapshot until delivery is confirmed. The report on
 ``PDFViewer/observeReportedErrors()`` tells you the send failed without its underlying cause.
 In server order, keep the transport open until cleanup runs. Close doesn't wait for your sends.
 

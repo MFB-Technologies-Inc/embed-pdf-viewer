@@ -7,19 +7,24 @@ import Foundation
 // snippet.show
 struct MismatchedAnswer: Error {}
 
-/// `submit` posts one change under its id, and returns the server's answer as text.
-func sendPendingEdits(
-  of sync: ServerDocumentSync, submit: @Sendable (_ id: String, _ change: String) async throws -> String
-) async throws {
+/// Post the original ID and change and return the saved answer as text.
+/// Throw on failure, timeout or cancellation. A timeout can mean the server
+/// saved the answer but you didn't receive it. Retry with the same ID and text.
+typealias Submit = @Sendable (_ id: String, _ change: String) async throws -> String
+
+func sendPendingEdits(of sync: ServerDocumentSync, submit: @escaping Submit) async throws {
+  // A hint arrives when a submission commits, and shortly after
+  // subscribing if anything already waits. Each hint means to
+  // read the queue again.
   for await _ in try await sync.observePending() {
-    try await drain(sync, submit: submit)
+    guard !Task.isCancelled else { return }
+    // Stopping the listener must let an in-flight answer finish.
+    try await Task { try await drain(sync, submit: submit) }.value
   }
 }
 
 /// Also call once after stopping the live sender to finish an unstored queue.
-func drain(
-  _ sync: ServerDocumentSync, submit: @Sendable (String, String) async throws -> String
-) async throws {
+func drain(_ sync: ServerDocumentSync, submit: Submit) async throws {
   for submission in try await sync.pending() {
     try Task.checkCancellation()
     let change = try DocumentSync.stringifyChange(submission.change)

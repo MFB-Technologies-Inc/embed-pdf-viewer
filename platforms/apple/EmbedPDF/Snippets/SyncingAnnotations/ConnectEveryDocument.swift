@@ -4,30 +4,51 @@ import EmbedPDF
 
 struct IncompleteRoomUpdate: Error { let drops: [SyncDrop] }
 
-/// Your transport. Buffer incoming changes from the moment you join.
+/// One subscription per open document. Bound every wait, handle cancellation
+/// and record failures even when the viewer has stopped waiting.
 protocol Room: Sendable {
-  /// The snapshot your server keeps, in its stored parts, or none for a new room.
+  /// Return all parts of one trusted snapshot or none for a new room.
+  /// Throw on an incomplete read and reload from scratch on reconnect.
   func snapshot() async throws -> [String]
-  /// Changes your server has checked, from the moment you joined.
+
+  /// Buffer checked changes from join. On an unexpected end, record the
+  /// disconnect with stopForRecovery before finishing the stream.
   var incoming: AsyncStream<String> { get }
-  /// Store the change durably. Keep it across restarts until the server acknowledges it.
+
+  /// Stop delivery and finish incoming without waiting for leave or close.
+  /// Keep later changes for reconnecting. Throw if you can't ensure this.
+  func finishIncoming() async throws
+
+  /// Return after durable storage. Retry until acknowledged across restarts.
+  /// Throw if storage fails, even if delivery is uncertain.
   func enqueue(_ text: String) async throws
-  /// Record the cause, stop editing and block ordinary close until recovery.
+
+  /// Record the cause, pause edits and block ordinary close until recovery.
+  /// Return immediately, even during cleanup.
   func stopForRecovery(_ error: any Error)
+
+  /// Retain this task with the room under the open document's ID.
   func trackReceiver(_ task: Task<Void, Never>)
+
+  /// Release only this subscription. Preserve the outgoing queue.
   func leave() async
 }
 
 func makeViewer(
   identity: SyncIdentity, scope: [String],
-  joinRoom: @escaping @Sendable (String) async throws -> any Room
+  // Join the authenticated review for this base. Register a separate room
+  // under documentID. On timeout, failure or cancellation, clean up and throw.
+  joinRoom: @escaping @Sendable (
+    _ documentID: String, _ baseID: String
+  ) async throws -> any Room
 ) throws -> PDFViewer {
   let builder = ViewerConfigBuilder().interaction().annotation().identity(identity).scope(scope)
   let config = builder.sync(.client) { connection in
     guard case .client(let sync) = connection.sync else { return nil }
     let sends = try await sync.observeSends()
     let base = try await sync.snapshot().base
-    let room = try await joinRoom("\(base.sha256)/\(base.layerSha256 ?? "none")")
+    let baseID = "\(base.sha256)/\(base.layerSha256 ?? "none")"
+    let room = try await joinRoom(connection.documentID, baseID)
     let incoming = room.incoming
     do {
       for part in try await room.snapshot() {
@@ -59,9 +80,9 @@ func makeViewer(
           let result = try await sync.apply(DocumentSync.parseChange(text))
           guard result.dropped.isEmpty else { throw IncompleteRoomUpdate(drops: result.dropped) }
         }
+        try Task.checkCancellation()
       } catch {
-        // Stop here. Keep the stream position so reconnect can recover missed edits.
-        if !Task.isCancelled { room.stopForRecovery(error) }
+        room.stopForRecovery(error)
       }
     }
     room.trackReceiver(receiving)
