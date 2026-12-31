@@ -70,10 +70,14 @@ the answer and which signature locked it.
 @Snippet(path: "EmbedPDF/Snippets/Signatures/SignAField", slice: "checkInvoice")
 
 If signing throws, refresh and inspect the field before trying again. If saving fails,
-keep the document open and retry only `storeSignedCopy`. If verification fails, hold
-the copy for review. Check any additional requirements, such as revocation evidence,
-before sending it. See <doc:Signatures#Validate-signatures>. When you're done with both
-documents, call `try await viewer.destroy()`.
+keep the document open and retry only `storeSignedCopy` with a new destination. Reopen
+the file you successfully wrote and repeat the checks above with the field from the
+completion you kept. Move `read` and the reopened-copy check into separate functions
+if your app retries after `approve` returns.
+
+Hold the copy for review if a check fails. Check any additional requirements, such as
+revocation evidence, before sending it. See <doc:Signatures#Validate-signatures>.
+When you're done with both documents, call `try await viewer.destroy()`.
 
 The mark fits whole in the field's box. Crop empty margins so it doesn't look small.
 Use a PNG, JPEG or one-page PDF. For a multi-page PDF, extract the page with
@@ -352,19 +356,39 @@ the viewer checks the proposed evidence again using what a reader would have. An
 issuer can reveal a path showing revocation. If any selected signature lacks the required
 evidence, the collection fails with `operation-failed` before storing the batch.
 
-Offer the action for a current signed field that has trusted time but lacks evidence.
+Give each ready reader session its own `SignatureWork(session:)`. It lets only one of the
+four controls act at a time and keeps the results when a control disappears.
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignatureControls", slice: "session")
+
+Keep `work` with the reader model. Show `SignatureControls(work: work) { … }` alongside
+`PDFReaderView`. Inside it, pass the same `work` to the evidence, drawing, confirmation
+and undo controls. The list keeps each result visible after its button disappears.
+Use a new `SignatureWork` for each open document, even if another viewer uses the same
+document ID. The view uses that instance to keep selections separate.
+
+> Warning: Opening another document in the same reader closes the previous one. Before
+> switching or closing, disable new actions and call `await work.wait()`. To cancel,
+> use `await work.cancelAndWait()` instead and inspect the original document from an
+> uncancelled task. Review the messages and `work.completions`. Save completed
+> signatures, marks and stored evidence before closing.
+
+This example offers the action for a valid, trusted signature with a proven time and
+incomplete evidence. If the signer isn't trusted, review the trust settings first.
+The returned counts and the next verdict tell you what the action achieved.
+
 Pass the snapshot's field reference and its current verdict from the panel. Set `canAdd`
 only when `canAddValidationInfo()` and `canDownload(_:)` allow it and `isBusy()` is false.
-Refresh those checks on viewer revisions. Keep the view mounted for the open session
-and pass `nil` for the verdict during a failed or pending check.
-Pause edits and trust changes while adding evidence.
+Refresh those checks on viewer revisions. Pass `nil` for the verdict during a failed or
+pending check. Pause edits and trust changes while adding evidence.
 
-@Snippet(path: "EmbedPDF/Snippets/Signatures/AddVerificationInformation")
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignatureControls", slice: "evidence")
 
 The `added` counts can be zero. Check `documentTimestamp` separately. After an error or
 cancellation, validate again from an uncancelled task before retrying. Answers may already be stored.
 Inspect `longTerm.enabled`, `missing` and `documentTimestampedAt` in the fresh verdict.
 Undo doesn't remove evidence. Save the whole PDF to keep it.
+See <doc:SignatureVerdicts> for the missing evidence, the time it proves and when to renew it.
 
 The verdict's `longTerm` says where a signature stands:
 
@@ -396,8 +420,9 @@ An expired signing certificate can then leave the signature `.validUntrusted`.
 A document timestamp shows up as a signature of its own, of kind `.timestamp`, in a field without a
 size such as `Timestamp1`. There's no standalone timestamp or renewal call. Repeating
 `addValidationInfo` with no new data and the selected signatures already covered adds no
-timestamp. Arrange renewal separately before `expiresAt`. You can't supply your own
-answers, store a partial batch or enumerate the raw evidence through this capability.
+timestamp. Check `longTerm.expiresAt` and arrange renewal separately before that date.
+You can't supply your own answers, store a partial batch or enumerate the raw evidence
+through this capability.
 
 ### Set up a revocation route
 
@@ -450,29 +475,32 @@ require `timestamp?.summary == .valid` before relying on its time.
 
 ### Recover a pending signing
 
-After an error or cancellation at any step, wait for the call to settle. Use an
-uncancelled task on the same open document. Refresh, require a complete, ready snapshot
-and check `pending()`, even if preparation returned no result. Stop if a read fails.
+Keep exclusive use of the open document. Wait for the call to finish. After cancellation,
+use an uncancelled task for these checks. Stop if a read fails.
 
-If you received a prepared result, match its `signingId` to the pending one. Without
-a result, cancel only if the document, field and exclusive use identify the signing
-as yours. Otherwise stop and establish who owns it.
-
-After a service error or a cancelled or failed `completeSignature`, check the intended
-field's `signed` flag before starting over. It may already be sealed. If so, inspect it,
-save and validate the copy. For a generated field, use the prepared `field`. It may exist
-only in the candidate until sealing. Stop if you can't account for the field.
-
-If your signing still waits, retry completion with the retained CMS or await
-`cancelPending()`. Refresh and check that `pending()` is `nil` before resuming edits.
-Report cleanup errors.
+1. If a preliminary check stopped you before `prepareSignature`, leave any existing signing alone.
+2. If `prepareSignature` throws `operation-cancelled`, the viewer cancels any preparation
+   it couldn't deliver. `pending()` can still name it briefly. Check again on viewer revisions.
+   If a signing remains, establish who owns it. Don't complete or cancel it
+   just because the field matches.
+3. If preparation returned a result, keep it. After a service or completion error, including
+   cancellation, refresh signatures. Require a complete snapshot and `.ready` status.
+   Check the field you passed in, or the prepared result's `field` for a generated one.
+   A generated field may exist only in the candidate until sealing. Stop if you can't
+   account for the field.
+4. Check `signed` before starting over. A cancelled completion may have sealed the field.
+   If so, inspect the signature, save the document and validate the copy.
+5. Otherwise compare `pending()?.signingId` with the ID you kept. Stop on a different ID.
+   If yours still waits, retry with a suitable CMS you kept, obtain one if the service
+   returned none, or await `cancelPending()`. Report cleanup errors. Check that `pending()`
+   is `nil` before resuming edits.
 
 | Result | What to do |
 |---|---|
 | `operation-failed` requesting a timestamp | Fix the cause. Retry with the same CMS if the signing still waits. |
 | CMS refused before sealing | The signing stays pending. Get a corrected CMS or cancel. |
 | CMS too large | Cancel and prepare again. `detail` suggests `contentsSizeBytes` or says the maximum is exceeded. The new digest needs a new signature. |
-| `not-found` | The ID isn't pending in this session. Check whether it was completed or cancelled. |
+| `not-found` | This session can't complete that ID. Check the field and `pending()` before deciding whether to retry, cancel or start over. |
 
 The default `ETSI.CAdES.detached` rejects a CMS with a signing-time attribute or without
 `signing-certificate-v2`. For a service that requires the PKCS#7 profile, prepare with
@@ -540,16 +568,26 @@ A successful fill or signing clears its matching target. A request alone doesn't
 ``SignatureCapability/setTarget(_:)`` and `nil`. Tapping the same target again sends
 no new event.
 
+Create the reader with the stamp plugin and visual mode. Create or load the library
+in this reader's viewer.
+
+```swift
+let reader = PDFReaderModel(
+  features: [.all, .forms],
+  configure: {
+    $0.stamp(StampConfig())
+      .signature(SignatureConfig(mode: .visual))
+  })
+```
+
+For the confirmation example below, change `.visual` to `.ask`.
+
 Pass the signature asset ID from `makeMarks` under “Keep a person's signatures” to this
 picker. Keep the document, target and mode fixed during placement. Only `.filled` for
-that field confirms the drawing. If you get `.signed`, retain the completion in `keep`
-and save the document.
+that field confirms the drawing. If you get `.signed`, inspect the completion in
+`work.completions` and save the document.
 
-Mount these controls alongside `PDFReaderView` only for its ready session. Key them by
-both viewer and document. Keep the session open until writes settle. On cancellation,
-check the original document before retrying.
-
-@Snippet(path: "EmbedPDF/Snippets/Signatures/DrawASavedMark")
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignatureControls", slice: "picker")
 
 The form layer writes no "Sign here" in an empty box. To a person who may sign it, it shows the field's `placeholder`,
 or else the label of its `purpose`, and VoiceOver reads a button with the field's description or name. Set a
@@ -570,10 +608,10 @@ or else the label of its `purpose`, and VoiceOver reads a button with the field'
 With `.ask`, subscribe to `.signRequested` before accepting marks. Keep the requested
 field and mark together.
 Allow one request at a time and pause other edits until the person answers. This view
-uses the form model to commit drafts before signing. Give `keep` the same job as
-`keepResult` above. On dismissal discard the request and clear any matching picker target.
+uses the form model to commit drafts before signing. Dismissal clears a matching picker
+target. If the view disappears before you answer, choose the mark again.
 
-@Snippet(path: "EmbedPDF/Snippets/Signatures/AskBeforeSigning")
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignatureControls", slice: "confirmation")
 
 ``SignatureCapability/fill(_:with:)`` draws a mark in whatever the mode, and
 ``SignatureCapability/clearField(_:)`` takes it out and redraws the box.
@@ -675,8 +713,8 @@ be absent. Match a signature to its verdict by
 the facts of one signature field, signed or not. ``SignatureCapability/reveal(_:)`` moves the stage to a field's box, a third
 of the way down the view. It does nothing for a field without a box, such as a seal's.
 
-> Warning: Those details are claims. Nobody checks them, and anyone can write any name there. Show the
-> verdict's name instead, as "Who signed, and when" describes.
+> Warning: Anyone can write a name in the file. Check the verdict before identifying
+> the signer. See <doc:SignatureVerdicts>.
 
 `coverage` is `.wholeRevision` for a normal signature. `.partial` and `.malformed` ones don't seal a
 version of the file. Reopening, editing and saving incrementally appends a revision
@@ -770,7 +808,8 @@ Match rows by `signature.field` and show document timestamps separately. With th
 plugin, offer “Go to signature” for a widget with a page and a nonempty box. Pass the
 field reference to `reveal(_:)`. For a retry, call `validate()` and show any error.
 
-Apply these checks in order. A broken chain (`chainValid == false`) or a signed field
+Read <doc:SignatureVerdicts> for the panel's subscriptions, row matching and navigation.
+For the headline, apply these checks in order. A broken chain (`chainValid == false`) or a signed field
 without a verdict makes the check incomplete. Don't give an all-clear.
 
 | Check | What to show |
@@ -895,6 +934,8 @@ is a public issuer and only your own certificate under it should count:
 The issuer's other customers then read `.untrusted`, with `trustProblem` `.outsideLimits`. A renewed seal is a new
 certificate, so list the old and the new one while both are in use. Don't list the seal's own issued certificate as an anchor: it reads `.untrusted`, because nobody could say whether it was withdrawn. Only a self-signed one is listed as
 it is.
+
+For trust from your server, trusted lists and their refresh rules, see <doc:TrustLists>.
 
 ### Trust from your own server
 
@@ -1119,12 +1160,19 @@ when a field first faces that risk. For the banner, pass all current
 working-copy rows from the panel, including the initial read and each fresh `.validated`
 update. Pass `nil` while a check is pending, failed or incomplete. Silence doesn't tell
 you it's safe to save. Read `history.canUndo()` on each viewer revision and pass `false`
-if the read fails. Pause edits during undo.
+if the read fails.
 
-@Snippet(path: "EmbedPDF/Snippets/Signatures/WarnBeforeASaveBreaksASignature")
+Pause edits and other history commands during undo. Subscribe to `history.events`
+before calling `undo()`. The call submits the step. Wait for `.undone` or `.undoFailed`
+and check how many operations were skipped. This example waits up to five seconds
+for confirmation. If the wait ends without an answer, the outcome is unknown.
+Inspect the document and history before trying again. See <doc:UndoAndRedo#Undo-a-step>.
+
+@Snippet(path: "EmbedPDF/Snippets/Signatures/SignatureControls", slice: "warning")
 
 Undo affects the latest edit, which may be a different one. Even turning a page back
-can leave a difference. Check again after undo and before saving, with editing paused.
+can leave a difference. Refresh signatures and check the latest verdicts after undo
+and before saving, with editing paused.
 If risk remains, offer to reopen the saved file. Ask first because that drops every
 unsaved change. Keep a copy of the original before overwriting it.
 
