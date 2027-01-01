@@ -127,9 +127,9 @@ public final class ToolModel {
       // Performance: one `canUseTool` round trip to the kernel thread per
       // registered tool, one after another, on every coalesced state
       // revision, a scroll or a zoom included, and once more after each
-      // action. With the annotation plugin's tools that is 20 calls, 22
-      // with the two reads above, per read, and a `ToolPermission.canUse()`
-      // the app registered is asked at that rate. Rereading `usable` only
+      // action. Each refresh makes two reads plus one call per registered
+      // tool. A `ToolPermission.canUse()` the app registered is asked on
+      // each refresh. Rereading `usable` only
       // when `tools` differs or on `toolChanged` removes the cost, but a
       // permission can change with no revision and no event (see the type's
       // comment), so that needs a signal for permission changes first. A
