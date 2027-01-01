@@ -287,8 +287,8 @@ Saving needs the [`DocumentPermission/download`](/docs/native/apple/reference/em
 
 [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) stores just your edits. Keep the exact base PDF with the layer.
 This can save storage if you already keep the base. The size depends on your edits.
-With download permission you can save a layer before the first edit. Two documents
-over the same base each keep a copy in memory.
+With download permission you can save a layer for a ready document before the first edit.
+Two documents over the same base each keep a copy in memory.
 
 Saving leaves the document and its undo history open. Each incremental save appends all
 edits since the base to that base. It doesn't build on the last file you wrote.
@@ -805,8 +805,9 @@ tracker and call `noteChange()` so the recovered work still counts as unsaved.
 
 ### Send the bytes back
 
-The viewer doesn't write edits back to the original file or URL. Save the PDF before closing
-the tab. Annotation sync and local checkpoints are separate (see [Syncing annotations](/docs/native/apple/syncing-annotations)).
+The viewer doesn't write edits back to the original file or URL. Closing the tab discards
+unsaved edits, so save the PDF first. Annotation sync and local checkpoints are separate
+(see [Syncing annotations](/docs/native/apple/syncing-annotations)).
 [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) and [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) both return `Data`, and your app sends
 it to wherever the document lives, on disk or on your server.
 
@@ -816,9 +817,11 @@ reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:an
 
 An upload can time out or be cancelled after the server stores it. Use the same address
 for each `PUT` and a server that checks `If-Match`. Replace the example URL with the exact HTTPS
-address for this file. The sample refuses redirects. Pass the signed-in user's default or ephemeral
-session and the strong `ETag` of the copy you edited, including its quotes. After an uncertain
-result or a version conflict, check the server's copy before trying again.
+address for this file. The sample refuses redirects. Create a dedicated session with
+`URLSession(configuration: .ephemeral)` and authenticate it for the document's owner.
+Pass that session and the strong `ETag` of the copy you edited, including its quotes.
+After an uncertain result or a version conflict, check the server's copy before trying again.
+Call `session.finishTasksAndInvalidate()` after the last upload.
 
 ```swift
 import Foundation
@@ -837,11 +840,20 @@ func upload(
   _ pdf: Data, to address: URL, matching version: String,
   using session: URLSession
 ) async throws -> String {
-  guard session.configuration.identifier == nil,
+  guard session !== URLSession.shared, session.configuration.identifier == nil,
     address.absoluteString == "https://files.example.com/report.pdf"
   else { throw URLError(.unsupportedURL) }
-  guard version.count >= 2, version.first == "\"", version.last == "\""
-  else { throw URLError(.badServerResponse) }
+  func isStrongTag(_ value: String) -> Bool {
+    let bytes = value.utf8
+    guard bytes.count >= 2, bytes.first == 0x22, bytes.last == 0x22 else {
+      return false
+    }
+    return bytes.dropFirst().dropLast().allSatisfy {
+      $0 == 0x21 || (0x23...0x7E).contains($0) || $0 >= 0x80
+    }
+  }
+
+  guard isStrongTag(version) else { throw URLError(.badServerResponse) }
 
   var request = URLRequest(url: address, timeoutInterval: 30)
   request.httpMethod = "PUT"
@@ -852,7 +864,7 @@ func upload(
   guard let http = response as? HTTPURLResponse,
     http.statusCode == 200 || http.statusCode == 204,
     let next = http.value(forHTTPHeaderField: "ETag"),
-    next.count >= 2, next.first == "\"", next.last == "\""
+    isStrongTag(next)
   else { throw URLError(.badServerResponse) }
   return next
 }
@@ -1226,7 +1238,10 @@ redirect. For custom headers, cookies or authentication, use
 `PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
 The session's headers are fixed at creation. The viewer keeps its fetcher for life.
 Create another viewer to change fetchers or switch to another user's session.
-For a token that expires, ask for one on each request. This fetcher accepts only your HTTPS host
+One fetcher serves every remote URL in the viewer.
+
+For a token that expires, ask for one on each request. Bind `token` to the account that
+opened the document. This fetcher accepts only your HTTPS host
 on port 443 and refuses redirects. Use a separate viewer for other sources. If your service
 needs redirects, check each destination before sending credentials. Make the token provider
 respond to cancellation too.
@@ -1254,6 +1269,8 @@ final class BearerDocumentFetcher: DocumentFetcher {
     self.host = host
     self.token = token
   }
+
+  deinit { session.finishTasksAndInvalidate() }
 
   func fetch(url: String, completion: DocumentFetchCompletion) -> any DocumentFetchCancellation {
     FetchTask(
@@ -1295,8 +1312,9 @@ func makeViewer(token: @escaping @Sendable () async throws -> String) throws -> 
 ```
 
 Check the failed tab's `error` and show a message. HTTP 401 and 403 give `permission-denied`,
-404 gives `not-found`, and a refused redirect or HTTP 500 gives `operation-failed`. Even a successful
-response can give `invalid-input` if it contains a sign-in page instead of a PDF. In that case ask the user
+404 gives `not-found`, and every other status outside 200–299 gives `operation-failed`, including
+a refused redirect. Even a successful response can give `invalid-input` if it contains a
+sign-in page instead of a PDF. In that case ask the user
 to sign in again and call [`PDFViewer/retry(_:)`](/docs/native/apple/reference/embedpdf#api-ef5039e9d96c1c387fe5ae1b). It calls your fetcher for a fresh token.
 
 To fetch some other way, conform to [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). Your `fetch(url:completion:)` answers

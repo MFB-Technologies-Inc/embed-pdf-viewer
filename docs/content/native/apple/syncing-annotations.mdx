@@ -58,8 +58,8 @@ After signing, start a new exchange on the signed file.
 
 Pass the document's [`ClientDocumentSync`](/docs/native/apple/reference/embedpdf#api-1b817878291029bcd4b4c229) and a stream that buffers changes your server
 has checked. Await `exchange` before enabling edits so
-[`ClientDocumentSync/observeChanges()`](/docs/native/apple/reference/embedpdf#api-38a05d262923b774e280e944) is already listening. It buffers every local change,
-including undo and redo. Monitor both tasks while editing. If either fails or the incoming
+[`ClientDocumentSync/observeChanges()`](/docs/native/apple/reference/embedpdf#api-38a05d262923b774e280e944) is already listening. While sync is active, it buffers each local
+annotation change, including undo and redo. Monitor both tasks while editing. If either fails or the incoming
 stream ends unexpectedly, pause editing and reconnect with a full trusted snapshot.
 
 ```swift

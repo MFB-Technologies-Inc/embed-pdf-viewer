@@ -26533,7 +26533,7 @@ What an activation did, or hands to you to do.
 
 ### Discussion
 
-`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-e62ed054684f0c675500e3cb) JSON is yours to show. `.named` is yours to carry out. The plugin never opens a URL itself. For `.uri`, check the scheme, show the destination and ask before opening it. Handle it once. `.openedUri(address:)` means the viewer sent the whole address to the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) you set with `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don’t open it again. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
+`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-e62ed054684f0c675500e3cb) JSON is yours to show. `.named` is yours to carry out. The plugin never opens a URL itself. For `.uri`, check the scheme, show the destination and ask before opening it. Handle it once. `.openedUri(address:)` means the viewer queued the whole address for the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) you set with `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don’t open it again. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
 
 <a id="api-5294c75bc847194f70f66aa4" />
 
@@ -26553,7 +26553,7 @@ What an activation did, or hands to you to do.
 
 ### Discussion
 
-`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-76e9cb0567ed6c879be41aac) JSON is yours to show. `.named` is yours to carry out. The plugin never opens a URL itself. For `.uri`, check the scheme, show the destination and ask before opening it. Handle it once. `.openedUri(address:)` means the viewer sent the whole address to the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) you set with `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don’t open it again. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
+`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-76e9cb0567ed6c879be41aac) JSON is yours to show. `.named` is yours to carry out. The plugin never opens a URL itself. For `.uri`, check the scheme, show the destination and ask before opening it. Handle it once. `.openedUri(address:)` means the viewer queued the whole address for the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) you set with `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don’t open it again. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
 
 <a id="api-5af8a5fe156ed9f6b1cc148a" />
 
@@ -26571,7 +26571,7 @@ A document’s links: where they are, what they target, and activating them. Get
 
 ### Overview
 
-The plugin never opens a URL itself. Handle a `.uri` once, from the return value or from `events`. Check the scheme, show the destination and ask before opening it. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) set, an address the viewer passes on gives you `.openedUri(address:)`. There’s nothing more for you to do. If the viewer rejects the address before it reaches the opener, you get `.reported`.
+The plugin never opens a URL itself. Handle a `.uri` once, from the return value or from `events`. Check the scheme, show the destination and ask before opening it. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) set, an address the viewer queues for it gives you `.openedUri(address:)`. There’s nothing more for you to do. If the viewer rejects the address before it reaches the opener, you get `.reported`.
 
 Targets cross as the engine’s JSON: `LinkItem.targetJson` is the page-space `PageLinkTarget` record (`{"kind": "uri", "uri": …}`), and a `.destination` resolution or activation carries the `PageDestination` record.
 
@@ -26669,7 +26669,7 @@ A document’s links: where they are, what they target, and activating them. Get
 
 ### Overview
 
-The plugin never opens a URL itself. Handle a `.uri` once, from the return value or from `events`. Check the scheme, show the destination and ask before opening it. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) set, an address the viewer passes on gives you `.openedUri(address:)`. There’s nothing more for you to do. If the viewer rejects the address before it reaches the opener, you get `.reported`.
+The plugin never opens a URL itself. Handle a `.uri` once, from the return value or from `events`. Check the scheme, show the destination and ask before opening it. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) set, an address the viewer queues for it gives you `.openedUri(address:)`. There’s nothing more for you to do. If the viewer rejects the address before it reaches the opener, you get `.reported`.
 
 Targets cross as the engine’s JSON: `LinkItem.targetJson` is the page-space `PageLinkTarget` record (`{"kind": "uri", "uri": …}`), and a `.destination` resolution or activation carries the `PageDestination` record.
 
@@ -42155,7 +42155,7 @@ Installs a UI handler for this document, on top of the ones before it.
 
 ### handler
 
-The handler, called on the kernel thread. `nil` takes out every handler and also turns the viewer’s own way off, until you unregister what this call returns. A platform set with [setPlatform(\_:)](/docs/native/apple/reference/embedpdf#api-7986f2b4fb3011f5b6c4b60d) still gets addresses and alerts.
+The handler, called on the kernel thread. `nil` takes out every handler and also turns the viewer’s own way off, until you unregister what this call returns. The viewer can still queue addresses and alerts for a platform set with [setPlatform(\_:)](/docs/native/apple/reference/embedpdf#api-7986f2b4fb3011f5b6c4b60d).
 
 ### support
 
@@ -42187,7 +42187,7 @@ Installs a UI handler for this document, on top of the ones before it.
 
 ### handler
 
-The handler, called on the kernel thread. `nil` takes out every handler and also turns the viewer’s own way off, until you unregister what this call returns. A platform set with [setPlatform(\_:)](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637) still gets addresses and alerts.
+The handler, called on the kernel thread. `nil` takes out every handler and also turns the viewer’s own way off, until you unregister what this call returns. The viewer can still queue addresses and alerts for a platform set with [setPlatform(\_:)](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637).
 
 ### support
 
@@ -92030,10 +92030,6 @@ The viewer’s signature transport on `URLSession`: the one POST a timestamp aut
 
 * [Plugins](/docs/native/apple/plugins)
 
-* [Security](/docs/native/apple/security)
-
-* [Signatures](/docs/native/apple/signatures)
-
 ### Overview
 
 One `post` is one attempt. The Rust clients keep everything around it: the RFC 3161 query, the route’s JSON, retries and their delay, what a status means and the error texts. So every status answers `replied`.
@@ -92111,10 +92107,6 @@ The viewer’s signature transport on `URLSession`: the one POST a timestamp aut
 ### Mentioned in
 
 * [Plugins](/docs/native/apple/plugins)
-
-* [Security](/docs/native/apple/security)
-
-* [Signatures](/docs/native/apple/signatures)
 
 ### Overview
 

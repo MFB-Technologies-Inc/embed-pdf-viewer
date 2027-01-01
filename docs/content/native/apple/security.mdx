@@ -23,13 +23,14 @@ and authentication. [`URLSessionDocumentFetcher`](/docs/native/apple/reference/e
 and body to the viewer. It doesn't set an `Authorization` header or decide whether to forward
 one. A protected destination can answer 401 if it receives no acceptable credentials.
 
-For private downloads, supply a dedicated session or your own [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). Check
+For private downloads, give the document's account its own session with isolated cookies,
+whether you use the standard fetcher or your own [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). Check
 the scheme, host and port before sending credentials, including on each redirect. Reject
 unapproved destinations. Test redirects both within and outside the original host before
 using real credentials.
 
-[`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7) sends timestamp and revocation requests by POST. Check
-redirect destinations for that session too.
+For timestamp and revocation requests, use only approved HTTPS endpoints and refuse
+redirects. Keep credentials and cookies separate for each account.
 
 | Request                                              | When                                          | Turned on by                                                                                                                         |
 | ---------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -645,10 +645,18 @@ and can drop queued messages and addresses.
 The suggested `name` ends in `.pdf` for a document (`document.pdf` without a name). A snapshot
 adds the page number, as in `Report p2.png`. This saver uploads only one document. Give it a
 dedicated HTTPS address where a completed PUT confirms storage. Replace the example URL
-with that address. The saver refuses redirects. Serialize uploads to that
-address so an older copy can't arrive last. Create one `DocumentUpload` for the ready session
-and keep it in the document model. Its initializer installs the saver once. Call `download()`
-and show `message`. Route every upload to that address through the same model.
+with that address. The saver refuses redirects. Pass `network` a dedicated session authenticated
+for the document's owner, with isolated cookie storage. You can start with
+`URLSession(configuration: .ephemeral)`. Keep that session with the account that opened the
+document.
+
+Serialize uploads to that address so an older copy can't arrive last. Create one `DocumentUpload`
+for the ready session and keep it in the document model. Its initializer installs the saver once.
+Call `download()` and show `message`. Route every upload to that address through the same model.
+
+A fresh ephemeral configuration keeps cookies in a private, in-memory store.
+Your app calls `network.finishTasksAndInvalidate()` after the last upload finishes, even if
+the document closed earlier.
 
 ```swift
 import EmbedPDF
@@ -669,6 +677,7 @@ private final class RefuseCommandRedirects: NSObject, URLSessionTaskDelegate {
 private struct Uploader: ViewerFileSaver {
   let address: URL
   let documentID: String
+  let network: URLSession
 
   func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
     // A snapshot arrives here too, and must not replace the PDF.
@@ -681,7 +690,7 @@ private struct Uploader: ViewerFileSaver {
     var request = URLRequest(url: address)
     request.httpMethod = "PUT"
     request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
-    let (_, response) = try await URLSession.shared.upload(
+    let (_, response) = try await network.upload(
       for: request, from: file.bytes, delegate: RefuseCommandRedirects())
     guard let status = (response as? HTTPURLResponse)?.statusCode, [200, 201, 204].contains(status) else {
       throw URLError(.badServerResponse)
@@ -696,9 +705,14 @@ final class DocumentUpload {
   private(set) var running = false
   private(set) var message: String?
 
-  init(session: PDFReaderModel.Session, address: URL) throws {
+  init(
+    session: PDFReaderModel.Session, address: URL, network: URLSession
+  ) throws {
+    guard network !== URLSession.shared, network.configuration.identifier == nil
+    else { throw URLError(.unsupportedURL) }
     self.session = session
-    try session.viewer.setPlatform(Uploader(address: address, documentID: session.document.id))
+    try session.viewer.setPlatform(
+      Uploader(address: address, documentID: session.document.id, network: network))
   }
 
   func download() {

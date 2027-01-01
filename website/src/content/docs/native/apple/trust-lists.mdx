@@ -143,9 +143,21 @@ decoder together for EU lists only. The provider needs JSON. The package's `trus
 serves raw XML to a browser that reads the list itself.
 
 Have your server give the app the HTTPS POST URL with the exported `version` as a query
-parameter. The sample accepts only `https://app.example.com/api/trust` with that parameter and
-refuses redirects. Use the same URL throughout a check.
-Install the provider with `viewer.setTrust(foreignTrust(ServerListTrust(route: route)))`.
+parameter. For example, return it in your app's configuration. The sample accepts only
+`https://app.example.com/api/trust` with that parameter and
+refuses redirects. Use the same URL throughout a check. Replace the example endpoint in the
+sample with your own. Pass a dedicated session with isolated cookie storage, such as
+`URLSession(configuration: .ephemeral)`. If your route requires authentication, authenticate that
+session for the account making the check.
+
+```swift
+let provider = try ServerListTrust(route: route, network: network)
+viewer.setTrust(foreignTrust(provider))
+```
+
+Use a fresh ephemeral configuration for the document's account to keep its cookies in
+memory apart from the rest of the app. Pass the session as `network`. Your app calls
+`network.finishTasksAndInvalidate()` when the provider has finished its last check.
 
 ```swift
 import EmbedPDF
@@ -163,12 +175,19 @@ private final class RefuseTrustRedirects: NSObject, URLSessionTaskDelegate {
 
 final class ServerListTrust: SignatureTrustProvider {
   private let route: URL
+  private let network: URLSession
 
-  init(route: URL) { self.route = route }
+  init(route: URL, network: URLSession) throws {
+    guard network !== URLSession.shared, network.configuration.identifier == nil
+    else { throw URLError(.unsupportedURL) }
+    self.route = route
+    self.network = network
+  }
 
   // Runs on the viewer's thread: return at once, and answer later.
   func trustAnchors(request: SignatureTrustRequest, completion: SignatureTrustCompletion) {
     let route = route
+    let network = network
     Task {
       do {
         guard var endpoint = URLComponents(url: route, resolvingAgainstBaseURL: true),
@@ -182,7 +201,8 @@ final class ServerListTrust: SignatureTrustProvider {
         post.httpMethod = "POST"
         post.setValue("application/json", forHTTPHeaderField: "Content-Type")
         post.httpBody = try JSONEncoder().encode(Question(request))
-        let (data, response) = try await URLSession.shared.data(for: post, delegate: RefuseTrustRedirects())
+        let (data, response) = try await network.data(
+          for: post, delegate: RefuseTrustRedirects())
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         completion.finish(answer: try JSONDecoder().decode(Answer.self, from: data).trust)
       } catch {
