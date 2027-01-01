@@ -85,9 +85,10 @@ public struct StageReaderView<PageOverlay: View>: View {
   /// answer with ``FormLayer/takesTap(at:on:info:model:passesTouches:)``.
   ///
   /// `onLinkActivation` receives each of the model's
-  /// ``StageReaderModel/linkActivations`` while the view is shown. Opening a
-  /// `.uri` is the app's job. An `.openedUri` is with the viewer's
-  /// `ViewerURIOpener` already.
+  /// ``StageReaderModel/linkActivations`` while the view is shown. For
+  /// `.uri`, check the scheme, show the destination and ask before opening
+  /// it. For `.openedUri`, the viewer already sent the address to its
+  /// `ViewerURIOpener`.
   public init(
     model: StageReaderModel, @ViewBuilder pageOverlay: @escaping (StageVisiblePage) -> PageOverlay,
     overlayTakesTap: @escaping @MainActor (StageVisiblePage, CGPoint) -> Bool = { _, _ in false },

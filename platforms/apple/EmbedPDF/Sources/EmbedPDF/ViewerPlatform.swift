@@ -40,6 +40,7 @@ public protocol ViewerURIOpener: ViewerPlatform {
   /// went wrong. Keep the address and error text out of logs.
   ///
   /// > Important: The document supplied the address. Treat it as untrusted.
+  /// > Show the destination and ask the user before opening it.
   ///
   /// - Parameters:
   ///   - address: The whole address, `https://www.example.com` where the PDF

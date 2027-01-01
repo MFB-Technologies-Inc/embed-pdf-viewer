@@ -86,10 +86,10 @@ public typealias HostError = EmbedPDFBindings.HostError
 /// Why your implementation of a callback failed, as you hand it to a
 /// completion's `failWith(failure:)`.
 ///
-/// `name` is for logging, `code` is a kernel error code such as
-/// `permission-denied` or `operation-cancelled`, and `detail` is the
-/// message. A `nil` code is `operation-failed`. `HostFailure(_:)` builds one
-/// from any Swift error.
+/// `name` says what raised the error. Check it before recording it.
+/// `code` is a kernel error code such as `permission-denied` or
+/// `operation-cancelled`. A `nil` code is `operation-failed`. `detail` is
+/// the message. `HostFailure(_:)` builds one from any Swift error.
 public typealias HostFailure = EmbedPDFBindings.HostFailure
 /// A change in a tab's life, from ``PDFViewer/documentEvents``.
 ///

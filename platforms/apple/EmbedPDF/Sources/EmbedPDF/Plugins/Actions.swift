@@ -245,8 +245,8 @@ public typealias ActionExecutorCompletion = EmbedPDFBindings.ActionExecutorCompl
 ///
 /// > Important: `openUri` gets a whole address that passed the scheme
 /// > allowlist (http, https, mailto, tel), `https://www.example.com` where the
-/// > PDF says `www.example.com`. But the document supplied it. Treat it as
-/// > untrusted.
+/// > PDF says `www.example.com`. The document supplied the address. Treat it
+/// > as untrusted. Show the destination and ask the user before opening it.
 public typealias ActionUiHandler = EmbedPDFBindings.ActionUiHandler
 /// Which optional members your ``ActionUiHandler`` implements: `alert`,
 /// `gotoPage` and `openUri`, all `true` by default. What a handler leaves out

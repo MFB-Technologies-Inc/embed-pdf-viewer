@@ -54,10 +54,12 @@ public typealias LinkResolution = EmbedPDFBindings.LinkResolution
 ///
 /// `.revealed` means the stage scrolled to the destination. `.destination`
 /// means there was no stage to scroll, so the ``PageDestination`` JSON is
-/// yours to show. `.uri` and `.named` are yours to carry out: the plugin
-/// never opens a URL. `.openedUri(address:)` means the ``ViewerURIOpener`` you
-/// set with `PDFViewer.setPlatform(_:)` was given the address, so don't open it
-/// again. The `address` is what the PDF says, and the opener got the whole one.
+/// yours to show. `.named` is yours to carry out. The plugin never opens
+/// a URL itself. For `.uri`, check the scheme, show the destination and ask
+/// before opening it. Handle it once. `.openedUri(address:)` means the viewer
+/// sent the whole address to the ``ViewerURIOpener`` you set with
+/// `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don't
+/// open it again.
 /// `.dispatched` means the link's action tree went to the actions plugin, and
 /// `.reported` is a target the plugin can't follow.
 public typealias LinkActivation = EmbedPDFBindings.LinkActivation
@@ -77,10 +79,12 @@ public typealias LinkLoadedEvent = EmbedPDFBindings.LinkLoadedEvent
 /// `registerTapHandler()` has run. It keeps the viewer
 /// alive. After its document closes, every call throws `instance-closed`.
 ///
-/// The plugin never opens a URL. A `.uri` activation is the app's to open. It's
-/// both returned and on `events`, so open it from one of the two. With a
-/// ``ViewerURIOpener`` set, the address goes there and the activation is
-/// `.openedUri(address:)`, which needs nothing from you.
+/// The plugin never opens a URL itself. Handle a `.uri` once, from the
+/// return value or from `events`. Check the scheme, show the destination
+/// and ask before opening it. With a ``ViewerURIOpener`` set, an address
+/// the viewer passes on gives you `.openedUri(address:)`. There's nothing
+/// more for you to do. If the viewer rejects the address before it reaches
+/// the opener, you get `.reported`.
 ///
 /// Targets cross as the engine's JSON: `LinkItem.targetJson` is the page-space
 /// `PageLinkTarget` record (`{"kind": "uri", "uri": …}`), and a
@@ -226,9 +230,11 @@ public struct LinkCapability: Sendable {
 
   /// Let taps on the interaction hub follow links, as the web's link
   /// anchors do: under a `link-nav` tool, a tap that goes down and up on one
-  /// link activates it, and the outcome arrives on `events` (a `.uri` is
-  /// the app's to open, an `.openedUri` isn't). A reader that forwards its pointer samples with
-  /// `InteractionCapability.dispatchPointer` calls this once per document.
+  /// link activates it, and the outcome arrives on `events`. Handle a `.uri`
+  /// once. Check the scheme, show the destination and ask before opening it.
+  /// Don't open an `.openedUri` again. A reader that forwards its pointer
+  /// samples with `InteractionCapability.dispatchPointer` calls this once
+  /// per document.
   /// A drag that starts on a link still scrolls.
   public func registerTapHandler() async throws(PDFError) -> Registration {
     Registration(handle: try await bridged { try await handle.registerTapHandler() })

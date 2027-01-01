@@ -8,11 +8,12 @@ import Foundation
 /// the bindings' own `invalid-state`, or any other string the kernel adds
 /// later. See ``Code`` for what each one means.
 ///
-/// An engine's own code (`NotFound`, `DocPasswordIncorrect`) never appears
-/// here: it maps as `toPluginError` maps it, and `detail` is the engine's
-/// message with no code in front. `name` says what raised the error (`PluginError`,
-/// `EngineError`, `AbortError`, or a foreign error's type), and is for
-/// logging rather than matching.
+/// The kernel maps engine codes such as `NotFound` and `DocPasswordIncorrect`
+/// as `toPluginError` does. Swift adds no code to the front of `detail`, the
+/// message from the engine, your app or the operating system. Match `code`.
+/// Keep the error and its `detail` out of logs. Check `name` before recording it.
+/// It says what raised the error, such as `PluginError`, `EngineError`,
+/// `AbortError` or a foreign error's type.
 ///
 /// Match a code in a `catch` the way `URLError` allows:
 ///
@@ -149,7 +150,8 @@ public struct PDFError: Error, Sendable, Equatable {
   }
 
   /// What raised the error: `PluginError`, `EngineError`, `AbortError`, or a
-  /// foreign error's type name. It's for logging; match on ``code`` instead.
+  /// foreign error's type name, for example. Check it before recording it.
+  /// Match on ``code`` instead.
   public let name: String
   /// The kernel error code, the part of the error to match on.
   public let code: Code
@@ -185,7 +187,7 @@ public struct PDFError: Error, Sendable, Equatable {
 
   /// For a handler or port that fails with a kernel code of its own, such
   /// as `permission-denied`. The completion it fails passes the code on.
-  /// `name` is for logging; most callers keep `PluginError`.
+  /// Most callers keep `PluginError` for `name`. Check it before recording it.
   public init(_ code: Code, detail: String, name: String = "PluginError") {
     self.init(name: name, code: code, detail: detail)
   }
@@ -200,12 +202,13 @@ public struct PDFError: Error, Sendable, Equatable {
 
 extension PDFError: LocalizedError {
   /// `detail`, so `localizedDescription` and SwiftUI's `alert(isPresented:error:)`
-  /// show the engine's message rather than a bridged error number.
+  /// show the message in place of a bridged error number. Its language depends
+  /// on where the message came from.
   public var errorDescription: String? { detail }
 }
 
 extension PDFError: CustomStringConvertible {
-  /// The code and the detail, for logs: `not-found: no page p9`.
+  /// The code and the detail, as in `not-found: no page p9`. Log only `code`.
   public var description: String { "\(code.rawValue): \(detail)" }
 }
 
