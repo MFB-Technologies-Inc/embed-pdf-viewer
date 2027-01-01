@@ -174,10 +174,12 @@ with ``PDFError/Code/invalidInput``. ``FormCapability/setButtonImage(_:image:)``
 any push button and bypasses undo. Both calls need fill rights and refuse a locked field
 with ``PDFError/Code/permissionDenied``. Ask ``FormCapability/canFill(_:)`` first.
 
-For a signature check, replacing just the picture in an unlocked button counts as filling
-in the form. A signature that allows filling can stay valid. The caption, colors and layout
-are part of the design. Changing them breaks a level `2` certification.
-See <doc:SignatureVerdicts#See-what-changed-since-a-signature>.
+The signature checker can count a change to just the picture in an unlocked button as
+filling in the form. A signature that allows filling can stay valid. Save a copy and check
+the signature again before replacing the original.
+
+The caption, colors and layout are part of the design. Changing them breaks a level `2`
+certification. See <doc:SignatureVerdicts#See-what-changed-since-a-signature>.
 
 ### Handle Submit
 

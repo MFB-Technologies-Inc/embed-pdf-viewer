@@ -339,11 +339,13 @@ matching receipt. Only then may it return successfully.
 
 @Snippet(path: "EmbedPDF/Snippets/FormData/FormKiosk", slice: "send")
 
-After a restart or a storage error, require the attendant to sign in. A storage error leaves
-the visit locked with `storageUncertain` set. If the screen went away, have the attendant call
-`admit` with that visit to restore End visit without reopening the form. Wait for the write to
-settle, then check the registration for a receipt or an outstanding request. If the lookup fails,
-stop.
+After a restart or a storage error, require the attendant to sign in. If `store` throws,
+the visit stays locked with `storageUncertain` set. If the screen went away, have the
+attendant call `admit` with that visit to restore End visit without reopening the form.
+If `submit` fails to record the receipt, the request stays pending.
+
+Wait for the write to settle, then check the registration for a receipt or an outstanding
+request. If the lookup fails, stop.
 
 A matching receipt means you're done. For an outstanding request, pass the saved
 `StoredSubmission` to `retrySubmission`. Never open another `Visit` to retry it.

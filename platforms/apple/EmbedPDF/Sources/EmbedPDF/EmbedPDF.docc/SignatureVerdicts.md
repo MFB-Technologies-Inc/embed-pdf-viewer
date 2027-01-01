@@ -141,16 +141,18 @@ read and check agree.
 
 A signed document gets an automatic check on load. An edit marks its verdicts pending
 immediately, before the next check runs. Changing trust or `validationRevocation` also
-invalidates existing verdicts. Use the first matching row below.
+invalidates existing verdicts. Track calls to `validate()` that you start.
+`isBusy()` doesn't tell you whether validation is running. An automatic check
+can be underway before you see a result. Use the first matching row below.
 
 | What you read | What to show |
 |---|---|
 | A read failed, `status()` is `.error` or `.forbidden`, or `hasValidationFailed()` is true | “Check failed” or “Access denied”. Hide old results. |
-| `status()` is `.loading`, `hasPendingVerdicts()` is true, or a check is running with a `nil` document verdict | “Checking” while you wait. |
+| `status()` is `.loading`, `hasPendingVerdicts()` is true, or a `validate()` call your app started is still running and the document verdict is `nil` | “Checking” while you wait. |
 | No snapshot or status other than `.ready` | “Unknown”. Retry the read. |
 | `chainValid` is false | “Unknown”. The revision chain is broken or rebuilt. Each signature's `summary` is `.indeterminate`. |
 | A complete, current snapshot has no signed fields, no verdict rows and no document verdict | “No signatures”. |
-| Signed fields, no verdict rows and no `documentVerdict()` | “Not checked”. The pending flag starts out false. The document verdict is `nil` before the first check and stays `nil` if it fails. |
+| Signed fields, no verdict rows and no `documentVerdict()` | “No result yet”. The pending flag starts out false. The document verdict is `nil` before the first check and stays `nil` if it fails. |
 | Verdict rows without a document verdict, a document verdict without rows, or missing, duplicate or unexpected rows | “Unknown”. Refresh and check again. |
 | `invalidationPredicted` is true | Warn before saving, even if `shownSummary` is `.valid`. |
 
@@ -394,8 +396,8 @@ for gap in verdict.trustGaps {
 |---|---|
 | `.notLoaded` | It couldn't be fetched, or was left out. |
 | `.outOfDate` | It's past its date. |
-| `.notAuthentic` | Its publisher's signature doesn't hold. |
-| `.notUnderstood` | A format or a restriction that can't be read. An anchor from your provider that isn't a readable certificate ends up here too. |
+| `.notAuthentic` | The source couldn't establish that an authorized publisher signed the list with a certificate valid for use. |
+| `.notUnderstood` | The source couldn't interpret the data or its restrictions. Examples include duplicate country entries, a missing deadline in the EU server example and an unreadable anchor from your provider. |
 | `.other` | Anything else. |
 
 To report a whole list as `missing`, name it with `.trustList(name:list:)`, for Germany's with the `list` `eu/DE`.
@@ -428,9 +430,10 @@ You can't compare two arbitrary revisions or try a different certification level
 | `.indeterminate` | The viewer lacks evidence to decide. |
 
 For an approval, the viewer compares the document as it stands with the signed revision.
-An edit you undo exactly drops out of that comparison. Where filling is allowed, rewriting
-an object with the identical value and unchanged stream data doesn't count as an edit.
-A level `1` certification forbids even that rewrite.
+Where filling is allowed, an edit you undo exactly can drop out of that comparison.
+The viewer must be able to establish that the rewritten object has the same value and
+unchanged stream data. A certification or a signed field's PDF lock with permission `1`
+forbids even an identical rewrite.
 
 A certification also checks the revisions in between. Saving a forbidden change and
 undoing it in a later revision leaves the certification invalid.
