@@ -55,7 +55,7 @@ let batch = try await render.renderPages(
   pages.map(\.page), options: RenderPageOptions(width: 300), concurrency: 2)
 print("\(batch.applied.count) rendered")
 for failure in batch.failed {
-  print("Page \(failure.page.pageObjectNumber): \(failure.error.message)")
+  print("Page \(failure.page.pageObjectNumber): \(failure.error.code)")
 }
 
 try await viewer.destroy()

@@ -301,7 +301,7 @@ func restoreDefaults(of tools: AnnotationToolsCapability) async throws {
   let saved = UserDefaults.standard.dictionary(forKey: "tool-defaults") as? [String: String] ?? [:]
   for (id, defaults) in saved {
     // A tool that's gone since, or a default it no longer takes, costs only that tool.
-    do { try await tools.updateDefaults(defaults, for: ToolID(id)) } catch { print("Skipped \(id):", error) }
+    do { try await tools.updateDefaults(defaults, for: ToolID(id)) } catch { print("Skipped a tool:", error.code) }
   }
 }
 
@@ -315,7 +315,7 @@ try await rememberDefaults(of: tools)
 
 try await tools.updateDefaults(InkAnnotationPatch(color: "#000000"), for: .ink)
 try await restoreDefaults(of: tools)
-print(try await tools.defaults(for: .ink))
+let restoredInk = try await tools.defaults(for: .ink)
 
 try await viewer.destroy()
 ```
@@ -491,10 +491,7 @@ struct ViewerPicker: ViewerFilePicker {
 
   func pickFile(_ request: PickFileRequest) async throws -> ViewerFile? {
     try Task.checkCancellation()
-    if let tool = request.tool {
-      print(request.documentId ?? "No document", tool.id, tool.page, tool.point)
-    }
-    print("Accepted types", request.accept ?? "any")
+    // Each choice can inspect request.documentId, request.tool and request.accept.
     let file: ViewerFile?
     switch request.kind {
     case .stamp: file = try await picture(request)
@@ -836,7 +833,7 @@ guard selected.map(\.annotationRef) == expected, selected.allSatisfy(\.canUpdate
 try Task.checkCancellation()
 let result = try await selection.update(##"{"color":"#1f6feb","strokeWidth":3}"##)
 guard result.failed.isEmpty else {
-  print("Failed:", result.failed)
+  print("Failed:", result.failed.count)
   throw EditError.failed
 }
 

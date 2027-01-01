@@ -33,9 +33,8 @@ let bundle = try await source.export()
 let target = try await viewer.annotations(for: final)
 let result = try await target.import(bundle, optionsJSON: #"{"pages": "by-position"}"#)
 print("\(result.annotationInfos.count) imported")
-for drop in try JSONDecoder().decode([Dropped].self, from: Data(result.droppedJson.utf8)) {
-  print("left out \(drop.field ?? "an annotation"): \(drop.reason)")
-}
+let drops = try JSONDecoder().decode([Dropped].self, from: Data(result.droppedJson.utf8))
+print("Left out:", drops.count)
 ```
 
 | To do this                                                    | Pass                                                                |
@@ -310,7 +309,7 @@ A bundle carries a format version, and this engine reads exactly version 1. Anot
 
 ## Keep annotations in your own database
 
-A snapshot keeps annotations apart from the PDF. Nothing is sent anywhere.
+A snapshot keeps annotations apart from the PDF. This example saves it locally.
 
 Import `EmbedPDF` and `Foundation`. Run this example in an `async throws` function. Start a viewer
 with annotations enabled. Use an unlocked PDF with at least one page as `data` and a new local file

@@ -6,8 +6,9 @@ title: "Annotations"
 
 # Annotations
 
-Read, create and change annotations with typed drafts and patches: text markup, shapes, notes, links
-and attached files.
+Read, create and change annotations with typed drafts and patches. To highlight search results,
+go to [Mark text](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/annotations#Mark-text). To let someone draw on the page, see [Annotation tools and editing](/docs/native/apple/annotation-tools).
+To answer a note, see [Comments and reviews](/docs/native/apple/comments).
 
 An annotation is a standard PDF mark on top of the page's own content. Acrobat and other PDF apps show it and can
 edit it, and changing or deleting one leaves the page under it alone. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) writes annotations,
@@ -45,9 +46,8 @@ try await annotations.whenSynced()
 guard try await annotations.status() == .ready else {
   throw PDFError(.notReady, detail: "Annotations unavailable.")
 }
-for info in try await annotations.list() {
-  print(info.subtype)
-}
+let subtypes = try await annotations.list().map(\.subtype)
+print("Annotations:", subtypes.count)
 
 try await viewer.destroy()
 ```
@@ -83,7 +83,9 @@ Show a permission message for `.forbidden` and offer a retry for `.error`.
 `.idle` or `.loading`, the list can be empty or out of date.
 
 This list reads again when annotations change. Tap a row to jump to it with
-[`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5). A failed edit has its own message.
+[`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5). The list clears the old selection before selecting
+the row's annotation and checks `refs()`. If the annotation can't be selected, nothing is selected.
+A failed edit has its own message.
 
 ```swift
 import EmbedPDF
@@ -136,7 +138,11 @@ private struct DocumentRows: View {
         try Task.checkCancellation()
         try await stage.reveal(info.page, options: StageRevealOptions(rect: info.rect))
         try Task.checkCancellation()
+        try await annotations.selection.clear()
         try await annotations.selection.select([info.annotationRef])
+        guard try await annotations.selection.refs().contains(info.annotationRef) else {
+          throw PDFError(.operationFailed, detail: "Couldn't select this annotation.")
+        }
       } catch {
         if !Task.isCancelled { navigationError = "Couldn't show this annotation: \(error)" }
       }
@@ -661,9 +667,8 @@ try await annotations.whenSynced()
 guard try await annotations.status() == .ready else {
   throw PDFError(.notReady, detail: "Annotations unavailable.")
 }
-for info in try await annotations.list(AnnotationFilter(pages: [page])) {
-  print(info.subtype.rawValue, info.rect)
-}
+let shapes = try await annotations.list(AnnotationFilter(pages: [page]))
+for info in shapes { print(info.rect) }
 
 try await viewer.destroy()
 ```

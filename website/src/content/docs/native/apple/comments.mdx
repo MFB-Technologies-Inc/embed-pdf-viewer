@@ -407,7 +407,11 @@ struct ReviewScreen: View {
         let stage = try await session.viewer.stage(for: session.document)
         try await stage.reveal(
           comment.info.page, options: StageRevealOptions(rect: comment.info.rect))
+        try await annotations.selection.clear()
         try await annotations.selection.select([root])
+        guard try await annotations.selection.refs().contains(root) else {
+          return false
+        }
       case let .reply(text): _ = try await annotations.threads.reply(to: root, text)
       case .accept: try await annotations.threads.setStatus(.accepted, of: root)
       case .delete:
@@ -485,7 +489,10 @@ struct CommentRow: View {
 On an iPhone, show the same list in a sheet.
 
 To jump to a comment, [`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5) scrolls to the root's page and rect, and
-[`AnnotationSelectionCapability/select(_:adding:)`](/docs/native/apple/reference/embedpdf#api-fbfeadbbdca83c554aa516bd) selects it. For a card beside the annotation the user
+[`AnnotationSelectionCapability/select(_:adding:)`](/docs/native/apple/reference/embedpdf#api-fbfeadbbdca83c554aa516bd) tries to select it. The list clears the previous
+selection first and checks `refs()` afterwards. If the root can't be selected, nothing is selected.
+
+For a card beside the annotation the user
 taps, listen for `.selectionChanged` instead and pass the ref to
 [`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652). This card also shows replies to your comments, including
 those that sync brings in. On `.created` it follows `inReplyTo` and checks membership in `replies`

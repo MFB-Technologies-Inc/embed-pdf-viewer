@@ -63,7 +63,7 @@ along.
 
 > Warning: `exportValues()` includes `noExport` fields. Passwords are plain text in the JSON and
 > can also be present in a bundle. A password field's `detail` is `.text` with `password` set to
-> `true`. Choose which answers you need before you store, log or send anything.
+> `true`. Choose which answers you need before storing or sending them. Keep answers out of logs.
 
 [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d) takes the same shape. To fill a form from your database, build
 an object with the names you know. The importer checks every name and value before writing the
@@ -77,8 +77,8 @@ accepted entries together. Read all three parts of the result even when the call
 
 A string for a missing radio button or an unknown option in a fixed list goes in `failed`.
 So does `null` for a radio group with `noToggleToOff`. Look at each failure's `name` and
-`error.code` (`invalid-input` for these values). A skipped entry's `reason` is text for a log,
-such as “you may not fill in this field”. Don't branch on its wording.
+`error.code` (`invalid-input` for these values). A skipped entry's `reason` explains the skip,
+such as “you may not fill in this field”. Keep it out of logs. Don't branch on its wording.
 
 If the document refuses the whole write, even the accepted entries go in `failed`. Otherwise,
 some answers can land while others fail. Compare the stored values with your input, since a
@@ -546,7 +546,8 @@ To start again, have the attendant open a fresh copy. This resets the page and z
 
 Bind `store` and `submit` to the registration. Before sending, have `store` securely save the ID and
 exact JSON together on that record. Make the write atomic. Never overwrite a stored request.
-Give `submit` a network deadline. Have the server return the original receipt for a repeated ID
+Have `submit` check the exact HTTPS endpoint, refuse redirects and set a network deadline.
+Have the server return the original receipt for a repeated ID
 and reject different answers under that ID. Keep the request until `submit` durably records a
 matching receipt. Only then may it return successfully.
 

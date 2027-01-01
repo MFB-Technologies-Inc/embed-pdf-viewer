@@ -94,8 +94,8 @@ Read `snapshot.signatures` from [`SignatureCapability/refresh()`](/docs/native/a
 non-`nil` result and `.ready` status. It includes unsigned fields. The signed bytes
 come from the file as opened or the base the viewer last sealed.
 An unsaved edit can affect the verdict without becoming part of an earlier signature.
-An incremental save can append a revision. A rewrite drops the history and is refused
-on a signed document.
+An incremental save can append a revision. A rewrite drops the history. The viewer refuses it
+when it detects a protected signature.
 
 Read `snapshot.revisions` oldest first. The first `index` is zero. Each `end` is
 the file length in bytes at that revision and `signatureIndex` identifies the signature
@@ -374,7 +374,7 @@ timestamp, check its own `summary` before showing its time.
 | `stampedAt`                             | The token's ISO 8601 time, or `nil` if the viewer couldn't read it.                                                                                                                                                        |
 | `authorityName`, `authorityCertificate` | The certificate's common name and its DER bytes. The name can be absent and the bytes are `nil` if the viewer couldn't find the certificate.                                                                               |
 | `cryptography`                          | Whether the token verifies and covers the signature value, or the signed bytes for a document timestamp.                                                                                                                   |
-| `trust`, `trustProblem`, `trustReason`  | Whether you trust this authority to issue timestamps. Branch on the problem and use the optional reason for a log.                                                                                                         |
+| `trust`, `trustProblem`, `trustReason`  | Whether you trust this authority to issue timestamps. Branch on `trustProblem`. Keep the optional explanation out of logs.                                                                                                 |
 | `trustGaps`                             | Sources that couldn't answer, even if another one vouched for the authority.                                                                                                                                               |
 | `revocation`, `revocationAnswered`      | Whether a certificate on the authority's path was withdrawn and whether any answer contributed.                                                                                                                            |
 | `validationTime`                        | When the viewer judged the authority's certificate.                                                                                                                                                                        |
@@ -388,8 +388,9 @@ the summary can still be `.indeterminate`. Inspect `revocation` separately.
 signer doesn't lead to one you trust, so there's no issuer to check an answer against.
 Answers can come from the signature itself or from validation data stored in the PDF,
 including data added with `addValidationInfo`. When a signer leads to several certificates
-you trust, a withdrawal on any of those paths counts. `revocationReason` says in words
-which certificate it was, for a log.
+you trust, a withdrawal on any of those paths counts.
+`revocationReason` can name the certificate. Keep it out of logs. Record the `revocation` result
+and `revocationAnswered` instead.
 
 If withdrawal matters, require both `.good` and `revocationAnswered` before accepting
 the signature. Show "not revoked" only when both conditions hold. A self-signed
@@ -448,7 +449,7 @@ The verdict's `longTerm` says where a signature stands:
 
 An answer can stay missing if the certificate lists no address, the issuer doesn't
 recognize it or a fetched revocation list exceeds 1 MiB. Swift exposes no setting for
-that limit. Use `detail` for diagnostics. `missing` describes gaps in the file, which
+that limit. Keep `detail` out of logs. `missing` describes gaps in the file, which
 can differ from the reason a request failed.
 
 Check `enabled` and `documentTimestampedAt` separately. Each document timestamp has its
@@ -471,13 +472,14 @@ Trust alone doesn't establish validity. Before showing a valid signature, see
 | `.outsideLimits`      | `.untrusted` | The `uses`, `signers`, `policies` or `periods` of an anchor or another listed certificate leave it out. |
 | `.notForSigning`      | `.untrusted` | The certificate is made for something else, such as a web server.                                       |
 | `.notForTimestamping` | `.untrusted` | The authority's certificate isn't made for timestamps alone.                                            |
-| `.other`              | either       | Anything else. `trustReason` can give it in words, for a log.                                           |
+| `.other`              | either       | Anything else. `trustReason` can explain it. Keep the explanation out of logs.                          |
 
 [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) with no certificates, or `combineTrust` with no ports, counts as no trust set.
 `trustedCertificates([])` says no to everyone. A provider that answers with no anchors and
 nothing `missing` has said no, so an otherwise eligible signer with no other path reads `.untrusted` with `.noPath`.
 
-A source that fails never fails the check. The verdict lists it in `trustGaps`, with a `reason` and an optional
+A trust provider can report a failure without stopping validation.
+The verdict lists the gap in `trustGaps`, with a `reason` and an optional
 `detail`, and another source can still vouch. Show it as "couldn't ask", since the answer may change once the source works
 again:
 

@@ -4,7 +4,7 @@ title: "Security"
 
 # Security
 
-What stays on the device, every address the SDK can contact, and how to open a PDF you can't trust.
+What stays on the device, which requests the SDK can make, and how to open a PDF you can't trust.
 
 ## Everything runs on the device
 
@@ -87,7 +87,7 @@ do {
   print("Opened", try await viewer.pages(of: document).count, "pages")
   print("May save a copy:", try await viewer.canDownload(document))
 } catch {
-  print("Could not finish checking the PDF:", error.code, error.detail)
+  print("Could not finish checking the PDF:", error.code)
 }
 
 try await viewer.destroy()
@@ -99,9 +99,9 @@ try await viewer.destroy()
   With `openSequence` alone, showing a page can still reset the form.
 * With `javascript` on, scripts can read the user's name and ID, and a form can send them along. Replace them as
   [Links and actions](/docs/native/apple/links-and-actions) shows.
-* Check every `.uri` before you open it, and show the user the address. A [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) gets only `http`, `https`,
-  `mailto` and `tel`, but the address is still the document's.
-* Don't send a Submit to the address in the file. Compare it with your own list.
+* Check every `.uri` before you open it, show the address and ask first. A [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) gets
+  only `http`, `https`, `mailto` and `tel`, but the address is still the document's.
+* Check a Submit address against your own list of HTTPS endpoints and refuse redirects.
 * Narrow the scope to what the screen does. [Permissions](/docs/native/apple/permissions) has the names.
 * Don't write an attachment out and open it by its name. The name comes from the file too.
 

@@ -173,8 +173,8 @@ to a reader. Leave its button out when [`OutlineCapability/list()`](/docs/native
 
 ## Follow an item
 
-> Important: The PDF supplies web addresses. Check the scheme before opening one, including
-> in your [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2).
+> Important: The PDF supplies web addresses. Check the scheme and show the destination before
+> opening one, including in your [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2). Supply `askToOpen` to ask for confirmation.
 
 [`OutlineCapability/activate(_:)`](/docs/native/apple/reference/embedpdf#api-771d6eea5570a63a177429a9) follows an item as a click does, and its [`LinkActivation`](/docs/native/apple/reference/embedpdf#api-5294c75bc847194f70f66aa4) says
 what happened, or what's left for you:
@@ -186,7 +186,7 @@ import Foundation
 @MainActor
 func follow(
   _ item: OutlineItemRef, in outline: OutlineCapability, pages: PageNavigator,
-  openURL: (URL) -> Void
+  askToOpen: (URL) -> Void
 ) async throws {
   switch try await outline.activate(item) {
   case .revealed, .dispatched, .openedUri, .none:
@@ -194,7 +194,7 @@ func follow(
   case let .uri(uri):
     // The PDF wrote this address, so open only the kinds a reader expects.
     if let url = URL(string: uri), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
-      openURL(url)
+      askToOpen(url)
     }
   case .named("NextPage"): try await pages.nextPage()
   case .named("PrevPage"): try await pages.previousPage()

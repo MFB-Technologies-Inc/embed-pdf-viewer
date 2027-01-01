@@ -454,7 +454,7 @@ included. [`SignatureCapability/protection()`](/docs/native/apple/reference/embe
 unrestricted. Call [`SignatureCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-69d44a781a800dd3e358965e) and check that `status()` is `.ready`.
 [`SignatureEvent`](/docs/native/apple/reference/embedpdf#api-42a271079a425b79439141a3) has `.protectionChanged` for when a signature changes the answer.
 
-| The document has                                         | Refused for everyone                                                                                                                                   |
+| What the viewer detects                                  | Refused for everyone                                                                                                                                   |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | An ordinary approval signature                           | Only a [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) with `.rewrite`, which would void the signature |
 | A certification, or a field lock with a permission level | Page edits, applying redactions, and changes to attachments, the outline, field designs and field scripts                                              |
@@ -486,7 +486,7 @@ try await commands.updateSettings(CommandsSettingsPatch(notAllowed: .disable))
 
 for id in ["tool:square", "document:download"] {
   if let refusal = try await commands.refusal(id, document: document) {
-    print("\(id): \(refusal.reason), \(refusal.message)")
+    print("\(id): \(refusal.reason)")
   }
 }
 ```

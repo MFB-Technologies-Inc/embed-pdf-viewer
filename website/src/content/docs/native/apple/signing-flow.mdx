@@ -16,8 +16,8 @@ See [Signatures](/docs/native/apple/signatures) for keys, timestamps and verdict
 
 ## Give each signer a group
 
-> Warning: Every signer can read every answer. If the buyer mustn't see the seller's answers,
-> use separate documents. Groups control writes in this viewer. Your server must check that
+> Warning: Treat every answer in the PDF as visible to every signer. If the buyer mustn't see the
+> seller's answers, use separate documents. Groups control writes in this viewer. Your server must check that
 > the file returned is the one it sent with only the changes it authorized for that signer.
 
 Finish page edits before placing fields. Turn a sideways scan upright in the PDF first.
@@ -568,6 +568,7 @@ Have `present` show `screen(for:pad:)` and wait until the turn finishes saving a
 or the person cancels. On cancellation keep the turn until work settles. A thrown error
 leaves the turns available for recovery.
 
+Before uploading, check the exact HTTPS destination and refuse redirects.
 Have `accept` compare the previous file with the returned one on your server. Check that only
 authorized changes were made and store the exact returned bytes before acknowledging them.
 The next turn opens those bytes. If the date changed during signing, `checkCopy` stops

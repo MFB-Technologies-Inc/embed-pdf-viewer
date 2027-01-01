@@ -8818,7 +8818,7 @@ Why your implementation of a callback failed, as you hand it to a completion’s
 
 ### Discussion
 
-`name` is for logging, `code` is a kernel error code such as `permission-denied` or `operation-cancelled`, and `detail` is the message. A `nil` code is `operation-failed`. `HostFailure(_:)` builds one from any Swift error.
+`name` says what raised the error. Check it before recording it. `code` is a kernel error code such as `permission-denied` or `operation-cancelled`. A `nil` code is `operation-failed`. `detail` is the message. `HostFailure(_:)` builds one from any Swift error.
 
 <a id="api-d238b3f3f7652ed047c07461" />
 
@@ -8836,7 +8836,7 @@ Why your implementation of a callback failed, as you hand it to a completion’s
 
 ### Discussion
 
-`name` is for logging, `code` is a kernel error code such as `permission-denied` or `operation-cancelled`, and `detail` is the message. A `nil` code is `operation-failed`. `HostFailure(_:)` builds one from any Swift error.
+`name` says what raised the error. Check it before recording it. `code` is a kernel error code such as `permission-denied` or `operation-cancelled`. A `nil` code is `operation-failed`. `detail` is the message. `HostFailure(_:)` builds one from any Swift error.
 
 <a id="api-43492d51ab97b0a8dd750cca" />
 
@@ -26533,7 +26533,7 @@ What an activation did, or hands to you to do.
 
 ### Discussion
 
-`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-e62ed054684f0c675500e3cb) JSON is yours to show. `.uri` and `.named` are yours to carry out: the plugin never opens a URL. `.openedUri(address:)` means the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) you set with `PDFViewer.setPlatform(_:)` was given the address, so don’t open it again. The `address` is what the PDF says, and the opener got the whole one. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
+`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-e62ed054684f0c675500e3cb) JSON is yours to show. `.named` is yours to carry out. The plugin never opens a URL itself. For `.uri`, check the scheme, show the destination and ask before opening it. Handle it once. `.openedUri(address:)` means the viewer sent the whole address to the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) you set with `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don’t open it again. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
 
 <a id="api-5294c75bc847194f70f66aa4" />
 
@@ -26553,7 +26553,7 @@ What an activation did, or hands to you to do.
 
 ### Discussion
 
-`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-76e9cb0567ed6c879be41aac) JSON is yours to show. `.uri` and `.named` are yours to carry out: the plugin never opens a URL. `.openedUri(address:)` means the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) you set with `PDFViewer.setPlatform(_:)` was given the address, so don’t open it again. The `address` is what the PDF says, and the opener got the whole one. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
+`.revealed` means the stage scrolled to the destination. `.destination` means there was no stage to scroll, so the [PageDestination](/docs/native/apple/reference/embedpdf#api-76e9cb0567ed6c879be41aac) JSON is yours to show. `.named` is yours to carry out. The plugin never opens a URL itself. For `.uri`, check the scheme, show the destination and ask before opening it. Handle it once. `.openedUri(address:)` means the viewer sent the whole address to the [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) you set with `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don’t open it again. `.dispatched` means the link’s action tree went to the actions plugin, and `.reported` is a target the plugin can’t follow.
 
 <a id="api-5af8a5fe156ed9f6b1cc148a" />
 
@@ -26571,7 +26571,7 @@ A document’s links: where they are, what they target, and activating them. Get
 
 ### Overview
 
-The plugin never opens a URL. A `.uri` activation is the app’s to open. It’s both returned and on `events`, so open it from one of the two. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) set, the address goes there and the activation is `.openedUri(address:)`, which needs nothing from you.
+The plugin never opens a URL itself. Handle a `.uri` once, from the return value or from `events`. Check the scheme, show the destination and ask before opening it. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-a916e7d6291731bea7ef31b8) set, an address the viewer passes on gives you `.openedUri(address:)`. There’s nothing more for you to do. If the viewer rejects the address before it reaches the opener, you get `.reported`.
 
 Targets cross as the engine’s JSON: `LinkItem.targetJson` is the page-space `PageLinkTarget` record (`{"kind": "uri", "uri": …}`), and a `.destination` resolution or activation carries the `PageDestination` record.
 
@@ -26669,7 +26669,7 @@ A document’s links: where they are, what they target, and activating them. Get
 
 ### Overview
 
-The plugin never opens a URL. A `.uri` activation is the app’s to open. It’s both returned and on `events`, so open it from one of the two. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) set, the address goes there and the activation is `.openedUri(address:)`, which needs nothing from you.
+The plugin never opens a URL itself. Handle a `.uri` once, from the return value or from `events`. Check the scheme, show the destination and ask before opening it. With a [ViewerURIOpener](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) set, an address the viewer passes on gives you `.openedUri(address:)`. There’s nothing more for you to do. If the viewer rejects the address before it reaches the opener, you get `.reported`.
 
 Targets cross as the engine’s JSON: `LinkItem.targetJson` is the page-space `PageLinkTarget` record (`{"kind": "uri", "uri": …}`), and a `.destination` resolution or activation carries the `PageDestination` record.
 
@@ -26799,7 +26799,7 @@ With the annotation plugin installed it returns at once: that plugin owns the li
 func registerTapHandler() async throws(PDFError) -> Registration
 ```
 
-Let taps on the interaction hub follow links, as the web’s link anchors do: under a `link-nav` tool, a tap that goes down and up on one link activates it, and the outcome arrives on `events` (a `.uri` is the app’s to open, an `.openedUri` isn’t). A reader that forwards its pointer samples with `InteractionCapability.dispatchPointer` calls this once per document. A drag that starts on a link still scrolls.
+Let taps on the interaction hub follow links, as the web’s link anchors do: under a `link-nav` tool, a tap that goes down and up on one link activates it, and the outcome arrives on `events`. Handle a `.uri` once. Check the scheme, show the destination and ask before opening it. Don’t open an `.openedUri` again. A reader that forwards its pointer samples with `InteractionCapability.dispatchPointer` calls this once per document. A drag that starts on a link still scrolls.
 
 ### Mentioned in
 
@@ -26813,7 +26813,7 @@ Let taps on the interaction hub follow links, as the web’s link anchors do: un
 func registerTapHandler() async throws(PDFError) -> Registration
 ```
 
-Let taps on the interaction hub follow links, as the web’s link anchors do: under a `link-nav` tool, a tap that goes down and up on one link activates it, and the outcome arrives on `events` (a `.uri` is the app’s to open, an `.openedUri` isn’t). A reader that forwards its pointer samples with `InteractionCapability.dispatchPointer` calls this once per document. A drag that starts on a link still scrolls.
+Let taps on the interaction hub follow links, as the web’s link anchors do: under a `link-nav` tool, a tap that goes down and up on one link activates it, and the outcome arrives on `events`. Handle a `.uri` once. Check the scheme, show the destination and ask before opening it. Don’t open an `.openedUri` again. A reader that forwards its pointer samples with `InteractionCapability.dispatchPointer` calls this once per document. A drag that starts on a link still scrolls.
 
 ### Mentioned in
 
@@ -28827,7 +28827,7 @@ The UI a document’s actions reach: opening a website or an email address, prin
 
 Each member is called on the viewer’s kernel thread and must return at once: arrange the UI on the main actor and return. A throw goes into the dispatch that asked, as that action’s failure.
 
-> `openUri` gets a whole address that passed the scheme allowlist (http, https, mailto, tel), `https://www.example.com` where the PDF says `www.example.com`. But the document supplied it. Treat it as untrusted.
+> `openUri` gets a whole address that passed the scheme allowlist (http, https, mailto, tel), `https://www.example.com` where the PDF says `www.example.com`. The document supplied the address. Treat it as untrusted. Show the destination and ask the user before opening it.
 
 <a id="api-e2434072ade1196542d69529" />
 
@@ -28851,7 +28851,7 @@ The UI a document’s actions reach: opening a website or an email address, prin
 
 Each member is called on the viewer’s kernel thread and must return at once: arrange the UI on the main actor and return. A throw goes into the dispatch that asked, as that action’s failure.
 
-> `openUri` gets a whole address that passed the scheme allowlist (http, https, mailto, tel), `https://www.example.com` where the PDF says `www.example.com`. But the document supplied it. Treat it as untrusted.
+> `openUri` gets a whole address that passed the scheme allowlist (http, https, mailto, tel), `https://www.example.com` where the PDF says `www.example.com`. The document supplied the address. Treat it as untrusted. Show the destination and ask the user before opening it.
 
 <a id="api-44b683483bdb8ca7b87953f8" />
 
@@ -37647,7 +37647,7 @@ The document it comes from, when there is one.
 
 Calls come one at a time, in order. An address that still waits its turn when the platform is replaced or the viewer goes away never comes, and [observeReportedErrors()](/docs/native/apple/reference/embedpdf#api-d852b9fa6fb2c8bd682ef6a8) says so. When you throw, that reports `openUri failed` without your error’s text. Tell the user what went wrong. Keep the address and error text out of logs.
 
-> The document supplied the address. Treat it as untrusted.
+> The document supplied the address. Treat it as untrusted. Show the destination and ask the user before opening it.
 
 <a id="api-a6d9f1cf603414b8391a925d" />
 
@@ -37671,7 +37671,7 @@ The document it comes from, when there is one.
 
 Calls come one at a time, in order. An address that still waits its turn when the platform is replaced or the viewer goes away never comes, and [observeReportedErrors()](/docs/native/apple/reference/embedpdf#api-d7cbd0bac3af05758b3c9913) says so. When you throw, that reports `openUri failed` without your error’s text. Tell the user what went wrong. Keep the address and error text out of logs.
 
-> The document supplied the address. Treat it as untrusted.
+> The document supplied the address. Treat it as untrusted. Show the destination and ask the user before opening it.
 
 <a id="api-cb355580bc8f0978eb15d8e3" />
 
@@ -96516,7 +96516,7 @@ What every viewer and capability call throws.
 
 `code` is a [PDFError.Code](/docs/native/apple/reference/embedpdf#api-4c7305b57d4030e51d08e68e): one of the kernel’s nine plugin error codes, the `PluginErrorCode` vocabulary of the TypeScript kernel’s `toPluginError`, the bindings’ own `invalid-state`, or any other string the kernel adds later. See [PDFError.Code](/docs/native/apple/reference/embedpdf#api-4c7305b57d4030e51d08e68e) for what each one means.
 
-An engine’s own code (`NotFound`, `DocPasswordIncorrect`) never appears here: it maps as `toPluginError` maps it, and `detail` is the engine’s message with no code in front. `name` says what raised the error (`PluginError`, `EngineError`, `AbortError`, or a foreign error’s type), and is for logging rather than matching.
+The kernel maps engine codes such as `NotFound` and `DocPasswordIncorrect` as `toPluginError` does. Swift adds no code to the front of `detail`, the message from the engine, your app or the operating system. Match `code`. Keep the error and its `detail` out of logs. Check `name` before recording it. It says what raised the error, such as `PluginError`, `EngineError`, `AbortError` or a foreign error’s type.
 
 Match a code in a `catch` the way `URLError` allows:
 
@@ -96636,7 +96636,7 @@ What every viewer and capability call throws.
 
 `code` is a [PDFError.Code](/docs/native/apple/reference/embedpdf#api-b15083d65b3d2ac3ea5a94bf): one of the kernel’s nine plugin error codes, the `PluginErrorCode` vocabulary of the TypeScript kernel’s `toPluginError`, the bindings’ own `invalid-state`, or any other string the kernel adds later. See [PDFError.Code](/docs/native/apple/reference/embedpdf#api-b15083d65b3d2ac3ea5a94bf) for what each one means.
 
-An engine’s own code (`NotFound`, `DocPasswordIncorrect`) never appears here: it maps as `toPluginError` maps it, and `detail` is the engine’s message with no code in front. `name` says what raised the error (`PluginError`, `EngineError`, `AbortError`, or a foreign error’s type), and is for logging rather than matching.
+The kernel maps engine codes such as `NotFound` and `DocPasswordIncorrect` as `toPluginError` does. Swift adds no code to the front of `detail`, the message from the engine, your app or the operating system. Match `code`. Keep the error and its `detail` out of logs. Check `name` before recording it. It says what raised the error, such as `PluginError`, `EngineError`, `AbortError` or a foreign error’s type.
 
 Match a code in a `catch` the way `URLError` allows:
 
@@ -96732,7 +96732,7 @@ do {
 var description: String { get }
 ```
 
-The code and the detail, for logs: `not-found: no page p9`.
+The code and the detail, as in `not-found: no page p9`. Log only `code`.
 
 <a id="api-8afac6d56eb49d07bee865bd" />
 
@@ -96742,7 +96742,7 @@ The code and the detail, for logs: `not-found: no page p9`.
 var description: String { get }
 ```
 
-The code and the detail, for logs: `not-found: no page p9`.
+The code and the detail, as in `not-found: no page p9`. Log only `code`.
 
 <a id="api-7d05ccda579c7d3dcf3d0489" />
 
@@ -96752,7 +96752,7 @@ The code and the detail, for logs: `not-found: no page p9`.
 var errorDescription: String? { get }
 ```
 
-`detail`, so `localizedDescription` and SwiftUI’s `alert(isPresented:error:)` show the engine’s message rather than a bridged error number.
+`detail`, so `localizedDescription` and SwiftUI’s `alert(isPresented:error:)` show the message in place of a bridged error number. Its language depends on where the message came from.
 
 <a id="api-d34d04ac57c0c130f8bf5061" />
 
@@ -96762,7 +96762,7 @@ var errorDescription: String? { get }
 var errorDescription: String? { get }
 ```
 
-`detail`, so `localizedDescription` and SwiftUI’s `alert(isPresented:error:)` show the engine’s message rather than a bridged error number.
+`detail`, so `localizedDescription` and SwiftUI’s `alert(isPresented:error:)` show the message in place of a bridged error number. Its language depends on where the message came from.
 
 <a id="api-4c7305b57d4030e51d08e68e" />
 
@@ -98408,7 +98408,7 @@ init(name: String, code: Code, detail: String)
 let name: String
 ```
 
-What raised the error: `PluginError`, `EngineError`, `AbortError`, or a foreign error’s type name. It’s for logging; match on [code](/docs/native/apple/reference/embedpdf#api-44cb1d39ce8ea70fdf487b7f) instead.
+What raised the error: `PluginError`, `EngineError`, `AbortError`, or a foreign error’s type name, for example. Check it before recording it. Match on [code](/docs/native/apple/reference/embedpdf#api-44cb1d39ce8ea70fdf487b7f) instead.
 
 <a id="api-cb2817ccb606ed54f426d905" />
 
@@ -98418,7 +98418,7 @@ What raised the error: `PluginError`, `EngineError`, `AbortError`, or a foreign 
 let name: String
 ```
 
-What raised the error: `PluginError`, `EngineError`, `AbortError`, or a foreign error’s type name. It’s for logging; match on [code](/docs/native/apple/reference/embedpdf#api-9cc29b385cc888c58bf226fb) instead.
+What raised the error: `PluginError`, `EngineError`, `AbortError`, or a foreign error’s type name, for example. Check it before recording it. Match on [code](/docs/native/apple/reference/embedpdf#api-9cc29b385cc888c58bf226fb) instead.
 
 <a id="api-4000d0fd0875cb7790f1f623" />
 
@@ -98448,7 +98448,7 @@ The human-readable message, such as `no page p9`. It’s also the `localizedDesc
 init(_ code: Code, detail: String, name: String = "PluginError")
 ```
 
-For a handler or port that fails with a kernel code of its own, such as `permission-denied`. The completion it fails passes the code on. `name` is for logging; most callers keep `PluginError`.
+For a handler or port that fails with a kernel code of its own, such as `permission-denied`. The completion it fails passes the code on. Most callers keep `PluginError` for `name`. Check it before recording it.
 
 <a id="api-c75142858e6e644b17a8c93f" />
 
@@ -98458,7 +98458,7 @@ For a handler or port that fails with a kernel code of its own, such as `permiss
 init(_ code: Code, detail: String, name: String = "PluginError")
 ```
 
-For a handler or port that fails with a kernel code of its own, such as `permission-denied`. The completion it fails passes the code on. `name` is for logging; most callers keep `PluginError`.
+For a handler or port that fails with a kernel code of its own, such as `permission-denied`. The completion it fails passes the code on. Most callers keep `PluginError` for `name`. Check it before recording it.
 
 <a id="api-e4b61ce5628c7e6b8bb2ff97" />
 

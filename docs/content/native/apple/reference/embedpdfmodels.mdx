@@ -7437,7 +7437,7 @@ The rule is the model’s only: `StageCapability.currentPageIndex()` and the sta
 @MainActor var linkActivations: AsyncStream<LinkActivation> { get }
 ```
 
-Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-5bfcd0aa08d118bf4cee5e1f) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. A `.uri` is the app’s to open, and an `.openedUri` isn’t: the viewer’s `ViewerURIOpener` has it. Never yields without a `LinkCapability`.
+Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-5bfcd0aa08d118bf4cee5e1f) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. For `.uri`, check the scheme, show the destination and ask before opening it. For `.openedUri`, the viewer already sent the address to its `ViewerURIOpener`. Never yields without a `LinkCapability`.
 
 ### Mentioned in
 
@@ -7455,7 +7455,7 @@ Each read is a new stream, and every stream open when an activation arrives gets
 @MainActor var linkActivations: AsyncStream<LinkActivation> { get }
 ```
 
-Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. A `.uri` is the app’s to open, and an `.openedUri` isn’t: the viewer’s `ViewerURIOpener` has it. Never yields without a `LinkCapability`.
+Link activations the document reports while [task()](/docs/native/apple/reference/embedpdfmodels#api-601885c6bd6b20779721bba9) runs: the outcome of a tap that lands on a link, and also of an activation the app makes itself through `LinkCapability`. For `.uri`, check the scheme, show the destination and ask before opening it. For `.openedUri`, the viewer already sent the address to its `ViewerURIOpener`. Never yields without a `LinkCapability`.
 
 ### Mentioned in
 
