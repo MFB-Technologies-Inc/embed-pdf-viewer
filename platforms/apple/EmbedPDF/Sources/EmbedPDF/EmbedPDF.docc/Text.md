@@ -102,17 +102,29 @@ Where copying isn't allowed the hits have no snippet, and the list shows only pa
 count and the arrows suits such a document better. `SearchBar` is one. Return in it searches again, and only its arrows step.
 
 `SearchModel` searches with the default options. For the others, call
-``SearchCapability/search(_:from:)`` on the same document, and the model follows the session.
-Give the find bar and selection controls below a parent with `.id(ObjectIdentifier(session.reader))`.
-Page references and selection boxes can match across documents. Cancel the old search
-when the controls disappear.
+``SearchCapability/search(_:from:)`` on the same document.
 
-Keep one `FindOptions` per reader so the query and options survive closing the find bar. Pass the
-reader's `SearchModel` as `model` and the same document's `SearchCapability` as `search`.
-Cancelling a scan keeps its hits. Clear them when the input changes, even if the find bar closes.
-Hide the results and highlights while `options.pendingClear` is non-`nil`. The example retries a
-failed clear when the bar reopens or you submit again. `PDFReaderView` has no switch for its
-highlights. Hide the reader during that interval or use your own page overlay in a custom reader.
+Use `StageReaderView` for this example. `PDFReaderView` already includes a `SearchBar`
+when search is enabled. Give `FindBar` sole control of the document's search session
+from the start. A second bar can change the query without updating `FindOptions`.
+
+Give the find bar and selection controls below a parent with `.id(ObjectIdentifier(session.reader))`.
+Page references and selection boxes can match across documents. Keep one
+`@State private var options = FindOptions()` in that parent so it survives closing the bar.
+
+Enable search and unwrap `session.search` as `model`. Pass it to `FindBar` with
+`search` from `try await session.viewer.search(for: session.document)`.
+Run `.task(id: ObjectIdentifier(model)) { await model.task() }` on the enclosing
+screen so the model follows the session even while the bar is closed.
+
+Cancelling a scan keeps its hits. The bar cancels its work when it disappears and
+requests a clear when the input changes. Show the results, `SearchHighlightOverlay`
+and any controls over matches only while `options.pendingClear == nil`. Keep the
+find bar available. It retries a failed clear when it reopens or you submit again.
+
+In the `pageOverlay` of `StageReaderView(model: session.reader)`, unwrap
+`session.pageInfo(for: page)` as `info` for
+`SearchHighlightOverlay(model: model, visiblePage: page, info: info)`.
 
 Submit a changed query with its options. Compare all the options, treating omitted flags as
 `false`.

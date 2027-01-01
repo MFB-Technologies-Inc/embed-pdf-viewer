@@ -140,12 +140,23 @@ struct FindBar: View {
     guard let request = options.pendingClear else { return }
     await model.clearButtonTapped()
     guard options.pendingClear == request else { return }
-    if let error = model.error {
-      if !Task.isCancelled {
-        failure = error.localizedDescription
-      }
-    } else {
+    guard let error = model.error else {
       options.pendingClear = nil
+      return
+    }
+
+    do {
+      let current = try await search.query()
+      guard options.pendingClear == request else { return }
+      if current == nil && model.hits.isEmpty {
+        options.pendingClear = nil
+      }
+    } catch {
+      // Keep the request pending until clearance can be confirmed.
+    }
+
+    if options.pendingClear == request && !Task.isCancelled {
+      failure = error.localizedDescription
     }
   }
 
