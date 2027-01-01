@@ -1132,10 +1132,10 @@ public struct FormCapability: Sendable {
   /// The viewer sends nothing: the values are yours to send. The `submitForm`
   /// row of the actions policy decides which submits arrive.
   ///
-  /// > Important: While someone listens, a submit counts as taken: the action
-  /// > ends `.executed`, and no `noSubmitSink` diagnostic says that nobody sent
-  /// > it. An ``ActionSubmitHandler`` still gets it as well, so send it from one
-  /// > of the two.
+  /// > Important: With a listener alone, the Submit node ends `.executed`
+  /// > without a `noSubmitSink` diagnostic even if you send nothing. If you
+  /// > also set an ``ActionSubmitHandler``, the stream gets the values first.
+  /// > If the handler throws, the node ends `.failed`. Send from only one.
   public var submissions: AsyncStream<FormSubmission> {
     viewer.registry.stream { handle.subscribeSubmits(listener: $0) }
   }

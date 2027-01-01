@@ -270,9 +270,9 @@ public typealias ActionAlertOptions = EmbedPDFBindings.ActionAlertOptions
 /// document's script realm started (`.boot`), or in the run that followed
 /// (`.user`).
 public typealias ScriptPhase = EmbedPDFBindings.ScriptPhase
-/// Takes a form's submitted values, the first place a Submit action goes,
-/// set with `ActionsCapability.setSubmitHandler(_:)`. The viewer never
-/// sends them anywhere itself.
+/// Takes a form's submitted values after the stream receives them, if
+/// anyone listens. Set it with `ActionsCapability.setSubmitHandler(_:)`.
+/// The viewer never sends the values anywhere itself.
 ///
 /// `submit` is called on the viewer's kernel thread. Return to accept: the
 /// network call is yours to start elsewhere, and its outcome yours to

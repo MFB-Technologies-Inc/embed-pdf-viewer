@@ -36,7 +36,8 @@ public protocol ViewerURIOpener: ViewerPlatform {
   /// Calls come one at a time, in order. An address that still waits its turn
   /// when the platform is replaced or the viewer goes away never comes, and
   /// ``PDFViewer/observeReportedErrors()`` says so. When you throw, that
-  /// reports `openUri failed`, without your error's own words: log those here.
+  /// reports `openUri failed` without your error's text. Tell the user what
+  /// went wrong. Keep the address and error text out of logs.
   ///
   /// > Important: The document supplied the address. Treat it as untrusted.
   ///
@@ -91,7 +92,8 @@ public protocol ViewerAlertPresenter: ViewerPlatform {
   /// and the next one waits for that. The document doesn't wait. A message that
   /// still waits when the platform is replaced or the viewer goes away never
   /// comes, and ``PDFViewer/observeReportedErrors()`` says so. When you throw,
-  /// that reports `alert failed`, without your error's own words: log those here.
+  /// that reports `alert failed` without your error's text. Tell the user what
+  /// went wrong. Keep the message, title and error text out of logs.
   ///
   /// - Parameters:
   ///   - message: The document's words. Show them as plain text, and say that
