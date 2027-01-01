@@ -4,31 +4,70 @@ title: "Redaction"
 
 # Redaction
 
-Take text, images and drawings out of a page for good, and save a file that no longer holds them.
+Mark text, images and drawings for review, then apply the marks to remove the content.
+You can undo a mark. Applying is permanent.
 
-Redaction has two steps. You mark regions, which changes nothing on the page and can be taken back. Then
-you apply the marks, which removes the content under them.
+> Warning: Applying alone doesn't make a PDF safe to share. When disclosure would cause harm,
+> share only reviewed pictures of the pages, as in “Share pictures of the pages” below.
+> For a searchable, fillable copy, the sample deletes overlapping annotations, applies the
+> marks, extracts every page and clears the title. Even that copy can keep hidden content.
+>
+> Work on a private copy with editing paused. The default incremental save keeps the original
+> bytes at the start of the file. Apply and rewrite before the first signature. Earlier signed
+> revisions can contain the original content. If a signature blocks marking or applying,
+> redact the unsigned original and have the result signed again.
 
-> Warning: Applying can't be undone, and it isn't enough by itself. The document you applied to can
-> still hold what you removed, whichever way you save it. When a leak would do harm, hand out pictures of
-> the pages: "Share pictures of the pages" below. Only those are sure to leave it out.
->
-> For a file people can still search and fill in, hand out a copy made as the sample below does: delete the
-> annotations under the marks, apply, extract every page and clear the title. That copy leaves out much more than a
-> save does, but in some files it keeps redacted words, pictures or drawings that nobody can see on the page.
->
-> The default incremental save is the worst choice. It keeps the original file, byte for byte, at the
-> start of the new one. The file you opened, on disk or on your server, still has everything too.
->
-> Redacting on a device hides nothing from the person who holds it, since they already have the file. To keep content
-> from someone, redact before the file reaches them, for example on your server, and send only the result. What can stay in a redacted file, listed below, can stay in that
-> one too.
+The original on disk or on your server still holds everything. Redact before the file reaches
+the recipient, for example on your server. Redacting on their device is too late. Check the
+output wherever you process it.
+
+Before you apply, check what else could hold the same information.
+
+| Where to look              | What to do                                                                                                                                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A field with several boxes | If any box stays outside the marks, the field keeps its value. Mark every box or delete the field.                                                                                                                                                            |
+| XFA data                   | Refresh the form. Require `.ready` from `status()` and a value from `snapshot()` (see [Forms](/docs/native/apple/forms-and-signatures)). If `formKind` is `.xfa`, applying leaves the XML data intact. Share reviewed pictures instead.                       |
+| Text elsewhere in the PDF  | Even a rewrite can keep accessibility tag titles and IDs, named destinations, page label prefixes, layers, scripts and article threads. You can't inspect or edit those tag titles and IDs here. If you can't check the output, share only reviewed pictures. |
 
 [`RedactionCapability`](/docs/native/apple/reference/embedpdf#api-0bd09742c43e1c6d5326d1c2) comes from [`PDFViewer/redaction(for:)`](/docs/native/apple/reference/embedpdf#api-7f41a1cbdff4d89e8e452301). Its plugin needs interaction and
-annotation, and marking text also needs selection or search. The copy takes page edit and metadata too:
+annotation, and marking text also needs selection or search. The sample uses
+the form plugin to check for XFA, plus page edit and metadata to make the copy. Review
+the individual fields yourself. Deletions before the apply stand even if the apply or the copy fails.
+
+A search with no matches succeeds, as can `applyAll()` with no marks. Stop if an expected
+match is missing, even if you marked other areas.
+
+In `approve`, show every mark on its page, including marks already in the file. Show each
+line of a text mark. If any line has an empty box, show the mark's whole rectangle instead.
+That's what applying removes. If you can't establish the region, refuse approval and ask
+the person to remove the mark and draw it again.
+
+Compare the regions with every place you meant to cover. Return `true` only when the person
+confirms that exact set. Keep editing and sync off through export. The check and the apply
+are separate calls.
+
+Both copy examples stop if a mark changes or has no usable region. They check the returned scope,
+require `.applied` on every expected page and check that no marks remain. On cancellation or
+failure, discard the working copy. On success, open the **copy for review**. Inspect every page
+for missed text and images and check the fields, comments and attachments that remain.
+
+Start with `markAndReview` at the end of the example. It opens a private copy and makes the marks.
+`makeReviewCopy` asks for approval, checks that the marks still match, removes overlapping
+annotations and makes the new PDF. The helpers at the top refresh annotations and check what
+the marks cover.
 
 ```swift
-enum RedactionProblem: Error { case notAllowed, marksChanged, emptyMark }
+import EmbedPDF
+import Foundation
+
+enum RedactionProblem: Error {
+  case notAllowed, reviewForm, noMatches, marksChanged, emptyMark, checkCopy
+}
+
+private func refresh(_ annotations: AnnotationCapability) async throws {
+  try await annotations.refresh()
+  guard try await annotations.status() == .ready else { throw RedactionProblem.notAllowed }
+}
 
 /// Another app can store a box with its corners the wrong way round.
 private func box(_ rect: Rect) -> CGRect {
@@ -39,7 +78,8 @@ private func box(_ rect: Rect) -> CGRect {
 /// none or one of them is empty. A mark whose box is empty too covers nothing. For a slanted line this is
 /// the upright box around it, as in the estimate, which is more than `apply` clears.
 private func regions(of mark: AnnotationInfo) -> [CGRect] {
-  let lines = (mark.redaction?.quadPoints ?? []).map { quad in
+  guard let detail = mark.redaction else { return [] }
+  let lines = detail.quadPoints.map { quad in
     let corners = [quad.upperLeft, quad.upperRight, quad.lowerLeft, quad.lowerRight]
     let (xs, ys) = (corners.map(\.x).sorted(), corners.map(\.y).sorted())
     return CGRect(x: xs[0], y: ys[0], width: xs[3] - xs[0], height: ys[3] - ys[0])
@@ -54,8 +94,7 @@ func annotationsUnder(
 ) async throws -> [AnnotationRef] {
   let redaction = try await viewer.redaction(for: document)
   let annotations = try await viewer.annotations(for: document)
-  // The estimate counts only annotations that are loaded.
-  try await annotations.refresh()
+  try await refresh(annotations)
   let estimated = try await redaction.estimateCollateral(marks).refs
   // The estimate misses some boxes that another app saved, so compare them here too.
   let all = try await annotations.list()
@@ -74,89 +113,146 @@ func annotationsUnder(
   return estimated + missed.map(\.annotationRef)
 }
 
-/// Applies `marks`, which can't be undone, and returns a new PDF of the pages. In some files it still holds
-/// redacted words or pictures that the pages don't show: share `picturesOnly` when a leak would do harm.
-/// The viewer needs the redaction, page edit and metadata plugins.
-func redact(_ marks: [AnnotationRef], in document: DocumentInfo, of viewer: PDFViewer) async throws -> Data {
-  // Everything that could stop this comes before the step that can't be undone.
+/// Makes a searchable copy for review. Earlier deletions stand if a later step fails.
+@MainActor
+func makeReviewCopy(
+  of document: DocumentInfo, in viewer: PDFViewer,
+  approve: @MainActor ([RedactionMark], Set<AnnotationInfo>) async throws -> Bool
+) async throws -> Data {
+  try Task.checkCancellation()
   let redaction = try await viewer.redaction(for: document)
   let annotations = try await viewer.annotations(for: document)
   let pageEdit = try await viewer.pageEdit(for: document)
-  // Ask first, before the user confirms something that would be refused.
+  let form = try await viewer.form(for: document)
+  try await form.refresh()
+  guard try await form.status() == .ready, let snapshot = try await form.snapshot(),
+    snapshot.formKind != .xfa
+  else { throw RedactionProblem.reviewForm }
   guard try await redaction.canApply(), try await pageEdit.canExtract(),
     try await viewer.metadata(for: document).canUpdate()
   else { throw RedactionProblem.notAllowed }
-  // `apply` skips a mark that's gone without saying so.
-  func checkMarks() async throws {
-    let pending = Set(try await redaction.pending().map(\.annotationRef))
-    guard pending.isSuperset(of: marks) else { throw RedactionProblem.marksChanged }
+  try await refresh(annotations)
+  let reviewed = try await redaction.pending()
+  let marks = reviewed.map(\.annotationRef)
+  let refs = Set(marks)
+  func records() async throws -> Set<AnnotationInfo> {
+    Set(try await annotations.list().filter { refs.contains($0.annotationRef) })
   }
-  try await checkMarks()
-  // `apply` can fail on a mark that covers nothing, so stop before anything is deleted.
-  try await annotations.refresh()
-  guard try await annotations.list().allSatisfy({ !marks.contains($0.annotationRef) || !regions(of: $0).isEmpty })
+  let chosen = try await records()
+  guard !marks.isEmpty, Set(chosen.map(\.annotationRef)) == refs,
+    chosen.allSatisfy({ !regions(of: $0).isEmpty })
   else { throw RedactionProblem.emptyMark }
+
+  func checkReview() async throws {
+    try await refresh(annotations)
+    guard try await redaction.pending() == reviewed, try await records() == chosen else {
+      throw RedactionProblem.marksChanged
+    }
+    try Task.checkCancellation()
+  }
+
+  try Task.checkCancellation()
+  guard try await approve(reviewed, chosen) else { throw CancellationError() }
+  try await checkReview()
 
   // Applying leaves the text of a comment with a reply in the file, so delete what the marks touch.
   // Deleting one takes its replies too.
   while let ref = try await annotationsUnder(marks, in: document, of: viewer).first {
+    try Task.checkCancellation()
     try await annotations.delete(ref)
   }
   // So does a reply to a mark, or a verdict on one, with the mark's own comment.
   while let reply = try await annotations.list().first(where: { annotation in
     annotation.inReplyTo.map(marks.contains) == true && !marks.contains(annotation.annotationRef)
   }) {
+    try Task.checkCancellation()
     try await annotations.delete(reply.annotationRef)
   }
   // A mark grouped with one of those went with it.
-  try await checkMarks()
-  _ = try await redaction.apply(marks)
+  try await checkReview()
+  let result = try await redaction.apply(marks)
+  guard case let .annotations(applied) = result.scope, Set(applied) == refs,
+    result.results.allSatisfy({ $0.status == .applied }),
+    Set(result.results.map(\.page)) == Set(reviewed.map(\.page))
+  else { throw RedactionProblem.marksChanged }
+  try Task.checkCancellation()
+  try await refresh(annotations)
+  guard try await redaction.pending().isEmpty else { throw RedactionProblem.marksChanged }
+  try Task.checkCancellation()
 
-  // Copying the pages out leaves behind what the rest of the file still held.
+  // Page resources can still hold hidden content.
   let extracted = try await pageEdit.extract(viewer.pages(of: document).map(\.page))
   // Of the metadata only the title comes along, and it often repeats a name.
+  try Task.checkCancellation()
   let copy = try await viewer.open(extracted, activate: false, sync: .off)
+  let reviewCopy: Data
   do {
-    _ = try await viewer.metadata(for: copy).update(MetadataPatch(clear: [.title]))
-    let shared = try await viewer.save(copy, mode: .rewrite)
-    try await viewer.close(copy)
-    return shared
+    let metadata = try await viewer.metadata(for: copy).update(MetadataPatch(clear: [.title]))
+    guard metadata.title == nil else { throw RedactionProblem.checkCopy }
+    try Task.checkCancellation()
+    reviewCopy = try await viewer.save(copy, mode: .rewrite)
   } catch {
     try? await viewer.close(copy)
     throw error
   }
+  try await viewer.close(copy)
+  try Task.checkCancellation()
+  return reviewCopy
 }
 
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().annotation().selection().search(SearchConfig()).pageEdit().metadata()
-    .redaction(RedactionConfig(fill: "#000000", overlayText: RedactionOverlayText(color: "#ffffff"))))
-try await viewer.start()
-let document = try await viewer.open(data)
-let page = try await viewer.pages(of: document)[0].page
-let redaction = try await viewer.redaction(for: document)
+@MainActor
+func markAndReview(
+  data: Data, name: String,
+  approve: @MainActor (PDFViewer, DocumentInfo, [RedactionMark], Set<AnnotationInfo>) async throws -> Bool
+) async throws -> Data {
+  let viewer = try PDFViewer(
+    ViewerConfigBuilder().interaction().annotation().selection().search(SearchConfig())
+      .form(FormConfig()).pageEdit().metadata()
+      .redaction(RedactionConfig(fill: "#000000", overlayText: RedactionOverlayText(color: "#ffffff"))))
+  let copy: Data
+  do {
+    try await viewer.start()
+    let document = try await viewer.open(data, sync: .off)
+    guard let page = try await viewer.pages(of: document).first?.page else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    let redaction = try await viewer.redaction(for: document)
 
-let found = try await redaction.markMatches(SearchQuery(text: name, wholeWord: true))
-let area = try await redaction.markArea(Rect(x: 72, y: 600, width: 200, height: 40), on: page)
-try await redaction.updateLabel(area.annotationRef, RedactionLabelPatch(overlayText: "REDACTED"))
-print("Marks:", try await redaction.pendingCount(), "of which found by search:", found.count)
+    let found = try await redaction.markMatches(SearchQuery(text: name, wholeWord: true))
+    try Task.checkCancellation()
+    guard !found.isEmpty else { throw RedactionProblem.noMatches }
+    let area = try await redaction.markArea(Rect(x: 72, y: 600, width: 200, height: 40), on: page)
+    try Task.checkCancellation()
+    _ = try await redaction.updateLabel(area.annotationRef, RedactionLabelPatch(overlayText: "REDACTED"))
+    print("Marks:", try await redaction.pendingCount(), "of which found by search:", found.count)
 
-// Ask the user before this. It's for good.
-let marks = try await redaction.pending().map(\.annotationRef)
-let shared = try await redact(marks, in: document, of: viewer)
-print("Copy:", shared.count, "bytes")
-
-try await viewer.destroy()
+    let expected = Set(found.map(\.annotationRef) + [area.annotationRef])
+    copy = try await makeReviewCopy(of: document, in: viewer) { marks, records in
+      guard Set(marks.map(\.annotationRef)).isSuperset(of: expected) else {
+        throw RedactionProblem.marksChanged
+      }
+      return try await approve(viewer, document, marks, records)
+    }
+  } catch {
+    try? await viewer.destroy()
+    throw error
+  }
+  try await viewer.destroy()
+  try Task.checkCancellation()
+  return copy
+}
 ```
 
 ## Mark what to remove
 
 People mark by hand with the [`ToolID/redact`](/docs/native/apple/reference/embedpdf#api-c072f8298b1ae4616bee0839) tool: a drag over text marks the text, and a drag elsewhere
-marks an area. From code:
+marks an area. Each call adds marks. Marking the same area, page or matches twice leaves two
+sets of marks.
 
 | Call                                                                                                           | What it marks                                                       |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | [`RedactionCapability/markArea(_:on:)`](/docs/native/apple/reference/embedpdf#api-bf2c7cdba831c67c7df194e9)    | a rectangle on a page                                               |
-| [`RedactionCapability/markPage(_:)`](/docs/native/apple/reference/embedpdf#api-657a6a3643dd81dadba1f4ee)       | the whole visible page. Marking it twice makes two marks            |
+| [`RedactionCapability/markPage(_:)`](/docs/native/apple/reference/embedpdf#api-657a6a3643dd81dadba1f4ee)       | the whole visible page                                              |
 | [`RedactionCapability/markSelection()`](/docs/native/apple/reference/embedpdf#api-d1fa7c64989209f1a94fc528)    | the selected text, one mark per page. It clears the selection       |
 | [`RedactionCapability/markMatches(_:on:)`](/docs/native/apple/reference/embedpdf#api-7d8f1cf927784e87889a473e) | every search match, one mark each. `on:` takes the pages to stay on |
 
@@ -165,16 +261,22 @@ element of [`SelectionCapability/events`](/docs/native/apple/reference/embedpdf#
 `StageReaderModel`, as an index into [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a).
 
 > Warning: `markPage(_:)` covers what the page shows. Text and pictures in margins the PDF crops off aren't
-> removed, and stay in the file. When they matter, share pictures of the pages.
+> covered. If you know the full page bounds, pass them to `markArea(_:on:)` in page coordinates.
+> For example, a 540 by 720 crop with 36 points hidden on each side needs
+> `Rect(x: -36, y: -36, width: 612, height: 792)`. If you don't know the margins, share pictures.
 
 > Warning: `markSelection()` marks only the pages whose text is loaded, and skips the rest without an error. After
-> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first. Don't
-> rely on the list you get back either: with dozens of pages it can leave out marks that were made. Read
-> [`RedactionCapability/pending(on:)`](/docs/native/apple/reference/embedpdf#api-6cae2bb762b6392df2ab7903) instead, compare its pages with the ones you expect, and apply those marks:
+> `selectAll()`, or any selection you make in code, that can be no page at all. Load every page first
+> and stop if `isLoaded(_:)` returns `false`. With dozens of pages the result can omit marks you made. Read
+> [`RedactionCapability/pending(on:)`](/docs/native/apple/reference/embedpdf#api-6cae2bb762b6392df2ab7903) instead, compare its pages with the ones you expect, and review those marks before applying:
 >
 > ```swift
+> struct TextUnavailable: Error { let page: PageRef }
 > for info in try await viewer.pages(of: document) {
 >   try await selection.ensureLoaded(info.page)
+>   guard try await selection.isLoaded(info.page) else {
+>     throw TextUnavailable(page: info.page)
+>   }
 > }
 > try await selection.selectAll()
 > _ = try await redaction.markSelection()
@@ -184,9 +286,11 @@ element of [`SelectionCapability/events`](/docs/native/apple/reference/embedpdf#
 
 `markMatches` runs through the search plugin, so it replaces the search the user has open. If another search
 starts before it returns, it can mark some of the matches or none, without an error, so keep the search field disabled
-meanwhile. Cancelling
-its task aborts the search, or stops between marks and keeps the ones already made. Search finds only
-text: a name inside a scanned picture needs an area mark.
+meanwhile. Cancelling can abort the search or stop between marks. Check what's pending before
+retrying, since earlier marks stay.
+
+Inspect the pages too. Different spacing can hide a number from your query. A scan with no text
+layer gives empty text and no hits. There's no text recognition, so mark the area by hand.
 
 A query can also be a pattern, for every number of one kind. [Text](/docs/native/apple/text) has the rules for regular expressions. And a mark
 is an annotation, so you can make one yourself with [`RedactionAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-3f0bb2481532727a1635c57a), to give it a look of its own or to mark
@@ -199,10 +303,13 @@ let search = try await viewer.search(for: document)
 
 // Social security numbers such as 123-45-6789.
 let numbers = try await redaction.markMatches(SearchQuery(text: #"\d{3}-\d{2}-\d{4}"#, regex: true))
+try Task.checkCancellation()
 print("Numbers:", numbers.count)
 
 // Only the matches you choose. This leaves the search the user has open alone.
 for hit in try await search.findAll(SearchQuery(text: "Andreas")) where hit.pageIndex == 0 {
+  try Task.checkCancellation()
+  guard !hit.segments.isEmpty else { continue }
   let mark = RedactionAnnotationDraft(quadPoints: hit.segments.map(\.quad), interiorColor: "#000000")
   _ = try await annotations.create(mark, on: hit.page)
 }
@@ -211,11 +318,12 @@ for hit in try await search.findAll(SearchQuery(text: "Andreas")) where hit.page
 let box = RedactionAnnotationDraft(
   rect: Rect(x: 72, y: 600, width: 200, height: 40), interiorColor: "#ffffff", overlayText: "Withheld",
   fontColor: "#000000", textAlign: .center)
+try Task.checkCancellation()
 _ = try await annotations.create(box, on: page)
 print("Marks:", try await redaction.pendingCount())
 ```
 
-With `quadPoints`, the quads decide what's removed and not the box around them, and you leave `rect` out.
+With usable `quadPoints`, the quads decide what's removed, so leave `rect` out when creating the mark. If any line of an imported mark has an empty box, applying uses the mark's whole rectangle instead.
 [`SearchCapability/findAll(_:snippets:)`](/docs/native/apple/reference/embedpdf#api-daa896d04e43e2dc2889ec84) doesn't touch the search the user has open.
 
 A mark is a `redact` annotation, saved in the file like any other. Until you apply it, the text under it
@@ -225,10 +333,11 @@ delete it and mark again. Other PDF apps show the marks too, and some preview th
 
 ## Review the marks
 
-[`RedactionCapability/pending(on:)`](/docs/native/apple/reference/embedpdf#api-6cae2bb762b6392df2ab7903) lists the marks, for one page or all.
+[`RedactionCapability/pending(on:)`](/docs/native/apple/reference/embedpdf#api-6cae2bb762b6392df2ab7903) lists one page's marks or all marks in page order.
 [`RedactionCapability/unmark(_:)`](/docs/native/apple/reference/embedpdf#api-4505595f5736626775ea9b86) removes some and [`RedactionCapability/clearPending()`](/docs/native/apple/reference/embedpdf#api-648e6a82b07f24f691f314ec) every one.
-`unmark` doesn't throw for a mark that can't go, one that's locked for example: read `failed` in its result, or ask
-[`RedactionCapability/canUnmark(_:)`](/docs/native/apple/reference/embedpdf#api-43ac8b8d9c22da70c1bd6f34) first.
+Check both results. A reference that isn't pending goes in `skipped` without an error.
+A mark that can't go, for example because it's locked, goes in `failed`. Ask
+[`RedactionCapability/canUnmark(_:)`](/docs/native/apple/reference/embedpdf#api-43ac8b8d9c22da70c1bd6f34) before offering removal.
 A `RedactionMark` has what a row needs: `kind` (`.text` or `.area`), `pageIndex`, `bounds`, `overlayText` and `repeat`.
 [`RedactionCapability/pendingItem(_:)`](/docs/native/apple/reference/embedpdf#api-5ece0a8441109098400eb0bd) returns the mark of one annotation, or `nil` when it isn't pending, and
 [`RedactionCapability/pendingCount(on:)`](/docs/native/apple/reference/embedpdf#api-5fb04a1f87d284a41c8644ce) counts them for a page or the document.
@@ -237,26 +346,73 @@ Each mark made or removed is its own undo step, so a long list takes as many und
 > Important: [`RedactionCapability/applyAll()`](/docs/native/apple/reference/embedpdf#api-b15096a4789af2b2a3ace6ee) also applies marks that were in the file when you
 > opened it, whichever app made them, and marks on pages nobody has looked at. Show the whole list first.
 
+Bind `annotationsUnder` to the captured session's viewer and document.
+Pass `makeReviewCopy` as `makeCopy`. Your app supplies `reviewOnPages`.
+Follow the same approval rules as in the first example. Use the captured annotation records
+because the lines can change without changing the bounds. If any line has an empty box, show
+the whole rectangle for approval.
+
+Return `true` only when the person approves every region. The sample checks that the
+records still match. It can't check what your app showed. Leaving the screen cancels this
+preliminary review. If the task is cancelled, close the review interface without approving
+anything.
+
+The confirmation dialog warns about other annotations that will be lost. Only its confirmation
+button starts the export. If the marks change, review them again. Keep one
+`RedactionWork(model: model, session: session)` per ready session and give the review
+`.id(ObjectIdentifier(session.reader))`. Once the person confirms redaction, keep the working
+document open and pause edits and sync until the operation finishes, even if the view goes away.
+Supply `present` to open the result when the user chooses Inspect copy. Discard the working
+copy on failure.
+
 ```swift
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct RedactionReview: View {
+@MainActor @Observable
+final class RedactionWork {
+  let model: PDFReaderModel
   let session: PDFReaderModel.Session
-  /// `annotationsUnder` from the first sample, for this session's document.
+  var preparing = false
+  var operation: Task<Void, Never>?
+  var message: String?
+  var copy: Data?
+
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+}
+
+struct RedactionReview: View {
+  let work: RedactionWork
+  private var session: PDFReaderModel.Session { work.session }
+  let reviewOnPages: @MainActor (
+    DocumentInfo, PDFViewer, [RedactionMark], Set<AnnotationInfo>
+  ) async throws -> Bool
   let annotationsUnder: ([AnnotationRef]) async throws -> [AnnotationRef]
-  /// Applies these marks, for good, and shares the copy it makes.
-  let redact: ([AnnotationRef]) async throws -> Void
-  @State private var marks: [RedactionMark] = []
+  typealias Approval = @MainActor ([RedactionMark], Set<AnnotationInfo>) async throws -> Bool
+  let makeCopy: @MainActor (DocumentInfo, PDFViewer, Approval) async throws -> Data
+  let present: @MainActor (Data) -> Void
+
+  private struct Review: Equatable {
+    let marks: [RedactionMark]
+    let records: Set<AnnotationInfo>
+  }
+  @State private var review = Review(marks: [], records: [])
+  private var marks: [RedactionMark] { review.marks }
   /// The marks this person may remove.
   @State private var removable: Set<AnnotationRef> = []
   /// What the user is asked about, which is what gets applied.
-  @State private var confirmed: [AnnotationRef] = []
-  @State private var collateral = 0
-  @State private var failure: String?
+  @State private var confirmed: Review?
+  @State private var collateral = Set<AnnotationRef>()
   @State private var isConfirming = false
-  @State private var isApplying = false
 
   var body: some View {
     List {
@@ -275,86 +431,223 @@ struct RedactionReview: View {
             .disabled(!removable.contains(mark.annotationRef))
         }
       }
-      Button("Remove all") { run { _ = try await $0.clearPending() } }
+      Button("Remove all") {
+        run { redaction in
+          let result = try await redaction.clearPending()
+          try Task.checkCancellation()
+          work.message = result.failed.isEmpty && result.skipped.isEmpty ? "Removed." : "Review remaining marks."
+        }
+      }
         .disabled(marks.isEmpty)
-      Button("Redact \(marks.count) marks…", role: .destructive) { run(prepare) }
+      Button("Redact \(marks.count) marks…", role: .destructive) {
+        let shown = review
+        run(preparing: true) { try await prepare(shown, with: $0) }
+      }
         .disabled(marks.isEmpty)
-      if let failure { Text(failure) }
+      if let message = work.message { Text(message) }
+      if let copy = work.copy {
+        Button("Inspect copy") {
+          guard work.current else { return }
+          present(copy)
+          work.copy = nil
+        }
+      }
     }
     // A tap on a row with several buttons would press them all.
     .buttonStyle(.borderless)
-    .disabled(isApplying)
-    .task(id: session.document.id) { await follow() }
-    .confirmationDialog("Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible) {
-      Button("Redact \(confirmed.count) marks", role: .destructive) { run(apply) }
-    } message: {
+    .disabled(work.operation != nil || !work.current || isConfirming)
+    .onDisappear {
+      if work.preparing { work.operation?.cancel() }
+      reset()
+    }
+    .task(id: ObjectIdentifier(session.reader)) { await follow() }
+    .task(id: ObjectIdentifier(session.reader)) {
+      for await event in session.viewer.documentEvents {
+        if case .pagesChanged(session.document.id) = event { await reload() }
+      }
+    }
+    .confirmationDialog(
+      "Remove this content for good?", isPresented: $isConfirming, titleVisibility: .visible,
+      presenting: confirmed
+    ) { approved in
+      Button("Redact \(approved.marks.count) marks", role: .destructive) {
+        guard work.current, review == approved else {
+          work.message = "Review the marks again."
+          return
+        }
+        let expected = collateral
+        run { _ in try await apply(approved, expected: expected) }
+      }
+    } message: { _ in
       Text(
         """
-        This can't be undone. It also removes \(collateral) annotations that overlap a mark or the box around it, with \
-        their replies and anything grouped with them, any replies to a mark, and any form fields there.
+        This can't be undone. We found \(collateral.count) overlapping annotations. You can also lose \
+        their replies, grouped annotations, replies to marks and overlapping form boxes.
         """)
     }
+    .onChange(of: isConfirming) { if !isConfirming { confirmed = nil } }
+  }
+
+  private func reset() {
+    isConfirming = false
+    confirmed = nil
+    review = Review(marks: [], records: [])
+    removable = []
+    collateral = []
   }
 
   private func toggleMarking() async throws {
     let interaction = try await session.viewer.interaction(for: session.document)
+    guard work.current else { throw CancellationError() }
     try await interaction.activateTool(session.reader.activeToolID == .redact ? .pointer : .redact)
   }
 
   private func follow() async {
-    guard let redaction = try? await session.viewer.redaction(for: session.document),
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    let events = redaction.events
-    // Marks on pages the reader hasn't shown yet count too.
-    try? await annotations.refresh()
-    await load(from: redaction)
-    for await _ in events { await load(from: redaction) }
+    do {
+      let redaction = try await session.viewer.redaction(for: session.document)
+      let events = redaction.events
+      await reload()
+      for await event in events {
+        switch event {
+        case .applied: await reload()
+        case .pendingChanged: await reload(refresh: false)
+        }
+      }
+    } catch {
+      if !Task.isCancelled { work.message = error.localizedDescription }
+    }
   }
 
-  private func load(from redaction: RedactionCapability) async {
-    marks = (try? await redaction.pending()) ?? []
-    removable = []
-    for mark in marks where (try? await redaction.canUnmark(mark.annotationRef)) == true {
-      removable.insert(mark.annotationRef)
+  private func reload(refresh: Bool = true) async {
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      let redaction = try await session.viewer.redaction(for: session.document)
+      if refresh { try await annotations.refresh() }
+      let status = try await annotations.status()
+      try Task.checkCancellation()
+      guard status == .ready else {
+        review = Review(marks: [], records: [])
+        work.message = "Can't load marks."
+        return
+      }
+      let current = try await redaction.pending()
+      var allowed = Set<AnnotationRef>()
+      for mark in current where try await redaction.canUnmark(mark.annotationRef) {
+        allowed.insert(mark.annotationRef)
+      }
+      try Task.checkCancellation()
+      let refs = Set(current.map(\.annotationRef))
+      let records = try await annotations.list().filter { refs.contains($0.annotationRef) }
+      try Task.checkCancellation()
+      review = Review(marks: current, records: Set(records))
+      removable = allowed
+    } catch {
+      if Task.isCancelled { return }
+      review = Review(marks: [], records: [])
+      work.message = error.localizedDescription
     }
   }
 
   private func remove(_ mark: RedactionMark, from redaction: RedactionCapability) async throws {
     // A mark that can't go is reported here, and not thrown.
     let result = try await redaction.unmark([mark.annotationRef])
-    if !result.failed.isEmpty { failure = "This mark can't be removed." }
+    try Task.checkCancellation()
+    work.message = result.failed.isEmpty && result.skipped.isEmpty ? "Removed." : "Review remaining marks."
   }
 
-  private func prepare(_: RedactionCapability) async throws {
-    confirmed = marks.map(\.annotationRef)
-    collateral = try await annotationsUnder(confirmed).count
+  private func prepare(
+    _ shown: Review, with redaction: RedactionCapability
+  ) async throws {
+    let allowed = try await redaction.canApply()
+    try Task.checkCancellation()
+    guard !shown.marks.isEmpty, allowed else {
+      work.message = "You can't apply these marks."
+      return
+    }
+
+    let refs = Set(shown.marks.map(\.annotationRef))
+    guard Set(shown.records.map(\.annotationRef)) == refs else {
+      work.message = "Reload the marks and review them again."
+      return
+    }
+
+    guard work.current else { throw CancellationError() }
+    try Task.checkCancellation()
+    guard try await reviewOnPages(
+      session.document, session.viewer, shown.marks, shown.records
+    ) else { return }
+
+    try Task.checkCancellation()
+    let affected = try await annotationsUnder(Array(refs))
+    try Task.checkCancellation()
+    let pending = try await redaction.pending()
+    try Task.checkCancellation()
+
+    guard work.current, review == shown, pending == shown.marks else {
+      work.message = "The marks changed. Review them again."
+      await reload()
+      return
+    }
+
+    confirmed = shown
+    collateral = Set(affected)
     isConfirming = true
   }
 
-  private func apply(_: RedactionCapability) async throws {
-    isApplying = true
-    defer { isApplying = false }
-    try await redact(confirmed)
+  private func apply(_ approved: Review, expected: Set<AnnotationRef>) async throws {
+    let refs = approved.marks.map(\.annotationRef)
+    let affected = try await annotationsUnder(refs)
+    try Task.checkCancellation()
+    guard work.current, !refs.isEmpty, Set(affected) == expected else {
+      work.message = "Review the marks again."
+      await reload()
+      return
+    }
+    let copy = try await makeCopy(session.document, session.viewer) { marks, records in
+      work.current && marks == approved.marks && records == approved.records
+    }
+    guard work.current else { throw CancellationError() }
+    work.copy = copy
+    work.message = "Copy ready for inspection."
   }
 
-  private func run(_ action: @escaping (RedactionCapability) async throws -> Void) {
-    Task {
-      failure = nil
+  private func run(
+    preparing: Bool = false,
+    _ action: @escaping @MainActor (RedactionCapability) async throws -> Void
+  ) {
+    guard work.current, work.operation == nil else { return }
+    guard work.copy == nil else {
+      work.message = "Inspect the copy first."
+      return
+    }
+    work.message = nil
+    work.preparing = preparing
+    work.operation = Task { @MainActor in
+      defer {
+        work.preparing = false
+        work.operation = nil
+      }
       do {
-        try await action(session.viewer.redaction(for: session.document))
+        try Task.checkCancellation()
+        let redaction = try await session.viewer.redaction(for: session.document)
+        guard work.current else { throw CancellationError() }
+        try await action(redaction)
       } catch {
-        failure = "That didn't work: \(error.localizedDescription)"
+        guard !Task.isCancelled else { return }
+        work.message = "That didn't work: \(error.localizedDescription)"
       }
     }
   }
 }
 ```
 
-[`RedactionCapability/estimateCollateral(_:)`](/docs/native/apple/reference/embedpdf#api-d8aa8c5695529cb0a5dca4cd) lists the annotations that would go along: their `count`
+[`RedactionCapability/estimateCollateral(_:)`](/docs/native/apple/reference/embedpdf#api-d8aa8c5695529cb0a5dca4cd) covers all pending marks when you omit the
+argument. It lists the annotations that would go along, with their `count`
 to tell the user, and the `refs` to delete. [`AnnotationCapability/delete(_:history:)`](/docs/native/apple/reference/embedpdf#api-410db36aae49314f735dde2b) takes the
 replies too. The estimate sees only annotations that are loaded, so call
-[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) first, and it leaves out form fields.
+[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) first and check that `status()` is `.ready`.
+It leaves out form fields. It counts a popup only if the popup itself overlaps a mark.
+Applying can also remove a popup outside the mark along with its note.
 
 > Important: The estimate can miss annotations in a file from another app: one whose box has no width or height,
 > one whose box or mark has its corners stored the wrong way round, and one under a text mark with an empty line,
@@ -362,7 +655,7 @@ replies too. The estimate sees only annotations that are loaded, so call
 > the first sample, which finds those too.
 >
 > A mark can be empty as well: a box without a width or height, and no usable lines. It removes nothing, and when
-> it's the only mark on its page the apply throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15). The sample refuses it with
+> it's the only mark on its page the apply throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15). The first sample refuses it with
 > `emptyMark` before it deletes anything. Take it out with [`RedactionCapability/unmark(_:)`](/docs/native/apple/reference/embedpdf#api-4505595f5736626775ea9b86).
 >
 > Neither finds a form field without a width or height, and applying leaves it with its value. An app can hide a
@@ -370,30 +663,39 @@ replies too. The estimate sees only annotations that are loaded, so call
 > [`FormCapability/delete(_:)`](/docs/native/apple/reference/embedpdf#api-94c763e04ac24854498cb014) before you apply. That takes the form plugin.
 
 For slanted text, such as a diagonal watermark, the estimate and `annotationsUnder` take the upright box around
-each line. The sample deletes every annotation in that box, though applying alone would leave the ones in its empty
-corners. Nothing leaks that way, but on a page with a large watermark it can cost most of the comments. Tell the
+each line. The sample deletes overlapping annotations in that box, though applying alone would leave the ones in its empty
+corners. On a page with a large watermark this can cost most of the comments. Tell the
 user before you apply.
 
-The view applies the marks the user confirmed, not ones that arrived since. Its two closures call the
-functions from the first sample, and `redact` also shares the copy it gets back.
-
-The reader installs none of the plugins `redact` needs beyond annotation. Add them with
-`PDFReaderModel(configure: { $0.redaction(RedactionConfig()).pageEdit().metadata() })`.
+Add the plugins to the reader with
+`PDFReaderModel(configure: { $0.redaction(RedactionConfig()).form(FormConfig()).pageEdit().metadata() })`.
 
 ## Choose what's left in its place
 
 An applied region is painted with the `fill` of [`RedactionConfig`](/docs/native/apple/reference/embedpdf#api-db3add40c9ec708fdf2d4ba8), black unless you change it. A label
 goes on top, in the style of its `overlayText`: white Helvetica that shrinks or grows to fit, unless you
-give a `fontSize`. Set the text for one mark, before you apply it:
+give a `fontSize`. Use a neutral label. Once applied, it becomes ordinary page text that
+people can search and select. Test it on a disposable copy first. Characters the standard fonts
+lack can appear as boxes without an error, and you can't edit the applied label.
+
+A mark from another app can carry its own drawing. Applying uses that drawing when present,
+otherwise the mark's fill and label. Changing the label or changing `repeat` can replace the
+drawing. With no fill or label, the new overlay is empty. Check the result on a disposable
+copy before changing imported marks.
+
+Set the text for one mark before applying. `updateLabel` returns the updated `RedactionMark`.
 
 ```swift
 try await redaction.updateLabel(
   mark.annotationRef, RedactionLabelPatch(overlayText: "REDACTED", repeat: true))
 ```
 
-`repeat` tiles the label over the region, at 12 points unless you give a size, and `clearOverlayText` removes it. A form
-for the label can start from the mark's own `overlayText` and `repeat`, and send `clearOverlayText: true` when the field is empty.
+`repeat` alone adds no text. With text it tiles the label over the region, at 12 points unless
+you give a size. Start a form with the mark's `overlayText` and `repeat`. To remove the label
+when the text field is empty, send `clearOverlayText: true`.
 The `fontFamily` in the config's `overlayText` takes the 14 names listed in [Text boxes and callouts](/docs/native/apple/free-text), such as `times-roman`.
+Use `#rrggbb` for colors. Settings can accept an invalid font name or color and the next mark
+can fail with `.invalidInput`.
 [`RedactionCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-eaf2cd882a3b9b1daa8fc94f) changes the style for marks made from then on. Marks that
 exist keep theirs.
 
@@ -410,37 +712,46 @@ try await annotations.update(
 `color` isn't the fill but the outline shown until you apply: `#e44234` on marks from the tool and the calls above,
 `#ff0000` on a draft of your own unless you set it. To leave the region blank, with the page showing through, pass
 `interiorColor: .null` and `overlayText: .null`. A draft of your own starts out that way.
-
-A mark that another app made keeps its own look too: its drawing if it brings one, or else its own fill and label. With
-none of these, the content is removed and nothing shows in its place.
+If you add text to a draft, it defaults to black 12-point Helvetica aligned `.left`. Set
+`fontColor` to a contrasting color for a dark fill.
 
 ## Apply
 
 [`RedactionCapability/apply(_:)`](/docs/native/apple/reference/embedpdf#api-6ed5086a241d5e6e60c0db27) applies the marks you pass, [`RedactionCapability/apply(pages:)`](/docs/native/apple/reference/embedpdf#api-cf4f231b214edd21ca775cc8) every
-mark on those pages, and [`RedactionCapability/applyAll()`](/docs/native/apple/reference/embedpdf#api-b15096a4789af2b2a3ace6ee) every mark in the document. An apply is all or
-nothing: when a page fails, the call throws and no page changes. References that aren't pending
-marks are skipped without a word, and `not-found` comes only when none is one. Compare the list with
-[`RedactionCapability/pending(on:)`](/docs/native/apple/reference/embedpdf#api-6cae2bb762b6392df2ab7903) first if somebody else can remove marks.
+mark on those pages, and [`RedactionCapability/applyAll()`](/docs/native/apple/reference/embedpdf#api-b15096a4789af2b2a3ace6ee) every mark in the document.
+An empty page list or a repeated page gives `.invalidInput`. A missing page gives
+`.notFound`. With annotation references, the call skips any that aren't pending and throws
+`.notFound` if none match. Compare the references in the returned `scope` with those you approved.
 
-[`RedactionApplyResult`](/docs/native/apple/reference/embedpdf#api-7d007aca867571a1cfc0b08f) has one result per page, `.applied` or `.unchanged` for a page with no marks.
-`removedAnnotationCount` counts the other annotations and form fields that went with the content. It
-doesn't count the marks.
+An apply is all or nothing. If the engine can't decode an image it needs to redact, for
+example, it refuses the whole apply. The marks stay pending. Tell the user it failed and
+withhold the copy.
 
-Applying also ends undo for everything done before it. [`RedactionCapability/isApplying()`](/docs/native/apple/reference/embedpdf#api-c426b682c597aef2224f4e54) says whether
-one is running, and a save waits for it.
+Check `results` in [`RedactionApplyResult`](/docs/native/apple/reference/embedpdf#api-7d007aca867571a1cfc0b08f). Each page you meant to redact must report
+`.applied`. A page with no marks reports `.unchanged`. The `removedAnnotationCount` counts
+other annotations and field boxes removed alongside the content. It excludes the marks.
 
-Don't count on cancelling the task that applies. An apply that has started finishes, and the call usually returns its
-result. If the call throws [`PDFError/Code/operationCancelled`](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955), wait a moment and compare
-[`RedactionCapability/pending(on:)`](/docs/native/apple/reference/embedpdf#api-6cae2bb762b6392df2ab7903) with the marks you passed before you apply again.
+Applying also ends undo for earlier edits. A save waits for the apply.
+[`RedactionCapability/isApplying()`](/docs/native/apple/reference/embedpdf#api-c426b682c597aef2224f4e54) has no change event. Disable the button yourself until
+the call finishes.
+
+Cancelling the task can prevent a call from starting. Once started, an apply can finish and
+return its result despite cancellation. If you get [`PDFError/Code/operationCancelled`](/docs/native/apple/reference/embedpdf#api-b18c35dcdc1f2742e0ed8955),
+don't retry or share based on `isApplying()` alone. Even when it's false, applied marks can
+still look pending until annotations reload. Refresh and compare the marks with your review.
 
 ## What gets removed
 
 | Under a mark                | What happens                                                                                                                                                                                                                    |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Text                        | the characters whose place is marked, not their neighbours. Invisible text, such as the text layer of a scan, goes too, unless its font has no shapes: see below                                                                |
+| Text                        | characters whose boxes intersect the mark, even partly. Check adjacent lines afterward. Invisible text, such as the text layer of a scan, goes too, unless its font has no shapes: see below                                    |
 | Images                      | the pixels inside the mark are erased on that page, and the rest of the picture stays. For a slanted mark that's the box around it                                                                                              |
 | Drawings                    | the parts of lines, shapes and fills inside the mark                                                                                                                                                                            |
 | Annotations and form fields | the whole annotation or field box, even where only a part overlaps, with its popup. Replies outside the mark stay, and so does an annotation or a field whose box has no width or height, such as a level line from another app |
+
+An overlapping annotation can show the very content you're removing. That's why the whole
+annotation goes. The page also loses its stored thumbnail, page metadata and application-private
+data, which can hold copies. Rebuild what you need from the redacted page.
 
 Text or a logo that several pages share, such as a letterhead, is removed only on the pages you marked.
 
@@ -454,25 +765,33 @@ Text or a logo that several pages share, such as a letterhead, is removed only o
 > * The invisible text of a scan, when its font has no shapes. A mark from `markMatches` or `markSelection()`
 >   then misses some or all of the word, and people can still search and copy it.
 >
-> For a scan, a mark a point larger on each side, made with [`RedactionCapability/markArea(_:on:)`](/docs/native/apple/reference/embedpdf#api-bf2c7cdba831c67c7df194e9), removes the word, and
+> For a scan, expanding the mark by a point on each side with [`RedactionCapability/markArea(_:on:)`](/docs/native/apple/reference/embedpdf#api-bf2c7cdba831c67c7df194e9) can remove the word and
 > sometimes a neighbouring letter too. Nothing in the package finds the others, and searching the copy proves
 > nothing: it skips them, and it misses a word that's only partly left. So share pictures of the pages.
 
-> Important: Redaction works on pages. It leaves the title and other metadata, the outline, and
-> attached files as they are, and saving the document keeps them. Check those for the same words, with
+> Important: Redaction works on pages. The saved document can keep the title and other document metadata,
+> the outline and attached files. Check those for the same words, with
 > [Attachments and metadata](/docs/native/apple/attachments-and-metadata) and [Outline](/docs/native/apple/outline). Search doesn't look inside annotations, so
 > `markMatches` misses comments and text boxes. Read their `contents` from
 > [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), and form values from [`FormCapability/fields(_:)`](/docs/native/apple/reference/embedpdf#api-d759d4c3cd42ab0506624acd).
 
 ## Make a copy of the pages
 
-[`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) copies the pages into a new PDF, and what the rest of the file held stays
-behind. It has a cost: the copy has no outline, metadata or accessibility tags, and none of the files
-attached to the document. It also has no password and no restrictions, even when the original did. The
-title is the exception. It comes along and often repeats a name you just redacted, which is why the sample opens
-the copy, clears it and saves with `.rewrite`. Search the result for places you forgot to mark, which doesn't
-show the hidden cases above, and read the `contents` of the annotations and the values of the form fields that are left, since search skips
-both.
+[`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059) copies the pages into a new PDF. The copy has no outline,
+document attachment list, accessibility tree, password or restrictions. A page can still bring
+along a file it refers to, including one also listed as a document attachment. The source title
+carries over and can repeat a name you just redacted.
+
+> Warning: You can extract pages from a signed PDF. A signature copied with its page no longer
+> validates, but it can still block a rewrite. If clearing the title or rewriting the copy fails,
+> keep the copy private. An incremental save keeps the old title in the file.
+
+The sample opens the copy, clears the title with `MetadataPatch(clear: [.title])` and checks
+that the returned `title` is `nil`. It returns the copy only after saving it with `.rewrite`.
+
+Search the result for places you forgot to mark. Search misses the hidden content described
+above. It also skips annotations and form fields, so read the remaining annotations' `contents`
+and the field values.
 
 > Important: Layers that the PDF hides are visible in the copy, on every page: an answer layer, or an older
 > revision of a drawing. Look through the copy before you send it.
@@ -481,11 +800,9 @@ both.
 > [`AttachmentCapability/files()`](/docs/native/apple/reference/embedpdf#api-0178ae815b66629c0146ad81) and remove the ones that shouldn't, before you extract. A PDF can also
 > tie a file to a page without an annotation (`/AF`). The package doesn't list those, and they stay.
 
-Extracting also works on a signed document, where a rewrite throws `permission-denied`. A signature copied along
-with its page is no longer valid.
-
-If you need the outline or the attached files, save the document itself with `.rewrite`. These then
-keep their text in the file, whether or not the page still shows them:
+If you need the outline or the document attachment list, save the working document itself with
+`.rewrite` before signing it. The following items can keep their text in the file even when the
+page no longer shows it.
 
 | What keeps its text                                                                     | How to get it out                                                                                                                 |
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -496,25 +813,77 @@ keep their text in the file, whether or not the page still shows them:
 | A picture or drawing whose page inherits its resources, or shares them with other pages | Share pictures of the pages                                                                                                       |
 
 The first two keep their text in an extract as well, and so does the field without a width or height. The
-sample deletes the first two. It doesn't look at fields. [Opening and saving documents](/docs/native/apple/opening-and-saving)
+sample deletes the first two. It doesn't delete fields. [Opening and saving documents](/docs/native/apple/opening-and-saving)
 explains the two save modes.
 
 ### Share pictures of the pages
 
-The surest copy holds a picture of each page and nothing else. It needs the render plugin:
+Install the render plugin alongside interaction, annotation and redaction. Keep the viewer
+open on a private copy with editing and sync off until `makePicturesForReview` returns.
+In `approve`, follow the same rules as in the first example, including the whole-rectangle
+fallback for an empty line. Return `true` only after the person confirms every region.
+
+Put this example in the same Swift file as `box` and `regions(of:)` from the first example.
 
 ```swift
+import EmbedPDF
 import CoreGraphics
 import Foundation
 
-/// Draws every page of `document` into a new PDF. Nothing else of the document goes along: no text, no
-/// form, and no picture or drawing a page doesn't show. Apply the marks first.
-func picturesOnly(of document: DocumentInfo, in viewer: PDFViewer, pixelsPerPoint: Double = 2) async throws -> Data {
+enum PictureProblem: Error { case notAllowed, reviewMarks }
+
+private func refreshForPictures(_ annotations: AnnotationCapability) async throws {
+  try await annotations.refresh()
+  guard try await annotations.status() == .ready else { throw PictureProblem.notAllowed }
+}
+
+@MainActor
+func makePicturesForReview(
+  pixelsPerPoint: Double = 2,
+  of document: DocumentInfo, in viewer: PDFViewer,
+  approve: @MainActor ([RedactionMark], Set<AnnotationInfo>) async throws -> Bool
+) async throws -> Data {
+  try Task.checkCancellation()
   let render = try await viewer.render(for: document)
+  let redaction = try await viewer.redaction(for: document)
+  let annotations = try await viewer.annotations(for: document)
+  guard try await render.canRender(), try await redaction.canApply() else {
+    throw PictureProblem.notAllowed
+  }
+  try await refreshForPictures(annotations)
+  let reviewed = try await redaction.pending()
+  let marks = reviewed.map(\.annotationRef)
+  let refs = Set(marks)
+  func records() async throws -> Set<AnnotationInfo> {
+    Set(try await annotations.list().filter { refs.contains($0.annotationRef) })
+  }
+  let chosen = try await records()
+  guard !marks.isEmpty, Set(chosen.map(\.annotationRef)) == refs,
+    chosen.allSatisfy({ !regions(of: $0).isEmpty })
+  else { throw PictureProblem.reviewMarks }
+
+  try Task.checkCancellation()
+  guard try await approve(reviewed, chosen) else { throw CancellationError() }
+  try await refreshForPictures(annotations)
+  guard try await redaction.pending() == reviewed, try await records() == chosen else {
+    throw PictureProblem.reviewMarks
+  }
+  try Task.checkCancellation()
+  let result = try await redaction.apply(marks)
+  guard case let .annotations(applied) = result.scope, Set(applied) == refs,
+    result.results.allSatisfy({ $0.status == .applied }),
+    Set(result.results.map(\.page)) == Set(reviewed.map(\.page))
+  else { throw PictureProblem.reviewMarks }
+  try Task.checkCancellation()
+  try await refreshForPictures(annotations)
+  guard try await redaction.pending().isEmpty else { throw PictureProblem.reviewMarks }
+  try Task.checkCancellation()
+
   let data = NSMutableData()
   guard let consumer = CGDataConsumer(data: data), let pdf = CGContext(consumer: consumer, mediaBox: nil, nil)
   else { throw CocoaError(.fileWriteUnknown) }
   for info in try await viewer.pages(of: document) {
+    try Task.checkCancellation()
     // The image comes turned the way the page shows, so the new page needs no rotation.
     let picture = try await render.renderPage(
       info.page, options: RenderPageOptions(rotation: info.geometry.turn, scale: pixelsPerPoint))
@@ -525,19 +894,20 @@ func picturesOnly(of document: DocumentInfo, in viewer: PDFViewer, pixelsPerPoin
     pdf.endPage()
   }
   pdf.closePDF()
+  try Task.checkCancellation()
   return data as Data
 }
-
-guard try await redaction.canApply() else { fatalError("Not allowed to redact") }
-_ = try await redaction.applyAll()
-let shared = try await picturesOnly(of: document, in: viewer)
-print("Pictures only:", shared.count, "bytes")
 ```
 
-What a page doesn't show can't be in it: no hidden text, layers, attachments, title or shared originals. The cost is
-that people can't search, select or fill in anything, VoiceOver has nothing to read, and the file is large, often
-several megabytes. Raise `pixelsPerPoint` for print and lower it for size. Look at every page before you send it:
-whatever you didn't mark is still there to read.
+The copy for review holds only a picture of each page. It leaves out hidden text, layers,
+attachments, the title and shared originals. People can't search, select or fill in anything.
+VoiceOver has nothing to read, and the file is large, often several megabytes.
+Raise `pixelsPerPoint` for print and lower it for size.
+
+Open the new PDF before sharing it. Compare every page with the original. Check that every name,
+number and picture you meant to remove is gone, including repeated occurrences. Look for partly
+visible letters and check that the marks haven't hidden anything you meant to keep. If anything
+is wrong, discard the copy and start again from the original.
 
 ## Permissions
 
@@ -554,9 +924,24 @@ breaks it.
 
 So one person can mark and another approve. See [Permissions](/docs/native/apple/permissions).
 [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8) can be `true` for a signed document, so it isn't a check for a
-`.rewrite` save. Making the copy also takes `doc.download` and `doc.metadata.modify`.
+`.rewrite` save. Both examples need `doc.annotate.read` to review the marks. The searchable
+copy also needs `doc.forms.read` to check the form, `annotations:delete` for annotations it
+deletes, `doc.download` to extract and save the pages, and `doc.metadata.modify` to clear
+the title.
 
 ## Follow the marks
 
-[`RedactionCapability/events`](/docs/native/apple/reference/embedpdf#api-dcf05cb6e84d585b14dc4bec) delivers `.pendingChanged(pages:)` when marks are made, changed or removed,
-and `.applied(result:)` after an apply. [`RedactionCapability/lastResult()`](/docs/native/apple/reference/embedpdf#api-f1c4758c8e3be406dd4599ae) is the latest result.
+Refresh annotations before your first read. Deleting a page takes its marks with it without
+a redaction event. When `viewer.documentEvents` sends `.pagesChanged` for this document,
+refresh annotations and read `pending()` again.
+
+[`RedactionCapability/events`](/docs/native/apple/reference/embedpdf#api-dcf05cb6e84d585b14dc4bec) delivers `.pendingChanged(pages:)` when a mark is created
+or updated. Deleting any annotation can send it too. Applying consumes marks without that
+notification. On `.applied(result:)`, call `annotations.refresh()`, check `status()` for
+`.ready` and reload the list.
+
+[`RedactionCapability/lastResult()`](/docs/native/apple/reference/embedpdf#api-f1c4758c8e3be406dd4599ae) starts at `nil` and tracks the latest `.applied` result,
+including changes from another session. Don't wait for an event to finish a call. When
+nothing is written, there's no event and the last result stays the same. Even with no marks,
+the engine can assign object numbers to inline annotations and send an event. Check each
+page's status. It still reads `.unchanged` if no marks were applied.

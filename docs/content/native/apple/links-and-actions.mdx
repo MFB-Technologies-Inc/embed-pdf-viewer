@@ -25,24 +25,26 @@ for page in try await viewer.pages(of: document) {
   // A page's links aren't there until it's loaded.
   try await link.ensureLoaded(page.page)
   for item in try await link.links(on: page.page) {
-    print("Page", page.index + 1, try await link.label(for: item), item.bounds)
+    let tooltip = try await link.label(for: item)
+    print("Page", page.index + 1, "label length:", tooltip.count, item.bounds)
   }
 }
 
 if let item = try await link.allLinks().last {
-  switch try await link.activate(item) {
+  let activation = try await link.activate(item)
+  switch activation {
   case let .uri(uri):
     // The PDF wrote the address, so open only the kinds you expect.
     if let url = URL(string: uri),
       ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
     {
-      print("Open", url)
+      print("Ask before opening the address.")
     }
   case .openedUri: print("The viewer gave the address to your ViewerURIOpener")
   case .revealed: print("The stage moved to it")
-  case let .destination(json): print("A place in this document:", json)
-  case let .named(name): print("A viewer action:", name)
-  case let .reported(json): print("Not followed:", json)
+  case .destination: print("A place in this document")
+  case .named: print("A viewer action")
+  case .reported: print("Not followed")
   case .dispatched: print("The actions plugin has it")
   case .none: print("Nothing to follow")
   }
@@ -54,23 +56,33 @@ try await viewer.destroy()
 A [`LinkItem`](/docs/native/apple/reference/embedpdf#api-209e29db75bbdd9b62110b7a) has its page, its `bounds` in page points and its target, which `targetJson` holds as JSON. Links load a page at a time,
 so call [`LinkCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-d0ba9a89565e7ae5af21f910) before [`LinkCapability/links(on:)`](/docs/native/apple/reference/embedpdf#api-d70fc5c783a765cd252c01fd) or
 [`LinkCapability/link(at:on:)`](/docs/native/apple/reference/embedpdf#api-3a21b5b5e9831897d546a390), which finds the one at a point. [`LinkCapability/allLinks()`](/docs/native/apple/reference/embedpdf#api-0b6fe8aac1a327a9d28690eb) loads
-every page itself, which takes a while in a long document.
+every page itself. Both lists omit links without a target.
 
 The `kind` in `targetJson` says where the link goes. `goto` is a place in this document, `uri` an address, and
-`named` a viewer action such as `NextPage`. The rest are only reported and never followed: `goto-remote` (another
-PDF file), `launch` (a program), `javascript`, and `unsupported` for any other.
+`named` a viewer action such as `NextPage`. Without the actions plugin, the rest are only reported: `goto-remote` (another
+PDF file), `launch` (a program), `javascript`, and `unsupported` for other kinds or
+a damaged action the engine can't read completely.
 
-With the annotation plugin in the viewer, which `PDFReaderModel` adds unless you pass `features` without
-`.tools`, the links come from its list instead, and neither call waits for it. Wait for
-[`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510) there, or a page can read as having no links just after opening.
+With the annotation plugin installed, links come from its records. `PDFReaderModel` installs
+it with `.tools`. Wait for [`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510) and check that
+[`AnnotationCapability/status()`](/docs/native/apple/reference/embedpdf#api-dc0d0984f36a311b1e54b79a) is `.ready` before reading the links. A failed or forbidden
+read can otherwise look like a page with no links. The link plugin's own readiness checks
+don't report that failure.
 
 Where links overlap, [`LinkCapability/link(at:on:)`](/docs/native/apple/reference/embedpdf#api-3a21b5b5e9831897d546a390) gives the smallest, and it's `nil` where there's none.
 [`LinkCapability/link(_:on:)`](/docs/native/apple/reference/embedpdf#api-9038955112ff1de895729a85) finds a link again by its `id`. [`LinkCapability/status(for:)`](/docs/native/apple/reference/embedpdf#api-d4e9b2afc7e44a571e0b560d) is `idle`, `loading`, `ready`,
 `error` or `forbidden` for a page, and [`LinkCapability/isLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-957f07280435f470e3b419e1) says whether it's ready. With the annotation plugin both
-always say ready, so they don't tell you when to read.
+always say ready.
 
-This lists the links beside the pages. It goes page by page, because cancelling the task that awaits
-[`LinkCapability/allLinks()`](/docs/native/apple/reference/embedpdf#api-0b6fe8aac1a327a9d28690eb) doesn't stop the reading:
+Without the annotation plugin, refresh your list or overlay on `.loaded` in [`LinkCapability/events`](/docs/native/apple/reference/embedpdf#api-6f4f4848df4fde67e0e26294).
+It arrives when a page loads, including a reload after an edit. With the annotation plugin
+there's no link load event. Follow [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324) for edits instead.
+
+This list uses a reader with `.tools` and `.links` enabled.
+Give it `.id(ObjectIdentifier(session.reader))` so each document starts with an empty list.
+It takes a snapshot at open.
+Reload after edits using the events above. It reads one page at a time because
+cancelling the task that awaits [`LinkCapability/allLinks()`](/docs/native/apple/reference/embedpdf#api-0b6fe8aac1a327a9d28690eb) doesn't stop the reading:
 
 ```swift
 import EmbedPDF
@@ -79,36 +91,59 @@ import SwiftUI
 
 struct LinkList: View {
   let session: PDFReaderModel.Session
-  let onActivation: (LinkActivation) -> Void
+  @State private var activation: Task<Void, Never>?
+  @State private var failure = ""
   @State private var links: [(item: LinkItem, label: String)] = []
 
   var body: some View {
     List(links, id: \.item.id) { link in
-      Button(link.label) { Task { await follow(link.item) } }
-        .help(link.label)
+      Button(link.label) {
+        activation?.cancel()
+        activation = Task { await follow(link.item) }
+      }
+      .help(link.label)
     }
-    .task { try? await load() }
+    .onDisappear { activation?.cancel() }
+    .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
+    .task(id: ObjectIdentifier(session.reader)) {
+      activation?.cancel()
+      failure = ""
+      do { try await load() } catch {
+        if !Task.isCancelled { failure = error.localizedDescription }
+      }
+    }
   }
 
   private func load() async throws {
     links = []
     let link = try await session.viewer.link(for: session.document)
-    // With the annotation plugin, which `.tools` installs, the links come from its list.
-    let annotations = try? await session.viewer.annotations(for: session.document)
-    try await annotations?.whenSynced()
-    for page in session.pages {
+    // This reader uses .tools, so the annotation plugin owns the links.
+    let annotations = try await session.viewer.annotations(for: session.document)
+    try await annotations.whenSynced()
+    guard try await annotations.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The document's annotations are unavailable.")
+    }
+
+    for page in try await session.viewer.pages(of: session.document) {
       // Leaving the screen stops the loop here, between two pages.
       try Task.checkCancellation()
       try await link.ensureLoaded(page.page)
       for item in try await link.links(on: page.page) {
-        links.append((item, try await link.label(for: item)))
+        let label = try await link.label(for: item)
+        try Task.checkCancellation()
+        links.append((item, label))
       }
     }
   }
 
   private func follow(_ item: LinkItem) async {
-    guard let activation = try? await session.viewer.link(for: session.document).activate(item) else { return }
-    onActivation(activation)
+    do {
+      // The reader's onLinkActivation handles the same result, including addresses.
+      try Task.checkCancellation()
+      let link = try await session.viewer.link(for: session.document)
+      try Task.checkCancellation()
+      _ = try await link.activate(item)
+    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 }
 ```
@@ -119,10 +154,18 @@ the same.
 ## Follow a link
 
 [`LinkCapability/activate(_:)-(LinkItem)`](/docs/native/apple/reference/embedpdf#api-2d9b46422c98cfa90e590b87) follows a link you have, and [`LinkCapability/activate(at:on:)`](/docs/native/apple/reference/embedpdf#api-b9148447244dc8193b82c3f9) finds the one at a
-point and follows it, or answers `nil`. [`LinkCapability/resolve(_:)`](/docs/native/apple/reference/embedpdf#api-4e2c619b7cbfab3d699db541) says what following a target would do, without doing it.
+point and follows it, or answers `nil`. To preview a `LinkItem`, pass `item.targetJson` to
+[`LinkCapability/resolve(targetJSON:)`](/docs/native/apple/reference/embedpdf#api-5743aa1a0d5d75dbbbb6fd00). For an `AnnotationLinkTarget` use [`LinkCapability/resolve(_:)`](/docs/native/apple/reference/embedpdf#api-4e2c619b7cbfab3d699db541).
+The [`LinkResolution`](/docs/native/apple/reference/embedpdf#api-2ffc04e6fbada63e0fb451ad) is `.destination`, `.uri`, `.named` or `.reported`. Resolution checks
+that the page exists. It ignores actions and whether a stage can show the destination.
+Activation can dispatch an action, move the stage or use your opener.
 
-`activate` does what can be done inside the viewer and tells you the rest. In a reader it arrives in
-`onLinkActivation`, and in a viewer without one it's what `activate` returns:
+`activate` returns the outcome. While the reader listens, its `onLinkActivation` receives the
+same outcome even for a call from code. Handle the address once. For example, the link list
+above leaves the return value to the reader's callback.
+
+Check cancellation before calling `activate`. Once an action starts, cancelling the task
+doesn't stop it.
 
 | [`LinkActivation`](/docs/native/apple/reference/embedpdf#api-5294c75bc847194f70f66aa4) | What happened                                                                                                      | Your part                  |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------- |
@@ -131,7 +174,7 @@ point and follows it, or answers `nil`. [`LinkCapability/resolve(_:)`](/docs/nat
 | `.uri`                                                                                 | an address                                                                                                         | check it, then open it     |
 | `.openedUri`                                                                           | your [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2) was given the address | nothing, or it opens twice |
 | `.named`                                                                               | a viewer action such as `NextPage`                                                                                 | do it, or ignore it        |
-| `.reported`                                                                            | another file, a program or a script                                                                                | show it, or ignore it      |
+| `.reported`                                                                            | a missing page, another file, a program or a script                                                                | show it, or ignore it      |
 | `.dispatched`                                                                          | the actions plugin took it                                                                                         | see its events             |
 | `.none`                                                                                | nothing to follow                                                                                                  | nothing                    |
 
@@ -141,28 +184,33 @@ point and follows it, or answers `nil`. [`LinkCapability/resolve(_:)`](/docs/nat
 
 ```swift
 if let item = try await link.allLinks().last {
-  switch try await link.activate(item) {
+  let activation = try await link.activate(item)
+  switch activation {
   case let .uri(uri):
     // The PDF wrote the address, so open only the kinds you expect.
     if let url = URL(string: uri),
       ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
     {
-      print("Open", url)
+      print("Ask before opening the address.")
     }
   case .openedUri: print("The viewer gave the address to your ViewerURIOpener")
   case .revealed: print("The stage moved to it")
-  case let .destination(json): print("A place in this document:", json)
-  case let .named(name): print("A viewer action:", name)
-  case let .reported(json): print("Not followed:", json)
+  case .destination: print("A place in this document")
+  case .named: print("A viewer action")
+  case .reported: print("Not followed")
   case .dispatched: print("The actions plugin has it")
   case .none: print("Nothing to follow")
   }
 }
 ```
 
+Show the address and its ASCII host name before opening it. Link text can say something else, and different
+hosts can use letters that look alike. Inside your app, allow only known paths that display
+information without changing anything.
+
 With the actions plugin installed, the address of a link that carries an action goes to `openUri` on your
 [`ActionUiHandler`](/docs/native/apple/reference/embedpdf#api-e2434072ade1196542d69529) instead of coming back as `.uri`, and so do the addresses of buttons and bookmarks. Call one
-function of yours from both places, so that every website gets the same check. This one keeps your own site in the app:
+function of yours from both places, so that every website gets the same check. This one opens just the help page in the app:
 
 ```swift
 import EmbedPDF
@@ -184,19 +232,30 @@ func action(for address: String) -> AddressAction {
   guard let url = URL(string: address), let scheme = url.scheme?.lowercased() else { return .ignore }
   switch scheme {
   case "http", "https":
-    return url.host()?.lowercased() == "app.example.com" ? .showInApp(path: url.path()) : .askToOpen(url)
+    if scheme == "https", url.host()?.lowercased() == "app.example.com", url.path() == "/help" {
+      return .showInApp(path: "/help")
+    }
+    return .askToOpen(url)
   case "mailto", "tel": return .askToOpen(url)
   default: return .ignore
   }
 }
 ```
 
-Only `www.example.com` and `//example.com` get `https://` in front. An address such as `/help` is relative to where the PDF came
-from, which nothing here knows, so don't open it. To open no websites at all, do nothing for `.uri` and in `openUri`, or
-set the `uri` row of the policy below to `.block`.
+For addresses beginning with `www.`, the example adds `https://`. For `//`, it adds `https:`.
+Ignore a relative path such as `/help` unless you know which site it belongs to.
+To disable websites, leave the platform opener unset, ignore `.uri`
+and set the `uri` row of the policy below to `.block`.
 
-An address with a scheme of your own, such as `acme:invoice/42`, never reaches `openUri`. On a link you can read it from
-`targetJson` on `.activated`, below. A button or bookmark with one only gives a `blocked` diagnostic.
+An address with a scheme of your own, such as `acme:invoice/42`, never reaches `openUri`.
+For a link, read `targetJson` on `.activated`. For a button or bookmark, look at the tree in
+`.executed` on [`ActionsCapability/events`](/docs/native/apple/reference/embedpdf#api-7db9e4667c0858b0a486a753). It still contains the address when the step is
+blocked. The address check reports a `blocked` diagnostic. A policy of `.block` stops
+the step silently.
+
+A PDF can store a destination directly. Its target has kind `goto` and `hasAction` is `false`.
+If the page exists, following it returns `.revealed` with a stage and `.destination` without
+one, even with the actions plugin installed. A missing page gives `.reported`.
 
 ### Open addresses in one place
 
@@ -231,23 +290,32 @@ final class AppPlatform: ViewerURIOpener, ViewerAlertPresenter {
 
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().link())
 let platform = AppPlatform(
-  askToOpen: { print("Open \($0)?") },
-  show: { print($0) })
+  askToOpen: { _ in print("Ask before opening the address.") },
+  show: { _ in print("Show the document message.") })
 try viewer.setPlatform(platform)
 try await viewer.start()
 ```
 
-The viewer passes on only `http`, `https`, `mailto` and `tel`, and always a whole address: `www.example.com` arrives as
-`https://www.example.com`. Any other address without a scheme is refused and answers `.reported`. The PDF still wrote what
-you get, so ask before you open it.
+The viewer passes on only `http`, `https`, `mailto` and `tel`. It expands the same `www.`
+and `//` prefixes to HTTPS. Other addresses without a scheme give `.reported`.
+The PDF supplied the address, so ask before you open it.
 
 Exactly one side opens an address. With an opener, `activate` returns `.openedUri` and
 [`LinkCapability/events`](/docs/native/apple/reference/embedpdf#api-6f4f4848df4fde67e0e26294) reports the same, so a handler you have for `.uri` stays quiet. The `address` in it is the
 text of the PDF, to show or to count, never to open. It also doesn't say that the address opened: when your opener throws,
-[`PDFViewer/observeReportedErrors()`](/docs/native/apple/reference/embedpdf#api-d7cbd0bac3af05758b3c9913) has an `openUri failed` without your error's text, so log that yourself.
+[`PDFViewer/observeReportedErrors()`](/docs/native/apple/reference/embedpdf#api-d7cbd0bac3af05758b3c9913) reports `openUri failed` without your error's text. Show a
+useful failure message in your app and keep the address and error text out of logs.
 
-The viewer keeps the object until you set another or destroy the viewer. If the object holds the viewer, hold it `weak`,
-or neither goes away.
+Use the optional `documentID` in `openURI` to choose the window for your dialog. Provide a
+fallback when it's `nil`. Requests arrive one at a time. The next address waits for your
+method to return, including any wait for the user.
+
+The viewer retains the platform. Hold the viewer weakly if you need it there. Calling
+`setPlatform(nil)` removes the opener, alert presenter, file picker and saver together. Replacing
+the platform drops queued addresses and messages. A file already handed to a saver stays with it.
+To change the document fetcher, create another viewer ([Opening and saving documents](/docs/native/apple/opening-and-saving)).
+
+### Choose which taps follow links
 
 A tap follows a link under the `pointer`, `pan` and `form-fill` tools, and under a tool of yours that
 enables `link-nav`. A link carried by another annotation, such as a stamp, is the exception: under a tool that can
@@ -256,9 +324,6 @@ your own pages, call [`LinkCapability/registerTapHandler()`](/docs/native/apple/
 
 Under [`ToolID/link`](/docs/native/apple/reference/embedpdf#api-84d33365bdd1f8e276d3bc5a), and any other tool that selects links without enabling `link-nav`, a tap selects the link, to
 move it or give it another target, and doesn't follow it.
-
-A PDF can store a link's place without an action. It reads as the same `.goto`, its `hasAction` is `false`, and it answers `.revealed`
-with the actions plugin installed too.
 
 ### Hear every followed link
 
@@ -285,8 +350,12 @@ you keep of it.
 
 ## Show where links are
 
-The reader doesn't mark links. It follows a tap on one, but gives VoiceOver and the keyboard nothing
-to land on. Lay buttons over the pages from the same data to fix both:
+The reader doesn't mark links. Give this view an open `PDFReaderModel` made with
+`features: [.search, .selection, .tools]` and `configure: { $0.link() }`. Ask about unsaved
+changes before opening another document ([Opening and saving documents](/docs/native/apple/opening-and-saving)). Lay buttons over the links
+so VoiceOver and the keyboard can reach them. In `askToOpen`, show the address and ask for
+confirmation. Give `AccessibleLinksScreen` the identity `.id(ObjectIdentifier(session.reader))`
+so old buttons disappear before a new page can accept a tap. Refresh after link edits.
 
 ```swift
 import EmbedPDF
@@ -294,13 +363,13 @@ import EmbedPDFUI
 import SwiftUI
 
 struct AccessibleLinksScreen: View {
-  let url: URL
-  // Without `.links` the reader doesn't follow taps on links itself, so each link is followed once.
-  @State private var model = PDFReaderModel(
-    features: [.search, .selection, .tools], configure: { $0.link() })
+  /// The parent opens the document and asks before replacing it.
+  let model: PDFReaderModel
   @State private var links: [PageRef: [LinkItem]] = [:]
   @State private var labels: [String: String] = [:]
-  @Environment(\.openURL) private var openURL
+  let askToOpen: (URL) -> Void
+  @State private var activation: Task<Void, Never>?
+  @State private var failure = ""
 
   var body: some View {
     PDFReaderView(
@@ -311,7 +380,10 @@ struct AccessibleLinksScreen: View {
             Color.clear.allowsHitTesting(false)
             ForEach(links[page.page] ?? [], id: \.id) { item in
               let frame = page.localRect(item.bounds, info: info)
-              Button { Task { await follow(item, in: session) } } label: {
+              Button {
+                activation?.cancel()
+                activation = Task { await follow(item, in: session) }
+              } label: {
                 Rectangle().fill(.blue.opacity(0.08)).border(.blue.opacity(0.4))
               }
               .buttonStyle(.plain)
@@ -322,39 +394,77 @@ struct AccessibleLinksScreen: View {
               .offset(x: frame.minX, y: frame.minY)
             }
           }
-          .task { await load(page.page, in: session) }
+          .task(id: page.page) { await load(page.page, in: session) }
+          .id(ObjectIdentifier(session.reader))
         }
       }
     )
-    .task { await model.open(url) }
+    .safeAreaInset(edge: .bottom) { if !failure.isEmpty { Text(failure) } }
+    .onDisappear { reset() }
+    .onChange(of: currentReader.map(ObjectIdentifier.init)) { reset() }
+  }
+
+  private func reset() {
+    activation?.cancel()
+    links = [:]
+    labels = [:]
+    failure = ""
+  }
+
+  private var currentReader: StageReaderModel? {
+    if case let .ready(session) = model.phase { return session.reader }
+    return nil
   }
 
   private func load(_ page: PageRef, in session: PDFReaderModel.Session) async {
-    // The reader's annotation plugin holds the links, and they aren't there until it has read the file.
-    if let annotations = try? await session.viewer.annotations(for: session.document) {
-      try? await annotations.whenSynced()
+    guard !Task.isCancelled, currentReader === session.reader else { return }
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      try await annotations.whenSynced()
+      guard try await annotations.status() == .ready else {
+        throw PDFError(.operationFailed, detail: "The document's annotations are unavailable.")
+      }
+      let link = try await session.viewer.link(for: session.document)
+      try await link.ensureLoaded(page)
+      let items = try await link.links(on: page)
+      var names: [String: String] = [:]
+      for item in items {
+        try Task.checkCancellation()
+        names[item.id] = try await link.label(for: item)
+      }
+      try Task.checkCancellation()
+      guard currentReader === session.reader else { return }
+      labels.merge(names) { _, new in new }
+      links[page] = items
+    } catch {
+      if !Task.isCancelled, currentReader === session.reader { failure = error.localizedDescription }
     }
-    guard links[page] == nil, let link = try? await session.viewer.link(for: session.document),
-      (try? await link.ensureLoaded(page)) != nil
-    else { return }
-    let items = (try? await link.links(on: page)) ?? []
-    for item in items { labels[item.id] = try? await link.label(for: item) }
-    links[page] = items
   }
 
   private func follow(_ item: LinkItem, in session: PDFReaderModel.Session) async {
-    let activation = try? await session.viewer.link(for: session.document).activate(item)
-    if case let .uri(uri) = activation, let url = URL(string: uri),
-      ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
-    {
-      openURL(url)
-    }
+    guard !Task.isCancelled, currentReader === session.reader else { return }
+    failure = ""
+    do {
+      let link = try await session.viewer.link(for: session.document)
+      guard !Task.isCancelled, currentReader === session.reader else { return }
+      let result = try await link.activate(item)
+      guard !Task.isCancelled, currentReader === session.reader else { return }
+      switch result {
+      case let .uri(uri):
+        guard let url = URL(string: uri), let scheme = url.scheme?.lowercased(),
+          ["http", "https", "mailto", "tel"].contains(scheme)
+        else { failure = "Address unavailable."; return }
+        askToOpen(url)
+      case .revealed, .openedUri, .dispatched: break
+      default: failure = "This reader can't follow that link."
+      }
+    } catch { if !Task.isCancelled, currentReader === session.reader { failure = error.localizedDescription } }
   }
 }
 ```
 
 A tap on a button reaches the reader too. With the `.links` feature the reader would follow the link as well, and
-the address would open twice, or a Submit link would submit twice. So the snippet leaves `.links` out of `features` and
+the address would open twice, or a Submit link would submit twice. So the parent leaves `.links` out of `features` and
 adds the link plugin by itself. When you list `features`, add `.forms` if you show forms.
 
 `label` is the address, the name of the action, "Go to destination", or "Link" for another file, a program or
@@ -362,7 +472,10 @@ a script. It's in English, so give a better one when you know it. `help(_:)` sho
 
 ## Make a link
 
-A link is an annotation, so you make one with a draft. Any other annotation can act as a link too:
+Creating a link takes the same permission as creating another annotation. Check
+[`AnnotationCapability/canCreate()`](/docs/native/apple/reference/embedpdf#api-0553e7add23496b96ca360bb) before you offer the tool. A link you create with a draft
+stores an action, even for a place in this PDF. With the actions plugin, activating the
+stored link returns `.dispatched`. You can also attach a target to a shape.
 
 ```swift
 import EmbedPDF
@@ -371,9 +484,18 @@ import Foundation
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation().link())
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notReady, detail: "No page available.")
+}
 
 let annotations = try await viewer.annotations(for: document)
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.operationFailed, detail: "The document's annotations are unavailable.")
+}
+guard try await annotations.canCreate() else {
+  throw PDFError(.permissionDenied, detail: "Can't create a link.")
+}
 let link = try await annotations.create(
   LinkAnnotationDraft(
     rect: Rect(x: 72, y: 300, width: 200, height: 24), target: .uri("https://example.com/")),
@@ -385,11 +507,17 @@ let square = try await annotations.create(
   SquareAnnotationDraft(box: Rect(x: 72, y: 400, width: 200, height: 40), color: "#1f6feb"),
   on: page)
 try await annotations.threads.setLink(.uri("https://example.com/help"), on: square)
-if let target = try await annotations.threads.linkTarget(square) { print(target) }
+let target = try await annotations.threads.linkTarget(square)
+if case let .uri(address)? = target {
+  print("Expected link:", address == "https://example.com/help")
+}
 
 let links = try await viewer.link(for: document)
 try await links.ensureLoaded(page)
-for item in try await links.links(on: page) { print(try await links.label(for: item)) }
+for item in try await links.links(on: page) {
+  let tooltip = try await links.label(for: item)
+  print("Label length:", tooltip.count)
+}
 
 try await viewer.destroy()
 ```
@@ -402,16 +530,18 @@ a link area by hand; give the new annotation its target with a [`LinkAnnotationP
 
 ## Run a document's actions
 
-Install the actions plugin with [`ViewerConfigBuilder/actions(_:)`](/docs/native/apple/reference/embedpdf#api-345113ebb97d88d66df20cff). Form buttons that reset or hide
-fields then work, links with an action go through it, and a page or document can act when it opens.
-Whatever touches the world outside the page asks your [`ActionUiHandler`](/docs/native/apple/reference/embedpdf#api-e2434072ade1196542d69529):
+Install the actions plugin with [`ViewerConfigBuilder/actions(_:)`](/docs/native/apple/reference/embedpdf#api-345113ebb97d88d66df20cff) to run link actions and
+actions attached to a page or document. Add the form plugin to reset or hide fields and the
+annotation plugin to hide annotations.
+
+Use an [`ActionUiHandler`](/docs/native/apple/reference/embedpdf#api-e2434072ade1196542d69529) for addresses, printing, alerts and page requests from scripts.
 
 ```swift
 import EmbedPDF
 import Foundation
 
 /// Your app's own dialog goes here.
-@MainActor func ask(_ message: String) { print(message) }
+@MainActor func ask(_ message: String) { print("Show the dialog.") }
 /// And your app's own printing here.
 @MainActor func printDocument() { print("printing") }
 
@@ -453,7 +583,9 @@ _ = try await actions.setUIHandler(ActionUI(), support: ActionUiSupport(gotoPage
 
 let events = actions.events
 let link = try await viewer.link(for: document)
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notReady, detail: "No page available.")
+}
 try await link.ensureLoaded(page)
 if let item = try await link.links(on: page).last, case .dispatched = try await link.activate(item) {
   // Only a link that ran actions reports them. Any other is done when `activate` returns.
@@ -469,6 +601,8 @@ try await viewer.destroy()
 ```
 
 The handler's methods run on the viewer's kernel thread. Hand the work to the main actor and return.
+Before showing a dialog or printing, check that the requesting document is still open.
+Use that document even if another tab is now active.
 Set it for each document you open. `ActionUiSupport` says which of `openUri`, `alert` and `gotoPage` you
 implement, all of them unless you say otherwise. What you leave out goes to the handler you set before this one, and then the viewer's own
 way: a page change to the stage, an address or an alert to the platform you set with [`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637). Say
@@ -481,21 +615,26 @@ one you're done with. Passing `nil` takes out all of them, and also turns the vi
 returned. A platform still gets addresses and alerts then. Your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) is different: there's one, a second replaces it, and `nil` takes
 it away.
 
-Here the address has been checked: only `http`, `https`, `mailto` and `tel` get through, and always whole. `www.example.com`
-and `//example.com` arrive with `https:` in front, and any other address without a scheme is refused. The PDF still wrote it.
-Ask before you open it.
+`openUri` accepts only `http`, `https`, `mailto` and `tel`. It receives a complete address,
+with the same prefix rules as the platform opener. Ask before opening it.
 
-An alert's `message`, and the `title` in its options, are the document's words. Show them as plain text, in a dialog that
+An alert's `message` and its optional `title` are the document's words. Show them as plain text, in a dialog that
 says the document is speaking. The options also have the `icon` number the script asked for, its `phase` and its `origin`. A script doesn't
 wait for your alert, so queue them: a second one can arrive while the first is open.
 
-| The document wants to | It reaches                                                                                                                                        | Turn it off with                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Open a website        | `openUri` or your [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2), or `.uri` for a plain link without one | `.block` in the `uri` row, no opener, and nothing done for `.uri`                                                      |
-| Print                 | `print`                                                                                                                                           | A scope without `doc.print`, or no handler that prints. `.block` in the `print` row stops a Print action, not a script |
-| Submit a form         | Your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d)                                                  | No handler, or `.block` in the `submitForm` row                                                                        |
-| Show a script's alert | `alert`, or your [`ViewerAlertPresenter`](/docs/native/apple/reference/embedpdf#api-02bc8faab3d19f87aa853727)                                     | `ActionUiSupport(alert: false)` and `.block` in the `alert` row, or no JavaScript                                      |
-| Act as it opens       | Nothing of yours: it runs by itself                                                                                                               | An `openSequence` of `.off`                                                                                            |
+Treat comments, titles, metadata and file names the same way. Display plain text. If you
+insert any of it into HTML for a `WKWebView`, escape it first.
+
+In `gotoPage`, the script supplies a zero-based page number. Check that it's a whole number
+from zero up to but excluding the current page count before using it as an index.
+
+| The document wants to | It reaches                                                                                                                                                                                              | Turn it off with                                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Open a website        | `openUri` or your [`ViewerURIOpener`](/docs/native/apple/reference/embedpdf#api-ac0714ee07503ef151d78ed2), or `.uri` for a plain link without one                                                       | `.block` in the `uri` row, no opener, and nothing done for `.uri`                                                      |
+| Print                 | `print`                                                                                                                                                                                                 | A scope without `doc.print`, or no handler that prints. `.block` in the `print` row stops a Print action, not a script |
+| Submit a form         | Your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) and [`FormCapability/submissions`](/docs/native/apple/reference/embedpdf#api-cdf7c1a9c49f3b00c54ab230) | Set the `submitForm` row to `.block`, or leave both unused                                                             |
+| Show a script's alert | `alert`, or your [`ViewerAlertPresenter`](/docs/native/apple/reference/embedpdf#api-02bc8faab3d19f87aa853727)                                                                                           | `ActionUiSupport(alert: false)` and `.block` in the `alert` row, or no JavaScript                                      |
+| Act as it opens       | Nothing of yours: it runs by itself                                                                                                                                                                     | An `openSequence` of `.off`                                                                                            |
 
 ### The policy
 
@@ -511,7 +650,8 @@ something (`hover`), or a page or the document opening, closing or saving (`life
 
 `.allow` runs it, `.adapter` does the same, `.report` only says so in a diagnostic, and
 `.block` does nothing, silently. JavaScript is allowed here but still off: scripts need an
-engine first, as "Scripts" below explains.
+engine first, as "Scripts" below explains. No policy decision asks for confirmation.
+Ask in your handler before acting.
 
 A script's own requests don't all follow the table:
 
@@ -532,7 +672,8 @@ Without a handler that has `alert`, a message the row stops with `.report` gives
 through that nobody shows gives `noAdapter`.
 
 Some never run, and no policy changes that: starting a program, opening another PDF or an embedded
-one, playing a sound or a movie, and importing data. They come back `.blocked`.
+one, playing a sound or a movie, and importing data. They come back `.blocked`. Actions for
+3D views, renditions, article threads, layer switches and page transitions are inert.
 
 Pass an [`ActionPolicyPatch`](/docs/native/apple/reference/embedpdf#api-2f83a232d42754b6da0fa67d) in [`ActionsConfig`](/docs/native/apple/reference/embedpdf#api-8b871964dc2e5d19c22825c9), or change it later with
 [`ActionsCapability/updatePolicy(_:)`](/docs/native/apple/reference/embedpdf#api-a7155725db378aa47f3d7f10), which applies to every open document. You name only the cells
@@ -546,7 +687,7 @@ let link = try PdfActionTree.decode(
 for origin in [ActionOrigin.user, .lifecycle] {
   let context = ActionContext(origin: origin, source: .api, event: .activate)
   let result = try await actions.execute(link, context: context)
-  print(origin, result.status, result.nodes.map(\.status), result.diagnostics.map(\.message))
+  print(origin, result.status, result.nodes.map(\.status), result.diagnostics.map(\.code))
 }
 ```
 
@@ -558,11 +699,17 @@ A submission is the exception, as "Submit" below explains.
 
 ### Actions that run by themselves
 
-`openSequence` decides when the document's own open actions run. `.auto`, the default, waits for the first sign that someone
-is looking: the stage shows a page, you call [`ActionsCapability/setUIHandler(_:support:)`](/docs/native/apple/reference/embedpdf#api-39e3f74492f5f7b645528839), or the user clicks, whichever is first.
-It runs them before a save, a print or [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966) if none has happened. `.headless` runs them at open,
-and `.off` never does. `triggers` turns off the document, page or annotation events as a group; a click
-still works. `document: false` stops the open actions too, and the actions of a page that opens still run.
+`openSequence` decides when the document's open actions run. With `.auto`, the default, the
+first of these starts them: the stage shows a page, you set a UI handler, you dispatch
+the document's `.open` trigger, or an action or trigger runs with `.user` origin.
+A tap on blank paper doesn't count. If still pending,
+they run before a save, print or [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966). Closing without that
+call drops pending open actions. Use `.headless` to run them at open or `.off` to skip them.
+
+`triggers` controls document, page and annotation events separately. With `document: false`,
+document open actions stop, but page open actions can still run.
+Passing `TriggerGates(annotation: false)` as `triggers` stops pointer release actions, so
+some buttons stop working. An explicit `.activate` trigger still runs.
 
 The document goes to its opening page first, and then runs its other open actions. They run once. What a rule stopped
 then doesn't run when you loosen the rule, only when the document is opened again. You can change `openSequence` with
@@ -590,14 +737,16 @@ Every document that viewer opens can then print by itself, so use it only for fi
 A document can name the page it opens at, and going there is part of the open actions. A page that your app or the user
 chose by then stays, and so does a place you restored. The document's page change is then `.inert`.
 
-For the actions a document attaches to closing or saving, call [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966)
-before you close it. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) runs the save actions itself, before and after.
-[`ActionsCapability/runDocumentVerb(_:operation:)`](/docs/native/apple/reference/embedpdf#api-a650343f25a7f0d18f5c965d) does the same around work of yours: the document's before actions, your
-work, and its after actions, which are skipped when your work throws.
+> Warning: Inside an executor or the operation you pass to
+> [`ActionsCapability/runDocumentVerb(_:operation:)`](/docs/native/apple/reference/embedpdf#api-a650343f25a7f0d18f5c965d), never wait for another action, a save,
+> `prepareClose()` or another document verb on the same document. They wait for your work to
+> finish and can block every later save. Return first so the user can save their edits.
 
-> Warning: Don't call `save` inside [`ActionsCapability/runDocumentVerb(_:operation:)`](/docs/native/apple/reference/embedpdf#api-a650343f25a7f0d18f5c965d). Each waits for
-> the other, and neither returns. That call is for work of your own that the viewer doesn't know is a
-> save or a print, such as printing with the system.
+Call [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966) before closing to run close actions.
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) runs the save actions itself. Use `runDocumentVerb` for your own
+operation, such as printing from a toolbar. It runs the document's before actions, your work
+and the after actions, skipping the last if your work throws. A Print action already wraps
+your handler's `print` this way. Don't wrap it again.
 
 ### Report pages you draw yourself
 
@@ -609,29 +758,43 @@ page's under `.headless`, and no diagnostic says so. If your app draws the pages
 import EmbedPDF
 import Foundation
 
-/// Call it when another page becomes the one on screen. `old` is `nil` for the first page.
-func pageChanged(from old: PageRef?, to new: PageRef, in actions: ActionsCapability) async throws {
+/// Pass the current page and all visible pages before and after scrolling.
+func pagesChanged(
+  from old: PageRef?, visibleBefore: [PageRef],
+  to new: PageRef?, visibleNow: [PageRef], in actions: ActionsCapability
+) async throws {
   var triggers: [ActionTrigger] = []
-  if let old {
-    triggers += [.page(event: .close, page: old), .page(event: .invisible, page: old)]
+  if old != new, let old { triggers.append(.page(event: .close, page: old)) }
+  for page in visibleBefore where !visibleNow.contains(page) {
+    triggers.append(.page(event: .invisible, page: page))
   }
-  triggers += [.page(event: .visible, page: new), .page(event: .open, page: new)]
+  for page in visibleNow where !visibleBefore.contains(page) {
+    triggers.append(.page(event: .visible, page: page))
+  }
+  if old != new, let new { triggers.append(.page(event: .open, page: new)) }
 
   for trigger in triggers {
     // Never throws for an action that failed: the result says so.
     let result = try await actions.dispatch(trigger)
-    for step in result.steps { print("ran a page action:", step.result.status) }
+    print("Page trigger:", result.status, result.diagnostics.map(\.code))
+    for step in result.steps { print("Page action:", step.result.status, step.result.diagnostics.map(\.code)) }
   }
 }
 ```
+
+When several pages show, send `.close` and `.open` only when the current page changes.
+Send `.invisible` for each page leaving the view and `.visible` for each entering it, even
+when the current page stays the same.
 
 The actions run as `lifecycle` in the policy. Don't do this beside the stage plugin, or each action runs twice.
 
 What you do for the first page depends on `openSequence`, so that the document's own open actions come first:
 
-* `.auto`: without the stage, reporting a page doesn't start them. Read [`ActionsCapability/events`](/docs/native/apple/reference/embedpdf#api-7db9e4667c0858b0a486a753) into a constant, set the UI handler,
-  wait for `.openSequenceCompleted` on that stream, and then report the page. Without a handler, that event waits for the
-  user's first click, a save, a print or [`ActionsCapability/prepareClose()`](/docs/native/apple/reference/embedpdf#api-3292069039d9f73031b23966).
+* `.auto`: reporting a page alone doesn't start the sequence. Subscribe to [`ActionsCapability/events`](/docs/native/apple/reference/embedpdf#api-7db9e4667c0858b0a486a753)
+  before setting the UI handler. Wait for `.openSequenceCompleted` before reporting the first page.
+  Without a handler, if document triggers are enabled, start the pending sequence with
+  `let result = try await actions.dispatch(.document(event: .open))`. Wait for the result
+  and check its `steps` and `diagnostics` before reporting the page.
 * `.headless`: the viewer runs the first page's `.open` actions itself. Report only `.visible` for that page, or they
   run twice.
 * `.off`: report the page right away.
@@ -642,7 +805,14 @@ focus events. [`ActionsCapability/canDispatch(_:)`](/docs/native/apple/reference
 ### Submit
 
 The viewer never sends a form anywhere. A Submit action hands the values and the address to your
-[`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d), and the request is yours to make. The handler belongs to one document, so set it for each one you open:
+[`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d), and the request is yours to make. Set a handler for each document.
+Pause input and finish pending edits before submission. Keep the form unchanged until the
+check finishes. For a known form, pass the entries you expect in submission order as `expected`.
+Use the answers the user confirmed, including the selected checkbox's state name. The sample
+refuses any difference, including a change in order.
+Supply `enqueue` from your app to schedule work for that document and return immediately.
+Show missing and invalid answers in the form. Keep answers, addresses and validation
+messages out of logs. Wait for the work to finish before closing the document.
 
 ```swift
 import EmbedPDF
@@ -650,12 +820,26 @@ import Foundation
 
 final class SubmitHandler: ActionSubmitHandler {
   struct Refused: Error {}
+  typealias Enqueue = @Sendable (@escaping @Sendable () async -> Void) -> Void
+  let expected: [FormSubmissionEntry]
+  let enqueue: Enqueue
+  let validate: @Sendable () async throws -> FormValuesValidation
+
+  init(
+    expected: [FormSubmissionEntry], enqueue: @escaping Enqueue,
+    validate: @escaping @Sendable () async throws -> FormValuesValidation
+  ) {
+    self.expected = expected
+    self.enqueue = enqueue
+    self.validate = validate
+  }
 
   // Called on the viewer's kernel thread. Returning accepts the submit; throwing fails it.
   func submit(request: ActionSubmitRequest) throws {
     // The PDF wrote the address. Send only to a server you chose.
-    guard let address = request.url, let url = URL(string: address),
-      url.scheme?.lowercased() == "https", url.host() == "forms.example.com"
+    guard request.entries == expected,
+      let address = request.url, let url = URL(string: address),
+      url.absoluteString == "https://forms.example.com/submit"
     else { throw Refused() }
 
     var fields = URLComponents()
@@ -673,43 +857,85 @@ final class SubmitHandler: ActionSubmitHandler {
     post.httpBody = Data(
       (fields.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
     let request = post
-    Task {
-      do { print("Sent", try await URLSession.shared.data(for: request).1) } catch { print(error) }
+    enqueue { [validate] in
+      do {
+        try Task.checkCancellation()
+        let check = try await validate()
+        guard check.valid else {
+          print("Check the required fields and invalid answers.")
+          return
+        }
+        try Task.checkCancellation()
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
+        else { throw Refused() }
+        print("Server accepted the request.")
+      } catch { print("Submission failed.") }
     }
   }
 }
 
 /// Installs the handler for one document. Keep the result to take it out again.
-func installSubmit(in viewer: PDFViewer, for document: DocumentInfo) async throws -> Registration {
-  try await viewer.actions(for: document).setSubmitHandler(SubmitHandler())
+func installSubmit(
+  in viewer: PDFViewer, for document: DocumentInfo,
+  expected: [FormSubmissionEntry], enqueue: @escaping SubmitHandler.Enqueue
+) async throws -> Registration {
+  let handler = SubmitHandler(expected: expected, enqueue: enqueue) { [weak viewer] in
+    guard let viewer else { throw SubmitHandler.Refused() }
+    let form = try await viewer.form(for: document)
+    guard try await form.status() == .ready else { throw SubmitHandler.Refused() }
+    return try await form.validateValues()
+  }
+  return try await viewer.actions(for: document).setSubmitHandler(handler)
 }
 ```
 
-Without a handler, the action is `.blocked` with a `noSubmitSink` diagnostic. It also needs the form
-plugin, which collects the values. `url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
+Returning from `submit` accepts the request. Check the server response separately.
+Report delivery failures to the user. The policy runs first. If it allows the submission
+but the form plugin is missing, the Submit node is `.blocked` with `noSubmitResolver`.
+If the form supplies the values but there's no handler or stream listener, the node is
+`.blocked` with `noSubmitSink`.
+`url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
 request needn't follow them, and turning the entries into that format is part of it.
 
-Nothing checks the required fields before a submission. Call [`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) in the task that sends
-the request, before it does, and tell the user what's missing instead of sending.
+When you install a handler and listen to [`FormCapability/submissions`](/docs/native/apple/reference/embedpdf#api-cdf7c1a9c49f3b00c54ab230), both receive the
+same submission. Send it from only one of them.
 
-The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, install no
-handler, or set `submitForm` to `.block` in the policy.
+See [Forms](/docs/native/apple/forms-and-signatures) for why a submission arrives outside `form.events`, how a
+checkbox can submit its stored state instead of its export value and how `validateValues()`
+checks the current form separately from the entries collected for the submission.
+
+The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, set
+`submitForm` to `.block` in the policy or leave both the handler and the stream unused.
 
 ### Print
 
-The package doesn't print. A print action, once allowed, calls your handler's `print`, and runs the
-document's own print actions before and after it. The method has a context only for a script's request. A person asked when its `origin` and
-`phase` are both `.user`. Without a context it's a Print action that the policy let through, so print. [Opening and saving documents](/docs/native/apple/opening-and-saving) shows how to hand the saved PDF to the system. Call that one
-function from here, from your own button and from the `document:print` command you register ([Commands](/docs/native/apple/commands)).
+An allowed Print action calls your handler's `print` between the document's before-print
+and after-print actions. Only a script supplies a context. An `origin` and `phase` of
+`.user` indicate a user request. Without a context, the policy allowed a Print action.
+
+Hand the request to the main actor and return immediately. Don't wait for a save or
+start another print action inside the handler. Work in a task may finish after the
+after-print actions.
+
+For your toolbar or a replacement you register for `document:print` ([Commands](/docs/native/apple/commands)), prepare
+the PDF before [`ActionsCapability/runDocumentVerb(_:operation:)`](/docs/native/apple/reference/embedpdf#api-a650343f25a7f0d18f5c965d) and present the dialog inside
+its operation. See [Opening and saving documents](/docs/native/apple/opening-and-saving) for permissions and what the prepared copy leaves out.
 
 ### Run, preview or replace an action
 
 [`ActionsCapability/actionTree(for:)`](/docs/native/apple/reference/embedpdf#api-9820e2bcd75be529c514444a) reads the actions behind a link, a field, a page, a bookmark or
 the document without running them, and [`ActionsCapability/execute(_:context:)`](/docs/native/apple/reference/embedpdf#api-3ec050872e1a3b91d9c46d71) runs a tree and
 returns each step's outcome. [`ActionsCapability/executeNamed(_:context:)`](/docs/native/apple/reference/embedpdf#api-448b2667351ed83beeaa676a) runs one by name: `NextPage`, `PrevPage`, `FirstPage`,
-`LastPage` or `Print`. Any other name does nothing and gives an `executorInert` diagnostic. It counts as a click unless you
+`LastPage` or `Print`. With the stage, any other name does nothing and gives an `executorInert` diagnostic. It counts as a click unless you
 pass a context. [`ActionsCapability/canExecute(_:context:)`](/docs/native/apple/reference/embedpdf#api-90e2d1aa187f914c0cdd462f) and [`ActionsCapability/canExecuteNamed(_:context:)`](/docs/native/apple/reference/embedpdf#api-665748bc1b72a2492005680d) ask the policy
-first, to disable a button of yours. They don't know the names, so `canExecuteNamed("GoBack")` is `true`.
+first, to disable a button of yours. For a complete tree, `canExecute` checks
+only the first step. A later one can be blocked, and a permitted action can still fail a
+permission check. The named check can accept an unknown name such as `"GoBack"`.
+
+The stage supplies the executors for `goto` destinations and `named` page commands.
+If you draw your own pages without a stage, register both kinds yourself. Otherwise these
+actions report `noExecutor` and leave the view where it is.
 
 ```swift
 let viewer = try PDFViewer(
@@ -718,6 +944,14 @@ let viewer = try PDFViewer(
 try await viewer.start()
 let document = try await viewer.open(data)
 let actions = try await viewer.actions(for: document)
+
+// Call this from a Next Page button.
+func nextPage(using actions: ActionsCapability) async throws {
+  if try await actions.canExecuteNamed("NextPage") {
+    let result = try await actions.executeNamed("NextPage")
+    print(result.status)
+  }
+}
 
 if let tree = try await actions.actionTree(for: .document(event: .open)) {
   print("starts with", tree.rootType() ?? "nothing")
@@ -734,14 +968,23 @@ address. As `.user` it could, so don't pass that for something the user didn't a
 `source` and `event` tell your events, and a script in the run, what started it. An opening page that the
 file names without an action has no tree.
 
-The result has a `status` (`.executed`, `.partial`, `.inert`, `.refused` or `.cancelled`), a node for each step, and the diagnostics. A
-step that fails, or that the user has no permission for, is in there and isn't thrown. You can't stop a run: cancelling
-the task leaves the steps going, and what they changed stays.
+Read the result's `status` (`.executed`, `.partial`, `.inert`, `.refused` or `.cancelled`),
+nodes and diagnostics. When `tree.isIncomplete()` returns `true`, the run is `.refused`
+before the first step. A failed step, including a permission denial, appears in the result.
+Earlier changes stay. Cancelling the Swift task doesn't stop the run.
+
+If your handler throws from `openUri` or from `print` for a Print action, the run stops and
+`execute` throws. A trigger reports the failure in its diagnostics. A throw from `alert` or
+`gotoPage` during a JavaScript action fails that script step.
 
 [`ActionsCapability/registerExecutor(for:_:)`](/docs/native/apple/reference/embedpdf#api-b410df517ad96d2de2d9410b) puts your own code behind `goto`, `named`, `reset-form` or
 `javascript` actions. It isn't called for the others, nor for the named `Print`. The last one
 registered wins, and the policy still applies. Unregistering it doesn't bring a built-in executor
 back, so replace `goto` or `reset-form` only for the life of the document.
+
+The viewer calls your executor's `execute` on its kernel thread. Return immediately.
+For asynchronous work, call the completion exactly once from any thread when you finish.
+The action waits for that answer. Don't wait for another action or save on the same document.
 
 ### Events
 
@@ -766,32 +1009,39 @@ let log = Task { [events = actions.events] in
 
 ### Read the submits as a stream
 
-[`FormCapability/submissions`](/docs/native/apple/reference/embedpdf#api-cdf7c1a9c49f3b00c54ab230) gives the same submits as an `AsyncStream`:
+[`FormCapability/submissions`](/docs/native/apple/reference/embedpdf#api-cdf7c1a9c49f3b00c54ab230) gives the same submits as an `AsyncStream`. Pass a `show` closure
+that displays each entry's `name` and `value` in your form:
 
 ```swift
 import EmbedPDF
 import Foundation
 
 @MainActor
-func showSubmissions(of document: DocumentInfo, in viewer: PDFViewer) async throws {
+func showSubmissions(
+  of document: DocumentInfo, in viewer: PDFViewer,
+  show: ([FormSubmissionEntry]) -> Void
+) async throws {
   let form = try await viewer.form(for: document)
   for await submission in form.submissions {
-    // The values by field name. Send them to an address of your own, never to `url` unchecked.
-    print("Submitted as", submission.format, "for", submission.url ?? "no address")
-    for entry in submission.entries { print(entry.name, entry.value) }
+    guard !Task.isCancelled else { return }
+    // Check the entries against the answers the user confirmed.
+    // Send them only to a server your app chose.
+    show(submission.entries)
   }
 }
 ```
 
-While something reads it, a submit counts as taken: the action is `.executed`, and no `noSubmitSink` tells you that nobody
-sent it. An [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) still gets every submit too, so send from one of the two.
+With a stream listener alone, the Submit node is `.executed` even if you send nothing.
+If you also install a handler, the stream receives the submission first. A handler that
+throws makes the node `.failed` even though the listener received the values.
 
 ## Scripts
 
 The actions plugin runs a document's JavaScript through the script engine you give it, set on
 the [`ActionsConfig`](/docs/native/apple/reference/embedpdf#api-8b871964dc2e5d19c22825c9) that the actions plugin installs with. Build that config with
 [`EmbedPDFBindings/ActionsConfig/forCurrentTimeZone(policy:triggers:openSequence:javascript:)`](/docs/native/apple/reference/embedpdf#api-0d3145ac47b93254fb34417f)
-to capture the device's current UTC offset for script dates. You can pass `policy`, `triggers`,
+to capture the device's current UTC offset for script dates. The default offset is zero (UTC).
+You can pass `policy`, `triggers`,
 `openSequence` and `javascript` as needed. The offset stays fixed for the viewer's lifetime.
 
 The package ships a script engine on JavaScriptCore. Pass
@@ -810,9 +1060,13 @@ process, on a queue of its own and in a bare `JSContext`, so what it can still d
 > enforced. JavaScript on a real document also needs the form and annotation plugins, whose
 > engine paths the script world reads.
 
-A script gets 50 ms unless you set another `budget`, and all the scripts of one form write share it. One action runs 16
-scripts at most. To keep
-form calculations but not the scripts that opening, turning a page or closing sets off, block the
+While the engine evaluates a script, other calls on the viewer's kernel thread wait across all tabs. The default
+time budget is 50 ms, shared by the scripts of one form write. Raising it can delay other
+calls. A dispatch runs at most 16 script nodes by default. Set `maxScriptNodesPerDispatch`
+to change that limit. By default a script can produce 256 effects
+and 1 MiB of output. Exceeding either limit fails the script.
+
+To keep form calculations but not the scripts that opening, turning a page or closing sets off, block the
 lifecycle column: `ActionPolicyPatch(javascript: PartialActionPolicyRow(lifecycle: .block))`.
 
 > Warning: The scripts a PDF keeps for the whole document still run then, before the first script of any

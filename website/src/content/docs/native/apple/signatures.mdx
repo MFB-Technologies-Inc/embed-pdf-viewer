@@ -6,19 +6,21 @@ title: "Signatures"
 
 # Signatures
 
-Sign a document's signature fields, keep the signatures checkable for years, and tell a reader
-which ones hold.
+Sign a field, save the signed PDF and check its signatures.
 
-A signature seals the PDF as it was at that moment, so a check can show whether anything changed since. It has two
-parts: the mark is the picture people see in the box, and the signer is the key that seals the document. Each can be
-there without the other.
+A mark is the picture in a box. A digital signature lets you check the bytes it covers.
+You can have either without the other. To sign, you need a private key and a certificate
+that ties the matching public key to a name. The viewer reports the result of
+checking a signature in a verdict.
 
 The signature plugin needs the form plugin, which needs interaction. [`PDFViewer/signatures(for:)`](/docs/native/apple/reference/embedpdf#api-5d36f133a1d5ac43e5be4fa6)
 gives you a [`SignatureCapability`](/docs/native/apple/reference/embedpdf#api-a0822e943fa4d9e1e4990214) over one document. Call [`SignatureCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-69d44a781a800dd3e358965e) before
-you read it: until the first read lands, its lists are empty. Call it again before
-you rely on them: they miss renamed fields, and fields that arrive with inserted or duplicated pages
-or come back with an undo or redo.
+you read it. Require a non-`nil` snapshot and `.ready` status. Until the first read lands,
+the lists are empty. Refresh before relying on them after a rename, page insertion or
+duplication, undo or redo. Treat a missing plugin, a denied or failed read and an
+incomplete snapshot as unknown.
 
+For a signer to see existing annotations, include `doc.annotate.read`.
 A scope that lists permissions needs `doc.forms.read` beside `doc.sign`, or a `fields:` rule, which brings it along.
 Without it `refresh()` throws `permission-denied`, [`SignatureCapability/status()`](/docs/native/apple/reference/embedpdf#api-981d414d8fe2c8dc98576318) is `.forbidden` and the lists stay
 empty.
@@ -27,41 +29,142 @@ For a document that several people sign in turn, start with [Signing with severa
 
 ## Sign a field
 
-Here `data` holds the bytes of a PDF with an empty signature field, `markBytes` a picture of the
-signature, and `privateKey` and `certificates` the signer's key and its chain:
+> Warning: Save the whole PDF after signing. The signed bytes become the new base. A layer
+> saved with [`PDFViewer/saveLayer(_:)`](/docs/native/apple/reference/embedpdf#api-fb3aae6e7ecab472450542e3) holds only later changes and won't open over the
+> original PDF. Keep the document open until you've stored the bytes from
+> [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6). Reopen that copy before starting a new layer.
+> See [Opening and saving documents](/docs/native/apple/opening-and-saving).
+
+> Important: Signing can leave every answer editable. Before signing, check the field's
+> `lock` and choose an explicit lock if the defaults below leave required answers open.
+> A permitted edit to an unlocked field needn't invalidate a signature.
+
+This invoice has one text answer, `total` (`125.00`), and one empty signature box, `approval`.
+Pause edits until you've checked the saved copy. Saving needs `doc.download`. This
+example has no open editors. With live editors, use `FormLayerModel.sign(_:with:)`
+or `finish(_:with:)` in `EmbedPDFModels` to commit drafts first. Calling the capability
+directly can seal older values.
+
+Import `EmbedPDF` and `Foundation`. Define the save step separately so you can retry it
+without signing again. Choose a new file URL for each attempt.
 
 ```swift
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
-viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-try await viewer.start()
-let document = try await viewer.open(data)
-
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-if let field = try await signatures.unsignedFields().first?.field {
-  let result = try await signatures.sign(
-    SignatureSignInput(
-      field: field,
-      mark: .source(bytes: markBytes),
-      signer: SignatureSignerInput(reason: "Approved", location: "Amsterdam")))
-  print("signed", result.signature.fieldName, "as", result.signature.signer.name ?? "nobody")
-
-  // The open document is now the signed file. Save it to keep the signature.
-  let signed = try await viewer.save(document)
-  print("\(signed.count) bytes")
+func storeSignedCopy(_ document: DocumentInfo, viewer: PDFViewer, at destination: URL) async throws {
+  let bytes = try await viewer.save(document)
+  try bytes.write(to: destination, options: .withoutOverwriting)
 }
-
-try await viewer.destroy()
 ```
 
-The mark is a PNG, a JPEG or a one-page PDF, fitted whole into the field's box. A PDF you draw with Core
-Graphics can be refused; the note in [Stamps](/docs/native/apple/stamps) says why and what to do. Leave the mark out and the
-box keeps the look it has. A PDF with several pages is refused: open it and take the page out with
-[`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059). Unsaved changes become part of what is signed, so you don't save first.
-You do save afterwards: the open document becomes the signed file, a new version, and only
-[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) hands you its bytes. Signing also empties the document's undo history.
+The next five pieces define `approve`. Call it once with the PDF bytes, a PNG mark and your signer.
+A trust anchor is a certificate your app accepts as the end of a chain of certificates.
+For this example, use the root as the anchor. Supply the root and the expected signer's
+certificate from your own records, both in DER (binary certificate format).
+Have your app retain the viewer and document in `keepOpen` and the completion in
+`keepResult`, even if a later step throws.
+
+```swift
+@MainActor
+func approve(
+  data: Data, markBytes: Data, signer: any SignatureSigner,
+  rootDER: Data, expectedLeafDER: Data, destination: URL,
+  keepOpen: (PDFViewer, DocumentInfo) -> Void,
+  keepResult: (SignatureCompletion) -> Void
+) async throws {
+  let viewer = try PDFViewer(
+    ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
+  viewer.setTrust(try TrustAnchors(der: [rootDER], uses: [.signatures]))
+  try await viewer.start()
+  let document = try await viewer.open(data)
+  keepOpen(viewer, document)
+```
+
+Read the accepted total and select the signature field by name. Use this same check
+when you reopen the copy.
+
+```swift
+func read(_ file: DocumentInfo) async throws -> (SignatureInfo, FormField) {
+  let form = try await viewer.form(for: file)
+  let signatures = try await viewer.signatures(for: file)
+  try await form.refresh()
+  guard try await form.status() == .ready,
+    let total = try await form.field(.fqn(name: "total")),
+    case .text("125.00", _, _, _, _, _) = total.detail,
+    let snapshot = try await signatures.refresh(), snapshot.chainValid,
+    try await signatures.status() == .ready, snapshot.signatures.count == 1,
+    let box = snapshot.signatures.first, box.fieldName == "approval"
+  else { throw PDFError(.notReady, detail: "Check the invoice and its fields.") }
+  return (box, total)
+}
+```
+
+Sign once and lock the total. This example expects a box without a PDF lock or a
+certification requirement.
+
+```swift
+let (box, _) = try await read(document)
+let signatures = try await viewer.signatures(for: document)
+guard !box.signed, box.lock == nil, (box.seedValue?.mdp ?? 0) == 0,
+  try await viewer.canDownload(document), try await signatures.canSign(box.field)
+else { throw PDFError(.notReady, detail: "Check the field, locks and access.") }
+
+try Task.checkCancellation()
+let result = try await signatures.sign(
+  SignatureSignInput(field: box.field, mark: .source(bytes: markBytes),
+    lock: SignatureFieldLock(action: .include, fields: ["total"])),
+  with: signer)
+keepResult(result)
+```
+
+Check the completion before saving. Evidence collection can fail after signing.
+This configuration requests no extra evidence.
+
+```swift
+if let info = result.validationInfo { print(info.added, info.documentTimestamp != nil) }
+if result.validationInfoError != nil { print("Check the validation information.") }
+guard result.status == .completed, result.signature.signed,
+  result.signature.field == box.field
+else { throw PDFError(.operationFailed, detail: "Inspect the open invoice.") }
+
+try await storeSignedCopy(document, viewer: viewer, at: destination)
+```
+
+Reopen the file in the same viewer with the same trust settings. Check who signed,
+the answer and which signature locked it. The verdict's `summary` covers the working
+copy, and `persistedSummary` covers the loaded bytes. Require both to be `.valid`.
+Check that saving won't invalidate the signature and that the first certificate in
+the trusted chain (`path`) matches the signer you expected.
+
+```swift
+  let copy = try await viewer.open(Data(contentsOf: destination))
+  let (signed, total) = try await read(copy)
+  let checks = try await viewer.signatures(for: copy)
+  let rows = try await checks.validate()
+  guard signed.signed, signed.kind == .signature, signed.field == box.field,
+    total.lockedBy?.signatureIndex == signed.index,
+    rows.count == 1, let row = rows.first, row.signature.field == signed.field,
+    row.summary == .valid, row.persistedSummary == .valid,
+    !row.invalidationPredicted, row.path?.first == expectedLeafDER,
+    result.validationInfoError == nil
+  else { throw PDFError(.operationFailed, detail: "Hold the copy for review.") }
+}
+```
+
+If signing throws, refresh and inspect the field before trying again. If saving fails,
+keep the document open and retry only `storeSignedCopy` with a new destination. Reopen
+the file you successfully wrote and repeat the checks above with the field from the
+completion you kept. Move `read` and the reopened-copy check into separate functions
+if your app retries after `approve` returns.
+
+Hold the copy for review if a check fails. Before sending it, check any additional
+requirements, such as evidence that the issuer hasn't withdrawn (revoked) the certificate.
+See [Validate signatures](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatures#Validate-signatures).
+When you're done with both documents, call `try await viewer.destroy()`.
+
+The mark fits whole in the field's box. Crop empty margins so it doesn't look small.
+Use a PNG, JPEG or one-page PDF. For a multi-page PDF, extract the page with
+[`PageEditCapability/extract(_:)`](/docs/native/apple/reference/embedpdf#api-e81f646c72814ff6e816d059). See [Stamps](/docs/native/apple/stamps) if a Core Graphics PDF is refused.
+Omit the mark to keep the field's appearance. Signing includes unsaved edits already in
+the document and clears undo history. Saving can't tell you whether every edit arrived.
 
 [`SignatureCapability/sign(_:with:)`](/docs/native/apple/reference/embedpdf#api-ce9ee5faf8d4d88ad57501d5) uses the signer you pass, or the viewer's from
 [`PDFViewer/setSigner(_:)`](/docs/native/apple/reference/embedpdf#api-e3bfea51f7cff5aa85c2af41). That one is asked for its certificates and key only when someone signs, so set it once at the
@@ -157,6 +260,10 @@ private func signingKey(tag: Data) throws -> SecKey {
 }
 ```
 
+This example requests a device-only Keychain item. That setting controls migration.
+Whether you can export a Keychain key depends on how you made it. A Secure Enclave
+private key can't be exported. `KeychainSigner` signs through the key reference.
+
 On macOS this Keychain takes a signed app with the Keychain Sharing capability. Without the entitlement, as in a plain
 command-line tool, making the key throws `errSecMissingEntitlement` (-34018).
 
@@ -165,65 +272,71 @@ to your server, and have your organization's authority issue it. Or build a self
 such as Apple's [swift-certificates](https://github.com/apple/swift-certificates). Give it a key usage of digital
 signature. Store the certificate, and return the same one next time.
 
-> Important: A self-signed certificate proves nothing by itself. Its signatures read as `.validUntrusted` for everyone,
-> the signer included, until an app has that very certificate among its trust anchors. For signatures anyone
+> Important: For a self-signed certificate, verify the owner's identity before you trust
+> that certificate as an anchor. Without that trust an otherwise valid signature can read
+> as `.validUntrusted`. See [Read a verdict](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Read-a-verdict). For signatures others
 > can check, use a certificate from an issuer they trust.
 >
 > This key stays on the device, also when the person moves to a new one. There they need a new key and
 > certificate. Signatures already made stay as they are. Keep a self-signed old certificate among your trust anchors, or
-> those signatures read as `.validUntrusted` again.
+> those signatures can read as `.validUntrusted` again.
 
 > Note: [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e) runs no Keychain query of its own and sets no access control. Any
 > prompt at signing time comes from the access control the item already has.
 
-> Important: The form layer in `EmbedPDFUI` keeps its own drafts, which the form plugin doesn't
-> know about. Called directly, `sign` or `finish` seals the value a field held before its editor
-> opened. Sign through `FormLayerModel.sign(_:with:)` or `finish(_:with:)` in `EmbedPDFModels`
-> instead: each commits the drafts first, and stops before anything is sealed when one doesn't
-> land.
+`sign` and `prepareSignature` first try to write the form plugin's pending text.
+A rejection stops signing. `FormLayerModel` can restore refused text in a loaded, enabled
+editor, so another attempt can throw `invalid-input` again. Use `lastRejection` to find the
+`field` and [`FormCapability/focus(_:options:)`](/docs/native/apple/reference/embedpdf#api-5bc9157a257323417cd51d65) to request focus. If it returns `false`,
+help the person find the field. Correct or clear the text and check the accepted value.
+Don't rely on Escape or on a draft surviving page unload.
 
-`sign` and `prepareSignature` write the form plugin's own pending text before they sign, and refuse
-when the form rejects it. Signing through `FormLayerModel` then throws `invalid-input` each time until the person changes the
-text. Its `lastRejection` names the `field`, and [`FormCapability/focus(_:options:)`](/docs/native/apple/reference/embedpdf#api-5bc9157a257323417cd51d65) puts the cursor there.
-
-Cancelling the task stops a signing until the seal starts. The document isn't sealed then, though the key may have
-signed already and pending text may be written. A seal that has started lands.
+Cancelling the task doesn't dismiss a key prompt or interrupt a running signer.
+Dismiss your own prompt and have the signer answer even after cancellation. Wait for the
+call to settle. Pending text may already be written and the key may have signed.
+Cancellation before the seal stops it. Once sealing starts, cancellation can't undo it.
 
 `sign` and `completeSignature` return a `SignatureCompletion`, and `.signed` from `finish` carries one: the `signature`, the
-document's new `version`, its `protection`, and `validationInfo` or `validationInfoError`. `validationInfo` counts the certificates and
+document's new `version`, its `protection`, and optional `validationInfo` and `validationInfoError`. `validationInfo` counts the certificates and
 revocation answers that were `added`, and names the field of a `documentTimestamp` that followed.
+Check `status` for `.completed` or a replay (`.alreadyCompleted`), and check
+`signature.signed` and the field before reporting success. Inspect both validation members
+even after a successful seal. A `finish` result of `.incomplete` needs attention to its missing or invalid fields.
 
 ### Options
 
 `SignatureSignInput` takes all but the last two rows, and `SignaturePrepareInput`, for signing in
 two steps, takes them all:
 
-| Member               | What it is                                                                                                                              | Left out                                                                                  |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `field`              | The signature field. It can't be signed yet, nor read-only: signing one throws `operation-failed`, though `canSign(_:)` answers `true`. | The engine makes one that shows nowhere, see "Seal a document"                            |
-| `mark`               | The picture its box shows.                                                                                                              | The box as it is                                                                          |
-| `signer`             | `name`, `reason`, `location` and `contactInfo`, written into the file.                                                                  | The certificate's name. With `SignaturePrepareInput` no name, so pass one                 |
-| `certify`            | `1`, `2` or `3`: certify the document.                                                                                                  | Not certified, unless the field asks for it                                               |
-| `lock`               | The fields this signature locks.                                                                                                        | The rest of its group, see [Signing with several people](/docs/native/apple/signing-flow) |
-| `timestampAuthority` | `.http(authority:)` for this call, or `.without` for no timestamp.                                                                      | The setting                                                                               |
-| `contentsSizeBytes`  | The room reserved for the signature.                                                                                                    | Worked out                                                                                |
-| `digest`             | `.sha256`, `.sha384` or `.sha512`. `sign` and `finish` use what the signer's `digest()` says, always `.sha256` for `KeychainSigner`.    | `.sha256`                                                                                 |
-| `subFilter`          | `"ETSI.CAdES.detached"` or `"adbe.pkcs7.detached"`.                                                                                     | `"ETSI.CAdES.detached"`                                                                   |
+| Member               | What it is                                                                                                                               | Left out                                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `field`              | The signature field. It can't be signed yet, nor read-only: signing one throws `operation-failed`, even if `canSign(_:)` answers `true`. | The engine makes one that shows nowhere, see "Seal a document"                                                        |
+| `mark`               | The picture its box shows.                                                                                                               | The box as it is                                                                                                      |
+| `signer`             | `name`, `reason`, `location` and `contactInfo`, written into the file.                                                                   | The certificate's name. With `SignaturePrepareInput` no name, so pass one                                             |
+| `certify`            | `1`, `2` or `3`: certify the document.                                                                                                   | Not certified, unless the field asks for it                                                                           |
+| `lock`               | The fields this signature locks.                                                                                                         | The PDF's lock or the default under “Lock fields”. See [Signing with several people](/docs/native/apple/signing-flow) |
+| `timestampAuthority` | `.http(authority:)` for this call, or `.without` for no timestamp.                                                                       | The setting                                                                                                           |
+| `contentsSizeBytes`  | The room reserved for the signature.                                                                                                     | Worked out                                                                                                            |
+| `digest`             | `.sha256`, `.sha384` or `.sha512`. `sign` and `finish` use what the signer's `digest()` says, always `.sha256` for `KeychainSigner`.     | `.sha256`                                                                                                             |
+| `subFilter`          | `"ETSI.CAdES.detached"` or `"adbe.pkcs7.detached"`.                                                                                      | `"ETSI.CAdES.detached"`                                                                                               |
 
-You can't set the time of signing. The device's clock writes it, and only a
-timestamp proves it.
+The device supplies the claimed signing time. A timestamp authority signs a statement
+that it saw a hash by a particular time. A trusted timestamp can show that the signature
+existed by then.
 
 ### Room for the signature
 
-The file reserves room for the signature before the key signs. `sign` measures it from the signer's
-certificates and key, in steps of 4 KB: at least 8 KB, or 16 KB with a timestamp authority. When your own
-`contentsSizeBytes` can't hold the key's signature, `sign` throws `operation-failed` before the key is used, and the
-message names the size to pass.
+The file reserves room before the key signs. When the certificate gives a size bound,
+`sign` measures the chain, claims and a stand-in for the key's longest signature.
+Measuring doesn't ask the key to sign. Automatic sizing uses 4 KiB steps with a minimum
+of 8 KiB, or 16 KiB with an authority. If the measured signature alone exceeds your
+`contentsSizeBytes`, `sign` throws `operation-failed` before signing. Leave room for
+the timestamp too.
 
-`prepareSignature` doesn't know who will sign, so it reserves 8 KB, or 16 KB with a timestamp authority, unless you say
+`prepareSignature` doesn't know who will sign, so it reserves 8 KiB, or 16 KiB with a timestamp authority, unless you say
 otherwise. Pass more when your service returns large signatures, with timestamps or a long chain in them. The least
-is 256 bytes, and the file grows by two bytes for each one, used or not: 16 KB of room
-adds 32 KB. To choose a number, measure a few of the service's signatures and add a margin. One that doesn't fit is refused
+is 256 bytes, and the file grows by two bytes for each one, used or not: 16 KiB of room
+adds 32 KiB. To choose a number, measure a few of the service's signatures and add a margin. One that doesn't fit is refused
 after the service made it, and perhaps charged for it.
 
 > Warning: Stay at 1 MiB (`1_048_576`) or less. The engine takes up to 4 MiB, but from about 2 MiB signing throws
@@ -233,40 +346,39 @@ after the service made it, and perhaps charged for it.
 
 ## Certify a document
 
-The first signature can certify the document, which says what may change afterwards:
+The first signature can certify the document. Set `SignatureConfig(allowCertify: true)`
+and the viewer's signer first. This example locks `invoice` and every
+field whose fully qualified name starts with `invoice.`, such as `invoice.total`.
+Check the names before signing. Assigning a field to a group called `invoice` doesn't
+give it that name. Pass the field reference from the refreshed signature snapshot.
 
 ```swift
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig())
-    .signature(SignatureConfig(allowCertify: true)))
-viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-try await viewer.start()
-let document = try await viewer.open(data)
+import EmbedPDF
 
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-if let field = try await signatures.unsignedFields().first?.field,
-  try await signatures.canSign(field),
-  try await signatures.canCertify(),
-  // Only the first signature can certify.
-  try await signatures.signatures().isEmpty
+func certifyInvoice(_ field: FormFieldRef, in signatures: SignatureCapability)
+  async throws -> SignatureCompletion
 {
+  guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+    try await signatures.status() == .ready,
+    !snapshot.signatures.contains(where: { $0.signed }),
+    snapshot.signatures.contains(where: { $0.field == field }),
+    try await signatures.canSign(field), try await signatures.canCertify()
+  else { throw PDFError(.notReady, detail: "Check the field and certification permissions.") }
+
+  try Task.checkCancellation()
   let result = try await signatures.sign(
     SignatureSignInput(
-      field: field,
-      certify: 2,
-      // "invoice" covers every field under it, such as "invoice.total".
+      field: field, certify: 2,
       lock: SignatureFieldLock(action: .include, fields: ["invoice"])))
-  print("level", result.protection.certification?.permission as Any)
-  print("locks", result.protection.fieldLocks.map(\.spec.fields))
+  return result
 }
-
-// The certification took this away from everyone.
-print("may add fields:", try await viewer.allows(.formsModify, in: document))
-
-try await viewer.destroy()
 ```
+
+Keep the completion even if the protection differs from what you requested. Check
+`signature.signed`, `signature.field` and `protection.fieldLocks`. Match the certification's
+`signatureIndex` to `signature.index` and check `protection.certification?.permission`
+for level 2. If a check fails, inspect and save the current document separately before
+deciding what to do. Don't sign again to repeat a check.
 
 | `certify` | What may still change                                                     |
 | --------- | ------------------------------------------------------------------------- |
@@ -274,11 +386,14 @@ try await viewer.destroy()
 | `2`       | Filling in the form, signing, and the title and other metadata.           |
 | `3`       | Filling in the form, signing, comments, and the title and other metadata. |
 
-Every level refuses page changes, new or changed fields and attachments. They refuse applying redactions
-too. Choose `2` over
-`1` for a document that has to stay checkable for years: `1` also refuses the validation data and
-document timestamps that need. The PDF standard would allow both, but Acrobat reports such a certification as invalid once
-anything is added. The cost is that fields stay open, so lock the ones that matter.
+Certification blocks page edits, form design, attachments and applying redactions.
+Choose `2` if you need to add validation data or document timestamps later. Level `1`
+blocks both. If the viewer detects either addition, it reports the certification as invalid.
+For these additions it follows Acrobat's verdict, although ISO 32000-2 allows them.
+
+Lock the answers that matter. Leave buttons that hide or show fields out of a form you
+certify at level `2`. A Hide action can run with fill permission, but saving a change to
+the field's visibility flags breaks that certification.
 
 Certifying after someone has signed throws `operation-failed`.
 [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) checks `allowCertify` in [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e) and the
@@ -293,89 +408,117 @@ someone already has. Offer it only while [`SignatureCapability/canSign(_:)`](/do
 
 ## Lock fields
 
-A signature can lock fields, so nobody changes what the signer saw. `SignatureFieldLock` takes an
+A signature can restrict later edits to fields. `SignatureFieldLock` takes an
 `action`: `.include` locks the fields you name, `.exclude` all the others, `.all` every one. A name
 covers the fields under it, so `"invoice"` locks `invoice.total`.
 
-On the document's first signature, its `permission` limits the whole document as `certify` does, with
-the same levels. On a later signature it changes nothing the engine enforces.
+Check `SignatureInfo.lock` first. If the PDF supplies a lock, signing applies it alone.
+A different `lock` in your call is refused. Otherwise, pass your own lock or let `sign`
+choose named fields from the form. It locks the other fields in the signer's group except
+signature fields, plus every filled `.anyone` field. Empty `.anyone` fields stay open until
+the first default signing after they're filled. With no group and no filled `.anyone`
+fields, the default locks nothing. A document timestamp adds no field lock.
+Nonempty text, a checked box or radio button, a selected option and a button with an
+image count as filled. A signature field with a drawn mark doesn't.
+For an ungrouped field, `finish` can supply its own lock on filled fields outside groups.
+See [Signing with several people](/docs/native/apple/signing-flow).
 
-Writing a locked field throws `permission-denied`, `canFill(_:)` answers `false` for it, and
-`FormField.lockedBy` says which signature locked it. A field whose PDF gives it a lock of its own
-(`SignatureInfo.lock`) applies that one, and a different `lock` in your call is refused. The lock is written in the PDF, so
-other apps that follow signature locks keep the fields read-only too.
+A lock's `permission` can limit the whole document at the same levels as `certify`.
+The engine counts the PDF lock of any signed field, including a later signer's.
+Other apps that honor PDF locks can read the lock from the file.
 
-> Warning: `.all` covers signature fields too, and so does `.exclude` for each one you don't name. On a
-> document someone has already signed, such a lock makes their signature `.invalid`, although `sign`
-> succeeds. Nobody can sign after it either: a signature field it covers throws `permission-denied`, and
-> so does one added later. A document timestamp needs a field of its own, so that's refused as well.
-> Validation data needs no field and can still be stored. Adding a signature field after such a lock is enough to make the signatures already there `.invalid`.
+Check `canFill(_:)` and `canSign(_:)` again as soon as signing ends. Both return `false`
+for a locked signature field. Writing a locked field throws `permission-denied`.
+Signing can succeed even if a subsequent read fails. Refresh both the form and
+signature capabilities and require `.ready` before relying on the checks or a new
+`FormField.lockedBy` value.
 
-When several people sign, use `.include` with the fields that matter, for the last signer too. `.exclude` that names every
-other signature field keeps those working, but still covers any field added later. A lock the PDF brings
-does the same harm, so look at `SignatureInfo.lock` before you sign. Use `.all` only
-for a document's one and only signature, with no document timestamp to follow.
+> Warning: Before signing, check whether the proposed lock covers another signature
+> field. That can break an earlier signature without an `.invalidationPredicted` warning.
+> The event covers unsaved edits. Signing installs the signed bytes immediately.
+
+Use `.include` for the answers that matter, even for the last signer. Check a lock
+supplied by the PDF too. `.all` covers signature fields, and `.exclude` covers those
+you leave off its list. Signing a covered field throws `permission-denied`. A lock can
+also cover a new field's name and prevent a seal or document timestamp. Reserve `.all`
+for a single signature with no document timestamp to follow. Validation data alone
+needs no field. See [See what changed since a signature](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#See-what-changed-since-a-signature).
 
 ## Timestamp a signature
 
-A timestamp authority vouches that the signature existed by a given time. Without one, a verdict has
-only the signer's own clock, and the signature stops being trusted when its certificate expires. The authority gets
-only a hash, never the document. The company that issued your signing certificate usually runs one. Its timestamp goes inside the signature, so, unlike a document
-timestamp, it adds no version to the file.
+For long-term checks, set `timestampAuthority` when each signer signs. The authority receives a
+hash of the signature value. Its token goes inside the signature without adding another
+PDF revision. You can't add, remove or replace that token through the viewer later.
+If you chose the wrong authority, you need a new signing.
+
+Configure trust before signing. A consistent token alone doesn't identify a trusted
+authority. [`PDFViewer/setTimestampTrust(_:)`](/docs/native/apple/reference/embedpdf#api-44e220a310eb3c98725dca9e) limits which authorities the viewer accepts
+for both signature and document timestamps it requests. Otherwise it uses the viewer's
+general trust. Without either, it doesn't require a trusted authority at signing.
+Use locally available anchors if your trust provider can be offline.
+
+A revocation answer reports a certificate's status. A lookup can disclose
+which certificate you're checking. This example requests answers after
+signing. With `validationRevocation`, a lookup can also happen when a
+document opens.
+
+Start the returned viewer before opening the PDF. After signing, pass the
+completion to `reportEvidence` and check the verdicts before describing
+what the file contains.
 
 ```swift
-let configuration = SignatureConfig(
-  timestampAuthority: SignatureTimestampAuthority(
-    url: "https://tsa.example.com/",
-    headers: [SignatureTransportHeader(name: "x-api-key", value: "your key")],
-    retries: 2),
-  revocation: SignatureRevocationRoute(url: "https://app.example.com/api/revocation"),
-  documentTimestamp: true)
+import EmbedPDF
+import Foundation
 
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig()).signature(configuration))
-viewer.setSigner(try KeychainSigner(privateKey: privateKey, certificates: certificates))
-// The stored answers are for the certificates between the signer and one you trust. The authority
-// needs a root here too: a timestamp from one you don't trust fails the signing.
-viewer.setTrust(
-  combineTrust([
-    try TrustAnchors(der: [rootCertificateDER]).port(),
-    try TrustAnchors(pem: [timestampRootPEM], uses: [.timestamps]).port(),
-  ]))
-// Without a transport, nothing goes out and the signing fails.
-viewer.setSignatureTransport(URLSessionSignatureTransport())
-try await viewer.start()
-let document = try await viewer.open(data)
+func timestampViewer(
+  signer: any SignatureSigner, rootCertificateDER: Data, timestampRootPEM: String
+) throws -> PDFViewer {
+  let configuration = SignatureConfig(
+    timestampAuthority: SignatureTimestampAuthority(
+      url: "https://app.example.com/api/timestamp",
+      retries: 2),
+    revocation: SignatureRevocationRoute(url: "https://app.example.com/api/revocation"),
+    documentTimestamp: true)
 
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-if let field = try await signatures.unsignedFields().first?.field {
-  do {
-    let result = try await signatures.sign(SignatureSignInput(field: field))
-    // Signed and timestamped by now. The rest can be added later with `addValidationInfo(_:)`.
-    switch (result.validationInfo, result.validationInfoError) {
-    case (let info?, nil):
-      print("stored \(info.added.ocspResponses) OCSP responses and \(info.added.crls) CRLs")
-    case (.some, let failure?):
-      print("answers stored, but the document timestamp failed:", failure.detail)
-    case (nil, let failure?):
-      print("answers not stored yet:", failure.detail)
-    case (nil, nil):
-      print("answers not stored: this person may not add them")
-    }
-  } catch {
-    // Nothing was signed: a signature you asked a timestamp for is never made without one.
-    print("not signed:", error)
-  }
+  let viewer = try PDFViewer(
+    ViewerConfigBuilder().interaction().form(FormConfig()).signature(configuration))
+  viewer.setSigner(signer)
+  // The stored answers are for the certificates between the signer and one you trust. The authority
+  // needs a root here too: a timestamp from one you don't trust fails the signing.
+  viewer.setTrust(
+    combineTrust([
+      try TrustAnchors(der: [rootCertificateDER], uses: [.signatures]).port(),
+      try TrustAnchors(pem: [timestampRootPEM], uses: [.timestamps]).port(),
+    ]))
+  // Without a transport, nothing goes out and the signing fails.
+  viewer.setSignatureTransport(URLSessionSignatureTransport())
+  return viewer
 }
 
-try await viewer.destroy()
+func reportEvidence(_ result: SignatureCompletion) {
+  guard result.signature.signed else {
+    print("Check the signature field before continuing.")
+    return
+  }
+  if let info = result.validationInfo {
+    print("New certificates", info.added.certificates)
+    print("New OCSP responses", info.added.ocspResponses, "new lists", info.added.crls)
+    if info.documentTimestamp != nil {
+      print("New document timestamp")
+    } else {
+      print("Check coverage. No new document timestamp reported.")
+    }
+  } else {
+    print("No evidence counts reported. Check permissions and validate again.")
+  }
+  if result.validationInfoError != nil { print("Check the validation information.") }
+}
 ```
 
-Timestamps and revocation answers come over the network, through one transport per viewer that
-you set with [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba). The package ships
-[`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7). Without a transport every request fails with no reply.
+Set one transport per viewer with [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba)
+for timestamps and revocation answers. The package supplies
+[`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7). Without a transport every request fails
+with no reply.
 
 The authority and the routes are data. Set them on [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e), or the authority on one call:
 
@@ -383,26 +526,27 @@ The authority and the routes are data. Set them on [`SignatureConfig`](/docs/nat
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `timestampAuthority`   | Timestamps each signature you make.                                                                                                                                     |
 | `revocation`           | Fetches the revocation answers stored in the file right after each signing.                                                                                             |
-| `documentTimestamp`    | Timestamps the whole document after those answers are stored. Needs `timestampAuthority`.                                                                               |
+| `documentTimestamp`    | Requests a document timestamp when new evidence was stored or a selected signature lacks document timestamp coverage. Needs `timestampAuthority`.                       |
 | `validationRevocation` | Looks up revocation answers and missing issuer certificates whenever signatures are checked, including when a signed document opens. The answers serve that check only. |
 
-Both revocation routes need trust anchors. Setting `revocation` alone looks nothing up when
+You can use the same `SignatureRevocationRoute` for both settings.
+Both need trust anchors. Setting `revocation` alone looks nothing up when
 signatures are checked.
 
-`SignatureTimestampAuthority` takes a `url`, and `headers` for an API key. An attempt may take
-`timeoutMs` (10000 by default), and `retries` (1) more follow when no answer came, or a 5xx or 429
-status. `hash` is `.sha256` unless you choose
-`.sha384` or `.sha512`. `policy` is the OID of the policy you want the authority to use, its own choice by default, and a
-timestamp under another one is refused. `maxCmsBytes` reserves room for a token over 10 KB.
-A `SignatureRevocationRoute` takes `url`, `headers`, `timeoutMs` and `retries` with the same defaults, and `maxReplyBytes`
-(2 MiB).
-A key in `headers` ships inside your app, and `URLSession` sends it along when the authority redirects
-to another host. An `Authorization` header is the exception: any redirect drops it, so the authority may answer
-as if you sent no key. Prefer a route of your own that adds it. On a JavaScript server that's
-`timestampRoute({ url, headers })` from upstream's `@embedpdf/core-signature/server`. In another language, post the
-bytes on as `application/timestamp-query`, and pass the reply back unchanged, with its status. Answer `504` when the
-authority doesn't, so the engine tries again. Neither checks who is calling, and anyone who finds the route can use it,
-so check that first.
+`SignatureTimestampAuthority` takes a `url` and optional `headers`. Its `hash` defaults to
+`.sha256`. You can choose `.sha384` or `.sha512`. Check that `policy` is the authority's
+dotted object identifier (OID) before signing. The viewer doesn't validate that setting before sending
+the request. A typo may surface only when the request or its reply fails. Omit it to
+let the authority choose. Set `maxCmsBytes` for an expected token larger than the
+default 10 KiB sizing allowance.
+
+Both the authority and revocation route default to `timeoutMs` of 10000 per attempt and
+`retries` of 1. They retry only after no usable response, including a timeout, or HTTP
+429 or 5xx. The route also takes `url` and `headers`. Its `maxReplyBytes` defaults to 2 MiB.
+
+Keep API keys on your server. Authenticate callers, post the request bytes to the authority
+as `application/timestamp-query` and return its status and reply unchanged. Return HTTP 504
+on timeout so the viewer can retry.
 
 The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
 
@@ -418,201 +562,357 @@ transport that answers the RFC 3161 request itself.
 > Note: On iOS, a cleartext `http://` authority or route also needs App Transport Security to
 > allow it.
 
-[`PDFViewer/setTimestampTrust(_:)`](/docs/native/apple/reference/embedpdf#api-44e220a310eb3c98725dca9e) sets apart which timestamp authorities may timestamp what this
-viewer seals. Without it the signing trust decides. Set it when your trust holds more than your own
-certificates, so a list's authorities don't stamp your seals. Give it certificates your app carries, not a list it
-has to fetch: when the trust can't answer, the signing fails just as when it says no.
-
 ### When the authority fails
 
-Nothing is signed without the timestamp you asked for. `sign` throws `operation-failed` when the
-authority doesn't answer, refuses, or isn't one you trust, and the field stays unsigned. The code is
-the same for all three and [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) carries no machine-readable reason, so show `detail` and let
-the person try again. Without `setTrust(_:)` or [`PDFViewer/setTimestampTrust(_:)`](/docs/native/apple/reference/embedpdf#api-44e220a310eb3c98725dca9e) any authority is accepted, and
-its timestamp then reads as untrusted. To sign without a timestamp, call again with `timestampAuthority: .without`.
+An RFC 3161 refusal or a token with the wrong hash algorithm, digest, nonce or requested
+policy stops signing without a retry. Retrying the timestamp request reuses the signature
+value. A new `sign` call can ask the key to sign again, so check the field and the cause
+of the failure first.
+
+If the requested signature timestamp fails, `sign` throws `operation-failed` before sealing.
+[`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) gives you `detail` for diagnosis. Limit retries and check the address,
+credentials, policy and trust settings first. Use `timestampAuthority: .without` only
+if you accept a signature without its own timestamp.
 
 ## Keep a signature checkable for years
 
-A certificate's issuer won't answer questions about it forever. With `revocation` set, each signing
-asks now and stores the answers in the file. With `documentTimestamp` too, a timestamp then covers
-the answers, which is the strongest form a signed PDF has.
+An issuer may stop answering after a certificate expires. Set `revocation` to collect
+answers while they're available. Set `documentTimestamp` to cover the stored evidence
+with a separate timestamp. It uses the viewer's configured `timestampAuthority`.
 
-The signature lands first. When an answer is missing, `sign` still returns, with
-`validationInfoError` in its result, and [`SignatureCapability/addValidationInfo(_:)`](/docs/native/apple/reference/embedpdf#api-f63585600b390f0365f61ee0) tries again
-later. It's all or nothing: one missing answer stores none. When only the document timestamp failed, the answers are
-stored, and `validationInfo` is set beside the error. When this person may not store answers, or `certify: 1` rules
-them out, nothing is asked and nothing is reported: `validationInfo` and `validationInfoError` are both `nil`.
+The signature lands first. An incremental save appends new answers after the signed
+revision, leaving the signed bytes intact. Check the verdict again after reopening the
+file. See [Certify a document](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatures#Certify-a-document) for the level `1` restriction.
 
-`addValidationInfo` needs `doc.sign`, trust anchors, the
-`revocation` setting, and a timestamp you trust on the signature.
-[`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed) checks the first three. Pass `addValidationInfo` one field, or
-nothing for every signature, which fails when one of them can't be covered. It covers each certificate from
-the signer to the one you trust, and the same for the timestamp's authority. It uses the answers the file
-holds and checks each new one before it stores any. The data goes after the signature, in the next save. It
-can't be undone, and undoing another edit leaves it there. `completeSignature`, and a `place` that signs,
-store the data as `sign` does.
+Check `validationInfoError` even when `sign` returns a result.
+With an error and `validationInfo` together, the answers step completed but the document
+timestamp failed. Two `nil` values can mean the step was skipped, for example without
+`doc.sign`. `completeSignature` and a `place` that signs follow the same sequence.
 
-The verdict's `longTerm` says where a signature stands:
+To try later, use [`SignatureCapability/addValidationInfo(_:)`](/docs/native/apple/reference/embedpdf#api-f63585600b390f0365f61ee0). It needs `doc.sign`,
+trust anchors and `revocation`. [`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed) checks
+those three. You also need trusted time evidence for the signature. Pass one signed
+field, omit it for all signatures, or call once per field for a subset. If you rely on
+a later signature's timestamp, store that signature's evidence first. Only evidence
+available in the file can support that use, and the viewer must be able to verify the later
+signature, its certificate binding and the revocation evidence for both paths.
 
-| Member                  | What it is                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------ |
-| `enabled`               | The file alone holds all it takes to check the signature, at a time you trust.             |
-| `provenAt`              | The earliest trusted time that covers the signature.                                       |
-| `expiresAt`             | When the last covering timestamp's certificate expires, and the proof of when gets weaker. |
-| `documentTimestampedAt` | The last document timestamp over it.                                                       |
-| `missing`               | What stands in the way: a certificate and a `reason`, as below.                            |
+An issuer can report certificate status individually through the Online Certificate Status
+Protocol (OCSP) or publish a certificate revocation list (CRL).
+The viewer checks signed replies for the signer and timestamp authority paths.
+An authorized responder can sign an OCSP reply on the issuer's behalf. Before writing,
+the viewer checks the proposed evidence again using what a reader would have. An added
+issuer can reveal a path showing revocation. If any selected signature lacks the required
+evidence, the collection fails with `operation-failed` before storing the batch.
 
-| `reason`       | What it means                               | What to do                                                                                    |
-| -------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `.noTimestamp` | No timestamp you trust covers the signature | Set a `timestampAuthority` when you sign, and trust its root                                  |
-| `.untrusted`   | A certificate doesn't lead to one you trust | Add its root to your trust anchors                                                            |
-| `.noAnswer`    | The file has no answer about a certificate  | Read the error's `detail`: the issuer may not have answered, or have said that it's withdrawn |
-| `.revoked`     | A certificate was withdrawn                 | Nothing                                                                                       |
-
-`addValidationInfo` fails for the same reasons, and then stores nothing. An answer can stay missing for good: the
-certificate names no address, its issuer doesn't know it, or its revocation list is over 1 MiB, a limit you can't
-change. Whether an address didn't answer or the answer was bad, and which address it was, is only in the error's
-`detail`, as text for a log. To tell people what the file still lacks, validate
-and read `missing`. It doesn't say why the call failed: a certificate that was withdrawn a moment ago is named only in
-`detail`.
+Give each ready reader session its own `SignatureWork(session:)`. It lets only one of the
+four controls act at a time and keeps the results when a control disappears.
 
 ```swift
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
-struct VerificationInformation: View {
-  let signatures: SignatureCapability
-  /// The signature's verdict, from the latest `.validated` event.
-  let verdict: SignatureVerdict
-  @State private var canAdd = false
-  @State private var isAdding = false
-  @State private var message: String?
+@MainActor @Observable
+final class SignatureWork {
+  let session: PDFReaderModel.Session
+  private(set) var completions: [SignatureCompletion] = []
+  private(set) var messages: [String] = []
+  private var task: Task<Void, Never>?
+  private var cancellationRequested = false
+  private(set) var needsReview = false
 
-  var body: some View {
-    VStack(alignment: .leading) {
-      if verdict.longTerm.enabled {
-        Text("Can be checked for years")
-      } else if canAdd, verdict.longTerm.provenAt != nil {
-        Button("Add verification information") { Task { await add() } }
-          .disabled(isAdding)
-      }
-      if let message { Text(message) }
-    }
-    .task { canAdd = (try? await signatures.canAddValidationInfo()) ?? false }
+  var running: Bool { task != nil }
+
+  func checkCancellation() throws {
+    try Task.checkCancellation()
+    if cancellationRequested { throw CancellationError() }
   }
 
-  private func add() async {
-    isAdding = true
-    defer { isAdding = false }
-    do {
-      _ = try await signatures.addValidationInfo(verdict.signature.field)
-      message = "Added. Save the document to keep it."
-    } catch {
-      // `detail` is English and says why this call failed. `missing` is what the file still lacks.
-      let missing = try? await signatures.validate(verdict.signature.field).longTerm.missing
-      message = switch missing?.first?.reason {
-      case .noAnswer: "A certificate couldn't be confirmed: \(error.detail)"
-      case .revoked: "A certificate was withdrawn."
-      case .untrusted: "A certificate doesn't lead to one you trust."
-      case .noTimestamp: "The signature has no timestamp you trust."
-      case nil: "That didn't work: \(error.detail)"
+  func requireReview() { needsReview = true }
+
+  func reviewed() {
+    guard !running else { return }
+    needsReview = false
+  }
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  func start(_ action: String, operation: @escaping @MainActor () async throws -> String) {
+    guard !running, !needsReview else { return }
+    cancellationRequested = false
+    task = Task {
+      defer { task = nil }
+      do {
+        try checkCancellation()
+        let message = try await operation()
+        report("\(action): \(message)")
+      } catch {
+        report("\(action): Check the document before retrying. \(error)")
       }
     }
+  }
+
+  func keep(_ result: SignatureCompletion) { completions.append(result) }
+  func report(_ message: String) { messages.append(message) }
+
+  func wait() async { await task?.value }
+
+  func cancelAndWait() async {
+    guard let task else { return }
+    cancellationRequested = true
+    await task.value
+  }
+}
+
+struct SignatureControls<Content: View>: View {
+  let work: SignatureWork
+  @ViewBuilder let controls: () -> Content
+
+  var body: some View {
+    VStack {
+      controls()
+        .disabled(work.running || work.needsReview)
+      if work.running { ProgressView() }
+      if work.needsReview {
+        Text("Undo outcome unknown. Check the document and history before continuing.")
+      }
+      List(work.messages.indices.reversed(), id: \.self) { index in
+        Text(work.messages[index])
+      }
+    }
+    .id(ObjectIdentifier(work))
   }
 }
 ```
 
-A file is finished when `enabled` is `true` and `documentTimestampedAt` isn't `nil`. Acrobat asks only for the first.
-Validators that follow the European standard ask for both. A document timestamp's verdict has a `longTerm` of its own,
-about its authority's certificates.
+Keep `work` with the reader model. Show `SignatureControls(work: work) { … }` alongside
+`PDFReaderView`. Inside it, pass the same `work` to the evidence, drawing, confirmation
+and undo controls. The list keeps each result visible after its button disappears.
+Use a new `SignatureWork` for each open document, even if another viewer uses the same
+document ID. The view uses that instance to keep selections separate.
+Pause other edits and history commands while `work.running` or `work.needsReview` is true.
+Keep cancel and review actions outside the disabled controls. Call either wait method
+from a separate task, never from the operation or a callback it needs to finish.
+
+> Warning: Opening another document in the same reader closes the previous one.
+> Disable new actions before switching or closing. Call `await work.wait()`.
+> To stop an action before it submits a change, call `await work.cancelAndWait()`.
+> This example lets a change already submitted finish. Answer any open key prompt.
+>
+> Check the original document, the messages and `work.completions`. If
+> `work.needsReview` is true, keep the document open until you've established
+> the outcome of the undo. Call `work.reviewed()` only after that check.
+> Save completed signatures, marks and stored evidence before closing.
+
+This example offers the action for a valid, trusted signature with a proven time and
+incomplete evidence. If the signer isn't trusted, review the trust settings first.
+`addValidationInfo` returns the counts and the new document timestamp's
+field, if any. Validate again or wait for `.validated` to read `longTerm`.
+
+Pass the snapshot's field reference and its current verdict from the panel
+([Show them in a panel](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Show-them-in-a-panel)). Set `canAdd`
+only when `canAddValidationInfo()` and `canDownload(_:)` allow it and `isBusy()` is false.
+Refresh those checks on viewer revisions. Pass `nil` for the verdict during a failed or
+pending check. Pause edits and trust changes while adding evidence.
+
+```swift
+struct VerificationInformation: View {
+  let work: SignatureWork
+  let field: FormFieldRef
+  let current: SignatureVerdict?
+  let canAdd: Bool
+
+  private func eligible(_ row: SignatureVerdict) -> Bool {
+    row.signature.field == field && row.signature.kind == .signature
+      && row.summary == .valid && row.persistedSummary == .valid
+      && !row.invalidationPredicted && !row.longTerm.enabled && row.longTerm.provenAt != nil
+  }
+
+  var body: some View {
+    VStack {
+      if let current, current.signature.field == field {
+        if !current.longTerm.missing.isEmpty {
+          Text("Missing evidence: \(current.longTerm.missing.map { String(describing: $0.reason) }.formatted())")
+        }
+        if canAdd, eligible(current) {
+          Button("Add verification information") {
+            work.start("Evidence for \(field)") { try await addEvidence() }
+          }.disabled(work.running)
+        }
+      } else { Text("Evidence status unknown") }
+    }
+  }
+
+  private func addEvidence() async throws -> String {
+    let session = work.session
+    let signatures = try await session.viewer.signatures(for: session.document)
+    guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+      try await signatures.status() == .ready,
+      snapshot.signatures.contains(where: { $0.field == field && $0.signed })
+    else { return "Check the signed field." }
+    let before = try await signatures.validate(field)
+    guard eligible(before), try await session.viewer.canDownload(session.document),
+      try await signatures.canAddValidationInfo(), try await !signatures.isBusy()
+    else { return "Check the signature, trust, evidence settings and access." }
+    try work.checkCancellation()
+    var message: String
+    do {
+      let info = try await signatures.addValidationInfo(field)
+      let n = info.added
+      message = "New certificates: \(n.certificates), OCSP replies: \(n.ocspResponses), lists: \(n.crls). "
+      message += info.documentTimestamp == nil ? "No new timestamp." : "New document timestamp."
+      message += " Save any changes."
+    } catch {
+      message = "Check for stored evidence before retrying. \(error)"
+    }
+    guard !Task.isCancelled else { return message + " Recheck the evidence." }
+    do {
+      let check = try await signatures.validate(field).longTerm
+      message += " Enabled: \(check.enabled). Missing: \(check.missing.count)."
+      if let time = check.documentTimestampedAt { message += " Covered at \(time)." }
+    } catch { message += " Recheck failed: \(error)" }
+    return message
+  }
+}
+```
+
+The `added` counts can be zero. Check `documentTimestamp` separately. After an error or
+cancellation, validate again from an uncancelled task before retrying. Answers may already be stored.
+Inspect `longTerm.enabled`, `missing` and `documentTimestampedAt` in the fresh verdict.
+Undo doesn't remove evidence. Save the whole PDF to keep it.
+
+For the evidence a verdict reports, what can still be missing and when to renew it,
+see [Keep a signature checkable for years](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Keep-a-signature-checkable-for-years).
 
 A document timestamp shows up as a signature of its own, of kind `.timestamp`, in a field without a
-size such as `Timestamp1`. There's no call that adds one alone: it only follows validation data that
-no timestamp covers yet. So Swift can't renew a finished file before `expiresAt`, and a repeated
-`addValidationInfo` adds nothing. Renew on your server, with upstream's `@embedpdf/core-signature`.
+size such as `Timestamp1`. There's no standalone timestamp or renewal call. Repeating
+`addValidationInfo` with no new data and the selected signatures already covered adds no
+timestamp. Check `longTerm.expiresAt` and arrange renewal separately before that date.
+You can't supply your own answers, store a partial batch or enumerate the raw evidence
+through this capability.
 
-Three related calls of the web version don't exist here either. You can't pass in answers a signing service gave
-you, or store only some of them. You can't read the certificates and answers a file holds, only what `longTerm` says about them.
-And you can't timestamp anything but a signature or the document, or check such a timestamp later.
+### Set up a revocation route
 
-A certificate names its issuer's address, which your app doesn't call directly. The engine posts
-JSON to your route instead: `kind` (`"ocsp"`, `"crl"` or `"issuer"`), the `url` to ask, and for
+Before you expose the route, authenticate callers. The `headers` of
+[`SignatureRevocationRoute`](/docs/native/apple/reference/embedpdf#api-87ff5adca953c1469a39e8fa) can carry the person's token. Allow only HTTP and HTTPS to
+public destinations. Use a supported server HTTP client and resolver, connect only to
+checked addresses and repeat the checks on redirects. Isolate the route from private
+networks if your runtime can't enforce those checks.
+
+When the certificate supplies an address, the app uses your route. The engine posts
+JSON containing `kind` (`"ocsp"`, `"crl"` or `"issuer"`), the `url` to ask, and for
 `"ocsp"` the request in base64 as `body`. Pass `"ocsp"` on as a POST of the decoded `body`, with the content type
 `application/ocsp-request`, and the other two as a GET. Answer `200` with the bytes you got, or an error status.
-The addresses come out of a file someone sent you, so refuse private and local ones, after every redirect too. A name
-can lead to a public address when you check it and a private one when you call it, so connect to the address you
-checked. Limit size and time, and pass back only OCSP responses, revocation lists and certificates. On a JavaScript
-server, `revocationRoute()` from `@embedpdf/core-signature/server` does all of this. Its options are `maxBytes` (2 MiB),
-`timeoutMs` (10000), `cache`, `lookup` and `fetch`, and `pinnedFetch` and
-`forbiddenAddress` beside it help with a route of your own. Who may call the route is yours to check:
-the `headers` of [`SignatureRevocationRoute`](/docs/native/apple/reference/embedpdf#api-87ff5adca953c1469a39e8fa) can carry the person's token.
 
-The route learns which certificate is asked about, and nothing about the document. Everyone who signs with one certificate
-asks the same question, so keep each answer until the time its issuer gives. `revocationRoute()` keeps one in memory for as long as the
-issuer's HTTP headers allow, at most 7 days, unless you pass `cache: false`.
+Limit time and size, and return only OCSP responses, revocation lists and certificates.
+If you raise the server's response limit, raise `maxReplyBytes` to match. That doesn't
+raise the 1 MiB limit for storing a revocation list.
+Your route sees which certificate you're checking. Cache replies only as long as the issuer
+allows.
 
 ## Sign in two steps
 
-A certificate that Acrobat trusts by itself comes with a key that has to stay in the provider's hardware, so the provider
-signs. It learns nothing about the document from the digest: every signing adds 16 random bytes to the file, so it can't
-even confirm a guess.
+Use two steps when a service returns a complete signature in Cryptographic Message
+Syntax (CMS) format. A detached CMS holds the signature separately from the PDF bytes
+it covers.
+A check before `sign` can miss an intervening edit. For a final review, commit drafts,
+prepare the signing and check the values while the document is read-only. Cancel if you
+can't verify them. Give this operation exclusive use of the document. Before preparing,
+refresh and check that no signing is pending. Keep that exclusive access through recovery.
 
-When a service holds the key and returns a finished signature, prepare the document, send the digest
-out, and complete it with the CMS that comes back:
+Send `digest` and `algorithm` from the prepared result. That request needs no PDF bytes.
+The service chooses the certificates and any claimed attributes. Have it authorize the
+request independently. A digest alone doesn't tell it what it's signing.
+
+There's no separate CMS preflight call. [`SignatureCapability/completeSignature(_:cms:)`](/docs/native/apple/reference/embedpdf#api-35b66cbc2e9bb1ca0338564d)
+takes `signingId` and the CMS. Keep `expectedVersion` for your records. The viewer passes
+it back internally and the engine rejects a mismatch. Completion checks the reserved
+size, format, digest algorithm, prepared digest and signature against the certificate.
 
 ```swift
-/// Your signing service: a digest goes out, a detached CMS signature comes back.
+import EmbedPDF
+import Foundation
+
 protocol SigningService: Sendable {
   func sign(digest: Data, algorithm: String) async throws -> Data
 }
 
-func sign(
-  _ field: FormFieldRef, in signatures: SignatureCapability, with service: some SigningService
-) async throws -> SignatureCompletion {
-  let prepared = try await signatures.prepareSignature(
-    SignaturePrepareInput(
-      field: field,
-      signer: SignatureSignerInput(name: "Ada Lovelace", reason: "Approved"),
-      // Room for the largest signature your service returns.
-      contentsSizeBytes: 16384))
-  do {
-    // The document takes no change until you complete or cancel, however long this takes.
-    let cms = try await service.sign(digest: prepared.digest, algorithm: prepared.algorithm)
-    return try await signatures.completeSignature(prepared.signingId, cms: cms)
-  } catch {
-    // In a task of its own, since a cancelled one can't cancel the signing either, and the document
-    // would stay read-only.
-    try? await Task { try await signatures.cancelPending() }.value
-    throw error
+func prepare(_ field: FormFieldRef, in signatures: SignatureCapability) async throws -> SignaturePrepared {
+  guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+    try await signatures.status() == .ready,
+    let box = try await signatures.signature(field), !box.signed, try await signatures.canSign(field)
+  else { throw PDFError(.notReady, detail: "Check the selected signature field.") }
+  guard try await signatures.pending() == nil, try await !signatures.isBusy() else {
+    throw PDFError(.conflict, detail: "Resolve the current operation first.")
   }
+  try Task.checkCancellation()
+  return try await signatures.prepareSignature(
+    SignaturePrepareInput(
+      field: field, signer: SignatureSignerInput(reason: "Approved"),
+      contentsSizeBytes: 16384))
+}
+
+// Call after reviewing the read-only document. Retain the CMS for a possible retry.
+func requestCMS(_ prepared: SignaturePrepared, from service: some SigningService) async throws -> Data {
+  try Task.checkCancellation()
+  return try await service.sign(digest: prepared.digest, algorithm: prepared.algorithm)
+}
+
+func complete(_ prepared: SignaturePrepared, cms: Data, in signatures: SignatureCapability)
+  async throws -> SignatureCompletion
+{
+  guard try await signatures.pending()?.signingId == prepared.signingId else {
+    throw PDFError(.conflict, detail: "Check which signing is pending.")
+  }
+  try Task.checkCancellation()
+  return try await signatures.completeSignature(prepared.signingId, cms: cms)
 }
 ```
 
-Between the two calls the document is read-only: a write, `sign` and `finish` all throw `conflict`.
-You can still save it, and get the unsigned file. [`SignatureCapability/pending()`](/docs/native/apple/reference/embedpdf#api-4fa9862720b2ed69d509fa28) returns the
-signing that waits. It waits without a time limit, but only while the document stays open.
-[`SignatureCapability/cancelPending()`](/docs/native/apple/reference/embedpdf#api-092fd039dfc90406841fc621) gives it up, and so does closing the document or quitting the app.
+While [`SignatureCapability/pending()`](/docs/native/apple/reference/embedpdf#api-4fa9862720b2ed69d509fa28) names a signing, writes, `sign` and `finish` give
+`conflict`. Saving now omits the pending signature. The signing can wait while the document
+stays open. [`SignatureCapability/cancelPending()`](/docs/native/apple/reference/embedpdf#api-092fd039dfc90406841fc621) releases it. Closing the document or
+quitting discards it.
 
-A `timestampAuthority` is asked when you call `completeSignature`, which adds the timestamp to your CMS. If the service
-timestamps its signatures itself, prepare with `timestampAuthority: .without`, or the CMS is refused with `invalid-input`.
+If the service timestamps the CMS, prepare with `timestampAuthority: .without`.
+Requesting another timestamp at completion gives `invalid-input`. Completion rejects a timestamp it finds
+invalid for this signature. An uncheckable token can pass. The signing trust check for
+a requested timestamp doesn't apply to the service's token. Validate afterwards and
+require `timestamp?.summary == .valid` before relying on its time.
 
-| [`SignatureCapability/completeSignature(_:cms:)`](/docs/native/apple/reference/embedpdf#api-35b66cbc2e9bb1ca0338564d) throws | What to do                                             |
-| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `operation-failed`, the timestamp authority failed                                                                           | The signing still waits. Call again with the same CMS. |
-| `operation-failed`, the CMS is refused                                                                                       | The same CMS is refused again. Get another, or cancel. |
-| `not-found`                                                                                                                  | The signing was completed or cancelled.                |
+### Recover a pending signing
 
-The default format, `ETSI.CAdES.detached`, refuses a CMS that carries the signing-time attribute
-or lacks `signing-certificate-v2`. For a service that always sends one like that, pass `subFilter: "adbe.pkcs7.detached"`.
+Keep exclusive use of the open document. Wait for the call to finish. After cancellation,
+use an uncancelled task for these checks. Stop if a read fails.
 
-When your own server holds the key, it can build the CMS from the digest you send. On a JavaScript server,
-`buildDetachedCms({ digest, hash: 'sha256', profile: 'cades-b', signer })` from upstream's
-`@embedpdf/core-signature` returns one that fits the default format. `digest` is the one you prepared, and `hash` has to be what
-`prepared.algorithm` names. Use the `pkcs7` profile for
-`adbe.pkcs7.detached`. Have the server decide for itself what it signs: a digest says nothing about the document.
+1. If a preliminary check stopped you before `prepareSignature`, leave any existing signing alone.
+2. If `prepareSignature` throws `operation-cancelled`, the viewer cancels any preparation
+   it couldn't deliver. `pending()` can still name it briefly. Check again on viewer revisions.
+   If a signing remains, establish who owns it. Don't complete or cancel it
+   just because the field matches.
+3. If preparation returned a result, keep it. After a service or completion error, including
+   cancellation, refresh signatures. Require a complete snapshot and `.ready` status.
+   Check the field you passed in, or the prepared result's `field` for a generated one.
+   A generated field may exist only in the candidate until sealing. Stop if you can't
+   account for the field.
+4. Check `signed` before starting over. A cancelled completion may have sealed the field.
+   If so, inspect the signature, save the document and validate the copy.
+5. Otherwise compare `pending()?.signingId` with the ID you kept. Stop on a different ID.
+   If yours still waits, retry with a suitable CMS you kept, obtain one if the service
+   returned none, or await `cancelPending()`. Report cleanup errors. Check that `pending()`
+   is `nil` before resuming edits.
 
-This is also how to run a last check before the key signs. `sign` has no hook for one, so prepare,
-read what you need from the document, then complete or cancel.
+| Result                                    | What to do                                                                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `operation-failed` requesting a timestamp | Fix the cause. Retry with the same CMS if the signing still waits.                                                                     |
+| CMS refused before sealing                | The signing stays pending. Get a corrected CMS or cancel.                                                                              |
+| CMS too large                             | Cancel and prepare again. `detail` suggests `contentsSizeBytes` or says the maximum is exceeded. The new digest needs a new signature. |
+| `not-found`                               | This session can't complete that ID. Check the field and `pending()` before deciding whether to retry, cancel or start over.           |
+
+The default `ETSI.CAdES.detached` rejects a CMS with a signing-time attribute or without
+`signing-certificate-v2`. For a service that requires the PKCS#7 profile, prepare with
+`subFilter: "adbe.pkcs7.detached"`.
 
 ### A service that signs a hash
 
@@ -698,113 +998,158 @@ func statedFacts(in verdict: SignatureVerdict) -> [String] {
 }
 ```
 
-`SignatureClaimedAttribute.emailAddress(_:)` takes ASCII only, and `SignatureClaimedAttribute.bytes(_:oid:)` states bytes, such as
-the fingerprint of a record. Each kind needs an OID of its own, once per signature. A fact that can't be written throws `invalid-input` before the
-key is asked. [`PDFViewer/setSigner(_:claims:)`](/docs/native/apple/reference/embedpdf#api-1f80294d9d59358287bffdab) sets facts for the viewer's signer, and setting a signer without any drops them. For facts that change,
+Give each kind of fact one dotted OID. For your own, generate a UUID once. Append its unsigned
+decimal value to `2.25.` and reuse that OID. The viewer requires no registration.
+`SignatureClaimedAttribute.emailAddress(_:)` takes 1 to 255 printable ASCII characters.
+Use `text(_:oid:)` for other text and
+`bytes(_:oid:)` for data such as a record fingerprint. The helpers reject malformed
+OIDs, empty text, empty addresses and empty data with `invalid-input`.
+
+For another type, use `SignatureClaimedAttribute(oid:values:)`. Supply at least one value,
+each a single DER element. Invalid encodings or repeated OIDs can stop signing with
+`invalid-input` before the key signs. The CMS stores the facts in input order in
+`signer-attributes-v2` (ETSI EN 319 122-1 §5.2.6.1). Values within one fact are sorted
+in DER set order.
+
+[`PDFViewer/setSigner(_:claims:)`](/docs/native/apple/reference/embedpdf#api-1f80294d9d59358287bffdab) sets facts for the viewer's signer, and setting a signer without any drops them. For facts that change,
 write a [`SignatureClaimsProvider`](/docs/native/apple/reference/embedpdf#api-d17345b80cb3585da54264e6). It's asked once per signing, on the viewer's thread, so have the answer ready.
 
 A verdict lists them in `claimedAttributes`. When they can't be read, the list is empty and `claimedAttributesProblem` says why.
-Everyone who has the PDF can read them and nobody can take them out, so state a record's fingerprint and not the record.
+Treat them as public and permanent. Use a fingerprint in place of a private record.
 
 > Warning: These are the signer's own words, and nobody verified them. Anyone with a certificate can state any email
 > address, and no `summary` says whether it's true. Say so where you show one. Rely on one only when the
 > certificate belongs to someone you know checks it.
 
 They need the default format, `ETSI.CAdES.detached`. When a service returns the finished CMS, it has to state them itself, and
-[`SignatureCapability/completeSignature(_:cms:)`](/docs/native/apple/reference/embedpdf#api-35b66cbc2e9bb1ca0338564d) takes none. On a JavaScript server, `buildDetachedCms()` in upstream's
-`@embedpdf/core-signature` 3.10.0 or later takes them from the signer's `claimedAttributes`.
+[`SignatureCapability/completeSignature(_:cms:)`](/docs/native/apple/reference/embedpdf#api-35b66cbc2e9bb1ca0338564d) takes none.
 
 ## Draw a signature without a certificate
 
-To put a picture of a signature in a field and seal nothing, set the mode to `.visual`:
+Set `SignatureConfig(mode: .visual)` to draw a mark without sealing the document.
+With `.forms` in `PDFReaderModel`, a tap on an enabled signature or image box sets the
+target. [`SignatureCapability/events`](/docs/native/apple/reference/embedpdf#api-c844b81f31edb81c6ee6b8d1) delivers `.targetChanged`. A signed field can
+still be a target. Before asking for a mark, check the field's `family`, refresh and
+require `signature(_:)` to return an unsigned field you can fill.
+
+Recheck the document, target and mode after the picker returns. Pass the image or
+single-page PDF to [`SignatureCapability/place(_:at:)`](/docs/native/apple/reference/embedpdf#api-a6e7613081bfc7f1eacbb801) and check the result below.
+A successful fill or signing clears its matching target. A request alone doesn't. On dismissal, clear your target with
+[`SignatureCapability/setTarget(_:)`](/docs/native/apple/reference/embedpdf#api-151abe174c318c7be50dc5d3) and `nil`. Tapping the same target again sends
+no new event.
+
+Create the reader with the stamp plugin and visual mode. Create or load the library
+in this reader's viewer.
 
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
+let reader = PDFReaderModel(
+  features: [.all, .forms],
+  configure: {
+    $0.stamp(StampConfig())
+      .signature(SignatureConfig(mode: .visual))
+  })
+```
 
-struct VisualSignatureScreen: View {
-  let data: Data
-  // The mark to draw: the bytes of a PDF or an image.
-  let mark: Data
-  @State private var model = PDFReaderModel(
-    features: [.all, .forms],
-    configure: { $0.signature(SignatureConfig(mode: .visual)) })
-  @State private var signatures: SignatureCapability?
+The picker below works in `.visual` mode. For the confirmation example,
+change `.visual` to `.ask` and use `AskingScreen` in place of the picker.
+Once it is listening, arm a saved mark as described in
+[Keep a person’s signatures](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatures#Keep-a-persons-signatures) and tap an unsigned signature box.
+
+Pass the signature asset ID from `makeMarks` under “Keep a person's signatures” to this
+picker. Keep the document, target and mode fixed during placement. Only `.filled` for
+that field confirms the drawing. If you get `.signed`, inspect the completion in
+`work.completions` and save the document.
+
+```swift
+struct SavedMarkPicker: View {
+  let work: SignatureWork
+  let assetID: String
   @State private var target: FormFieldRef?
 
   var body: some View {
-    PDFReaderView(model: model)
-      .confirmationDialog("Sign here?", isPresented: isAsking, presenting: target) { field in
-        Button("Place Signature") { Task { await place(in: field) } }
+    VStack {
+      if let target {
+        Button("Draw saved signature") { choose(target, asset: assetID) }
+        Button("Dismiss") { choose(target, asset: nil) }
       }
-      .task { await model.open(data) }
-      .task(id: session?.document.id) {
-        signatures = nil
-        guard let session else { return }
-        signatures = try? await session.viewer.signatures(for: session.document)
-        guard let signatures else { return }
-        // A tap on a signature box makes it the target. Placing the mark clears it.
-        for await event in signatures.events {
-          guard case let .targetChanged(field) = event else { continue }
-          if let field, await !isSignature(field, in: session) {
-            // An image field: `place` would put the signature in as its picture.
-            try? await signatures.setTarget(nil)
-          } else {
-            target = field
-          }
-        }
-      }
-  }
-
-  private func isSignature(
-    _ field: FormFieldRef, in session: PDFReaderModel.Session
-  ) async -> Bool {
-    let form = try? await session.viewer.form(for: session.document)
-    return (try? await form?.field(field))?.family == .signature
-  }
-
-  private func place(in field: FormFieldRef) async {
-    guard let signatures else { return }
-    do {
-      // `.filled` in `.visual` mode: the mark is drawn, and nothing is sealed.
-      _ = try await signatures.place(.source(bytes: mark), at: .field(field: field))
-    } catch {
-      print("The mark wasn't placed: \(error)")
     }
-  }
-
-  private var isAsking: Binding<Bool> {
-    Binding {
-      target != nil
-    } set: { isPresented in
-      guard !isPresented else { return }
+    .disabled(work.running)
+    .task(id: work.running) {
       target = nil
-      // The engine keeps its target, and a tap on the same box again would report nothing.
-      Task { try? await signatures?.setTarget(nil) }
+      guard !work.running else { return }
+      do {
+        let session = work.session
+        let signatures = try await session.viewer.signatures(for: session.document)
+        let events = signatures.events
+        try await select(signatures.target(), in: signatures)
+        for await event in events {
+          guard !Task.isCancelled else { return }
+          if case .targetChanged = event { try await select(signatures.target(), in: signatures) }
+        }
+      } catch {
+        guard !Task.isCancelled else { return }
+        target = nil
+        work.report("Can't read the target. \(error)")
+      }
+    }
+    .onDisappear { target = nil }
+  }
+
+  private func choose(_ field: FormFieldRef, asset: String?) {
+    work.start("Picker for \(field)") {
+      let session = work.session
+      let signatures = try await session.viewer.signatures(for: session.document)
+      guard try await signatures.target() == field else { return "Choose the field again." }
+      guard let asset else {
+        try work.checkCancellation()
+        try await signatures.setTarget(nil)
+        return "Picker dismissed."
+      }
+      guard try await available(field, in: signatures), try await signatures.target() == field
+      else { return "Check the field and mode." }
+      try work.checkCancellation()
+      switch try await signatures.place(.asset(assetId: asset), at: .field(field: field)) {
+      case .filled(let actual):
+        return actual == field ? "Mark drawn. Save the copy." : "Check which field changed."
+      case .requested: return "Awaiting confirmation."
+      case .signed(_, let result):
+        work.keep(result)
+        return "Review the signing result and save separately."
+      case .placed: return "Check the page for a stamp."
+      }
     }
   }
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  private func select(_ field: FormFieldRef?, in signatures: SignatureCapability) async throws {
+    try Task.checkCancellation()
+    target = nil
+    if let field, try await available(field, in: signatures), try await signatures.target() == field {
+      try Task.checkCancellation()
+      target = field
+    }
+  }
+
+  private func available(_ field: FormFieldRef, in signatures: SignatureCapability) async throws -> Bool {
+    let session = work.session
+    let form = try await session.viewer.form(for: session.document)
+    try await form.refresh()
+    guard try await form.status() == .ready, try await form.field(field)?.family == .signature,
+      let snapshot = try await signatures.refresh(), snapshot.chainValid,
+      try await signatures.status() == .ready,
+      let box = try await signatures.signature(field), !box.signed, try await !signatures.isBusy(),
+      try await signatures.mode() == .visual, try await signatures.canFill(field)
+    else { return false }
+    return true
   }
 }
 ```
-
-`mark` is the bytes of a PDF or an image. In a `PDFReaderModel` reader with `.forms`, a tap on a
-signature box makes that field the target, and [`SignatureCapability/events`](/docs/native/apple/reference/embedpdf#api-c844b81f31edb81c6ee6b8d1) delivers
-`.targetChanged` with it. Ask for the mark then, and pass it to
-[`SignatureCapability/place(_:at:)`](/docs/native/apple/reference/embedpdf#api-a6e7613081bfc7f1eacbb801). Placing it clears the target, which arrives as `.targetChanged`
-with `nil`. When the user cancels instead, call [`SignatureCapability/setTarget(_:)`](/docs/native/apple/reference/embedpdf#api-151abe174c318c7be50dc5d3) with `nil`
-yourself: a tap on the box that's already the target reports nothing.
 
 The form layer writes no "Sign here" in an empty box. To a person who may sign it, it shows the field's `placeholder`,
 or else the label of its `purpose`, and VoiceOver reads a button with the field's description or name. Set a
 `placeholder` when you create the field, or draw a label over the box in your page overlay ([Forms](/docs/native/apple/forms-and-signatures)).
 
-> Important: A tap on an image field makes it the target too, and `place` puts the mark in as its
-> picture whatever the mode. That's why the snippet reads the field's `family` before it asks, and
-> passes over anything but a signature field. To fill image fields as well, ask for a picture there.
+> Important: An image field takes the picture in any mode, replacing an existing one.
+> Ask for a picture separately if you support image fields.
 
 [`SignatureMode`](/docs/native/apple/reference/embedpdf#api-7f1278fe5d68c56a4d46d70d) decides what `place` does with a mark in a field:
 
@@ -815,80 +1160,100 @@ or else the label of its `purpose`, and VoiceOver reads a button with the field'
 | `.finish`            | Is drawn in. [`SignatureCapability/finish(_:with:)`](/docs/native/apple/reference/embedpdf#api-83bb8057197323ab2075066c) seals it later.                                                                                                                                                                        |
 | `.ask`               | Isn't drawn. `.signRequested` arrives, and your app decides.                                                                                                                                                                                                                                                    |
 
-With `.ask` you can show a dialog of your own first, then sign with the mark or only draw it in:
+With `.ask`, subscribe to `.signRequested` before accepting marks. Keep the requested
+field and mark together.
+Allow one request at a time and pause other edits until the person answers. This view
+uses the form model to commit drafts before signing. Dismissal clears a matching picker
+target. If the view disappears before you answer, choose the mark again.
 
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
-
 struct AskingScreen: View {
-  let contract: URL
+  let work: SignatureWork
   let signer: any SignatureSigner
-  @State private var model = PDFReaderModel(features: [.search, .selection, .forms]) {
-    $0.signature(SignatureConfig(mode: .ask))
-  }
-  /// The field and the mark the person placed there.
   @State private var request: (field: FormFieldRef, mark: SignatureMark)?
-  @State private var isAsking = false
-  @State private var message: String?
+  private enum Answer { case sign, draw, dismiss }
 
   var body: some View {
     VStack {
-      PDFReaderView(model: model)
-      if let message { Text(message) }
+      if let request {
+        Text("Sign field \(String(describing: request.field))?")
+        Button("Sign") { answer(.sign) }
+        Button("Draw only") { answer(.draw) }
+        Button("Dismiss") { answer(.dismiss) }
+      }
     }
-    .task { await model.open(contract) }
-    .task(id: session?.document.id) { await follow() }
-    .confirmationDialog("Sign this document?", isPresented: $isAsking, titleVisibility: .visible) {
-      Button("Sign") { answer(signs: true) }
-      Button("Only draw it in") { answer(signs: false) }
-    }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
-  }
-
-  private func follow() async {
-    guard let session,
-      let signatures = try? await session.viewer.signatures(for: session.document)
-    else { return }
-    for await event in signatures.events {
-      guard case let .signRequested(field, mark) = event else { continue }
-      request = (field, mark)
-      isAsking = true
-    }
-  }
-
-  private func answer(signs: Bool) {
-    guard let session, let form = session.form, let (field, mark) = request else { return }
-    Task {
-      message = nil
+    .disabled(work.running)
+    .task {
       do {
-        if signs {
-          // Through the form model, so text still in an open editor is part of what is signed.
-          _ = try await form.sign(SignatureSignInput(field: field, mark: mark), with: signer)
-          message = "Signed. Save the document to keep it."
-        } else {
-          try await session.viewer.signatures(for: session.document).fill(field, with: mark)
+        let session = work.session
+        let signatures = try await session.viewer.signatures(for: session.document)
+        for await event in signatures.events {
+          guard !Task.isCancelled else { return }
+          if case let .signRequested(field, mark) = event {
+            guard request == nil, !work.running, !work.needsReview else {
+              work.report("Request skipped. Finish the current action and choose the mark again.")
+              continue
+            }
+            request = (field, mark)
+          }
         }
       } catch {
-        message = error.localizedDescription
+        if !Task.isCancelled { work.report("Can't receive requests. \(error)") }
       }
+    }
+    .onDisappear { request = nil }
+  }
+
+  private func answer(_ answer: Answer) {
+    guard !work.running, let (field, mark) = request else { return }
+    request = nil
+    work.start("Request for \(field)") {
+      let session = work.session
+      let signatures = try await session.viewer.signatures(for: session.document)
+      if answer == .dismiss {
+        if try await signatures.target() == field {
+          try work.checkCancellation()
+          try await signatures.setTarget(nil)
+        }
+        return "Request dismissed."
+      }
+      guard let snapshot = try await signatures.refresh(), snapshot.chainValid,
+        try await signatures.status() == .ready, try await signatures.mode() == .ask,
+        let box = try await signatures.signature(field), !box.signed,
+        try await !signatures.isBusy()
+      else { return "Review the field again." }
+      if answer == .sign {
+        guard let form = session.form, try await signatures.canSign(field),
+          try await session.viewer.canDownload(session.document)
+        else { return "Check form, signing and download access." }
+        try work.checkCancellation()
+        let result = try await form.sign(SignatureSignInput(field: field, mark: mark), with: signer)
+        work.keep(result)
+        guard result.signature.signed, result.signature.field == box.field, result.status == .completed
+        else { return "Review the completion before saving." }
+        var message = "Signed. Save and check the copy."
+        if let failure = result.validationInfoError { message += " Check evidence: \(failure.detail)" }
+        return message
+      }
+      guard try await signatures.canFill(field) else { return "Can't fill this field." }
+      try work.checkCancellation()
+      try await signatures.fill(field, with: mark)
+      return "Review the mark before saving."
     }
   }
 }
 ```
 
 [`SignatureCapability/fill(_:with:)`](/docs/native/apple/reference/embedpdf#api-616bebd80456f41779b8a320) draws a mark in whatever the mode, and
-[`SignatureCapability/clearField(_:)`](/docs/native/apple/reference/embedpdf#api-d9a1c792aafbd215c2aaf061) takes it out again. Each is one step to undo until the document is signed, and an
+[`SignatureCapability/clearField(_:)`](/docs/native/apple/reference/embedpdf#api-d9a1c792aafbd215c2aaf061) takes it out and redraws the box.
+Clearing leaves an unrelated PDF appearance alone. Each is one step to undo until the document is signed, and an
 undo brings back the mark it took out or replaced. `place` with `.free` puts the mark on a
 page as a stamp, and needs the annotation plugin.
 
 A mark is scaled up or down to fit the box, keeps its proportions, and turns with the field. A field without a size has
 no box to draw in, and signing it with a `mark` throws `invalid-input`. A field with an empty box signed without a mark
-shows nothing on the page. The same picture in several fields is stored once in the file.
+shows nothing on the page. The same picture can share one drawing across
+signature marks, stamps and button images.
 
 While a field holds a mark, its box can't be restyled: [`FormCapability/updateWidget(_:_:)`](/docs/native/apple/reference/embedpdf#api-43477539a6a043d685ef9276) throws `invalid-input`
 until `clearField` takes the mark out. No typed member says that it holds one, but the `fieldsJson` of
@@ -902,6 +1267,11 @@ mode, and is one step to undo too. Any other push button throws `invalid-input`.
 > field still counts as unsigned: it stays in [`SignatureCapability/unsignedFields()`](/docs/native/apple/reference/embedpdf#api-dfbe77613e4887b694092e45) and
 > [`SignatureCapability/validate(_:)-(SignatureValidateRequest)`](/docs/native/apple/reference/embedpdf#api-86a37e602d01e9c33d6dab5c) has no verdict for it.
 
+Changing only the appearance of an unsigned, unlocked signature field can preserve
+earlier approvals and level `2` or `3` certifications. Signing that field later with
+the same mark or a new one is a separate change. Check the earlier signatures again
+as described in [See what changed since a signature](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#See-what-changed-since-a-signature).
+
 To add a signature field to a document that has none, create one of family `.signature`, as
 [Building forms](/docs/native/apple/building-forms) shows.
 
@@ -911,18 +1281,31 @@ A company's seal over a finished document needs no place on a page. Leave out `f
 step as the signature:
 
 ```swift
-let signatures = try await viewer.signatures(for: document)
-let seal = try await signatures.sign(
-  SignatureSignInput(signer: SignatureSignerInput(reason: "Issued")), with: key)
-print("Sealed in", seal.signature.fieldName)
-let sealed = try await viewer.save(document)
+import EmbedPDF
+
+func sealDocument(in signatures: SignatureCapability, with key: any SignatureSigner)
+  async throws -> SignatureCompletion
+{
+  try Task.checkCancellation()
+  let seal = try await signatures.sign(
+    SignatureSignInput(signer: SignatureSignerInput(reason: "Issued")), with: key)
+  return seal
+}
 ```
 
-The field has no size, so it shows nowhere, and the result has its name. A timestamp, facts, a `lock` and `certify` work as with a field of
+Keep the completion. Check `signature.signed`, the protection and both evidence members.
+Save with `storeSignedCopy` and validate the reopened file.
+
+The engine tries `Signature1` through `Signature1000` and uses the first name it can
+create. If none works, signing fails.
+Read `signature.fieldName` from the result. The field has no size and shows nowhere. A timestamp, facts, a `lock` and `certify` work as with a field of
 your own. It takes `doc.sign`: the right to sign one group's fields isn't enough. With a `mark` it throws `operation-failed`, since there's nothing to
 draw it in. A document certified at level `2` or `3` takes the seal, and one certified at level `1` refuses it. So does one with a signature that locks with `.all`, or with an
 `.exclude` that doesn't name the new field.
 [`SignatureCapability/prepareSignature(_:)`](/docs/native/apple/reference/embedpdf#api-c71ac58c0b5e8db4f5682617) works without a field too, and its result names the one it made.
+
+If a lock blocks the generated name, the engine's refusal can name the locking
+signature field in `detail`. Check `protection()` for locks before retrying.
 
 If you know a seal will follow such a lock, create a signature field of zero width and height before anyone signs, and name
 it in the `.exclude`. That takes `doc.forms.modify`.
@@ -938,82 +1321,90 @@ The package has no signature pad and no typed-signature picker: draw those yours
 what they produce. A stamp library of kind `"signatures"` holds one person's marks:
 
 ```swift
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().annotation().form(FormConfig()).stamp(StampConfig())
-    .signature(SignatureConfig(mode: .finish)))
-try await viewer.start()
+import EmbedPDF
 
-// One library per person, of the kind the signature plugin looks for.
-let stamps = try await viewer.stamps()
-let library = try await stamps.createLibrary(
-  "Ada Lovelace", options: StampCreateLibraryOptions(kind: "signatures"))
-let signature = try await stamps.createAsset(
-  StampAddAssetInput(
-    libraryId: library, name: "signature", label: "Signature", kind: .signature,
-    mark: .ink(strokes: strokes, color: "#1a237e", strokeWidth: 2)))
-_ = try await stamps.createAsset(
-  StampAddAssetInput(
-    libraryId: library, name: "initials", label: "Initials", kind: .initials,
-    mark: .text(text: "AL", fontFamily: "times-italic", color: nil, fontSize: nil)))
-
-let document = try await viewer.open(data)
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-if let field = try await signatures.unsignedFields().first?.field {
-  // In `.finish` mode the mark is drawn in, and nothing is sealed yet.
-  print(try await signatures.place(.asset(assetId: signature), at: .field(field: field)))
+func makeMarks(_ strokes: [[Point]], in viewer: PDFViewer) async throws -> (String, String) {
+  // One library per person, of the kind the signature plugin looks for.
+  let stamps = try await viewer.stamps()
+  let library = try await stamps.createLibrary(
+    "Ada Lovelace", options: StampCreateLibraryOptions(kind: "signatures"))
+  let signature = try await stamps.createAsset(
+    StampAddAssetInput(
+      libraryId: library, name: "signature", label: "Signature", kind: .signature,
+      mark: .ink(strokes: strokes, color: "#1a237e", strokeWidth: 2)))
+  let initials = try await stamps.createAsset(
+    StampAddAssetInput(
+      libraryId: library, name: "initials", label: "Initials", kind: .initials,
+      mark: .text(text: "AL", fontFamily: "times-italic", color: nil, fontSize: nil)))
+  return (signature, initials)
 }
-
-// Or let the person tap where it goes.
-try await stamps.arm(signature, in: document)
-
-try await viewer.destroy()
 ```
 
-An asset named `initials` counts as initials, and any other name as a signature. An uploaded picture
-goes in as `.image(bytes:)`, a PDF page as `.pdf(bytes:pageIndex:)`. To offer them again, read
+Name an asset `initials` for initials. Every other name counts as a signature.
+This example uses `signature`. An uploaded picture goes in as `.image(bytes:)`, a PDF
+page as `.pdf(bytes:pageIndex:)`. To offer them again, read
 [`StampCapability`](/docs/native/apple/reference/embedpdf#api-dee098b8d39769043f3a3604) for `libraries(kinds: ["signatures"])` and the assets of each. The library lives
 in memory until you persist it with a [`FileStampLibraryStore`](/docs/native/apple/reference/embedpdf#api-e1aa9e3349b1f5fdcb5b8a3d); see [Stamps](/docs/native/apple/stamps).
 
-An armed mark follows the person's next tap. On an empty signature or image field they may fill, it
-goes in as the mode says and is disarmed. The tool from before comes back, so the form takes input again. On a signed field, or one that isn't theirs, nothing
-happens and it stays armed. Anywhere else on a page it becomes a stamp, and it stays armed there too, so
-every further tap adds one. Call `disarm(in:)` after the first, or when they change their mind.
+Use `arm(_:in:targetWidth:)` on `StampCapability` with the asset ID and the open document.
+If asset creation fails, check the library before retrying. Earlier additions can remain.
 
-> Important: In `.sign` mode your app isn't told when such a tap fails to sign, for instance because the key or the
-> timestamp authority failed. The mark is put away and nothing arrives
-> ([#167](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/issues/167)). Use `.ask` or `.finish`, so that your
-> own code makes the call and can show the error.
+Only an armed asset from a library of kind `"signatures"` goes into a field on a tap.
+On an enabled, unsigned signature field the mode decides what happens. On an enabled image
+field the mark replaces any picture already there. Both disarm the tool and bring the
+previous tool back. A signed or disabled box consumes the tap and leaves the mark armed.
+
+A tap can select an existing annotation instead of placing a stamp. An ordinary
+push button isn't an image target. Outside design mode a stamp can land over the button
+without running its action. On open page space each tap places another stamp. Call `disarm(in:)` after the first,
+or when the person changes their mind.
+
+Use `.ask` or `.finish` to make the signing call yourself and show any error.
 
 ## Read the signatures
 
 [`SignatureCapability/signatures()`](/docs/native/apple/reference/embedpdf#api-4a359a25fe6032cae2d61424) lists every signed field as a `SignatureInfo`, and
-[`SignatureCapability/unsignedFields()`](/docs/native/apple/reference/embedpdf#api-dfbe77613e4887b694092e45) the ones still open. `signer` holds the name, reason,
-location and time the file states. `kind` tells a signature from a document timestamp, `docMdp` is the level of one that
-certifies, and `widget` has its `page` and `annotation`. There's no verdict in it: match the two by
+[`SignatureCapability/unsignedFields()`](/docs/native/apple/reference/embedpdf#api-dfbe77613e4887b694092e45) the ones still open. Both follow document field order,
+which can differ from signing order. Check the intended field and permission before choosing one.
+For a widget, use `FormCapability.field(forWidget:)` first and pass its `fieldRef` to
+signature reads that take a `FormFieldRef`. Stop if the field is missing.
+
+`signer` holds the name, reason, location and time the file states.
+`kind` distinguishes a signature from a document timestamp. `docMdp` is the permission
+the signature carries. `catalogCertification` and `protection()?.certification` describe
+the current file. See [Answer requests from the viewer](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/trustlists#Answer-requests-from-the-viewer) for how the
+viewer chooses between approval and certification when checking trust.
+
+The widget, its page and its annotation can each be absent. Match a signature to its verdict by
 `verdict.signature.field`, or ask [`SignatureCapability/verdict(_:)`](/docs/native/apple/reference/embedpdf#api-ce1ce231a7d1c5a3c34614f6). [`SignatureCapability/signature(_:)`](/docs/native/apple/reference/embedpdf#api-8c661682091b3774216577ac) returns
 the facts of one signature field, signed or not. [`SignatureCapability/reveal(_:)`](/docs/native/apple/reference/embedpdf#api-41b79cf46ad327d46d23122a) moves the stage to a field's box, a third
 of the way down the view. It does nothing for a field without a box, such as a seal's.
 
-> Warning: Those details are claims. Nobody checks them, and anyone can write any name there. Show the
-> verdict's name instead, as "Who signed, and when" describes.
+> Warning: Anyone can write a name in the file. Check the verdict before identifying
+> the signer. See [Read and show signature verdicts](/docs/native/apple/signature-verdicts).
 
 `coverage` is `.wholeRevision` for a normal signature. `.partial` and `.malformed` ones don't seal a
-version of the file. Each save after a signing adds a version at the end of the file, and a signature covers every byte of
-its own version. [`SignatureCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-08830dc1394052d88abf8059) lists them in `revisions`, each with where it ends and the signature that
+version of the file. Reopening, editing and saving incrementally appends a revision
+and grows the file. Repeated saves of the same open document build on its base.
+Saving a copy doesn't make it the viewer's loaded file. Reopen the saved bytes to
+check exactly what you stored. A rewrite drops revision history and is refused on a signed document.
+[`SignatureCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-08830dc1394052d88abf8059) lists the `revisions`, each with its end and any signature that
 seals it, beside the signature fields and the protection. Its `chainValid` is `false` for a file whose structure was
 broken or rebuilt.
 
 | Call                                                                                                   | What it tells                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`SignatureCapability/status()`](/docs/native/apple/reference/embedpdf#api-981d414d8fe2c8dc98576318)   | `.loading`, `.ready`, `.forbidden` or `.error`, so an unsigned document isn't mistaken for one that hasn't been read                                                                                                     |
+| [`SignatureCapability/status()`](/docs/native/apple/reference/embedpdf#api-981d414d8fe2c8dc98576318)   | `.idle`, `.loading`, `.ready`, `.forbidden` or `.error`, so an unsigned document isn't mistaken for one that hasn't been read                                                                                            |
 | [`SignatureCapability/mode()`](/docs/native/apple/reference/embedpdf#api-2d8ae07246fc5e5a3232136d)     | What placing a mark does now, for the label of a button                                                                                                                                                                  |
 | [`SignatureCapability/target()`](/docs/native/apple/reference/embedpdf#api-c986fd829d6d945518ebdf7e)   | The field the next mark goes to                                                                                                                                                                                          |
-| [`SignatureCapability/isBusy()`](/docs/native/apple/reference/embedpdf#api-aa952bb138f6077d9998dd71)   | `true` while a signing or a fill runs, for disabling the buttons                                                                                                                                                         |
+| [`SignatureCapability/isBusy()`](/docs/native/apple/reference/embedpdf#api-aa952bb138f6077d9998dd71)   | `true` while signing, filling or storing validation data, for disabling the buttons                                                                                                                                      |
 | [`SignatureCapability/settings()`](/docs/native/apple/reference/embedpdf#api-8c082878b39eda9c1ae9c49c) | The settings, but only whether an authority, a route or a trust is set. [`SignatureCapability/resetSettings()`](/docs/native/apple/reference/embedpdf#api-4ed2b2dec48270e1b8005c77) goes back to the ones you registered |
 
 ## Validate signatures
+
+This example prints diagnostics for one newly opened file. Before accepting a document,
+check every expected signed field and its certificate. An empty list won't tell you a
+field was deleted. Repeat the check if edits or trust settings change during validation.
 
 Here `data` holds the bytes of a signed PDF, and `rootCertificateDER` is the DER encoding of the
 root certificate you trust, such as your organization's:
@@ -1030,7 +1421,7 @@ let document = try await viewer.open(data)
 
 let signatures = try await viewer.signatures(for: document)
 for verdict in try await signatures.validate() {
-  print(verdict.signature.fieldName, verdict.summary, verdict.trustedThrough as Any)
+  print(verdict.summary)
 }
 if let whole = try await signatures.documentVerdict() {
   print("document:", whole.summary)
@@ -1041,9 +1432,13 @@ try await viewer.destroy()
 
 [`SignatureCapability/validate(_:)-(SignatureValidateRequest)`](/docs/native/apple/reference/embedpdf#api-86a37e602d01e9c33d6dab5c) judges every signature and answers a
 [`SignatureVerdict`](/docs/native/apple/reference/embedpdf#api-5b1bce74d5d6be70e5fe6406) for each. You rarely have to call it: a signed document is checked when it
-opens, after each edit and when the trust changes, and each check ends with a `.validated` event. Edits in quick
-succession share one check, a moment after the last, while a new trust or `validationRevocation` starts one at once.
-[`SignatureCapability/validate(_:_:)`](/docs/native/apple/reference/embedpdf#api-a4f993497cf912d346da99dd) checks a single field, and [`SignatureCapability/verdict(_:)`](/docs/native/apple/reference/embedpdf#api-ce1ce231a7d1c5a3c34614f6) returns a field's last
+opens and after each edit. A successful current check publishes a `.validated` event.
+Edits in quick succession share a check scheduled 300 ms after the last edit.
+Changing trust or `validationRevocation` starts a check immediately if a check is
+running, pending or failed, or the viewer already has verdicts.
+[`SignatureCapability/validate(_:_:)`](/docs/native/apple/reference/embedpdf#api-a4f993497cf912d346da99dd) runs the same check over all signatures and returns
+one verdict. An unsigned or unknown field gives `not-found`.
+[`SignatureCapability/verdict(_:)`](/docs/native/apple/reference/embedpdf#api-ce1ce231a7d1c5a3c34614f6) returns a field's last
 verdict, `nil` before the first check.
 [`SignatureCapability/verdicts()`](/docs/native/apple/reference/embedpdf#api-bb36b777c0161a0d58643b3d) is `nil` until the first one.
 
@@ -1056,248 +1451,52 @@ have are still current, they stay and the flag stays `false`.
 
 ### Read a verdict
 
-`summary` is one of four:
-
-| `summary`         | What it means                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------- |
-| `.valid`          | The bytes are intact, you trust the signer, and nothing changed that the signature forbids.                   |
-| `.validUntrusted` | The signature is good, and its signer isn't one you trust, or couldn't be checked.                            |
-| `.invalid`        | There's proof: changed bytes, a signature that doesn't match, a forbidden change, or a withdrawn certificate. |
-| `.indeterminate`  | Something couldn't be established.                                                                            |
-
-For `.validUntrusted`, look at `trust`. `.untrusted` means the signer didn't meet your terms.
-`.unknown` means nobody could say, so don't show it as a refusal. The other members answer one
-question each:
-
-| Member                                                      | What it answers                                                                            |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `integrity`                                                 | Are the signed bytes unchanged?                                                            |
-| `cryptography`                                              | Does the signature match its own certificate? `.unsupported` when this version can't tell. |
-| `trust`, `trustProblem`, `trustReason`                      | Does the certificate lead to one you trust, and if not, why?                               |
-| `trustedThrough`, `path`                                    | Which of your sources vouches for it, through which certificates (DER, signer first)?      |
-| `trustGaps`                                                 | Which sources couldn't answer?                                                             |
-| `modifications`                                             | What changed since, and is it allowed?                                                     |
-| `revocation`, `revocationAnswered`                          | Was a certificate withdrawn, and did an answer say so?                                     |
-| `timestamp`                                                 | When did an authority see it?                                                              |
-| `longTerm`                                                  | Can the file prove it alone?                                                               |
-| `persistedSummary`, `invalidationPredicted`, `shownSummary` | What will a save do to it?                                                                 |
-
-This turns one into words a person can rely on. Pass it the verdicts whose `signature.kind` is
-`.signature`: a document timestamp has a verdict too, and its authority isn't a signer. In a list, call one of kind
-`.timestamp` "Timestamp authority: name" with the verdict's `signerName` when `summary` and `persistedSummary` are both
-`.valid`, and "Certificate holder: name" otherwise. Its time is `timestamp.stampedAt`.
-
-```swift
-import EmbedPDF
-
-func describe(_ verdict: SignatureVerdict) -> [String] {
-  var lines: [String] = []
-
-  // What a save would invalidate, else the one summary to show.
-  if verdict.invalidationPredicted {
-    lines.append("Invalid once you save")
-  } else {
-    switch verdict.shownSummary {
-    case .valid: lines.append("Valid")
-    case .validUntrusted where verdict.trust == .unknown: lines.append("Valid, signer not checked")
-    case .validUntrusted: lines.append("Valid, signer not trusted")
-    case .invalid: lines.append("Invalid")
-    case .indeterminate: lines.append("Can't be checked")
-    }
-  }
-
-  // The certificate's name is a claim until the signature is valid, saved and unsaved.
-  let isValid = verdict.summary == .valid && verdict.persistedSummary == .valid
-  let name = verdict.signerName ?? "unknown"
-  lines.append(isValid ? "Signed by \(name)" : "Certificate holder: \(name)")
-
-  if let stamp = verdict.timestamp, stamp.summary == .valid, let time = stamp.stampedAt {
-    lines.append("Signed no later than \(time), says \(stamp.authorityName ?? "its authority")")
-  } else if let claimed = verdict.signature.signer.signedAt {
-    lines.append("Signed at \(claimed), by the signer's own clock")
-  }
-
-  if verdict.revocation == .good, verdict.revocationAnswered {
-    lines.append("Certificate not revoked")
-  }
-  return lines
-}
-```
+For the four summaries, the checks behind them and how to label a signature,
+see [Read a verdict](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Read-a-verdict).
 
 ### Show them in a panel
 
-The package ships no signatures panel and no status bar. This panel has one line for the whole file, and a row for each
-signature that says what its verdict says and scrolls to its box:
+For subscriptions, matching fields to verdicts and clearing outdated results,
+see [Show them in a panel](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Show-them-in-a-panel).
 
-```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
+Read the snapshot, status, validation flags, verdicts and document verdict
+together. Discard the results if the document or trust settings change during
+the read. Match each signed field to exactly one verdict by `signature.field`,
+including document timestamps. Apply the first matching row below.
 
-struct SignaturesPanel: View {
-  let session: PDFReaderModel.Session
-  /// `describe` from "Read a verdict": the lines a person reads.
-  let describe: (SignatureVerdict) -> [String]
-  @State private var infos: [SignatureInfo] = []
-  @State private var verdicts: [SignatureVerdict] = []
-  @State private var whole: SignatureDocumentVerdict?
-  @State private var isChecking = false
-  @State private var hasFailed = false
-  /// The fields with a box on a page, by index in `infos`.
-  @State private var boxes: [UInt32: FormWidgetRecord] = [:]
+| Check                                                                                                                                                                                                        | What to show                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A read failed, `status()` is `.error` or `.forbidden`, or `hasValidationFailed()` is true                                                                                                                    | Say the check failed or access was denied. Offer a retry when allowed.                                                                                                                |
+| `status()` is `.loading`, `hasPendingVerdicts()` is true, a `validate()` call your app started is still running and the document verdict is `nil`, or the document or trust settings changed during the read | Show “Checking” and read again.                                                                                                                                                       |
+| The snapshot is missing or the status still isn't `.ready`                                                                                                                                                   | Show “Unknown” and retry the read.                                                                                                                                                    |
+| `chainValid` is false                                                                                                                                                                                        | Show “Unknown”.                                                                                                                                                                       |
+| There are no signed fields, no verdict rows and no document verdict                                                                                                                                          | Show “No signatures”.                                                                                                                                                                 |
+| There are signed fields, no verdict rows and [`SignatureCapability/documentVerdict()`](/docs/native/apple/reference/embedpdf#api-768d4443c2cbee3300772103) is `nil`                                          | Show “No result yet”.                                                                                                                                                                 |
+| Verdict rows without a document verdict, a document verdict without rows, or missing, duplicate or unexpected rows                                                                                           | Show “Unknown”. Refresh and check again.                                                                                                                                              |
+| The document's `invalidationPredicted` is true                                                                                                                                                               | Warn that saving would invalidate a signature, even if `shownSummary` says `.valid`.                                                                                                  |
+| Otherwise                                                                                                                                                                                                    | Use `shownSummary` and identify the deciding signature with `decidedBy`, subject to the evidence checks in [Read and show signature verdicts](/docs/native/apple/signature-verdicts). |
 
-  var body: some View {
-    List {
-      // Nothing is signed: no line at all.
-      if !infos.isEmpty { Text(status).font(.headline) }
-      if hasFailed { Button("Check again") { Task { await validate() } } }
-      ForEach(infos, id: \.index) { info in
-        VStack(alignment: .leading) {
-          Text(info.kind == .timestamp ? "Document timestamp" : info.fieldName)
-          if let verdict = verdicts.first(where: { $0.signature.field == info.field }) {
-            ForEach(describe(verdict), id: \.self) { Text($0).font(.caption) }
-          }
-          if let box = boxes[info.index] {
-            Button("Go to signature") { Task { await reveal(box) } }
-          }
-        }
-      }
-    }
-    .task(id: session.document.id) { await follow() }
-  }
-
-  private var status: String {
-    if isChecking { return "Checking…" }
-    if hasFailed { return "Validation failed" }
-    guard let whole else { return "Not checked yet" }
-    let field = whole.decidedBy.signature.fieldName
-    return switch whole.shownSummary {
-    case .valid: "Signed, and all signatures are valid"
-    case .validUntrusted:
-      whole.decidedBy.trust == .unknown ? "Nobody could say who signed: \(field)" : "Not trusted: \(field)"
-    case .invalid: "At least one signature is invalid: \(field)"
-    case .indeterminate: "A signature can't be checked: \(field)"
-    }
-  }
-
-  private func follow() async {
-    guard let signatures = try? await session.viewer.signatures(for: session.document) else { return }
-    // Pending checks have no event, so read everything again on each revision.
-    let revisions = session.viewer.observeStateRevisions()
-    _ = try? await signatures.refresh()
-    await load(from: signatures)
-    for await _ in revisions { await load(from: signatures) }
-  }
-
-  private func load(from signatures: SignatureCapability) async {
-    let latest = (try? await signatures.signatures()) ?? []
-    if latest != infos {
-      infos = latest
-      await loadBoxes()
-    }
-    verdicts = (try? await signatures.verdicts()) ?? []
-    whole = try? await signatures.documentVerdict()
-    isChecking = (try? await signatures.hasPendingVerdicts()) ?? false
-    hasFailed = (try? await signatures.hasValidationFailed()) ?? false
-  }
-
-  private func loadBoxes() async {
-    guard let form = try? await session.viewer.form(for: session.document) else { return }
-    var found: [UInt32: FormWidgetRecord] = [:]
-    for info in infos {
-      // A seal or a document timestamp has no size, so there's nowhere to go.
-      found[info.index] = try? await form.widgets(of: info.field)
-        .first { $0.bounds.width > 0 && $0.bounds.height > 0 }
-    }
-    boxes = found
-  }
-
-  private func reveal(_ box: FormWidgetRecord) async {
-    try? await session.viewer.stage(for: session.document)
-      .reveal(box.page, options: StageRevealOptions(rect: box.bounds))
-  }
-
-  private func validate() async {
-    _ = try? await session.viewer.signatures(for: session.document).validate()
-  }
-}
-```
-
-[`SignatureCapability/documentVerdict()`](/docs/native/apple/reference/embedpdf#api-768d4443c2cbee3300772103) is `nil` for a document with nothing signed, so there the line goes away.
-Its `decidedBy` is the verdict that decided the whole.
+Apply the failure and pending checks to each row. Hide old verdicts until the new check
+succeeds. Check each row's `invalidationPredicted` before its `shownSummary`. When one
+signature was already invalid, the document's prediction stays false even if saving
+would break another. Name those fields alongside the headline.
 
 ### Who signed, and when
 
-`signerName` comes from the certificate. A certificate anybody made for themselves can carry any
-name too, so write "Signed by" only when `summary` and `persistedSummary` are both `.valid`. Trust
-alone isn't enough: a file changed after signing still holds its trusted certificate. It's the certificate's common
-name, or else its organization, and `nil` when it has neither or can't be read.
-
-`signature.signer.name` is what the file claims. When it differs, or `signerName` is `nil`, show it on a line of its
-own, as "Name stated in the PDF". Differing is ordinary: a signing service signs with its own certificate, so "Signed by
-Acme Ltd" above "Name stated in the PDF: Ada Lovelace" is right, and the verdict vouches only for the first. Before the
-first check, show no name or mark the file's the same way.
-
-The first entry of `path` is the signer's certificate. Security reads its name and email addresses:
-
-```swift
-if let der = verdict.path?.first, let certificate = SecCertificateCreateWithData(nil, der as CFData) {
-  var emails: CFArray?
-  SecCertificateCopyEmailAddresses(certificate, &emails)
-  print(SecCertificateCopySubjectSummary(certificate) as Any, emails as Any)
-}
-```
-
-To list the certificates from the signer to the one you trust, go through the whole `path`. A self-signed signer you
-trust is in it twice:
-
-```swift
-var shown: Set<Data> = []
-for der in verdict.path ?? [] where shown.insert(der).inserted {
-  guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else { continue }
-  print(SecCertificateCopySubjectSummary(certificate) as String? ?? "A certificate without a name")
-}
-```
-
-iOS has no call for the organization and the country (`SecCertificateCopyValues` is macOS only), so read those with a
-parser such as [swift-certificates](https://github.com/apple/swift-certificates). `path` is `nil` unless the signer is
-trusted, and nothing else holds the certificate, so you can't show an untrusted signer's.
-
-`signature.signer.signedAt` is the signer's own clock. `timestamp.stampedAt` is an authority's, and
-counts when `timestamp.summary` is `.valid`. It proves the signature existed by then, not that it was
-made at that moment. A broken timestamp doesn't change the signature's own `summary`. `timestamp` has its own `trust`,
-`trustProblem`, `trustedThrough`, `path`, `revocation`, `authorityName` and `authorityCertificate`, which say why one
-doesn't count.
-
-A signer is judged at the earliest time a trusted timestamp proves, so a certificate that expired
-since still reads `.valid`. That can be the signature's own timestamp, a later document timestamp, or the one in a later
-signature when the file holds enough evidence about it. Without such a timestamp it's judged now. A timestamp can't prove its
-own age: its authority is judged at the time a later timestamp proves, or else now, so an old one whose authority's
-certificate expired needs a later one over it. `validationTime` says which time it
-was. Pass `SignatureValidateRequest(validationTime: .now)` to judge everything as of today, or `.timestamp(genTime:)` with an
-ISO 8601 time to judge it as of then. A stored revocation answer
-counts only until its next update. Once that has passed, a signature that read `.good` from the file reads `.unknown`, unless
-`validationRevocation` asks the issuers.
+For certificate names, claimed attributes and trusted signing times, see
+[Identify the signer](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Identify-the-signer).
 
 ### Revocation
 
-`revocation` is `.good`, `.revoked` or `.unknown`, at the time the signature is judged. `.revoked`
-makes the summary `.invalid`. `.unknown` changes nothing. It means that a certificate has no answer that counts, or that the
-signer doesn't lead to one you trust, so there's no issuer to check an answer against. Answers count from inside the
-signature, from `addValidationInfo` and from Acrobat. When a signer leads to several certificates you trust, a withdrawal
-on any of those paths counts. `revocationReason` says in words which certificate it was, for a log.
+A `.valid` summary can leave revocation unknown. When withdrawal matters,
+require `.good` and `revocationAnswered` for each signer and each timestamp
+authority you rely on. A signature's `timestamp` has its own results.
+Withhold a valid headline until every row meets your requirements. Show
+“Unknown” for missing or outdated evidence and keep explicit failures visible.
 
-Show "not revoked" only when it's `.good` and `revocationAnswered` is `true`. A self-signed
-certificate you trust reads `.good` with nobody asked, because nobody issued it.
-
-Some services issue a certificate for one signature, valid for minutes, that nobody can withdraw. Such a certificate
-says so itself, with "validity assured, short term", or with `noRevAvail` and no
-address to ask. Nobody is asked about it, so it can read
-`.good` while `revocationAnswered` is `false`.
-
-By default the answers come from the file. Set `validationRevocation` to ask for the ones it lacks.
-The cost is privacy: it tells the certificate's issuer that someone is checking that signature, each
-time a signed document opens.
+Only describe the whole file as covered when the document verdict's
+`coverage.complete` is true. A permitted edit can leave unsigned bytes.
+See [Revocation](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Revocation).
 
 ## Decide whom you trust
 
@@ -1308,11 +1507,16 @@ Trust anchors are your app's own, set with `PDFViewer.setTrust(_:)`, usually as
 > system's root certificates (`SecTrustCopyAnchorCertificates` is macOS only), so the package
 > can't validate against the system store.
 
-[`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) vouches for every use under the name in each certificate, unless you pass `uses` or
-a `name`. To say more, build a [`SignatureTrustPort`](/docs/native/apple/reference/embedpdf#api-d7f46e3109a66605d2f560a8). [`trustedCertificates(_:)`](/docs/native/apple/reference/embedpdf#api-1c7c53791d363f4c054447c4) takes your
-certificates, each with what it may vouch for (`uses`), which signers may sign under it, and the
-`name` a verdict gives it in `trustedThrough`. Left out, they mean every use, any signer and the certificate's own name.
-A certificate that can't be read throws `invalid-input` right there.
+By default, [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) allows signatures, certification and timestamps.
+Set `uses` to limit those uses. A `name` changes only the label in
+`trustedThrough`.
+
+For separate limits on each certificate, build a [`SignatureTrustPort`](/docs/native/apple/reference/embedpdf#api-d7f46e3109a66605d2f560a8) with
+[`trustedCertificates(_:)`](/docs/native/apple/reference/embedpdf#api-1c7c53791d363f4c054447c4). Each entry can limit `uses` and `signers`.
+Omit those limits to allow every use and any signer under that certificate.
+Without a `name`, the verdict uses the certificate's own name.
+An unreadable certificate passed to `trustedCertificates(_:)` throws
+`invalid-input`.
 
 [`combineTrust(_:)`](/docs/native/apple/reference/embedpdf#api-4c34180d22aa020fdc775893) joins ports. `trustedThrough` names the first that vouches, so put your own certificates first. The
 other paths still count for revocation.
@@ -1348,485 +1552,170 @@ func trustOurSeal(
 }
 ```
 
-The issuer's other customers then read `.untrusted`, with `trustProblem` `.outsideLimits`. A renewed seal is a new
-certificate, so list the old and the new one while both are in use. Don't list the seal's own issued certificate as an anchor: it reads `.untrusted`, because nobody could say whether it was withdrawn. Only a self-signed one is listed as
-it is.
+With this setup, the issuer's other customers read `.untrusted`, with `trustProblem`
+`.outsideLimits`. A renewed seal has a new certificate. List both while both are in use.
+An issued seal certificate alone can't establish trust. List its issuer and restrict
+`signers` as above. For a self-signed seal, list the seal itself.
 
 ### Trust from your own server
 
-[`foreignTrust(_:)`](/docs/native/apple/reference/embedpdf#api-74199454038b7089f1621c57) asks a [`SignatureTrustProvider`](/docs/native/apple/reference/embedpdf#api-f2b50d382e82e7124801008a) of yours for each check, so the anchors can
-come from a list your app fetches:
+Use a [`SignatureTrustProvider`](/docs/native/apple/reference/embedpdf#api-f2b50d382e82e7124801008a) for a directory or a server that chooses
+issuers for each signer.
 
-```swift
-import EmbedPDF
-import Foundation
+> Important: Your server's reply decides whom the viewer trusts. Use an
+> HTTPS address you control. The trusted-list example sends your server
+> the signer's or timestamp authority's certificate and the other certificates
+> at hand. Fetching a whole directory can avoid disclosing those certificates.
 
-final class DirectoryTrust: SignatureTrustProvider {
-  // Every root your server vouches for, as DER. Fetch once and keep the answer.
-  private let roots: @Sendable () async throws -> [Data]
-
-  init(roots: @escaping @Sendable () async throws -> [Data]) { self.roots = roots }
-
-  // Runs on the viewer's thread: return at once, and answer later.
-  func trustAnchors(request: SignatureTrustRequest, completion: SignatureTrustCompletion) {
-    let roots = roots
-    Task {
-      do {
-        let anchors = try await roots().map { root in
-          SignatureTrustAnchor(
-            certificate: root,
-            uses: [.signatures, .certification],
-            source: .app(name: "Company directory"))
-        }
-        completion.finish(answer: SignatureTrustAnswer(anchors: anchors))
-      } catch {
-        // The check goes on without this source, and the verdict lists it in `trustGaps`.
-        completion.fail(detail: "\(error)")
-      }
-    }
-  }
-}
-```
-
-Set it with `viewer.setTrust(foreignTrust(DirectoryTrust(roots: …)))`. The provider is asked for each
-signature and each timestamp, and can be asked again for the same one, with the same `check` number.
-Return everything you have, or filter by the request's `use`, `at` and `certificate`. Each anchor's
-limits are checked again either way. Don't drop an anchor because it expired: a signature is judged
-at its timestamp.
-
-`candidates` in the request holds the other certificates at hand, from the signature, the file and any fetched since.
-`atKind` says whether `at` is a trusted timestamp's time or the present. It's never the time the signer claims. With
-`.timestamp` you may still answer from a list that has run out when `at` lies before its next update. Add an
-`.outOfDate` gap then. A provider that sends `certificate` to a server tells it who signed. One that fetches the whole set
-of anchors, as above, tells it nothing. Finding nothing isn't final either: with `validationRevocation` set, a missing issuer is fetched
-and arrives in the next request's `candidates`.
-
-The answer has two more lists. `candidates` are certificates between a signer and an anchor that the PDF may lack, and
-`restrictions` are limits on certificates that end no path. If you filter, keep the entries that limit a certificate on
-the way, not only those a path can end at.
-
-A `SignatureTrustAnchor` can also carry `signers`, `policies` (OIDs the certificates must name) and
-`periods`, the times it counted. `policiesOn` says which certificates have to name one of the `policies`:
-
-| `policiesOn`         | Who must name the policy                                                                                                     |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `.path`, the default | The signer's certificate and every one between it and the anchor. Those between may say "any policy" (`2.5.29.32.0`) instead |
-| `.signer`            | The signer's certificate alone                                                                                               |
-
-The anchor's own certificate isn't checked. An empty `policies` list matches nothing, so leave it `nil` for no
-limit. A signer who falls short reads `.untrusted`, with `trustProblem` `.outsideLimits`.
+See [Choose what your server supplies](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/trustlists#Choose-what-your-server-supplies) for both providers,
+their limits and how to report an incomplete answer.
 
 ### Trusted lists
 
-The EU trusted lists and Adobe's AATL are not read on the device. Read them on your server, with upstream's
-`@embedpdf/core-trust-lists`. This JavaScript route reads the EU lists of three countries once a day, and answers which
-of their services could vouch for one certificate:
+Check the EU trusted lists and Adobe's files on your server. Read
+[Choose what your server supplies](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/trustlists#Choose-what-your-server-supplies) before installing the
+provider. The EU example sends certificates to your server. Adobe's files
+need additional restrictions. For the server route and refresh rules,
+see [Refresh and store the EU lists on your server](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/trustlists#Refresh-and-store-the-EU-lists-on-your-server).
 
-```js
-import { trustList } from '@embedpdf/core-trust-lists';
-import { readEuTrustedLists } from '@embedpdf/core-trust-lists/eu';
-import { publisherFetch } from '@embedpdf/core-trust-lists/server';
-
-let snapshot = { version: 1, lists: [], failed: [] };
-
-async function refresh() {
-  const next = await readEuTrustedLists({ fetch: publisherFetch(), countries: ['DE', 'EE', 'FR'] });
-  if (next.failed.length > 0) console.warn(next.failed);
-  // A list that didn't load this time keeps its last good copy, until its own next update.
-  const kept = snapshot.lists.filter((old) => !next.lists.some(({ list }) => list === old.list));
-  snapshot = { ...next, lists: [...next.lists, ...kept] };
-}
-await refresh();
-setInterval(refresh, 24 * 3600 * 1000);
-
-const bytes = (base64) => new Uint8Array(Buffer.from(base64, 'base64'));
-
-export async function POST(request) {
-  const { use, at, atKind, certificate, candidates } = await request.json();
-  const { anchors, missing } = await trustList(snapshot).trustAnchors({
-    use, at, atKind, check: {},
-    certificate: bytes(certificate),
-    candidates: candidates.map(bytes),
-  });
-  return Response.json({
-    anchors: anchors.map((anchor) => ({
-      ...anchor,
-      certificate: Buffer.from(anchor.certificate).toString('base64'),
-    })),
-    missing,
-  });
-}
-```
-
-In the app, a provider puts each question to it. Set it with
-`viewer.setTrust(foreignTrust(ServerListTrust(route: …)))`:
-
-```swift
-import EmbedPDF
-import Foundation
-
-final class ServerListTrust: SignatureTrustProvider {
-  private let route: URL
-
-  init(route: URL) { self.route = route }
-
-  // Runs on the viewer's thread: return at once, and answer later.
-  func trustAnchors(request: SignatureTrustRequest, completion: SignatureTrustCompletion) {
-    let route = route
-    Task {
-      do {
-        var post = URLRequest(url: route)
-        post.httpMethod = "POST"
-        post.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        post.httpBody = try JSONEncoder().encode(Question(request))
-        let (data, response) = try await URLSession.shared.data(for: post)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        completion.finish(answer: try JSONDecoder().decode(Answer.self, from: data).trust)
-      } catch {
-        // A gap, not "nobody": the signer reads `.unknown` instead of `.untrusted`.
-        completion.fail(detail: "\(error)")
-      }
-    }
-  }
-}
-
-private struct Question: Encodable {
-  let use, at, atKind: String
-  let certificate: Data
-  let candidates: [Data]
-
-  init(_ request: SignatureTrustRequest) {
-    use =
-      switch request.use {
-      case .signatures: "signatures"
-      case .certification: "certification"
-      case .timestamps: "timestamps"
-      }
-    at = request.at
-    atKind = request.atKind == .timestamp ? "timestamp" : "now"
-    certificate = request.certificate
-    candidates = request.candidates
-  }
-}
-
-private struct Answer: Decodable {
-  struct Source: Decodable {
-    let name: String
-    let list, country, provider, service, serviceType, issuedAt, refreshedAt: String?
-
-    var trust: SignatureTrustSource {
-      guard let country, let provider, let service, let serviceType, let issuedAt, let refreshedAt else {
-        return .trustList(name: name, list: list ?? name)
-      }
-      // The server checked the list's own signature. This device didn't, and the verdict says so.
-      return .euTrustedList(
-        name: name, country: country, provider: provider, service: service, serviceType: serviceType,
-        publisherChecked: false, issuedAt: issuedAt, refreshedAt: refreshedAt)
-    }
-  }
-  struct Period: Decodable { let from: String; let until: String? }
-  struct Anchor: Decodable {
-    let certificate: Data
-    let uses: [String]
-    let source: Source
-    let periods: [Period]?
-  }
-  struct Gap: Decodable { let source: Source; let reason: String; let detail: String? }
-  let anchors: [Anchor]
-  let missing: [Gap]
-
-  var trust: SignatureTrustAnswer {
-    SignatureTrustAnswer(
-      anchors: anchors.map { anchor in
-        SignatureTrustAnchor(
-          certificate: anchor.certificate,
-          uses: anchor.uses.compactMap {
-            ["signatures": .signatures, "certification": .certification, "timestamps": .timestamps][$0]
-          },
-          source: anchor.source.trust,
-          periods: anchor.periods?.map { SignatureTrustPeriod(from: $0.from, until: $0.until) })
-      },
-      missing: missing.map { gap in
-        let reasons: [String: SignatureTrustGapReason] = [
-          "not-loaded": .notLoaded, "out-of-date": .outOfDate, "not-authentic": .notAuthentic,
-          "not-understood": .notUnderstood,
-        ]
-        return SignatureTrustSourceGap(
-          source: gap.source.trust, reason: reasons[gap.reason] ?? .other, detail: gap.detail)
-      })
-  }
-}
-```
-
-A signer from a country you don't read gets a gap, so they read `.unknown`. Without `countries` it reads them all, about
-33 MB. The same package's `trustListRoute` is no help here: it answers a list's raw XML, for a browser that reads it itself.
-Keep the package up to date, because it holds the certificates that may sign the EU's list of lists. The cost of
-asking is that your server sees the certificate of every signer checked, and that a signer reads `.unknown` offline.
-
-> Important: The app trusts whatever this route sends. Serve it over HTTPS from an address only you control: whoever can
-> change the reply decides whose signatures read as trusted.
-
-`trustedThrough` in a verdict is the `source` you gave the anchor: here `.euTrustedList`, with the country, the provider
-and the service. `publisherChecked` is `false` because the device took your server's word for the list. The other
-cases are `.app(name:)` for certificates of your own, `.adobeApproved`, `.adobeEu`, `.trustList` and `.other(name:)`.
-
-To check without a connection, send the app the certificates instead, and answer from those. What you send decides
-what is trusted:
-
-* Send a granted `CA/QC` service for signatures or seals with `.signatures` and `.certification`,
-  and a granted `TSA/QTST` service with `.timestamps`. A service for website certificates vouches
-  for neither.
-* Send a withdrawn service too, with the `periods` it was granted for. Drop it, and signatures made
-  while it was good stop being trusted. Each of its records lasts until the next one starts. A period includes its `from`
-  and ends before its `until`, `nil` for no end. Before July 1, 2016 "under supervision", "supervision in cessation" and
-  "accredited" count as granted. A history out of order, or one you can't read, is a `.notUnderstood` gap and not an anchor.
-* Send every certificate the list gives a service that was reissued. An anchor stands for exactly the one you send.
-* Send the list's next update and its issue date with it. Look for a newer list every day, not only when the next update
-  is due, since a copy on the device can miss a recent withdrawal. The device trusts what it was
-  given until you replace it. A list counts for six months after its issue at most, which the `nextUpdate` from
-  `readEuTrustedLists` keeps to.
-* When a list can't be read or is out of date, answer with a `SignatureTrustSourceGap` in `missing`,
-  not with fewer anchors. A signer then reads `.unknown`, not `.untrusted`. On the server, look at `failed` in what
-  `readEuTrustedLists` returns: a list that didn't load looks like one with no services. Report a missing
-  national list only for a signer whose issuer is from that country, or for a timestamp whose authority is. The lists write
-  Greece as `EL` and the United Kingdom as `UK`, where certificates say `GR` and `GB`. A gap on every request turns every untrusted signer
-  into `.unknown`.
-
-[`trustedCertificates(_:)`](/docs/native/apple/reference/embedpdf#api-1c7c53791d363f4c054447c4) has no `periods`, so a list with withdrawn services needs a
-[`SignatureTrustProvider`](/docs/native/apple/reference/embedpdf#api-f2b50d382e82e7124801008a).
-
-Adobe's files take another function, `readAdobeTrustList` from `@embedpdf/core-trust-lists/adobe`. It returns the
-entries in `lists[0].identities`, and a file it refused in `failed`. Let `trustList(snapshot, { lists: ['adobe/approved'] })`
-answer from it, as the route above does for the EU's, because it applies the limits of each entry. The answer then also has `candidates` and `restrictions`, and
-anchors with `policies` and `policiesOn`. The route above leaves `candidates` and `restrictions` out, and the provider all four. Add them, with
-their certificates as base64 again: without them, a signer Adobe limits can read `.trusted`. In the provider, also give an
-anchor whose source has the `kind` `adobe-approved` the source `.adobeApproved`.
-
-To answer from the entries yourself instead, send them like this:
-
-* Only an entry marked `root` is an anchor. Put any other in `candidates` and `restrictions`.
-* Give each `.signatures` and `.timestamps`, and `.certification` only when it's marked `certifiedDocuments`.
-* Copy `certificatePolicies` into `policies`, unless it's empty, with `policiesOn: .signer` when the entry says
-  `nonExplicitProcessing` and `.path` otherwise.
-* Leave `periods` out, since Adobe gives no history. Join the EU's lists with [`combineTrust(_:)`](/docs/native/apple/reference/embedpdf#api-4c34180d22aa020fdc775893) if you need it.
-* Don't leave out an entry with anything in `notUnderstood`: it has a limit your server can't read, and without the entry a
-  signer it rules out can read `.trusted`. When the public key in its certificate is the signer's, or that of a certificate on the
-  signer's way up, answer with no anchors and a `.notUnderstood` gap, so the signer reads `.unknown`.
-
-An Adobe file names no next update. It counts for 30 days after Adobe signed it (`issuedAt`), so have your server refuse
-an older one.
-
-> Important: Native verdicts carry no qualified status. A `.valid` summary and a trusted signer don't make a signature a
-> qualified one in EU law. `qualification` is always `nil`, also on a `timestamp`, because
-> no native trust port answers it. Use the web viewer where qualified status matters, or check the file on a JavaScript
-> server, with `validateSignatures` from `@embedpdf/core-signature` and `euTrustedLists` from
-> `@embedpdf/core-trust-lists/eu`, and send the app the answer.
+> Important: A trusted signer and a `.valid` signature don't establish qualified
+> status. Native verdicts leave `qualification` as `nil`. See
+> [Check qualified status on your server](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/trustlists#Check-qualified-status-on-your-server) for the server check.
 
 ### Why a signer isn't trusted
 
-| `trustProblem`        | `trust`      | What happened                                                        |
-| --------------------- | ------------ | -------------------------------------------------------------------- |
-| `.noneConfigured`     | `.unknown`   | You set no trust.                                                    |
-| `.sourceUnavailable`  | `.unknown`   | Nothing vouches, and a source that might have couldn't answer.       |
-| `.sourceOutOfDate`    | `.unknown`   | The same, and every such source is out of date.                      |
-| `.noPath`             | `.untrusted` | The certificate doesn't lead to one you trust.                       |
-| `.outsideDates`       | `.untrusted` | A certificate was outside its dates when judged.                     |
-| `.outsideLimits`      | `.untrusted` | An anchor's `uses`, `signers`, `policies` or `periods` leave it out. |
-| `.notForSigning`      | `.untrusted` | The certificate is made for something else, such as a web server.    |
-| `.notForTimestamping` | `.untrusted` | The authority's certificate isn't made for timestamps alone.         |
-| `.other`              | either       | Anything else. `trustReason` has it in words, for a log.             |
-
-[`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb) with no certificates, or `combineTrust` with no ports, counts as no trust set.
-`trustedCertificates([])` says no to everyone. A provider that answers with no anchors and
-nothing `missing` has said no, so the signer reads `.untrusted` with `.noPath`.
-
-A source that fails never fails the check. The verdict lists it in `trustGaps`, with a `reason` and a
-`detail`, and another source can still vouch. Show it as "couldn't ask", since the answer may change once the source works
-again:
-
-```swift
-for gap in verdict.trustGaps {
-  print("couldn't ask \(gap.source): \(gap.reason), \(gap.detail ?? "")")
-}
-```
-
-| `reason`         | What it means                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `.notLoaded`     | It couldn't be fetched, or was left out.                                                                                       |
-| `.outOfDate`     | It's past its date.                                                                                                            |
-| `.notAuthentic`  | Its publisher's signature doesn't hold.                                                                                        |
-| `.notUnderstood` | A format or a restriction that can't be read. An anchor from your provider that isn't a readable certificate ends up here too. |
-| `.other`         | Anything else.                                                                                                                 |
-
-To report a whole list as `missing`, name it with `.trustList(name:list:)`, for Germany's with the `list` `eu/DE`.
-`trustGaps` hands that back.
+For `trustedThrough`, `trustProblem`, missing sources and the reasons a
+check can stay unknown, see
+[Why a signer isn’t trusted](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#Why-a-signer-isnt-trusted).
 
 ## See what changed since a signature
 
-```swift
-let viewer = try PDFViewer(
-  ViewerConfigBuilder().interaction().form(FormConfig()).signature(SignatureConfig()))
-try await viewer.start()
-let document = try await viewer.open(data)
-
-let signatures = try await viewer.signatures(for: document)
-_ = try await signatures.refresh()
-
-for signature in try await signatures.signatures() {
-  let analysis = try await signatures.analyzeChanges(since: Int(signature.index), until: .persisted)
-  print(signature.fieldName, analysis.verdict, "\(analysis.laterRevisions) later revisions")
-  if analysis.verdict == .forbidden, let change = analysis.primary {
-    print(change.rule, change.detail ?? "")
-  }
-
-  if try await signatures.canReadRevision() {
-    let sealed = try await signatures.readRevision(signature.field)
-    print("sealed \(sealed.count) of \(data.count) bytes")
-  }
-}
-
-try await viewer.destroy()
-```
-
-[`SignatureCapability/analyzeChanges(since:until:)`](/docs/native/apple/reference/embedpdf#api-b1423846aa1cbe240d8d5e82) takes the signature's index:
-
-| `verdict`        | What it means                                                                   |
-| ---------------- | ------------------------------------------------------------------------------- |
-| `.unchanged`     | Nothing changed.                                                                |
-| `.permitted`     | The signature allows what changed, such as a filled field or another signature. |
-| `.forbidden`     | It doesn't, such as a rotated page. `primary` is the change that decided it.    |
-| `.indeterminate` | Part of the file can't be read.                                                 |
-
-It always compares from a signature: to the document with your unsaved edits, or to the saved file with
-`until: .persisted`. It can't compare two versions of the file with each other. You get the verdict and the one change that decided it,
-not a list of everything that changed, and you can't ask how another certification level would judge the same changes.
-
-[`SignatureCapability/readRevision(_:)`](/docs/native/apple/reference/embedpdf#api-d901c939a3ea83c2fa6dbe7b) returns the file as that signature sealed it, a complete PDF
-you can open next to the current one. It needs `doc.download`. It takes a signed field, so a revision
-that no signature seals can't be read. Neither can a signature's raw CMS or the digest it covers.
+To compare a signature with the working copy or saved bytes and open the
+revision it sealed, see [See what changed since a signature](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#See-what-changed-since-a-signature).
 
 ### Warn before an edit breaks a signature
 
-A plain signature doesn't stop anyone from editing. You can turn a page after signing and save it,
-and other PDF apps then report the document as changed. So checks count your unsaved edits: `summary` is
-what a save would give, `persistedSummary` what the file says now. When an edit would break a
+An approval signature can leave page rotation available even when saving the rotation
+would break the signature. With the default check, `summary` is
+the working-copy result, `persistedSummary` the result for the loaded bytes. When an edit would break a
 signature, `invalidationPredicted` turns `true` and an `.invalidationPredicted` event names the
-field. Warn then, and offer undo. Put this modifier on a reader made with
-`PDFReaderModel(features: [.all, .forms], configure: { $0.history() })`: `.forms` brings the signature plugin, and Undo needs the history one:
+field. Warn then, and offer undo. Enable history with
+`PDFReaderModel(features: [.all, .forms], configure: { $0.history() })`.
+
+Subscribe before editing starts. Use `.invalidationPredicted` for a one-time alert
+when a field first faces that risk. For the banner, pass all current
+working-copy rows from the panel, including the initial read and each fresh `.validated`
+update. Pass `nil` while a check is pending, failed or incomplete. Silence doesn't tell
+you it's safe to save. Read `history.canUndo()` on each viewer revision and pass `false`
+if the read fails.
+
+Pause edits and other history commands during undo. Subscribe to `history.events`
+before calling `undo()`. The call submits the step. Wait for `.undone` or `.undoFailed`
+and check how many operations were skipped. This example waits up to five seconds
+for confirmation. If the wait ends without an answer, the outcome is unknown.
+The undo control calls `work.requireReview()`, which sets `work.needsReview` and blocks
+new actions. See [Undo a step](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/undoandredo#Undo-a-step).
+
+Start with no other undo in progress. To catch a late answer, have the reader
+subscribe separately to `history.events` before submission and keep listening
+even if the view disappears. After `await work.wait()`, check for that undo's
+result (`redo == false`) and inspect the document and history. A change can
+appear before the engine answers. Once you've confirmed the outcome, call
+`work.reviewed()` on the same instance. If you can't establish the outcome,
+leave the controls disabled. To start over, ask permission to discard unsaved
+edits and reopen the last saved copy in a new session.
 
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
+struct SignatureGuard: View {
+  let work: SignatureWork
+  let current: [SignatureVerdict]?
+  let canUndo: Bool
+  @State private var announce = false
 
-struct SignatureGuard: ViewModifier {
-  let session: PDFReaderModel.Session?
-  /// Opens the saved file again, without the unsaved changes.
-  let reopen: () async -> Void
-  /// The signatures the last edit put at risk, for the alert.
-  @State private var newlyAtRisk: [String] = []
-  /// Every signature a save would break now, for the banner.
-  @State private var atRisk: [String] = []
-  /// An undo from here waits for its check.
-  @State private var isUndoing = false
-  /// A check after an undo still found a risk.
-  @State private var offersReopen = false
-  @State private var asksToReopen = false
-
-  func body(content: Content) -> some View {
-    content
-      .safeAreaInset(edge: .top) {
-        if !atRisk.isEmpty {
-          HStack {
-            Text("Saving now breaks: \(atRisk.formatted())")
-            Button("Undo") { Task { await undo() } }
-            // The last change wasn't the one, or undoing it isn't enough.
-            if offersReopen { Button("Open the saved file") { asksToReopen = true } }
-          }
-          .padding(8)
-          .background(.yellow.opacity(0.3))
+  var body: some View {
+    VStack {
+      if let current {
+        let names = current.filter(\.invalidationPredicted).map(\.signature.fieldName)
+        if !names.isEmpty {
+          Text("Saving would break signatures in \(names.formatted()).")
+          Button("Undo last edit") {
+            if canUndo { work.start("Undo") { try await undoLastEdit() } }
+          }.disabled(work.running || !canUndo)
         }
-      }
-      .alert(
-        "This change breaks a signature",
-        isPresented: Binding(get: { !newlyAtRisk.isEmpty }, set: { if !$0 { newlyAtRisk = [] } })
-      ) {
-        Button("Undo") { Task { await undo() } }
-        Button("Keep the change", role: .cancel) {}
-      } message: {
-        Text("Once saved, these signatures are no longer valid: \(newlyAtRisk.formatted())")
-      }
-      .confirmationDialog("Open the saved file?", isPresented: $asksToReopen) {
-        Button("Drop every unsaved change", role: .destructive) { Task { await reopen() } }
-      }
-      .task(id: session?.document.id) { await follow() }
-  }
-
-  private func follow() async {
-    (newlyAtRisk, atRisk, isUndoing, offersReopen, asksToReopen) = ([], [], false, false, false)
-    guard let session, let signatures = try? await session.viewer.signatures(for: session.document)
-    else { return }
-    let events = signatures.events
-    // An edit may have come before this view did.
-    show((try? await signatures.verdicts()) ?? [])
-    var fields: [FormFieldRef] = []
-    for await event in events {
-      switch event {
-      case let .invalidationPredicted(field, detail):
-        // One event for each signature. `detail` names objects in the file, so it's for a log.
-        print("a save would break a signature: \(detail)")
-        fields.append(field)
-      case let .validated(verdicts, _):
-        show(verdicts)
-        // The events of one check come before its verdicts, so the alert names them all.
-        let new = verdicts.filter { fields.contains($0.signature.field) }.map(\.signature.fieldName)
-        if !new.isEmpty { newlyAtRisk = new }
-        fields = []
-      default: break
+      } else { Text("Signature risk unknown. Check before saving.") }
+    }
+    .alert("An edit put a signature at risk", isPresented: $announce) {
+      Button("Review changes", role: .cancel) {}
+    }
+    .task {
+      do {
+        let session = work.session
+        let signatures = try await session.viewer.signatures(for: session.document)
+        for await event in signatures.events {
+          guard !Task.isCancelled else { return }
+          if case .invalidationPredicted = event { announce = true }
+        }
+      } catch {
+        if !Task.isCancelled { work.report("Can't receive warnings. \(error)") }
       }
     }
+    .onDisappear { announce = false }
   }
 
-  private func show(_ verdicts: [SignatureVerdict]) {
-    atRisk = verdicts.filter(\.invalidationPredicted).map(\.signature.fieldName)
-    offersReopen = !atRisk.isEmpty && (offersReopen || isUndoing)
-    isUndoing = false
-  }
-
-  private func undo() async {
-    guard let session else { return }
-    isUndoing = true
-    do {
-      let history = try await session.viewer.history(for: session.document)
-      // Nothing left to undo sends no check.
-      guard try await history.canUndo() else {
-        (isUndoing, offersReopen) = (false, true)
-        return
+  private func undoLastEdit() async throws -> String {
+    let session = work.session
+    let history = try await session.viewer.history(for: session.document)
+    guard try await history.canUndo() else { return "Nothing to undo." }
+    let events = history.events
+    try work.checkCancellation()
+    try await history.undo()
+    let outcome = await withTaskGroup(of: HistoryEvent?.self) { group in
+      group.addTask {
+        for await event in events {
+          switch event {
+          case .undone(_, false, _), .undoFailed(_, false, _, _): return event
+          default: continue
+          }
+        }
+        return nil
       }
-      try await history.undo()
-    } catch { (isUndoing, offersReopen) = (false, true) }
+      group.addTask {
+        try? await Task.sleep(for: .seconds(5))
+        return nil
+      }
+      defer { group.cancelAll() }
+      return await group.next() ?? nil
+    }
+    switch outcome {
+    case .undone(_, _, 0): return "Undo applied. Check the document and its new verdicts."
+    case let .undone(_, _, skipped): return "Undo skipped \(skipped) part(s). Check the document."
+    case let .undoFailed(_, _, reason, error): return "Undo failed. \(reason) \(error.message)"
+    default:
+      work.requireReview()
+      return "Undo outcome unknown. Check the document and history before continuing."
+    }
   }
 }
 ```
 
-The event comes once for each signature, when the risk starts. To keep a warning on screen, read `invalidationPredicted` in the verdicts
-of each `.validated` event, as the banner does. Both come from the check that follows an edit, so a moment after it.
+Undo affects the latest edit, which may be a different one. Even turning a page back
+can leave a difference. Refresh signatures and check the latest verdicts after undo
+and before saving, with editing paused.
+If risk remains, offer to reopen the saved file. Ask first because that drops every
+unsaved change. Keep a copy of the original before overwriting it.
 
-Undo doesn't always end the risk. It does for a new page or a new form field, but a page turned and turned back can still differ from the signed
-file. Undo also takes back the last change, which may be a later one than the one that broke the signature. That's why the banner
-keeps its Undo button until a check finds no risk, and offers the saved file too when a check after an undo still finds one. Opening that file
-drops every unsaved change, so ask first. If you save over the original, keep a copy from before the change, because that's
-the file to open again.
-
-Label with `shownSummary`. It stays `.invalid` for a file that was already broken when it opened,
+Check for failure, pending results and predicted invalidation before using
+`shownSummary`. It stays `.invalid` for a file that was already broken when it opened,
 even when an unsaved edit hides the damage. To judge the saved file alone, pass
 `SignatureValidateRequest(until: .persisted)`.
 
 ## What signatures forbid
 
-[`SignatureCapability/protection()`](/docs/native/apple/reference/embedpdf#api-aab15b74c63e3c9ead32e654) answers two questions. `enforced` is the level the engine holds
-everyone to. Only a certification or the first signature's lock `permission` sets it, and it's `nil` otherwise.
-`judged` is what keeps the signatures valid in other apps, `.annotate` after a plain signature.
+[`SignatureCapability/protection()`](/docs/native/apple/reference/embedpdf#api-aab15b74c63e3c9ead32e654) returns `nil` before the first read.
+Wait for a successful refresh. `enforced` is the strictest level set by certification and
+the PDF lock permissions of all signed fields, or `nil` if none set a level.
+`judged` is the level used to assess changes, `.annotate` after a plain signature without
+such a limit.
 `fieldLocks` lists what each signature locked, which the engine refuses too.
 
 | Level       | What may still happen                       |
@@ -1838,11 +1727,11 @@ everyone to. Only a certification or the first signature's lock `permission` set
 A call that goes past `enforced` throws `permission-denied`, whatever the user's scope. For all of them
 [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) answers `false`. The gap between the two levels is yours to handle: hide
 the page tools once something is signed, or warn. To have the edits refused, certify at level `2` or `3` with the
-first signature: a plain one stops nobody. `certification` then holds the certifying signature's index and its level. It's
+first signature. `certification` then holds the certifying signature's index and its level. It's
 `nil` for a document that isn't certified.
 
 `save(mode: .rewrite)` throws `permission-denied` on a signed document, because it would remove every
-signature. The default save keeps them. There's no setting that turns the protection off.
+signature. An incremental save preserves earlier revisions but can still record forbidden changes. There's no setting that turns the protection off.
 
 ## Events
 
@@ -1851,13 +1740,13 @@ and whatever you enabled from [`PDFViewer/allows(_:in:)`](/docs/native/apple/ref
 
 | Event                    | When                                                                                                                                                                                                                               |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.signed`                | A field was sealed, by any code that has this document open. It doesn't say who signed. Save the document.                                                                                                                         |
+| `.signed`                | Check `result.signature.kind` before counting a signer. Document timestamps also emit this event. Wait for follow-up work before saving.                                                                                           |
 | `.filled`, `.cleared`    | A mark was drawn in, also in an image field, or taken out of a signature field. Not for an undo or redo: read the field again on [`HistoryCapability/events`](/docs/native/apple/reference/embedpdf#api-ff848e6d56da9f4afe8511c0). |
-| `.validated`             | A check ended, with every verdict and the document's. One also follows once validation data is stored, with the new `longTerm`.                                                                                                    |
+| `.validated`             | A check published verdicts. After storing evidence, look for updated `longTerm` values.                                                                                                                                            |
 | `.invalidationPredicted` | An unsaved edit would break a signature.                                                                                                                                                                                           |
 | `.protectionChanged`     | What the signatures allow changed.                                                                                                                                                                                                 |
 | `.targetChanged`         | A tap chose a field for the next mark, or `nil` cleared it.                                                                                                                                                                        |
-| `.signRequested`         | A mark was placed in a field, and your app decides what happens.                                                                                                                                                                   |
+| `.signRequested`         | Your app decides what to do with a proposed mark.                                                                                                                                                                                  |
 | `.inspectionRequested`   | Your app called [`SignatureCapability/requestInspection(_:)`](/docs/native/apple/reference/embedpdf#api-9fa3fed4f0752fb56c6c9c8a).                                                                                                 |
 
 The form layer doesn't ask for an inspection when a signed field is tapped. To show a signature's
@@ -1875,15 +1764,15 @@ change without an event. Read them again on [`PDFViewer/observeStateRevisions()`
 
 ## Permissions
 
-| To                              | The scope needs                            | Ask first                                                                                                                                                                                                            |
-| ------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Read and check signatures       | `doc.forms.read`                           | [`FormCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-2dc29179712d4032d0ecdc7c)                                                                                                                     |
-| Sign, or draw a mark in a field | `doc.sign`, or `fields:sign` for the field | [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca), [`SignatureCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-bec66d2b7aa75c383205704c)     |
-| Certify                         | `doc.sign.certify` as well                 | [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) and [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) |
-| Store validation data           | `doc.sign`                                 | [`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed)                                                                                                   |
-| Read a signed revision          | `doc.download`                             | [`SignatureCapability/canReadRevision()`](/docs/native/apple/reference/embedpdf#api-0fda613ad92d42103cf7fbf6)                                                                                                        |
+| To                                                 | The scope needs                            | Ask first                                                                                                                                                                                                            |
+| -------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read and check signatures                          | `doc.forms.read`                           | [`FormCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-2dc29179712d4032d0ecdc7c)                                                                                                                     |
+| Sign, or draw a mark in a field                    | `doc.sign`, or `fields:sign` for the field | [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca), [`SignatureCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-bec66d2b7aa75c383205704c)     |
+| Certify                                            | `doc.sign.certify` as well                 | [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) and [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) |
+| Store validation data and add a document timestamp | `doc.sign`                                 | [`SignatureCapability/canAddValidationInfo()`](/docs/native/apple/reference/embedpdf#api-4cab635a201fa91851d4d1ed)                                                                                                   |
+| Read a signed revision                             | `doc.download`                             | [`SignatureCapability/canReadRevision()`](/docs/native/apple/reference/embedpdf#api-0fda613ad92d42103cf7fbf6)                                                                                                        |
 
-Without a scope, the viewer may do all of it, unless the PDF's own flags refuse `doc.sign`.
+Without a scope, the PDF's own permissions, certifications and locks still apply.
 [Permissions](/docs/native/apple/permissions) has the rest.
 
 ## When signing fails
@@ -1897,12 +1786,16 @@ Without a scope, the viewer may do all of it, unless the PDF's own flags refuse 
 | `operation-failed`    | The field is already signed, the room is too small, or the authority or the key failed.                                                                |
 | `operation-cancelled` | The task was cancelled.                                                                                                                                |
 
-None of these leaves a half-signed document behind. [Concepts](/docs/native/apple/concepts) explains [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5).
+A signature that doesn't verify against its certificate or the prepared bytes is refused
+before sealing with `operation-failed`. Read `detail` and check that the certificate
+belongs to the key. For other failures, check the field and pending signing before retrying. [Concepts](/docs/native/apple/concepts) explains [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5).
 
 ## Test signing
 
 The package ships no test certificate authority and no test trust lists. Make a self-signed
 certificate once with `openssl`, sign with it through [`KeychainSigner`](/docs/native/apple/reference/embedpdf#api-1c3dd0ea0e79be0abafbfe1e), and pass the same
-certificate to [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb). The verdict reads `.valid`, with `revocation` `.good`. For
+certificate to [`TrustAnchors`](/docs/native/apple/reference/embedpdf#api-a32e3e4c428cb2c47b8da5cb). Check for `.valid` and inspect `revocation` and `revocationAnswered`. For
 timestamps, write a [`SignatureTransport`](/docs/native/apple/reference/embedpdf#api-c1adf90bbe6edd5336c9839e) that answers from `openssl ts`, so tests need no network.
+Generate a fresh reply for each new query. It must echo the query's random nonce,
+so a recorded token won't do.
 There's no call that checks a certificate path by itself: validate a signed file instead.

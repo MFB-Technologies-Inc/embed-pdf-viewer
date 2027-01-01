@@ -7,23 +7,34 @@ title: "Permissions"
 Decide what people may do with the documents a viewer opens, check before you offer an action, and
 know what the PDF itself and its signatures forbid.
 
-A viewer opens every document with one scope: a list of strings, set with
-[`ViewerConfigBuilder/scope(_:)`](/docs/native/apple/reference/embedpdf#api-0fd5445cb48152c9267b8a29) and fixed when you create the viewer. The engine checks it on every
-call that changes the document. A few reads ask for nothing: the title and other metadata, the outline, and the names of attached files. This one lets people read, search and copy, and nothing else:
+> Warning: Never combine `"*"` with narrower rules. In `["*", "annotations:update:self"]`,
+> `"*"` wins. The scope allows edits to everyone's annotations. Signature restrictions still apply.
+
+A viewer uses one scope for every document. Set it with
+[`ViewerConfigBuilder/scope(_:)`](/docs/native/apple/reference/embedpdf#api-0fd5445cb48152c9267b8a29) when you create the viewer. The engine checks it on every
+call that changes the document. Some reads need no grant, including metadata, the outline
+and document attachment names. This scope allows reading, searching and copying. Install the search
+and selection plugins to use those features.
+
+Here `data` holds a PDF's bytes. The example checks permissions without displaying a page.
+Add `.render(RenderConfig())` to render pages and `.form(FormConfig())` to read the form.
 
 ```swift
 let reading: [DocumentPermission] = [
   .open, .render, .textSelect, .textSearch, .textCopy, .annotateRead, .formsRead,
 ]
 let viewer = try PDFViewer(
-  ViewerConfigBuilder().scope(reading.map(\.rawValue)).interaction().annotation())
+  ViewerConfigBuilder().scope(reading.map(\.rawValue)).interaction().selection()
+    .search(SearchConfig()).annotation())
 try await viewer.start()
 let document = try await viewer.open(data)
 
 print("can download: \(try await viewer.canDownload(document))")
 print("can annotate: \(try await viewer.annotations(for: document).canCreate())")
+enum ScopeCheck: Error { case unexpectedDownload }
 do {
   _ = try await viewer.save(document)
+  throw ScopeCheck.unexpectedDownload
 } catch PDFError.Code.permissionDenied {
   print("the engine refused the save")
 }
@@ -36,20 +47,20 @@ try await viewer.destroy()
 
 ## Pick a scope
 
-| Scope                 | What it allows                                                                                                                                                                                                               |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nil`, the default    | What the PDF's own flags allow, plus what no flag governs: downloading, importing annotations and form fields with their authors, form scripts, submitting forms, certifying, and giving annotations and fields to any group |
-| `["*"]`               | Everything, whatever the PDF's flags say                                                                                                                                                                                     |
-| `["pdf.permissions"]` | Only what the PDF's flags allow. Even an unprotected file can't be saved                                                                                                                                                     |
-| A list of names       | Those, and what they include                                                                                                                                                                                                 |
-| `[]`                  | Nothing but opening the file and reading its page count and sizes, metadata, outline and the names of attached files                                                                                                         |
+| Scope                 | What it allows                                                                                                                                                                                                        |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nil`, the default    | The PDF's grants plus the rights no flag governs, including download, import attribution, form scripts, form submission, certification and group assignment. You still need the other rights for each operation below |
+| `["*"]`               | Everything, whatever the PDF's flags say                                                                                                                                                                              |
+| `["pdf.permissions"]` | Only what the PDF's flags allow. Even an unprotected file can't be saved                                                                                                                                              |
+| A list of names       | Those, and what they include                                                                                                                                                                                          |
+| `[]`                  | Nothing but opening the file and reading its page count and sizes, metadata, outline and the names of document attachments                                                                                            |
 
 Names add up. A name you list is granted even where the PDF's flags refuse it, so
 `["pdf.permissions", "doc.print"]` allows printing a file that forbids it.
 
-Annotation and field rules, such as `annotations:update:self`, are the exception: they narrow. For the
-actions a rule names, it replaces what `doc.annotate.modify`, `doc.forms.modify`, `doc.forms.fill`,
-`doc.sign` or `pdf.permissions` would grant. Actions no rule names keep the broad right.
+Without `"*"`, a rule like `annotations:update:self` replaces the broad grant for its action.
+This applies to rights from `doc.annotate.modify`, `doc.forms.modify`, `doc.forms.fill`,
+`doc.sign` and `pdf.permissions`. Actions no rule names keep their broad rights.
 
 A name the engine doesn't know fails every open with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), and `detail`
 quotes it. The exception is a name shaped like a plugin's own permission, such as `my-plugin.view`,
@@ -63,125 +74,185 @@ didn't handle shows up only after release.
 
 ## Every permission and its check
 
-Ask [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) about a permission to decide whether a toolbar shows an action. Ask
-the capability's own `can` call when there is one: it knows about the item, the plugin's settings and
-the document's signatures too. `DocumentPermission` has a constant for each name.
+Ask [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) about a broad permission. `DocumentPermission` has a constant
+for each name. For an individual item, use the capability's own check.
 
-An answer holds for that moment. It changes when another annotation is selected, when one is locked or when a signature
-is added, so ask again on each element of [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308). A call can still be refused after a
-check said yes, so handle its error too. These buttons follow their checks:
+A broad check can't decide an individual case. With only `annotations:update:self` and
+`fields:fill:group=buyer`, `allows(.annotateModify, in:)` and `allows(.formsFill, in:)` both
+answer `false`. A broad grant can also return `true` while a narrower rule excludes an item.
+Ask `canUpdate(_:)` for that annotation or `canFill(_:)` for that field.
+
+[`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) checks the field's assignment and signature locks. For a signature
+field, ask [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) instead. Before enabling input, also check the
+field's `readOnly` flag and the form's `fillable` setting.
+
+Check again on each element of [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308). Selection, locks and
+signatures can change the answer. Handle a refusal even after a successful check.
+
+Enable interaction and annotations. Keep one `AnnotationActions(session: session)` per
+ready session until its action finishes. Delete acts on one selected annotation.
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct AnnotationButtons: View {
+@MainActor @Observable
+final class AnnotationActions {
   let session: PDFReaderModel.Session
-  @State private var canCreate = false
-  @State private var selected: [AnnotationInfo] = []
-  @State private var canDelete = false
-  @State private var failure: String?
+  var busy = false
+  var result: String?
 
+  init(session: PDFReaderModel.Session) { self.session = session }
+}
+
+struct AnnotationButtons: View {
+  let actions: AnnotationActions
   var body: some View {
-    HStack {
-      if canCreate {
-        Button("Square", systemImage: "square") { activate(.square) }
-        Button("Draw", systemImage: "scribble") { activate(.ink) }
+    Controls(actions: actions).id(ObjectIdentifier(actions.session.reader))
+  }
+
+  private struct Controls: View {
+    let actions: AnnotationActions
+    var session: PDFReaderModel.Session { actions.session }
+    enum Action: Equatable { case draw(ToolID), delete(AnnotationRef) }
+    @State private var tools: [ToolID] = []
+    @State private var target: AnnotationRef?
+    @State private var failure: String?
+
+    var body: some View {
+      HStack {
+        if tools.contains(.square) { Button("Square") { start(.draw(.square)) } }
+        if tools.contains(.ink) { Button("Draw") { start(.draw(.ink)) } }
+        if let target { Button("Delete", role: .destructive) { start(.delete(target)) } }
+        if let message = failure ?? actions.result { Text(message) }
       }
-      Button("Delete", systemImage: "trash", role: .destructive) { deleteSelected() }
-        .disabled(!canDelete)
-      if let failure { Text(failure) }
-    }
-    .task(id: session.document.id) { await follow() }
-  }
-
-  /// Asks again after each change: another selection, a lock, a new signature.
-  private func follow() async {
-    guard let annotations = try? await session.viewer.annotations(for: session.document) else { return }
-    // Subscribe before the first read, so no change falls between the two.
-    let revisions = session.viewer.observeStateRevisions()
-    await read(annotations)
-    for await _ in revisions { await read(annotations) }
-  }
-
-  private func read(_ annotations: AnnotationCapability) async {
-    canCreate = (try? await annotations.canCreate()) ?? false
-    selected = (try? await annotations.selected()) ?? []
-    var allowed = !selected.isEmpty
-    for annotation in selected where allowed {
-      allowed = (try? await annotations.canDelete(annotation.annotationRef)) ?? false
-    }
-    canDelete = allowed
-  }
-
-  private func activate(_ tool: ToolID) {
-    Task {
-      do {
-        try await session.viewer.interaction(for: session.document).activateTool(tool)
-      } catch {
-        failure = "The tool can't be used."
+      .disabled(actions.busy)
+      .task {
+        let revisions = session.viewer.observeStateRevisions()
+        guard await read() else { return }
+        for await _ in revisions {
+          guard await read() else { return }
+        }
       }
     }
-  }
 
-  private func deleteSelected() {
-    Task {
+    private func read() async -> Bool {
       do {
         let annotations = try await session.viewer.annotations(for: session.document)
-        for annotation in selected { try await annotations.delete(annotation.annotationRef) }
+        let interaction = try await session.viewer.interaction(for: session.document)
+        var available: [ToolID] = []
+        if try await annotations.canCreate() {
+          for id in [ToolID.square, .ink] {
+            if try await interaction.canUseTool(id) { available.append(id) }
+          }
+        }
+        let selection = try await annotations.selected()
+        var deletable: AnnotationRef?
+        if selection.count == 1, let ref = selection.first?.annotationRef,
+          try await annotations.canDelete(ref) { deletable = ref }
+        guard !Task.isCancelled else { return false }
+        failure = nil
+        tools = available
+        target = deletable
+        return true
       } catch {
-        // The answer can be out of date by the time of the tap.
-        failure = "This annotation can't be deleted."
+        if !Task.isCancelled {
+          tools = []
+          target = nil
+          failure = "Controls unavailable."
+        }
+        return false
+      }
+    }
+
+    private func start(_ request: Action) {
+      guard !actions.busy else { return }
+      actions.busy = true
+      actions.result = nil
+      Task { await perform(request) }
+    }
+
+    private func perform(_ request: Action) async {
+      defer { actions.busy = false }
+      failure = nil
+      do {
+        try Task.checkCancellation()
+        switch request {
+        case let .draw(id):
+          let interaction = try await session.viewer.interaction(for: session.document)
+          guard try await interaction.canUseTool(id), !Task.isCancelled else { throw CancellationError() }
+          try await interaction.activateTool(id)
+          if try await interaction.activeToolID() != id { actions.result = "Check the active tool." }
+        case let .delete(ref):
+          let annotations = try await session.viewer.annotations(for: session.document)
+          guard try await annotations.selected().map(\.annotationRef) == [ref],
+            try await annotations.canDelete(ref), try await session.viewer.hasDocument(id: session.document.id)
+          else { throw CancellationError() }
+          try await annotations.delete(ref)
+          actions.result = "Check the selection after deletion."
+        }
+      } catch {
+        actions.result = "Check the selection and active tool before retrying."
       }
     }
   }
 }
 ```
 
-| Permission                    | Allows                                                                                                                                                                                                                     | Check                                                                                                                                                                                                                                                                                                                              |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `doc.open`                    | Nothing extra: any scope opens a document. List it so the scope says what it means                                                                                                                                         |                                                                                                                                                                                                                                                                                                                                    |
-| `doc.render`                  | Page images. Includes `doc.render.thumbnail`                                                                                                                                                                               | [`RenderCapability/canRender()`](/docs/native/apple/reference/embedpdf#api-e26110884be2270f2dc510ff)                                                                                                                                                                                                                               |
-| `doc.render.thumbnail`        | Thumbnails only                                                                                                                                                                                                            | [`RenderCapability/canRenderThumbnail()`](/docs/native/apple/reference/embedpdf#api-58ece90138c89f517b97d62f)                                                                                                                                                                                                                      |
-| `doc.text.select`             | Where the text is, for selecting                                                                                                                                                                                           | [`SelectionCapability/canSelect()`](/docs/native/apple/reference/embedpdf#api-c94e01b41e920abfc4df2b83)                                                                                                                                                                                                                            |
-| `doc.text.copy`               | The text itself                                                                                                                                                                                                            | [`SelectionCapability/canCopy()`](/docs/native/apple/reference/embedpdf#api-cd19140d5282b968ff054522)                                                                                                                                                                                                                              |
-| `doc.text.search`             | Searching. Snippets need `doc.text.copy` too                                                                                                                                                                               | [`SearchCapability/canSearch(snippets:)`](/docs/native/apple/reference/embedpdf#api-b81f232a94b2667c699469f7)                                                                                                                                                                                                                      |
-| `doc.content.copy`            | Part of a page as an image. A snapshot needs `doc.render` too                                                                                                                                                              | [`RenderCapability/canSnapshot()`](/docs/native/apple/reference/embedpdf#api-71253f453f02a21651fbe6f4)                                                                                                                                                                                                                             |
-| `doc.download`                | Saving, and everything else that hands out bytes: attached files, extracted pages, annotation bundles (with `doc.annotate.read`), signed revisions, stamps made from annotations                                           | [`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5)                                                                                                                                                                                                                                  |
-| `doc.download.flattened`      | Nothing yet: no call here makes a flattened copy                                                                                                                                                                           |                                                                                                                                                                                                                                                                                                                                    |
-| `doc.print`, `doc.print.high` | Printing at 150 or 300 DPI. The package doesn't print, so check these before your own print code runs                                                                                                                      | [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9)                                                                                                                                                                                                                                    |
-| `doc.pages.modify`            | Changing page content. Applying redactions needs it                                                                                                                                                                        | [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8)                                                                                                                                                                                                                             |
-| `doc.pages.assemble`          | Adding, moving, rotating and deleting pages                                                                                                                                                                                | [`PageEditCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-c2c24f63dea3433eb938ade0)                                                                                                                                                                                                                               |
-| `doc.forms.read`              | Fields and their values                                                                                                                                                                                                    | [`FormCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-2dc29179712d4032d0ecdc7c)                                                                                                                                                                                                                                   |
-| `doc.forms.fill`              | Filling fields. Includes `doc.forms.read`                                                                                                                                                                                  | [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce)                                                                                                                                                                                                                                 |
-| `doc.forms.modify`            | Creating, changing and deleting fields. Moving or restyling their boxes needs `doc.annotate.modify` or `annotations:update:all` too: a box has no author, so a `self` rule gives no right to it. Includes `doc.forms.fill` | [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a)                                                                                                                                                                                                                                 |
-| `doc.forms.import`            | Creating fields that keep who made them and when                                                                                                                                                                           | [`FormCapability/canRestoreAttribution()`](/docs/native/apple/reference/embedpdf#api-dea5221b3d36a62aef78a7bd)                                                                                                                                                                                                                     |
-| `doc.forms.script`            | Writing scripts, submit buttons and links into fields. It doesn't govern running them                                                                                                                                      | [`FormCapability/canWriteScripts()`](/docs/native/apple/reference/embedpdf#api-38b087db075fdaf2292c7a6a)                                                                                                                                                                                                                           |
-| `doc.forms.submit`            | Nothing by itself: your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) is called without it. Check it there if you use it                                                     | [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9)                                                                                                                                                                                                                                    |
-| `doc.annotate.read`           | Seeing annotations                                                                                                                                                                                                         | [`AnnotationCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-b16a70e8d0d22ff3774feef2)                                                                                                                                                                                                                             |
-| `doc.annotate.modify`         | Creating, changing and deleting anyone's annotations. Includes `doc.annotate.read`                                                                                                                                         | [`AnnotationCapability/canUpdate(_:)`](/docs/native/apple/reference/embedpdf#api-513eeb447f80778cbe44bf23), [`AnnotationCapability/canDelete(_:)`](/docs/native/apple/reference/embedpdf#api-482daca3695e0d200089e6f6)                                                                                                             |
-| `doc.annotate.import`         | Importing annotations under their original authors                                                                                                                                                                         | [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9)                                                                                                                                                                                                                                    |
-| `annotations:create`          | Creating annotations. A question to ask, not a scope to grant: see the next section                                                                                                                                        | [`AnnotationCapability/canCreate()`](/docs/native/apple/reference/embedpdf#api-0553e7add23496b96ca360bb)                                                                                                                                                                                                                           |
-| `doc.metadata.modify`         | Changing the title, author and custom metadata                                                                                                                                                                             | [`MetadataCapability/canUpdate()`](/docs/native/apple/reference/embedpdf#api-6429019542f98c742d43de5c)                                                                                                                                                                                                                             |
-| `doc.attachments.modify`      | Adding and removing attached files                                                                                                                                                                                         | [`AttachmentCapability/canAdd()`](/docs/native/apple/reference/embedpdf#api-bd4cc2f82b0bab2b11da3909), [`AttachmentCapability/canRemove(_:)`](/docs/native/apple/reference/embedpdf#api-96d460acf5865d588b03cfc2)                                                                                                                  |
-| `doc.outline.modify`          | Editing the outline                                                                                                                                                                                                        | [`OutlineCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-24511ce5cc6847d173c4aa82)                                                                                                                                                                                                                                |
-| `doc.redact`                  | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. Without all three the apply throws                                                                                                                 | [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8)                                                                                                                                                                                                                             |
-| `doc.sign`                    | Signing                                                                                                                                                                                                                    | [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca)                                                                                                                                                                                                                            |
-| `doc.sign.certify`            | Certifying                                                                                                                                                                                                                 | [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e), which also needs `allowCertify` in [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e) and doesn't look at the signatures already there: [Signatures](/docs/native/apple/signatures) |
+Each row describes one permission. Check all the rights an action needs. For example, including
+annotations in a page image or thumbnail needs `doc.annotate.read` and including form fields
+needs `doc.forms.read`, in addition to the rendering permission.
+
+| Permission                    | What it covers                                                                                                                                                                                                                                                      | Check                                                                                                                                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doc.open`                    | Opening needs no grant, even with `[]`. Enforce access before you give the viewer the file                                                                                                                                                                          |                                                                                                                                                                                                                                                                                           |
+| `doc.render`                  | Page images. Includes `doc.render.thumbnail`                                                                                                                                                                                                                        | [`RenderCapability/canRender()`](/docs/native/apple/reference/embedpdf#api-e26110884be2270f2dc510ff)                                                                                                                                                                                      |
+| `doc.render.thumbnail`        | Thumbnails only                                                                                                                                                                                                                                                     | [`RenderCapability/canRenderThumbnail()`](/docs/native/apple/reference/embedpdf#api-58ece90138c89f517b97d62f)                                                                                                                                                                             |
+| `doc.text.select`             | Where the text is, for selecting                                                                                                                                                                                                                                    | [`SelectionCapability/canSelect()`](/docs/native/apple/reference/embedpdf#api-c94e01b41e920abfc4df2b83)                                                                                                                                                                                   |
+| `doc.text.copy`               | The text itself. Copying a selection also needs `doc.text.select` to make the selection                                                                                                                                                                             | [`SelectionCapability/canCopy()`](/docs/native/apple/reference/embedpdf#api-cd19140d5282b968ff054522)                                                                                                                                                                                     |
+| `doc.text.search`             | Searching. Snippets need `doc.text.copy` too                                                                                                                                                                                                                        | [`SearchCapability/canSearch(snippets:)`](/docs/native/apple/reference/embedpdf#api-b81f232a94b2667c699469f7)                                                                                                                                                                             |
+| `doc.content.copy`            | Part of a page as an image. A snapshot needs `doc.render` too                                                                                                                                                                                                       | [`RenderCapability/canSnapshot()`](/docs/native/apple/reference/embedpdf#api-71253f453f02a21651fbe6f4)                                                                                                                                                                                    |
+| `doc.download`                | Saving and exporting files, including attachments, extracted pages, signed revisions and stamps made from annotations. Page attachments and annotation bundles also need `doc.annotate.read` and field bundles need `doc.forms.read`                                | [`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5)                                                                                                                                                                                         |
+| `doc.download.flattened`      | Nothing yet: no call here makes a flattened copy                                                                                                                                                                                                                    |                                                                                                                                                                                                                                                                                           |
+| `doc.print`, `doc.print.high` | The package has no printer. Check `doc.print` for 150 DPI and list both for 300 DPI. `doc.print.high` alone omits basic printing                                                                                                                                    | [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9)                                                                                                                                                                                           |
+| `doc.pages.modify`            | Changing page content. Applying redactions also needs `doc.redact` and `doc.annotate.modify`                                                                                                                                                                        | [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8)                                                                                                                                                                                    |
+| `doc.pages.assemble`          | Adding, duplicating, moving, rotating and deleting pages. Inserting pages from another open document also needs `doc.download` on that document. Open both documents in the same [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca). | [`PageEditCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-c2c24f63dea3433eb938ade0) here and [`PageEditCapability/canExtract()`](/docs/native/apple/reference/embedpdf#api-8894b09c4ce6295649943de7) on the source document                                              |
+| `doc.forms.read`              | Reading fields, their values and signatures                                                                                                                                                                                                                         | [`FormCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-2dc29179712d4032d0ecdc7c)                                                                                                                                                                                          |
+| `doc.forms.fill`              | Filling fields other than signature fields, subject to `fields:fill` rules. Includes `doc.forms.read`                                                                                                                                                               | [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce)                                                                                                                                                                                        |
+| `doc.forms.modify`            | Creating, changing and deleting fields. Includes `doc.forms.fill`. Check assignments, scripts and existing boxes separately                                                                                                                                         | [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a)                                                                                                                                                                                        |
+| `doc.forms.import`            | Restoring a field bundle's original authors and dates. Import also needs `doc.forms.modify`                                                                                                                                                                         | [`FormCapability/canRestoreAttribution()`](/docs/native/apple/reference/embedpdf#api-dea5221b3d36a62aef78a7bd)                                                                                                                                                                            |
+| `doc.forms.script`            | Writing scripts, submit buttons and links into fields with `doc.forms.modify`. It doesn't govern running them                                                                                                                                                       | [`FormCapability/canWriteScripts()`](/docs/native/apple/reference/embedpdf#api-38b087db075fdaf2292c7a6a)                                                                                                                                                                                  |
+| `doc.forms.submit`            | Nothing by itself: your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) is called without it. Check it there if you use it                                                                                              | [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9)                                                                                                                                                                                           |
+| `doc.annotate.read`           | Seeing annotations                                                                                                                                                                                                                                                  | [`AnnotationCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-b16a70e8d0d22ff3774feef2)                                                                                                                                                                                    |
+| `doc.annotate.modify`         | Creating, changing and deleting annotations, subject to the rules for each action and group. Includes `doc.annotate.read`                                                                                                                                           | [`AnnotationCapability/canUpdate(_:)`](/docs/native/apple/reference/embedpdf#api-513eeb447f80778cbe44bf23), [`AnnotationCapability/canDelete(_:)`](/docs/native/apple/reference/embedpdf#api-482daca3695e0d200089e6f6)                                                                    |
+| `doc.annotate.import`         | Restoring original annotation authors. Import with attribution also needs `doc.annotate.modify` and permission to create annotations                                                                                                                                | [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9)                                                                                                                                                                                           |
+| `annotations:create`          | A check for creation in your own group, not a scope name. Creating in another group also needs creation and assignment rights there. See the next section for scope rules                                                                                           | [`AnnotationCapability/canCreate()`](/docs/native/apple/reference/embedpdf#api-0553e7add23496b96ca360bb)                                                                                                                                                                                  |
+| `doc.metadata.modify`         | Changing the title, author and custom metadata                                                                                                                                                                                                                      | [`MetadataCapability/canUpdate()`](/docs/native/apple/reference/embedpdf#api-6429019542f98c742d43de5c)                                                                                                                                                                                    |
+| `doc.attachments.modify`      | Adding and removing document attachments. A page attachment uses the annotation's creation or deletion rights instead                                                                                                                                               | [`AttachmentCapability/canAdd()`](/docs/native/apple/reference/embedpdf#api-bd4cc2f82b0bab2b11da3909), [`AttachmentCapability/canRemove(_:)`](/docs/native/apple/reference/embedpdf#api-96d460acf5865d588b03cfc2)                                                                         |
+| `doc.outline.modify`          | Editing the outline                                                                                                                                                                                                                                                 | [`OutlineCapability/canEdit()`](/docs/native/apple/reference/embedpdf#api-24511ce5cc6847d173c4aa82)                                                                                                                                                                                       |
+| `doc.redact`                  | Applying redactions, with `doc.pages.modify` and `doc.annotate.modify`. Without all three the apply throws                                                                                                                                                          | [`RedactionCapability/canApply()`](/docs/native/apple/reference/embedpdf#api-042f6c2df80802c59db45ee8)                                                                                                                                                                                    |
+| `doc.sign`                    | Signing without a field needs `doc.sign`. Rules for `fields:sign` can grant or narrow permission to sign a field. Include `doc.forms.read` to read signatures                                                                                                       | [`SignatureCapability/canSign(_:)`](/docs/native/apple/reference/embedpdf#api-b51ca2356eada278a5b0c6ca) for a field                                                                                                                                                                       |
+| `doc.sign.certify`            | Certifying also needs permission to sign and no earlier signatures. Check both separately                                                                                                                                                                           | [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) checks this right and `allowCertify` in [`SignatureConfig`](/docs/native/apple/reference/embedpdf#api-39e1e6b386ba29330042cc2e). See [Signatures](/docs/native/apple/signatures) |
+
+`canDesign()` checks only `doc.forms.modify`. Moving or restyling an existing field box also
+requires permission to update that annotation. Handle a refusal even if `canDesign()` returned `true`.
+Without an applicable rule, `doc.annotate.modify` covers it. An update rule replaces that grant.
+For example, `annotations:update:all` covers the box, but `annotations:update:self` alone misses
+an ownerless box. See [Building forms](/docs/native/apple/building-forms).
 
 No PDF flag grants `doc.download`, `doc.download.flattened`, `doc.annotate.import`,
 `doc.forms.import`, `doc.forms.script`, `doc.forms.submit` or `doc.sign.certify`, and no other name
-includes them. They take `nil`, `*`, or their own name. So a scope with `doc.annotate.modify` still
-can't restore the authors of imported annotations. Give `doc.annotate.import` and `doc.forms.import` only to code
-you trust: whoever has them can write in anyone's name, and nothing checks it.
+includes them. They take `nil`, `*`, or their own name. Give `doc.annotate.import` and
+`doc.forms.import` only to trusted importers. With the other rights above, they can write in
+anyone's name. The viewer doesn't verify the author.
 
-`doc.forms.script` is apart from `doc.forms.modify` because a script reaches other people. It runs for everyone who
-fills in the form later, and can change what they type or hide a field. In another PDF app, a script or a submit button
-can send their answers anywhere. The default scope, `nil`, grants it, so name the permissions of people who may design a
-form but not put code in it.
+Grant `doc.forms.script` separately from `doc.forms.modify`. If scripts run, they can change
+what people type, hide fields or exclude them from printing. A script or submit button can
+send answers outside the app if the reader permits it. The default scope grants script
+authoring. List permissions explicitly for designers who shouldn't write code.
 
-A refused call throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). A thrown [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) has no field for the
+A refused operation can throw [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). A thrown [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5) has no field for the
 permission that was missing, only `detail`, whose wording can change. The errors that arrive in
 events do: `PluginErrorInfo.permission`, on an annotation's `.writeFailed` for example.
 
@@ -201,6 +272,9 @@ An annotation rule reads `annotations:<action>:<whose>`:
 [`ViewerConfigBuilder/identity(_:)`](/docs/native/apple/reference/embedpdf#api-8266273001b9d8aef88e50ae). Without an identity every open throws
 [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Any annotation rule includes `doc.annotate.read`.
 
+Here `data` holds a PDF with at least one page. Alex adds a note to a copy and another reader
+checks whether they can delete it.
+
 ```swift
 func makeReviewer(userID: String, name: String) throws -> PDFViewer {
   try PDFViewer(
@@ -213,10 +287,18 @@ func makeReviewer(userID: String, name: String) throws -> PDFViewer {
 let alex = try makeReviewer(userID: "alex", name: "Alex")
 try await alex.start()
 let draft = try await alex.open(data)
-if let page = try await alex.page(at: 0, in: draft) {
-  let note = NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), contents: "Check this figure")
-  _ = try await alex.annotations(for: draft).create(note, on: page.page)
-}
+enum NoteCheck: Error { case unconfirmed }
+guard let page = try await alex.page(at: 0, in: draft) else { throw NoteCheck.unconfirmed }
+let notes = try await alex.annotations(for: draft)
+try await notes.whenSynced()
+guard try await notes.status() == .ready, try await notes.canCreate()
+else { throw NoteCheck.unconfirmed }
+let note = NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20),
+  contents: "Check this figure")
+let ref = try await notes.create(note, on: page.page)
+try await notes.whenSynced()
+guard try await notes.status() == .ready, try await notes.get(ref) != nil,
+  try await !notes.isPending(ref) else { throw NoteCheck.unconfirmed }
 let saved = try await alex.save(draft)
 try await alex.destroy()
 
@@ -225,9 +307,9 @@ try await sam.start()
 let review = try await sam.open(saved)
 let annotations = try await sam.annotations(for: review)
 try await annotations.refresh()
-for annotation in try await annotations.list() {
-  print("\(annotation.author ?? "someone"): Sam can delete it: \(annotation.canDelete)")
-}
+guard try await annotations.status() == .ready, let savedNote = try await annotations.get(ref),
+  savedNote.author == "Alex", !savedNote.canDelete else { throw NoteCheck.unconfirmed }
+print("Sam can read Alex's note but can't delete it.")
 try await sam.destroy()
 ```
 
@@ -235,7 +317,12 @@ Leave `doc.annotate.modify` out of such a scope, and `pdf.permissions`, which gr
 A rule narrows only the action it names: with `["pdf.permissions", "annotations:update:self"]` people
 can still delete everyone's annotations. If you do need the broad name, use `annotations:*:self`.
 
-Under such a rule someone else's annotation can still be selected and answered, but not moved, resized or restyled.
+With `annotations:*:self`, people can select and reply to someone else's annotation, but
+can't move, resize or restyle it.
+
+For `annotations:create:group=buyer`, set the viewer identity's `groupId` to `buyer`.
+The plugin checks your own group before creating an annotation. Copies also go into your
+group, so a rule covering the original might no longer cover the copy.
 
 In a list, read [`AnnotationInfo/canUpdate`](/docs/native/apple/reference/embedpdf#api-5dced00367d0f3679f74ab53) and [`AnnotationInfo/canDelete`](/docs/native/apple/reference/embedpdf#api-e09365c4fb85deaf0e2068a8) from each row. They also
 cover locked and read-only annotations. For the buttons of a comment thread, [Comments and reviews](/docs/native/apple/comments) has the
@@ -251,6 +338,8 @@ A field rule reads `fields:<action>:<which>`, where the action is `fill`, `sign`
 and which is `all` or `group=<id>`. There's no `self`: fields belong to groups, not to people. Any
 field rule includes `doc.forms.read`.
 
+Here `data` holds a form with at least one non-signature field. The first viewer prepares a copy. The second opens that copy with the buyer's permissions and checks the non-signature fields.
+
 ```swift
 // Once, by whoever prepares the form: give the field to a group.
 let author = try PDFViewer(ViewerConfigBuilder().interaction().annotation().form(FormConfig()))
@@ -258,10 +347,13 @@ try await author.start()
 let template = try await author.open(data)
 let form = try await author.form(for: template)
 try await form.refresh()
-let fields = try await form.fields()
-if let field = fields.first {
-  try await form.assign([field.fieldRef], to: .group(groupId: "buyer"))
-}
+enum AssignmentCheck: Error { case unconfirmed }
+guard try await form.status() == .ready,
+  let field = try await form.fields().first(where: { $0.family != .signature }),
+  try await form.canAssign(.group(groupId: "buyer")) else { throw AssignmentCheck.unconfirmed }
+let assigned = try await form.assign([field.fieldRef], to: .group(groupId: "buyer"))
+guard assigned.count == 1, assigned.first?.fieldRef == field.fieldRef,
+  assigned.first?.groupId == "buyer" else { throw AssignmentCheck.unconfirmed }
 let prepared = try await author.save(template)
 try await author.destroy()
 
@@ -275,19 +367,32 @@ try await buyer.start()
 let copy = try await buyer.open(prepared)
 let buyerForm = try await buyer.form(for: copy)
 try await buyerForm.refresh()
-for field in try await buyerForm.fields() {
-  print("\(field.name): \(try await buyerForm.canFill(field.fieldRef))")
+guard try await buyerForm.status() == .ready,
+  let savedField = try await buyerForm.field(field.fieldRef), savedField.groupId == "buyer"
+else { throw AssignmentCheck.unconfirmed }
+for row in try await buyerForm.fields() where row.family != .signature {
+  let permitted = try await buyerForm.canFill(row.fieldRef)
+  print("Fill permission:", permitted)
 }
 try await buyer.destroy()
 ```
 
-A field nobody assigned matches only `fields:fill:all`, or `doc.forms.fill` in a scope without a
-`fields:fill` rule, so a buyer in this
-sample can't fill the rest of the form. A field assigned to `.anyone` can be filled by everyone who
-may fill some field. Assigning fields takes `doc.forms.modify` plus the right to use that group;
-[`FormCapability/canAssign(_:)`](/docs/native/apple/reference/embedpdf#api-2bde21c1425d645b0dd5012b) answers for both. The user's own group, the assignment a field already has, and
-taking a field out of its group need no `fields:set-group`. Without a `fields:fill` rule, `doc.forms.modify`
-also includes filling every field, so give it only to whoever prepares the form.
+The buyer's fill permission covers non-signature fields assigned to `buyer` or `.anyone`.
+Read-only fields and signature locks can still prevent a fill.
+Unassigned fields need `fields:fill:all` or a broad fill grant without a narrower fill rule.
+
+Assigning fields takes `doc.forms.modify` and permission for the requested assignment.
+Check [`FormCapability/canAssign(_:)`](/docs/native/apple/reference/embedpdf#api-2bde21c1425d645b0dd5012b). Your own default group and `.unassigned` need no
+`fields:set-group` rule. Another group needs a rule covering it. `.anyone` requires permission
+to assign to every group.
+
+A field update can repeat the existing assignment without a new group permission.
+`assign(_:to:)` and `moveToGroup(_:groupID:)` check the requested assignment even when
+the field already has it.
+
+Without a narrower fill rule, `doc.forms.modify` grants fill permission for non-signature fields.
+Signature locks still apply.
+Signing still needs its own permission. Give design rights only to whoever prepares the form.
 
 > Warning: Leave `pdf.permissions` out of a signer's scope too, beside the group rules. For most files it grants
 > `doc.forms.modify`, so the signer could delete any field or take it out of its group, and it grants
@@ -300,20 +405,21 @@ also includes filling every field, so give it only to whoever prepares the form.
 * `userId` is what `self` and `createdBy=` compare. It's stored with each annotation the person makes.
 * `displayName` is the author name annotations show.
 * `groupId` is the group new annotations go into, so `group=<id>` rules find them. A person needs no
-  `set-group` right for their own group. Moving an annotation to another group takes
-  `annotations:set-group:group=<id>` for the new one, and no call takes an annotation out of its group. Form fields
-  don't get this group: one you create without a group is unassigned.
+  `set-group` right for their own group. Moving an annotation to another group takes permission
+  to update it and a rule covering the new group, such as `annotations:set-group:group=<id>`.
+  No call takes an annotation out of its group. A form field you create without a group is unassigned.
 * `groups` lists every group they belong to, and no rule reads it. Write out each group's rules in the
   scope.
 
-A `group=buyer` rule doesn't check that the person is in that group. You decide that when you write
-their scope, from your own authenticated session.
+For existing annotations and fields, `group=buyer` matches the item's group. Check membership
+in your authenticated session before granting the rule.
 
 ## What the PDF's own flags allow
 
 An encrypted PDF carries flags its author set. `pdf.permissions`, and so the default scope, follows
 them. Opening, rendering, selecting and searching text, and reading annotations and fields are
-always allowed; each flag adds the rest:
+always allowed under `pdf.permissions`. Even when copying is forbidden, you can search and
+select. Leave snippets out of the search and disable Copy.
 
 | The flag that allows                 | Grants                                                                                                                                                      |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -326,19 +432,25 @@ always allowed; each flag adds the rest:
 | Filling in forms                     | `doc.forms.fill`, `doc.sign`                                                                                                                                |
 | Changing and commenting together     | `doc.forms.modify`                                                                                                                                          |
 
-A PDF without encryption has no flags, so all of these are granted. So does one opened with its owner
-password: every restriction is lifted.
+A PDF without encryption has no flags. It grants all the rights in the table, as does a PDF
+opened with its owner password. Signature restrictions still apply.
 
 Your scope can override the flags, with `["*"]` or by naming a permission. Whether you should is
 between you and the document's author. No call changes or removes a file's password or its flags.
 
 ## What signatures forbid
 
+> Warning: Saving a redaction mark can invalidate an approval signature or a level 3
+> certification even before you apply it. Levels 1 and 2 block marking. Level 3 permits
+> marking but blocks applying. Wait for validation to finish and check each signature's
+> `invalidationPredicted` before saving. If validation fails, stop. If it predicts damage,
+> undo the mark and check again. See [Signatures](/docs/native/apple/signatures) and [Redaction](/docs/native/apple/redaction).
+
 Some signatures limit what may change afterwards, and the engine holds everyone to that, `["*"]`
 included. [`SignatureCapability/protection()`](/docs/native/apple/reference/embedpdf#api-aab15b74c63e3c9ead32e654) says what applies: `certification`, `fieldLocks`, and
 `enforced`, the changes still allowed. It's `nil` until the signatures are read, which doesn't mean
-unrestricted: call [`SignatureCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-69d44a781a800dd3e358965e) first. [`SignatureEvent`](/docs/native/apple/reference/embedpdf#api-42a271079a425b79439141a3) has `.protectionChanged` for when a
-signature changes the answer.
+unrestricted. Call [`SignatureCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-69d44a781a800dd3e358965e) and check that `status()` is `.ready`.
+[`SignatureEvent`](/docs/native/apple/reference/embedpdf#api-42a271079a425b79439141a3) has `.protectionChanged` for when a signature changes the answer.
 
 | The document has                                         | Refused for everyone                                                                                                                                   |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -347,8 +459,10 @@ signature changes the answer.
 | The same at level 2 (forms and signing)                  | Those, and creating, changing or importing annotations                                                                                                 |
 | The same at level 1 (no changes)                         | Those, and filling, importing fields, metadata and signing                                                                                             |
 
-A refusal is [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991), and the checks above already answer `false`, except [`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e), and
-[`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) for a save with `.rewrite`. A field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
+A refusal is [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Check the operation as a whole. For example,
+[`SignatureCapability/canCertify()`](/docs/native/apple/reference/embedpdf#api-91465da0cddd20aa39e4844e) doesn't check earlier signatures, and
+[`PDFViewer/canDownload(_:)`](/docs/native/apple/reference/embedpdf#api-5e0eb565d1123ce7559586b5) doesn't check whether a `.rewrite` save is allowed.
+A field locked by a signature can't be filled or signed, also when `enforced` is `nil`. An approval
 signature allows other edits, but that doesn't mean they leave it valid: [Signatures](/docs/native/apple/signatures) covers how
 changes after a signing are judged.
 
@@ -383,8 +497,15 @@ its children with it. When the scope refuses `document:download`, `document:prin
 
 ### Read-only
 
-There's no read-only switch. Use the scope at the top of this page, and leave the features that edit
-out of your reader. Tell people too, or the missing buttons look like a fault:
+There's no read-only switch. Use the scope at the top of this page and leave editing features out of
+your reader. For a screen that always opens documents read-only, show a fixed “View only” label.
+
+The example below checks whether the person may add annotations. Use it when that's the only edit
+your screen offers. It needs the interaction and annotation plugins. If you leave `.tools` out of
+`PDFReaderModel.Features`, add the plugins in the model's `configure` closure with
+`$0.interaction().annotation()`. The label disappears if the permission check fails.
+
+If you offer other edits, check them too, including `canFill(_:)` or `canSign(_:)` for each field.
 
 ```swift
 import EmbedPDF
@@ -393,27 +514,44 @@ import SwiftUI
 
 struct ViewOnlyLabel: View {
   let session: PDFReaderModel.Session
-  @State private var isViewOnly = false
 
   var body: some View {
-    Group {
-      if isViewOnly { Label("View only", systemImage: "eye") }
-    }
-    .task(id: session.document.id) {
-      let revisions = session.viewer.observeStateRevisions()
-      await read()
-      for await _ in revisions { await read() }
-    }
+    Indicator(session: session)
+      .id(ObjectIdentifier(session.reader))
   }
 
-  private func read() async {
-    var allowed = false
-    // Add the other rights your app gives out, such as `.sign`. Under a rule such as `fields:fill:group=buyer`
-    // `.formsFill` is refused: ask the form's `canFill(_:)` for the fields instead.
-    for permission in [DocumentPermission.annotationsCreate, .formsFill] where !allowed {
-      allowed = (try? await session.viewer.allows(permission, in: session.document)) ?? true
+  private struct Indicator: View {
+    let session: PDFReaderModel.Session
+    @State private var isViewOnly = false
+
+    var body: some View {
+      HStack {
+        if isViewOnly {
+          Label("View only", systemImage: "eye")
+        }
+      }
+      .task {
+        let revisions = session.viewer.observeStateRevisions()
+        guard await read() else { return }
+        for await _ in revisions {
+          guard await read() else { return }
+        }
+      }
     }
-    isViewOnly = !allowed
+
+    private func read() async -> Bool {
+      do {
+        let annotations = try await session.viewer.annotations(
+          for: session.document)
+        let allowed = try await annotations.canCreate()
+        try Task.checkCancellation()
+        isViewOnly = !allowed
+        return true
+      } catch {
+        if !Task.isCancelled { isViewOnly = false }
+        return false
+      }
+    }
   }
 }
 ```

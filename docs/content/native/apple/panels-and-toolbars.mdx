@@ -21,8 +21,23 @@ A panel you build yourself starts from the capability: [Comments and reviews](/d
 
 ## A toolbar
 
-Put the buttons in your own toolbar and call the capability. This one shows the zoom level and shares
-the edited document:
+This screen owns one document. Before reusing it for another file, save or discard the edits.
+Give each file its own screen with `.id(url)`. The screen opens its URL only while the model is
+idle, so returning to it keeps your edits.
+
+Put the buttons in your toolbar and call the capability. This one shows the zoom level and
+shares the edited PDF. The default reader has no form editors. Finish pending edits before
+sharing.
+
+The system requests the PDF bytes when it prepares the transfer. Edits after the tap can be
+included. For a copy fixed at the tap, prepare the bytes first.
+
+> Warning: This incremental copy includes the original PDF, even after you remove content.
+> If earlier content must stay private, follow [Opening and saving documents](/docs/native/apple/opening-and-saving) and verify the saved
+> copy before sharing.
+
+Keep one `SharedPDF` with the open reader. The toolbar can disappear and return while the
+system prepares the transfer. Keep the document open and the reader alive until it finishes.
 
 ```swift
 import CoreTransferable
@@ -31,65 +46,143 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-/// The document as a PDF, saved only when the user picks where it goes.
-struct SharedPDF: Transferable {
-  let viewer: PDFViewer
-  let document: DocumentInfo
-  let form: FormLayerModel?
-
-  static var transferRepresentation: some TransferRepresentation {
+/// The document as a PDF, saved when the system requests the transfer data.
+@MainActor @Observable
+final class SharedPDF: Transferable {
+  nonisolated static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      // Text in an open form field isn't in the document yet.
-      await pdf.form?.commitDrafts()
-      return try await pdf.viewer.save(pdf.document)
+      try await pdf.bytes()
     }
     .suggestedFileName("Shared.pdf")
+  }
+
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
+  private(set) var saving = false
+  private(set) var failed = false
+
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+
+  private func bytes() async throws -> Data {
+    try Task.checkCancellation()
+    guard current, !saving else {
+      throw PDFError(.invalidState, detail: "Check the open document and pending share.")
+    }
+    saving = true
+    defer { saving = false }
+
+    do {
+      let data = try await Task { @MainActor in
+        guard current,
+          try await session.viewer.canDownload(session.document),
+          current else { throw CancellationError() }
+        return try await session.viewer.save(session.document)
+      }.value
+
+      try Task.checkCancellation()
+      guard current else { throw CancellationError() }
+      failed = false
+      return data
+    } catch {
+      failed = true
+      throw error
+    }
   }
 }
 
 struct ToolbarReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
-  @State private var level = 1.0
-  @State private var canShare = false
+  @State private var copy: SharedPDF?
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
         .toolbar {
-          Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom { try await $0.zoomOut() } }
-          Text(level, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-          Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
-          if let session {
-            ShareLink(
-              item: SharedPDF(
-                viewer: session.viewer, document: session.document, form: session.form),
-              preview: SharePreview("Shared.pdf")
-            )
-            .disabled(!canShare)
+          if let copy, copy.current {
+            ToolbarItem {
+              ReaderToolbar(copy: copy)
+                .id(ObjectIdentifier(copy.session.reader))
+            }
           }
         }
     }
-    .task { await model.open(url) }
-    .task(id: session?.document.id) {
-      guard let session else { return }
-      // Saving needs `doc.download`.
-      canShare = (try? await session.viewer.canDownload(session.document)) ?? false
+    .onChange(of: session.map { ObjectIdentifier($0.reader) }, initial: true) {
+      guard let session else {
+        copy = nil
+        return
+      }
+      if copy?.session.reader !== session.reader {
+        copy = SharedPDF(model: model, session: session)
+      }
     }
-    // The camera changes with every zoom, so read the level again when it does.
-    .task(id: session?.reader.camera) {
-      guard let session, let zoom = try? await session.viewer.pageZoom(for: session.document) else { return }
-      level = (try? await zoom.zoomLevel()) ?? level
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+  }
+}
+
+private struct ReaderToolbar: View {
+  let copy: SharedPDF
+  private var session: PDFReaderModel.Session { copy.session }
+  @State private var canShare = false
+  @State private var permissionFailed = false
+  @State private var stepFailed = false
+  @State private var stepping = false
+
+  var body: some View {
+    HStack {
+      Button("Zoom out", systemImage: "minus.magnifyingglass") { step(inward: false) }
+      if let level = session.reader.camera?.zoom {
+        Text(level, format: .percent.precision(.fractionLength(0)))
+          .monospacedDigit()
+      } else {
+        Text("Zoom unavailable.")
+      }
+
+      Button("Zoom in", systemImage: "plus.magnifyingglass") { step(inward: true) }
+      ShareLink(item: copy, preview: SharePreview("Shared.pdf"))
+        .disabled(!canShare || !copy.current || copy.saving)
+      if permissionFailed { Text("Can’t check sharing permission.") }
+      if copy.failed { Text("Couldn’t prepare PDF.") }
+      if stepFailed { Text("Can’t change zoom.") }
+    }
+    .task {
+      let allowed = try? await session.viewer.canDownload(session.document)
+      guard !Task.isCancelled else { return }
+      canShare = allowed == true
+      permissionFailed = allowed == nil
     }
   }
 
-  private func zoom(_ step: @escaping @Sendable (PageZoom) async throws -> Void) {
-    guard let session else { return }
-    Task { try? await step(session.viewer.pageZoom(for: session.document)) }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  private func step(inward: Bool) {
+    guard !stepping else { return }
+    stepping = true
+    Task {
+      defer { stepping = false }
+      do {
+        let zoom = try await session.viewer.pageZoom(for: session.document)
+        let available = try await (inward ? zoom.canZoomIn() : zoom.canZoomOut())
+        guard available else { stepFailed = true; return }
+        if inward { try await zoom.zoomIn() } else { try await zoom.zoomOut() }
+        stepFailed = false
+      } catch {
+        stepFailed = true
+      }
+    }
   }
 }
 ```
@@ -97,11 +190,21 @@ struct ToolbarReaderScreen: View {
 [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) gives you bytes, and everything after that is the platform's.
 [Opening and saving documents](/docs/native/apple/opening-and-saving) has `ShareLink`, `fileExporter` and printing in full.
 
+For a floating bar, put the zoom level beside the page number in an `.overlay`. Reserve the
+bar's height in the stage padding so the first page can scroll clear of it ([Viewing pages](/docs/native/apple/viewing-pages)).
+
 To let buttons, menus and keys share one definition, build the toolbar from [Commands](/docs/native/apple/commands).
 
 ### Switch the tools by mode
 
-`ToolPicker` shows the tools you name, so a mode is a different list:
+A mode chooses which buttons `ToolPicker` shows. Plugins, commands and shortcuts keep their
+own permissions. Check the active tool before changing the row. Otherwise the previous
+tool can stay active after its button disappears. For Fields, check
+`form.canDesign()` before switching and `form.isDesigning()` afterward. Tapping the active
+tool returns to the default, so check design mode again before editing fields.
+
+If text is selected, choosing Highlight can mark it immediately. The tool model reports
+activation errors. Watch for `.writeFailed` to catch failed edits ([Annotations](/docs/native/apple/annotations)).
 
 ```swift
 import EmbedPDF
@@ -111,38 +214,180 @@ import SwiftUI
 struct ModesReaderScreen: View {
   enum Mode: String, CaseIterable {
     case read = "Read"
-    case annotate = "Annotate"
+    case review = "Review"
     case fields = "Fields"
 
     var tools: [ToolID] {
       switch self {
       case .read: [.pointer, .pan]
-      case .annotate: [.pointer, .pan, .highlight, .ink, .freeText, .note]
+      case .review: [.pointer, .pan, .highlight, .ink, .freeText, .note]
       case .fields: [.pointer, .formEdit, .formText, .formCheckbox, .formSignature]
       }
     }
   }
 
+  typealias Installer = @MainActor (
+    PDFReaderModel.Session, @escaping @MainActor @Sendable (ObjectIdentifier) async throws -> Void
+  ) async throws -> Registration
+
   let url: URL
-  @State private var model = PDFReaderModel(features: [.all, .forms])
-  @State private var mode = Mode.read
+  let install: Installer
+  @State private var model = PDFReaderModel(
+    features: [.all, .forms], configure: { $0.commands() })
 
   var body: some View {
     VStack(spacing: 0) {
-      Picker("Mode", selection: $mode) {
-        ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
-      }
-      .pickerStyle(.segmented)
-      if let tools = session?.tools {
-        ToolPicker(model: tools, tools: mode.tools) { Label($0.rawValue, systemImage: symbol($0)) }
-          .task(id: mode) {
-            // Design mode has a resting tool of its own.
-            if mode == .fields { await tools.activate(.formEdit) } else { await tools.activateDefault() }
-          }
+      if case let .ready(session) = model.phase, let tools = session.tools {
+        ModeBar(model: model, session: session, tools: tools, install: install)
+          .id(ObjectIdentifier(session.reader))
       }
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+  }
+}
+
+private struct ModeBar: View {
+  typealias Mode = ModesReaderScreen.Mode
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
+  let tools: ToolModel
+  let install: ModesReaderScreen.Installer
+  @State private var mode = Mode.read
+  @State private var switching: Task<Void, Error>?
+  @State private var worker: Task<Void, Never>?
+  @State private var ready = false
+  @State private var failed = false
+  @State private var verified = false
+
+  private func publish(_ next: Mode?) async throws {
+    let state = next.map { [session.document.id: $0 == .review] } ?? [:]
+    try await session.viewer.commands().setAppState(JSONEncoder().encode(state))
+  }
+
+  private func choose(_ next: Mode, reader: ObjectIdentifier) async throws {
+    guard ready, switching == nil, case let .ready(current) = model.phase,
+      ObjectIdentifier(current.reader) == reader, current.reader === session.reader
+    else { throw PDFError(.conflict, detail: "Reader unavailable or switching") }
+    let task = Task { try await apply(next) }
+    switching = task
+    defer { switching = nil }
+    do {
+      try await task.value
+    } catch {
+      failed = true
+      if !verified && ready {
+        ready = false
+        worker?.cancel()
+      }
+      throw error
+    }
+  }
+
+  private func apply(_ next: Mode) async throws {
+    let hub = try await session.viewer.interaction(for: session.document)
+    let form = try await session.viewer.form(for: session.document)
+    let target: ToolID = next == .fields ? .formEdit : .pointer
+
+    if next == .fields, try await !form.canDesign() {
+      throw PDFError(.permissionDenied, detail: "Field design unavailable")
+    }
+    guard !tools.submitting, try await hub.canUseTool(target),
+      case let .ready(current) = model.phase,
+      current.reader === session.reader
+    else { throw PDFError(.conflict, detail: "Tool unavailable") }
+
+    verified = false
+    if switching != nil { try await publish(nil) }
+    await tools.activate(target)
+    let active = try await hub.activeToolID()
+    let designing = try await form.isDesigning()
+    guard case let .ready(live) = model.phase,
+      live.reader === session.reader, tools.error == nil,
+      active == target, designing == (next == .fields)
+    else { throw PDFError(.operationFailed, detail: "Check the active tool") }
+
+    try await publish(next)
+    mode = next
+    verified = true
+    if ready { failed = false }
+  }
+
+  var body: some View {
+    VStack {
+      if ready && verified {
+        Picker("Mode", selection: Binding(
+          get: { mode },
+          set: { next in
+            Task {
+              do { try await choose(next, reader: ObjectIdentifier(session.reader)) }
+              catch { failed = true }
+            }
+          }
+        )) {
+          ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
+        .disabled(!ready || switching != nil || tools.submitting)
+
+        ToolPicker(model: tools, tools: mode.tools) {
+          Label($0.rawValue, systemImage: symbol($0))
+        }
+        .disabled(!ready || switching != nil || tools.submitting)
+      } else if failed {
+        Button("Return to Read") { start() }
+          .disabled(switching != nil || tools.submitting)
+      } else {
+        ProgressView()
+      }
+
+      if failed { Text("Check the active tool before changing modes.") }
+    }
+    .onAppear { start() }
+    .onDisappear {
+      ready = false
+      worker?.cancel()
+    }
+  }
+
+  private func start() {
+    ready = false
+    verified = false
+    failed = false
+    let previous = worker
+    previous?.cancel()
+    worker = Task {
+      await previous?.value
+      _ = await switching?.result
+      await register()
+    }
+  }
+
+  private func register() async {
+    do {
+      try Task.checkCancellation()
+      let events = try await session.viewer.interaction(for: session.document).events
+      try await apply(.read)
+      try Task.checkCancellation()
+      let command = try await install(session) { reader in
+        try await choose(.review, reader: reader)
+      }
+      defer { ready = false; command.unregister() }
+      try Task.checkCancellation()
+      failed = false
+      ready = true
+      for await _ in events { }
+      if !Task.isCancelled { failed = true }
+    } catch {
+      if !Task.isCancelled {
+        ready = false
+        verified = false
+        failed = true
+      }
+    }
   }
 
   private func symbol(_ tool: ToolID) -> String {
@@ -157,18 +402,54 @@ struct ModesReaderScreen: View {
     default: "signature"
     }
   }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
-  }
 }
 ```
 
-Change the active tool when the mode changes, as the snippet does. Otherwise the last mode's tool stays
-active with no button to show it.
+Put both examples in the same file. Open `ModesReaderScreen(url: url, install: registerReview)`.
+The bar registers `mode:review` for the ready reader. Run it from a menu as in [Commands](/docs/native/apple/commands)
+and show any refusal or error. The picker and command both wait for `choose`. A second
+switch fails while the first is changing tools or publishing the mode.
+
+The bar owns this viewer's command state. Each time it appears, it selects the pointer,
+checks that field design is off and publishes Read. The command checks the document and
+reader before switching. If a switch leaves the tool or published state uncertain, the bar
+hides its tools and offers Return to Read. The command goes away with the bar or document.
+
+```swift
+import EmbedPDF
+import EmbedPDFModels
+import Foundation
+
+@MainActor
+func registerReview(
+  in session: PDFReaderModel.Session,
+  enter: @escaping @MainActor @Sendable (ObjectIdentifier) async throws -> Void
+) async throws -> Registration {
+  let viewer = session.viewer
+  let id = session.document.id
+  let reader = ObjectIdentifier(session.reader)
+  let commands = try await viewer.commands()
+  @Sendable func selected(_ context: CommandContext) -> Bool? {
+    guard context.documentId == id else { return nil }
+    let data = Data(context.appStateJson.utf8)
+    return (try? JSONDecoder().decode([String: Bool].self, from: data))?[id]
+  }
+  return try await commands.register(CommandDefinition(
+    id: "mode:review", labelKey: "Review",
+    handler: CommandHandler(
+      run: { context in
+        guard context.documentId == id,
+          try await viewer.document(id: id)?.status == .ready
+        else { throw PDFError(.notFound, detail: "Review needs the open document") }
+        try await enter(reader)
+      },
+      active: { selected($0) == true },
+      visible: { selected($0) != nil })))
+}
+```
 
 `ToolPicker` is a row, and a column only at the accessibility text sizes. For a column beside the pages, draw your own buttons over the
-`ToolModel`:
+`ToolModel`. Highlight can mark selected text as soon as you tap it.
 
 ```swift
 import EmbedPDF
@@ -181,10 +462,15 @@ struct ToolRailScreen: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      if case let .ready(session) = model.phase, let tools = session.tools { ToolRail(tools: tools) }
+      if case let .ready(session) = model.phase, let tools = session.tools {
+        ToolRail(tools: tools).id(ObjectIdentifier(session.reader))
+      }
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 }
 
@@ -200,10 +486,12 @@ struct ToolRail: View {
       ForEach(items, id: \.tool) { item in
         Button(item.name, systemImage: item.symbol) { Task { await tools.buttonTapped(item.tool) } }
           .labelStyle(.iconOnly)
+          .help(item.name)
           .foregroundStyle(tools.isSelected(item.tool) ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
           .accessibilityAddTraits(tools.isSelected(item.tool) ? .isSelected : [])
           .disabled(tools.isDisabled(item.tool))
       }
+      if tools.error != nil { Text("Check the active tool.") }
       Spacer()
     }
     .padding()
@@ -218,102 +506,157 @@ struct ToolRail: View {
 A panel can be plain SwiftUI state: a `Bool` and an `.inspector` or a `.sheet`. The shell plugin
 ([`ViewerConfigBuilder/shell(_:)`](/docs/native/apple/reference/embedpdf#api-54809a2165b9228939093998)) is worth its place when a command opens the panel, when each
 document remembers its own, or when code far from the view has to open one. It holds which panels are
-open and draws nothing.
+open and draws nothing. Add `.outline().shell()` in the reader model's `configure` closure.
+Show these buttons for a ready session. Give `SidePanels(session: session)` the modifier
+`.id(ObjectIdentifier(session.reader))` to discard the previous panel models when you switch.
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct PanelReaderScreen: View {
-  let url: URL
-  @State private var model = PDFReaderModel(configure: { $0.outline().shell() })
+// Put this beside the reader in the ready phase, with .id(ObjectIdentifier(session.reader)).
+struct SidePanels: View {
+  let session: PDFReaderModel.Session
+  private enum Action {
+    case toggle(String), close(String), visit(PageRef)
+  }
+  @State private var running = false
+  @State private var openPanel: String?
   @State private var outline: OutlineModel?
   @State private var thumbnails: ThumbnailModel?
-  @State private var openPanel: String?
+  @State private var failure: String?
 
   var body: some View {
-    NavigationStack {
-      PDFReaderView(model: model)
-        .toolbar {
-          Button("Bookmarks", systemImage: "list.bullet") { toggle("outline") }
-          Button("Pages", systemImage: "square.grid.2x2") { toggle("pages") }
-        }
-        // On an iPhone SwiftUI shows an inspector as a sheet.
-        .inspector(isPresented: isPresented) { panel }
+    HStack {
+      Button("Bookmarks") { run(.toggle("outline")) }
+      Button("Pages") { run(.toggle("pages")) }
+      if let failure { Text(failure) }
     }
-    .task { await model.open(url) }
-    .task(id: session?.document.id) { await follow() }
-  }
-
-  @ViewBuilder private var panel: some View {
-    switch openPanel {
-    case "outline":
-      if let outline { OutlinePanel(model: outline) }
-    case "pages":
-      if let thumbnails, let session {
-        ThumbnailStrip(model: thumbnails, pages: session.pages, current: nil, axis: .vertical) { page in
-          Task { try? await session.viewer.pageNavigator(for: session.document).goToPage(page.page) }
-        }
-      }
-    default: EmptyView()
-    }
-  }
-
-  private var isPresented: Binding<Bool> {
-    Binding(
+    .disabled(running || thumbnails == nil)
+    .inspector(isPresented: Binding(
       get: { openPanel != nil },
-      set: { shown in if !shown, let openPanel { close(openPanel) } })
+      set: { shown in if !shown, let openPanel { run(.close(openPanel)) } }
+    )) {
+      if openPanel == "outline", let outline {
+        OutlinePanel(model: outline)
+      } else if openPanel == "pages", let thumbnails {
+        ThumbnailStrip(model: thumbnails, pages: session.pages, current: nil, axis: .vertical) {
+          run(.visit($0.page))
+        }
+        .frame(width: 120)
+      }
+    }
+    .task { await follow() }
+  }
+
+  private func run(_ action: Action) {
+    guard !running else { return }
+    running = true
+    Task {
+      defer { running = false }
+      failure = nil
+      do {
+        let shell = try await session.viewer.shell(for: session.document)
+        switch action {
+        case .toggle(let id): try await shell.toggle(id, exclusive: "side")
+        case .close(let id): try await shell.close(id)
+        case .visit(let page):
+          try await session.viewer.pageNavigator(for: session.document).goToPage(page)
+        }
+      } catch {
+        failure = "Check the panel and current page."
+      }
+    }
   }
 
   private func follow() async {
-    (outline, thumbnails, openPanel) = (nil, nil, nil)
-    guard let session,
-      let shell = try? await session.viewer.shell(for: session.document),
-      let capability = try? await session.viewer.outline(for: session.document),
-      let render = try? await session.viewer.render(for: session.document)
-    else { return }
-    outline = OutlineModel(viewer: session.viewer, outline: capability)
-    thumbnails = ThumbnailModel(render: render, pages: session.pages)
-    let events = shell.events
-    openPanel = try? await shell.openSurfaces().first?.id
-    for await _ in events { openPanel = try? await shell.openSurfaces().first?.id }
-  }
-
-  // Panels with the same `exclusive` tag replace each other.
-  private func toggle(_ id: String) {
-    Task { try? await shell()?.toggle(id, exclusive: "side") }
-  }
-
-  private func close(_ id: String) { Task { try? await shell()?.close(id) } }
-
-  private func shell() async throws -> ShellCapability? {
-    guard let session else { return nil }
-    return try await session.viewer.shell(for: session.document)
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    do {
+      let shell = try await session.viewer.shell(for: session.document)
+      let bookmarks = try await session.viewer.outline(for: session.document)
+      let render = try await session.viewer.render(for: session.document)
+      try Task.checkCancellation()
+      outline = OutlineModel(viewer: session.viewer, outline: bookmarks)
+      thumbnails = ThumbnailModel(render: render, pages: session.pages)
+      let events = shell.events
+      @MainActor func refresh() async throws {
+        let panels = try await shell.openSurfaces()
+        try Task.checkCancellation()
+        openPanel = panels.first { $0.id == "outline" || $0.id == "pages" }?.id
+      }
+      try await refresh()
+      for await _ in events { try await refresh() }
+    } catch {
+      if !Task.isCancelled {
+        openPanel = nil
+        thumbnails = nil
+        failure = "Can't read the side panels."
+      }
+    }
   }
 }
 ```
 
-A panel is an id you choose; there's nothing to declare. Panels opened with the same `exclusive` tag
-replace each other, so one side holds one panel. Without a tag they open independently.
-[`ShellCapability/closeAll()`](/docs/native/apple/reference/embedpdf#api-1e40303f9ea7af1e565a2f74) closes every one, and leaves menus open. The state belongs to one document, and a new document
-starts with nothing open, so open your default panel in the same place you start following events.
+Choose a panel id for each panel. Each document starts with none open. Give panels on one
+side the same nonempty `exclusive` tag. Opening one closes the other. Untagged panels open
+independently. [`ShellCapability/closeAll()`](/docs/native/apple/reference/embedpdf#api-1e40303f9ea7af1e565a2f74) leaves menus open.
 
-[`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) hands the panel something to show, as a `Codable` struct,
-and [`ShellCapability/updateProps(of:props:)`](/docs/native/apple/reference/embedpdf#api-129c39d9883695590c2d501b) changes it while it's open. The panel reads it back with
-`props(as:)` on its [`ShellSurface`](/docs/native/apple/reference/embedpdf#api-cd4d6c4a7642c3008fe38d11).
+To start with Comments open, subscribe to shell events and call
+`try await shell.open("comments", exclusive: "side")` when there's room beside the pages.
+On a phone, let the user open the sheet.
+
+Check `shell.isOpen("comments")` or read `open` on the optional `shell.surface("comments")`.
+Calling [`ShellCapability/open(_:exclusive:props:)`](/docs/native/apple/reference/embedpdf#api-17793396a34a628b55209ab3) again replaces the tag and props, clearing
+either you omit. Use [`ShellCapability/updateProps(of:props:)`](/docs/native/apple/reference/embedpdf#api-129c39d9883695590c2d501b) to change the props alone.
+Pass a `Codable`, `Sendable` value that encodes to a JSON object, such as a struct with
+a `threadID` property. Read it with `props(as:)` on the [`ShellSurface`](/docs/native/apple/reference/embedpdf#api-cd4d6c4a7642c3008fe38d11). Refresh the panel
+yourself when its props change while it's open.
+
+`toggle` takes the same group and props when opening a closed panel. This button opens comments
+at the selected thread or closes the panel if it's already open. Give the button the same
+reader identity as the panel. Decode the props as `[String: String]`.
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct ThreadButton: View {
+  let shell: ShellCapability
+  let threadID: String
+  @State private var running = false
+  @State private var failed = false
+
+  var body: some View {
+    VStack {
+      Button("Toggle comments") {
+        guard !running else { return }
+        running = true
+        Task {
+          defer { running = false }
+          do {
+            try await shell.toggle("comments", exclusive: "side", props: ["threadID": threadID])
+            failed = false
+          } catch {
+            failed = true
+          }
+        }
+      }
+      .disabled(running)
+      if failed { Text("Check the comments panel.") }
+    }
+  }
+}
+```
 
 ### Open one from a command
 
-A [`CommandDefinition`](/docs/native/apple/reference/embedpdf#api-2c5172964840adcb9bbc7a5b) with a `panel`, `modal` or `menu` toggles it, and its button is `active` while
+By default, a [`CommandDefinition`](/docs/native/apple/reference/embedpdf#api-2c5172964840adcb9bbc7a5b) with a `panel`, `modal` or `menu` toggles it and is `active` while
 it's open. So pressing its key a second time closes the panel. It doesn't put the cursor back in it:
 
 ```swift
-CommandDefinition(
+import EmbedPDF
+
+let find = CommandDefinition(
   id: "panel:search", labelKey: "Search", shortcuts: ["Mod+F"],
   panel: CommandPanel(id: "search", exclusive: "side", focus: true))
 ```
@@ -323,6 +666,37 @@ again after it closes. Read it when the panel appears, and set your `@FocusState
 such option: only a command asks for focus. A command like this needs the shell plugin; without it the
 command runs and nothing opens.
 
+For Find to focus an already open panel, give the command a `run` handler instead of a panel
+target. Open the panel if needed, then increment a request counter in your view model on the
+main actor, even when the panel was already open. Reset the counter when the panel closes.
+Give the field the panel's reader identity. On iOS 18 and macOS 15 or later, select the
+query so typing replaces it.
+
+```swift
+import SwiftUI
+
+@available(iOS 18, macOS 15, *)
+struct FindField: View {
+  @Binding var query: String
+  let request: Int
+  @FocusState private var focused: Bool
+  @State private var selection: TextSelection?
+
+  var body: some View {
+    TextField("Find", text: $query, selection: $selection)
+      .focused($focused)
+      .onChange(of: request, initial: true) {
+        guard request > 0 else { return }
+        focused = true
+        selection = TextSelection(range: query.startIndex..<query.endIndex)
+      }
+  }
+}
+```
+
+Give a custom sheet or overlay keyboard focus when it opens. Let Escape or your Back button
+close it and return focus to the button that opened it.
+
 ### Menus
 
 [`ShellCapability/openMenu(_:)`](/docs/native/apple/reference/embedpdf#api-44f865e8ac4bad6bdab80d81), [`ShellCapability/closeMenu(_:)`](/docs/native/apple/reference/embedpdf#api-6c9956ae2067f95fa3a77a98) and
@@ -330,9 +704,14 @@ command runs and nothing opens.
 keeps its own, so you rarely need them. [`ShellCapability/closeAllMenus()`](/docs/native/apple/reference/embedpdf#api-2bd4f4e82ddaf762fae2ff49) is for a click outside or Escape,
 [`ShellCapability/openMenus()`](/docs/native/apple/reference/embedpdf#api-e13e419e6ed7ad9d8dc3bd0e) lists the open ones with the topmost last, and [`ShellCapability/isMenuOpen(_:)`](/docs/native/apple/reference/embedpdf#api-c1f35a4d28372a15afff42c1) asks about one.
 
+A menu command's `menu` names the submenu to draw inside another menu. Its `pressable` is
+`false`. Unless you override `active`, it follows the open menu. On a custom button, announce
+that state as expanded or collapsed to VoiceOver.
+
 ### Remember the layout
 
-Store the open panels and open them again next time:
+Store the open panels with the file and open them again next time. Here `data` holds the PDF.
+A document id is local to a viewer, so use your own file identifier for storage.
 
 ```swift
 import EmbedPDF
@@ -350,6 +729,9 @@ struct SavedPanel: Codable {
 let viewer = try PDFViewer(ViewerConfigBuilder().shell())
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 let shell = try await viewer.shell(for: document)
 
 try await shell.open("comments", exclusive: "side", props: CommentsProps(threadID: "a1"))
@@ -374,9 +756,12 @@ try await viewer.destroy()
 
 [`ShellCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-0414181209862bf4cf8a66fd) also has the closed panels and the open menus, and
 [`ShellCapability/applySnapshot(_:)`](/docs/native/apple/reference/embedpdf#api-99aa8562157462a8c919fea7) puts all of it back in one step. Use that pair within one run of
-the app: the snapshot isn't `Codable`.
+the app. The snapshot isn't `Codable`. It omits `focusRequest`, so restoring a layout doesn't
+ask for keyboard focus.
 
 ### Shell events
+
+Each event carries the `id` of the panel or menu that changed.
 
 | [`ShellEvent`](/docs/native/apple/reference/embedpdf#api-82f5268b950826bff777ad8a) | When                                                                                                                              |
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -392,9 +777,29 @@ and zoom. Put the menu itself in an overlay over the whole reader, at that view'
 button also reaches the page and clears the selection before the button's action reads it. [Text](/docs/native/apple/text) has one over selected text, and [Annotation tools and editing](/docs/native/apple/annotation-tools) one over a selected
 annotation.
 
-There's no helper that flips a menu below the selection or keeps it on screen, so clamp its position
-yourself, and hide it once the selection has scrolled out of the reader. The same rectangle works for a `.popover`, which the system does place. A page's overlay isn't cut off at the page's edge, but
-the next page is drawn over what sticks out.
+The reader clips the overlay at the reader's edge. Each page can draw past its own edges,
+where later pages can cover it. Position the menu in reader coordinates with `.position`.
+This function tries above the visible selection, flips below it and stays inside the bounds
+you give it. On `nil`, hide the menu. If the selection is still visible but there's too little
+room, offer the actions in your toolbar or use a `.popover` for system placement.
+
+```swift
+import CoreGraphics
+
+// Both rectangles are in the reader overlay's coordinates. Use the measured menu size.
+func menuCenter(over selection: CGRect, size: CGSize, inside bounds: CGRect) -> CGPoint? {
+  let visible = bounds.intersection(selection)
+  guard !visible.isEmpty, size.width <= bounds.width, size.height <= bounds.height else {
+    return nil
+  }
+  let left = min(max(visible.midX - size.width / 2, bounds.minX), bounds.maxX - size.width)
+  let above = visible.minY - 8 - size.height
+  let top = above >= bounds.minY ? above : min(visible.maxY + 8, bounds.maxY - size.height)
+  let frame = CGRect(origin: CGPoint(x: left, y: top), size: size)
+  guard !frame.intersects(visible) else { return nil }
+  return CGPoint(x: frame.midX, y: frame.midY)
+}
+```
 
 For a form field, [`FormCapability/widgetAnchor(_:)`](/docs/native/apple/reference/embedpdf#api-7b709d88b4322ae22fb94e4d) gives the box's page and rectangle.
 
@@ -424,14 +829,20 @@ a `StageReaderView` you build yourself, the pan tool scrolls only after you call
 
 [`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1) switches, and
 [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332) goes back to [`InteractionCapability/defaultToolID()`](/docs/native/apple/reference/embedpdf#api-4e663a027aa3e6614c27fee7). [`InteractionCapability/tools()`](/docs/native/apple/reference/embedpdf#api-13508901d6750145bf4fe0c0)
-lists every registered tool, yours included, and [`InteractionCapability/tool(_:)`](/docs/native/apple/reference/embedpdf#api-0985baa8aea18f53efde472a) and [`InteractionCapability/hasTool(_:)`](/docs/native/apple/reference/embedpdf#api-7485d184e0225d6f93704e49) look one up.
+lists tools in registration order, built-ins first. Replacing one moves it to the end.
+[`InteractionCapability/tool(_:)`](/docs/native/apple/reference/embedpdf#api-0985baa8aea18f53efde472a) and [`InteractionCapability/hasTool(_:)`](/docs/native/apple/reference/embedpdf#api-7485d184e0225d6f93704e49) look one up.
 [`InteractionCapability/canUseTool(_:)`](/docs/native/apple/reference/embedpdf#api-a654847f05c5e6d532765dad)
-says whether the document allows a tool, and `ToolModel` already grays out a button for you.
+returns `false` for an unknown tool or one you can't use. `ToolModel` grays out unavailable tools
+but lets you tap the active one to return to the default.
 
 To start in the pan tool, call `activateTool(.pan)` once the document is open. Or change the default:
 
 ```swift
-try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"))
+import EmbedPDF
+
+func setDefaultPan(_ interaction: InteractionCapability) async throws {
+  try await interaction.updateSettings(InteractionSettingsPatch(defaultTool: "pan"))
+}
 ```
 
 It holds for the whole viewer, and documents you open later start in it. One that's already open keeps
@@ -447,62 +858,109 @@ have to go back to `pointer` to select text.
 ### Hold a tool for a moment
 
 [`InteractionCapability/pushTool(_:)`](/docs/native/apple/reference/embedpdf#api-13662c696e91a6bfcfcac1b7) remembers the active tool and
-[`InteractionCapability/popTool()`](/docs/native/apple/reference/embedpdf#api-89cbd1d850fa842514f4fde8) returns to it:
+[`InteractionCapability/popTool()`](/docs/native/apple/reference/embedpdf#api-89cbd1d850fa842514f4fde8) returns to it. With `.tools` enabled, apply
+`.modifier(SpaceToPan(session: session)).id(ObjectIdentifier(session.reader))` to your reader. Reserve
+Space for this control only when you're outside a text field. This example owns the tool
+stack while the key is down. It waits for the previous observer before accepting another
+press. If the previous tool was removed, register it again or activate a usable tool to
+clear the stack. Choose Retry Space to pan to resume keyboard handling.
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct SpaceToPanScreen: View {
-  let url: URL
-  @State private var model = PDFReaderModel(features: [.selection, .tools, .links])
+struct SpaceToPan: ViewModifier {
+  let session: PDFReaderModel.Session
   @FocusState private var focused: Bool
+  @State private var send: AsyncStream<Bool>.Continuation?
+  @State private var worker: Task<Void, Never>?
+  @State private var pushed = false
+  @State private var failure = false
 
-  var body: some View {
-    PDFReaderView(model: model)
+  func body(content: Content) -> some View {
+    content
       .focusable()
       .focused($focused)
       .onKeyPress(.space, phases: .all) { press in
-        guard let session else { return .ignored }
-        // Holding the key repeats it. A repeat nobody takes beeps on the Mac.
-        guard press.phase != .repeat else { return .handled }
-        let released = press.phase == .up
-        Task {
-          let tools = try? await session.viewer.toolSwitcher(for: session.document)
-          if released { try? await tools?.popTool() } else { try? await tools?.pushTool(.pan) }
-        }
+        guard let send else { return .ignored }
+        if press.phase != .repeat { send.yield(press.phase == .down) }
         return .handled
       }
-      .task { await model.open(url) }
-      .onChange(of: session?.document.id) { focused = session != nil }
+      .onChange(of: focused) { if !focused { send?.yield(false) } }
+      .overlay(alignment: .bottom) {
+        if failure {
+          Button("Retry Space to pan") { start() }
+        }
+      }
+      .onAppear { start() }
+      .onDisappear { worker?.cancel() }
   }
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  private func start() {
+    let previous = worker
+    previous?.cancel()
+    worker = Task {
+      await previous?.value
+      await observe()
+    }
+  }
+
+  private func restore(_ tools: InteractionCapability) async throws {
+    guard pushed else { return }
+    try await tools.popTool()
+    pushed = false
+  }
+
+  private func observe() async {
+    do {
+      let tools = try await session.viewer.interaction(for: session.document)
+      try Task.checkCancellation()
+      try await restore(tools)
+      try Task.checkCancellation()
+      failure = false
+      let (keys, sender) = AsyncStream.makeStream(of: Bool.self)
+      send = sender
+      defer { sender.finish(); send = nil }
+      focused = true
+      for await down in keys {
+        if Task.isCancelled { break }
+        if down && !pushed && focused {
+          guard try await tools.canUseTool(.pan) else { failure = true; continue }
+          guard !Task.isCancelled, focused else { continue }
+          try await tools.pushTool(.pan)
+          pushed = true
+        } else if !down {
+          try await restore(tools)
+        }
+      }
+      try await restore(tools)
+    } catch {
+      if pushed || !Task.isCancelled { failure = true }
+    }
   }
 }
 ```
 
-Activating a tool in between forgets what was pushed.
+Activating a tool in between forgets what was pushed. Even a temporary switch drops the
+current gesture. The old handler can get neither `onUp` nor `onCancel`, with no end or cancel
+event. Clear any preview on `.toolChanged` too.
 
 ### Add a tool
 
-A tool is an id and the behaviors it turns on. A handler says which behaviors it answers to and gets
-the pointer while such a tool is active:
+A tool is an id and the behaviors it turns on. Of the handlers enabled for it, the hub
+asks higher priorities first, breaking ties in registration order. The first to accept
+`onDown` gets the drag.
+
+Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. This handler reports a tap in page points.
 
 ```swift
-import EmbedPDF
-import Foundation
-
 /// Gets every pointer sample while a tool that enables `pin` is active.
 ///
 /// The hub calls it on the viewer's kernel thread only, which is what makes `@unchecked` safe here.
 final class PinHandler: InteractionHandler, @unchecked Sendable {
-  private let pins: AsyncStream<PointerPageHit>.Continuation
   private var start: PointerSample?
-  private var last: (at: Point, when: ContinuousClock.Instant)?
-  init(pins: AsyncStream<PointerPageHit>.Continuation) { self.pins = pins }
+  private var lastDrag: (hit: PointerPageHit, when: ContinuousClock.Instant)?
 
   func enabledFor(tool: InteractionTool) -> Bool { tool.enables.contains("pin") }
 
@@ -521,11 +979,17 @@ final class PinHandler: InteractionHandler, @unchecked Sendable {
   func onUp(sample: PointerSample) {
     defer { start = nil }
     guard let start, let hit = start.page, isNear(start.viewport, sample.viewport) else { return }
-    // The reader can deliver one quick tap twice.
+    // A forwarded gesture can be followed by a synthesized tap.
     let now = ContinuousClock.now
-    if let last, isNear(last.at, start.viewport), now - last.when < .milliseconds(500) { return }
-    last = (start.viewport, now)
-    pins.yield(hit)
+    if start.clickCount == nil {
+      lastDrag = (hit, now)
+    } else {
+      defer { lastDrag = nil }
+      if let lastDrag, lastDrag.hit.page == hit.page,
+        lastDrag.hit.point == hit.point,
+        now - lastDrag.when < .milliseconds(500) { return }
+    }
+    Task { @MainActor in print("Pin at", hit.page, hit.point) }
   }
 
   // Left out, a cancel would count as an up.
@@ -533,44 +997,223 @@ final class PinHandler: InteractionHandler, @unchecked Sendable {
 
   private func isNear(_ a: Point, _ b: Point) -> Bool { hypot(a.x - b.x, a.y - b.y) < 8 }
 }
-
-let viewer = try PDFViewer(ViewerConfigBuilder().interaction())
-try await viewer.start()
-let document = try await viewer.open(data, name: "Sample.pdf")
-let interaction = try await viewer.interaction(for: document)
-
-let (pins, continuation) = AsyncStream.makeStream(of: PointerPageHit.self)
-let tool = try await interaction.registerTool(
-  InteractionTool(id: "pin", cursor: "crosshair", enables: ["pin"]))
-let handler = try await interaction.registerHandler(
-  PinHandler(pins: continuation), id: "app.pin", priority: 10)
-try await interaction.activateTool("pin")
-
-for await pin in pins {
-  // `point` is in page points, from the top left of the unrotated page.
-  print("Pin at", pin.point)
-  break
-}
-
-handler.unregister()
-tool.unregister()
 ```
 
-`enables` can name built-in behaviors too, such as `link-nav` or `annotation-edit`, to keep links and editing
-working under your tool. A tool on the reader gets its drags and taps like any other. Pass a
-[`ToolPermission`](/docs/native/apple/reference/embedpdf#api-248a0b26c5cd6011f0e125ff) to `registerTool` to turn its button and command off for some users. [`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1)
-doesn't ask it, so check in your handler too.
+### Install the tool in a reader
 
-Tools and handlers belong to one document and have no place in the configuration, so register them again for each document you open. An id that's taken throws
-[`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7) unless you pass `replace: true`. A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
-under a tool other than the default goes to the tool.
+With `.tools` enabled, keep one `PinTool` in the model that owns the ready session. Put
+`PinControls(session: session, pin: pin)` beside `PDFReaderView`. Give the controls
+`.id(ObjectIdentifier(session.reader))`. Use a separate `PinTool` for each reader.
 
-Don't act on the down alone. A drag and a pinch to zoom start with one too, and the reader can deliver a quick
-tap twice, so the handler above waits for the up and skips a repeat.
+Choose Pin and tap a page. The console shows the page and the position in page points
+from the top left of the unrotated page. Pin stays active for another placement. Cancel Pin
+returns to the default, or to the pointer if the default is Pin or unavailable.
 
-For a ruler or a crop box, follow the drag: take the press in `onDown`, send on the `page` point of each `onMove`, and finish in `onUp`. Off the
-pages `page` is `nil`. `onHover` is for moves with no button pressed, and the package's readers never send those. It takes a view of
-yours that calls [`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6).
+Closing the document ends the event stream. Leaving the screen cancels the wait. Cleanup
+waits for a switch to finish, leaves Pin and removes both registrations. If it fails, keep
+the same `PinTool` until `try await pin.remove()` succeeds or the document closes.
+Finish any temporary tool pushes before removing Pin.
+
+To select Pin by key, see [Commands](/docs/native/apple/commands). Put the controls in the same file as the handler.
+
+```swift
+@MainActor @Observable
+final class PinTool {
+  fileprivate var worker: Task<Void, Never>?
+  private var tool: Registration?
+  private(set) var handler: Registration?
+  private(set) var change: Task<Void, Error>?
+  private var interaction: InteractionCapability?
+
+  func install(in session: PDFReaderModel.Session) async throws {
+    let hub = try await session.viewer.interaction(for: session.document)
+    tool = try await hub.registerTool(
+      InteractionTool(id: "pin", cursor: "crosshair", enables: ["pin"]))
+    interaction = hub
+    handler = try await hub.registerHandler(PinHandler(), id: "app.pin", priority: 10)
+  }
+
+  func select(_ pin: Bool) async throws {
+    guard let interaction, handler != nil, change == nil else {
+      throw PDFError(.conflict, detail: "Pin unavailable or switching")
+    }
+    let task = Task {
+      if pin {
+        guard try await interaction.canUseTool("pin") else {
+          throw PDFError(.permissionDenied, detail: "Pin unavailable")
+        }
+        if try await interaction.activeToolID() != "pin" {
+          try await interaction.activateTool("pin")
+        }
+      } else {
+        try await Self.leave(interaction)
+      }
+    }
+    change = task
+    defer { change = nil }
+    try await task.value
+  }
+
+  private static func leave(_ hub: InteractionCapability) async throws {
+    guard try await hub.activeToolID() == "pin" else { return }
+    let preferred = try await hub.defaultToolID()
+    if preferred != "pin", try await hub.canUseTool(preferred) {
+      try await hub.activateTool(preferred)
+    } else {
+      guard try await hub.canUseTool(.pointer) else {
+        throw PDFError(.operationFailed, detail: "No return tool available")
+      }
+      try await hub.activateTool(.pointer)
+    }
+    guard try await hub.activeToolID() != "pin" else {
+      throw PDFError(.operationFailed, detail: "Pin is still active")
+    }
+  }
+
+  func remove() async throws {
+    guard let hub = interaction else { return }
+    interaction = nil
+    _ = await change?.result  // The caller of select handles the result.
+    do {
+      try await Self.leave(hub)
+    } catch let error as PDFError where error.code == .instanceClosed {
+      // Closing the document already removed its tools.
+    } catch {
+      interaction = hub
+      throw error
+    }
+    handler?.unregister()
+    tool?.unregister()
+    handler = nil
+    tool = nil
+  }
+}
+
+struct PinControls: View {
+  let session: PDFReaderModel.Session
+  var follow: @MainActor (
+    PDFReaderModel.Session, @escaping @MainActor @Sendable () async throws -> Void
+  ) async throws -> Void = { session, _ in
+    let hub = try await session.viewer.interaction(for: session.document)
+    for await _ in hub.events { }
+  }
+  let pin: PinTool
+  @State private var worker: Task<Void, Never>?
+  @State private var failed = false
+
+  var body: some View {
+    HStack {
+      Group {
+        Button("Pin") { select(true) }
+        Button("Cancel Pin") { select(false) }
+      }
+      .disabled(pin.handler == nil || pin.change != nil)
+      if failed { Text("Check the active tool and default.") }
+    }
+    .onAppear {
+      let previous = pin.worker
+      previous?.cancel()
+      worker = Task {
+        await previous?.value
+        do {
+          try await pin.remove()
+          try Task.checkCancellation()
+          try await pin.install(in: session)
+          try Task.checkCancellation()
+          failed = false
+          try await follow(session) { try await pin.select(true) }
+        } catch {
+          if !Task.isCancelled { failed = true }
+        }
+        do { try await pin.remove() } catch { failed = true }
+      }
+      pin.worker = worker
+    }
+    .onDisappear { worker?.cancel() }
+  }
+
+  private func select(_ active: Bool) {
+    Task {
+      do {
+        try await pin.select(active)
+        failed = false
+      } catch { failed = true }
+    }
+  }
+}
+```
+
+To keep other handlers available, include their tags in `enables`. Use `text-select` for text
+selection, `scroll` for panning, `annotation-edit` for editing marks, `form-fill` for fields and
+`link-nav` for links. Omit those tags to leave those behaviors out. Your handler can still
+compete with one that accepts the tool by id. Install the corresponding plugins and check
+which gestures your view forwards.
+
+Pass a [`ToolPermission`](/docs/native/apple/reference/embedpdf#api-248a0b26c5cd6011f0e125ff) to `registerTool` to turn its button and command off for some users.
+[`InteractionCapability/activateTool(_:)`](/docs/native/apple/reference/embedpdf#api-ab4dc1384894fec2ae100bb1) doesn't ask it, so check in your handler too. Before
+removing the active tool, call `activateDefaultTool()` with a different, registered default.
+Removing the registration alone leaves the old tool id active.
+
+Register tools and handlers for each document. Registering a tool under an existing id
+throws [`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7) unless you pass `replace: true`. Keep each handler's
+registration and remove it before installing the handler again.
+
+A tool's `touch`, `.draw` or `.tap`, does nothing in the package's reader: every drag
+under a tool other than the default goes to the tool. In your own view, you can use `.draw`
+to send one finger to the tool and two to scrolling and zooming. For `.tap` or `nil`, send taps
+as clicks and let drags scroll. Your view decides. The hub doesn't route touches by this field.
+
+Wait for the release. A drag and a pinch also start with a press. The reader can deliver
+a quick tap twice. This example filters a matching synthesized tap after a forwarded
+gesture. The filter is a heuristic. Confirm each placement if every tap matters.
+
+### Measure a drag
+
+Register a tool with `enables: ["ruler"]` and its handler as for the pin above. This ruler
+reports distances in page points. Between pages, `sample.page` is `nil`. The last sample on release
+sets the reading. A point off the page or on a different page clears it. Send readings to
+your view on the main actor. For real-world units, see [Measurements](/docs/native/apple/measurements).
+
+```swift
+import EmbedPDF
+import Foundation
+
+// Register a separate instance for each document. Only the hub touches its state.
+final class Ruler: InteractionHandler, @unchecked Sendable {
+  private var start: PointerPageHit?
+  private let report: @Sendable (Double?) -> Void
+
+  init(report: @escaping @Sendable (Double?) -> Void) { self.report = report }
+
+  func enabledFor(tool: InteractionTool) -> Bool { tool.enables.contains("ruler") }
+
+  func onDown(sample: PointerSample) -> Bool {
+    start = sample.page
+    return start != nil
+  }
+
+  func onMove(sample: PointerSample) {
+    guard let start, let end = sample.page, start.page == end.page else {
+      report(nil)
+      return
+    }
+    report(hypot(end.point.x - start.point.x, end.point.y - start.point.y))
+  }
+
+  func onUp(sample: PointerSample) {
+    onMove(sample: sample)
+    start = nil
+  }
+
+  func onCancel(sample: PointerSample) {
+    start = nil
+    report(nil)
+  }
+}
+```
+
+`onHover` is for moves with no button pressed. The package's readers never send these. Use a
+view that calls [`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6).
 
 > Important: [`InteractionHandler`](/docs/native/apple/reference/embedpdf#api-bbedb8e51742514d32dc3bdb) methods run on the viewer's kernel thread for every sample. Return
 > quickly, and never wait for the viewer or the main actor.
@@ -578,6 +1221,12 @@ yours that calls [`InteractionCapability/dispatchPointer(_:)`](/docs/native/appl
 ### The pointer's shape
 
 [`InteractionCapability/cursor()`](/docs/native/apple/reference/embedpdf#api-0e8e58cb151fc2f9e128d6c3) names the cursor to show, and `.cursorChanged` says when it changes.
+While hovering over your handle, call
+`try await interaction.claimCursor("app.handle", cursor: "crosshair", priority: 10)`.
+The highest priority wins. Release your claim on exit or removal with
+`try await interaction.claimCursor("app.handle", cursor: nil)`. Switching tools clears all
+claims, so claim again on the next hover.
+
 No view in the package applies it, so on the Mac the pointer stays as it is until you map the names to
 `NSCursor`. [Annotation tools and editing](/docs/native/apple/annotation-tools) covers changing a tool's names.
 
@@ -597,9 +1246,18 @@ do most of the work. SwiftUI shows an `.inspector` as a sheet on an iPhone, and 
 `NavigationSplitView` collapses. Sheets need nothing special: put an `OutlinePanel` or a
 `ThumbnailStrip` in one and dismiss it from `onActivation` or `onSelect`.
 
-No view here folds a toolbar that's too wide. Put yours in SwiftUI's `ViewThatFits`, with the full row first
-and a shorter one after it, and move the rest into a `Menu`. Keep search, undo and the active tool out of the
-menu: people look for those first.
+In a sheet, a vertical `ThumbnailStrip` uses 96-point thumbnails and 8 points of padding on
+each side. Set the strip's width with `.frame(width: 120)` as above. For wider thumbnails,
+build your column with `ThumbnailCell` and pass `size:`.
+
+No view here folds a toolbar that's too wide. Put your variants in `ViewThatFits`, widest
+first. Hide visible labels first, keeping the names for VoiceOver. Fold related buttons into
+a `Menu`, then move lower-priority groups into More. Keep search, undo and the active tool
+visible. Use the same resolved commands in the bar and the menu ([Commands](/docs/native/apple/commands)).
+
+The reader has no primary input flag. A device with a touchscreen can also have a pointer.
+Use your app's input preference to choose control sizes, for example
+`.controlSize(prefersTouch ? .large : .regular)`. Update it when the user switches input.
 
 `ToolPicker`, `SearchBar` and `HistoryControls` stack vertically at the accessibility text sizes, so
 leave them room to grow.
@@ -647,7 +1305,10 @@ struct FullScreenReader: View {
           }
         }
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 }
 ```

@@ -9,15 +9,18 @@ title: "Building forms"
 Create form fields from code or let people draw them, then set what each one is for, how it looks
 and what it calculates.
 
-You need the form plugin with `interaction()`, and `annotation()` for design mode and the field
-tools. The package has no ready-made form builder: it gives you the tools, the selection and a
-description of each field's settings, and the panels around them are yours. For filling a form in,
+Enable the form plugin with `interaction()` and `form(FormConfig())`. Add `annotation()` for
+design mode, where you select and edit boxes. You can place fields without it. The package
+describes each field's settings. You build the panels. For filling in a form,
 see [Forms](/docs/native/apple/forms-and-signatures).
 
 ## Create fields from code
 
 [`FormCapability/create(_:)`](/docs/native/apple/reference/embedpdf#api-2be52c4adfd423a8073a2b02) makes a field with one box. Bounds are in page points from the page's
-top left corner, and the first field gives a PDF without a form its form:
+top left corner. Creating the first field also creates the form.
+
+The text, dropdown, radio, date and picture examples share this viewer, document, form, page
+and `ExampleError`. Supply the PDF bytes as `data` and the picture's image data as `logo`.
 
 ```swift
 let viewer = try PDFViewer(
@@ -27,24 +30,46 @@ let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)
 try await form.refresh()
 
-let page = try await viewer.pages(of: document)[0].page
+enum ExampleError: Error {
+  case missingPage, unexpectedDefault, unexpectedSettings
+  case missingButton, rejectedValue, missingImage
+}
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw ExampleError.missingPage
+}
 let name = try await form.create(
   FormCreateFieldInput(
     family: .text, name: "customer.name", page: page,
     bounds: Rect(x: 72, y: 72, width: 200, height: 24)))
-// The settings `create` has no parameter for come in a patch.
-_ = try await form.update(
-  name.fieldRef, FormFieldPatch(required: true, alternateName: "Your name", maxLength: 60))
+guard name.widgets.count == 1, name.widgets.first?.page == page,
+  name.widgets.first?.annotationRef != nil
+else { throw ExampleError.unexpectedSettings }
+// Set the remaining properties in a patch.
+let customer = try await form.update(
+  name.fieldRef,
+  FormFieldPatch(required: true, alternateName: "Your name", maxLength: 60))
+guard customer.required, customer.alternateName == "Your name",
+  case .text(_, _, 60, _, _, _) = customer.detail
+else { throw ExampleError.unexpectedSettings }
 ```
 
 `FormCreateFieldInput` takes the name, the place, options, an export value, a purpose, a format, a
 placeholder and who fills the field in. Other settings go in a `FormFieldPatch` afterwards, which
-is a second step to undo, or in the JSON form of `create` below. A name that's taken throws
-[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), and a `create` that's refused, for that or any other reason, makes nothing.
-Dots make a hierarchy: `billing.name` and `billing.email` share the parent `billing`. The parent is no field
-itself, so `fields()` doesn't list it, but its name is taken too.
+is a second step to undo, or in the JSON form of `create` below. A new field displays, fills in
+and exports like one you opened.
 
-Each call here shows its change at once and returns when it's written.
+Use a free name. `billing.name` and `billing.email` share the parent `billing`. Creation and form
+import make missing parents. A parent isn't a field in `fields()`, but its name is taken. You can't
+add `billing` beside `billing.name` or add `billing.name` if `billing` is already a field.
+A name conflict throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A missing page throws
+[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). Neither creates a field.
+
+A pending edit can appear before the engine accepts it. Await each call and check its result.
+For each field you place, check the page and box as in the first example. Later examples
+show only the checks specific to that step.
+
+A repeat and its undo appear only when the engine answers. If you cancel after a write starts,
+check the form again before retrying. Cancellation can end the wait while the write continues.
 
 | Family        | Its own settings                                                                                                               |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -54,26 +79,28 @@ Each call here shows its change at once and returns when it's written.
 | `.combobox`   | `options`, `defaultValue` (an option's value), `format`; JSON only: `edit`, which lets people type a text that isn't an option |
 | `.listbox`    | `options`; JSON only: `multiSelect`, and `defaultValue` as an array of option values, more than one only with `multiSelect`    |
 | `.pushbutton` | `takesImage`, `layout`; the caption is in the box's JSON                                                                       |
-| `.signature`  | None. It can't be for `.anyone`. Until it's signed it shows only its border and background                                     |
+| `.signature`  | None. It can't be for `.anyone`. Until signing, only its border and background print                                           |
 
-Every family takes these too, signature fields included, when you create the field or change it:
+These settings apply to every family, including signatures. On a new field, `readOnly`,
+`required` and `noExport` default to `false`.
 
-| Setting                   | What it's for                                                                                                                      |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `alternateName`           | The name people see and VoiceOver reads                                                                                            |
-| `mappingName`             | A second name, for other apps that export the form's data                                                                          |
-| `readOnly`                | People can't change the value. Your code can                                                                                       |
-| `required`                | [`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) lists the field while it's empty |
-| `noExport`                | A submission and a bundle leave the value out                                                                                      |
-| `groupId` or `assignment` | Who fills it in. Without either it's `.unassigned`                                                                                 |
-| `purpose`, `placeholder`  | See "Purpose and placeholder" below                                                                                                |
+| Setting                   | What it's for                                                                                                                                                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `alternateName`           | The name people see and VoiceOver reads                                                                                                                                                                                 |
+| `mappingName`             | A second name, for other apps that export the form's data                                                                                                                                                               |
+| `readOnly`                | Stops manual input. Your code still needs permission to fill the field                                                                                                                                                  |
+| `required`                | Marks a value as required for submission. [`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) lists empty required fields you may fill or sign. Signing dates don't count |
+| `noExport`                | A submission and a bundle leave the value out                                                                                                                                                                           |
+| `groupId` or `assignment` | Who fills it in. Without either it's `.unassigned`                                                                                                                                                                      |
+| `purpose`, `placeholder`  | See "Purpose and placeholder" below                                                                                                                                                                                     |
 
 `defaultValue` is what a reset puts back.
 
-A dropdown's options have a label people see and a value the form stores:
+A dropdown shows a label and stores a value. Use the stored value for the default.
+The sample checks that a reset will select Germany.
 
 ```swift
-_ = try await form.create(
+let country = try await form.create(
   FormCreateFieldInput(
     family: .combobox, name: "country", page: page,
     bounds: Rect(x: 72, y: 108, width: 200, height: 24),
@@ -81,6 +108,10 @@ _ = try await form.create(
       FormChoiceOptionInput(label: "Germany", value: "DE"),
       FormChoiceOptionInput(label: "France", value: "FR"),
     ]))
+let updated = try await form.update(country.fieldRef, FormFieldPatch(defaultValue: "DE"))
+guard case .combobox(_, "DE", _, _) = updated.detail else {
+  throw ExampleError.unexpectedDefault
+}
 ```
 
 A radio group is one field with a box per answer. [`FormCapability/addWidget(to:_:)`](/docs/native/apple/reference/embedpdf#api-e470a7d0b0230f200f955f54) adds the next
@@ -93,18 +124,34 @@ let plan = try await form.create(
     family: .radio, name: "plan", page: page,
     bounds: Rect(x: 72, y: 144, width: 18, height: 18), exportValue: "monthly"))
 // Without a place of its own, the next button lands under the last one.
-_ = try await form.addWidget(
+let added = try await form.addWidget(
   to: plan.fieldRef, FormWidgetPlacement(exportValue: "yearly"))
-_ = try await form.setValue(.value(value: "yearly"), for: plan.fieldRef)
+guard added.field.widgets.contains(where: {
+  $0.toggle?.exportValue == "yearly"
+}) else { throw ExampleError.missingButton }
+
+let choice = try await form.setValue(
+  .value(value: "yearly"), for: plan.fieldRef)
+guard choice.status != .rejected,
+  case .radio("yearly", _, _, _) = choice.field.detail
+else { throw ExampleError.rejectedValue }
 ```
 
 A text field, a dropdown or a checkbox takes more boxes the same way, on any page, and they all show the
 same value. A checkbox's new box gets the first one's export value unless you give it one, so the two are
 checked together. One whose export value is already the checked one starts checked.
 
-A box added without a place takes the size of the field's last box on that page and continues the row or column. Its
-colors and font are those of the field's last box, whatever page that's on. At the page's edge a new row or column starts. On a page where the field has
-no box yet, leaving out the place throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+In a radio group with `radiosInUnison`, a new button starts selected if its export value matches
+the current choice. If the checkbox or radio case of `detail` has `hasValuesList` set, the new
+export value joins the PDF's list (`/Opt`).
+
+Omit the page to use the last box's page. Omit the bounds to continue the row or column on the
+chosen page. The new box takes the last box's size there and repeats the step between the last
+two. With only one, the next goes below it with half a box's height between them. At the edge,
+a new row or column starts if there's room. With no box there, supply bounds or you'll get
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Colors and font come from the field's last box on any page.
+
+### Put a picture on a button
 
 An image field is a push button that takes a picture, for a logo, a photo or initials:
 
@@ -113,29 +160,58 @@ let picture = try await form.create(
   FormCreateFieldInput(
     family: .pushbutton, name: "logo", page: page,
     bounds: Rect(x: 400, y: 72, width: 120, height: 90), takesImage: true, layout: .image))
-_ = try await form.setFieldImage(picture.fieldRef, image: logo)  // `nil` takes it out
+let pictured = try await form.setFieldImage(picture.fieldRef, image: logo)
+guard case .pushbutton(true, true) = pictured.detail else {
+  throw ExampleError.missingImage
+}
 ```
 
-`layout` says where a button shows its caption and image: `.caption`, `.image`, `.captionBelow`,
-`.captionAbove`, `.captionRight`, `.captionLeft` or `.captionOver`.
-Without one it's `.caption`, also for an image field: a picture set on it is stored but doesn't show.
-The picture is scaled to fit whole inside the border and centered, never cropped or stretched. All boxes of a
-button share it, and one added later gets it too, on an image field with the same `layout`.
+Choose `.image` for the picture alone or `.caption` for the caption alone. The default is
+`.caption`, even for an image field. To show both, put the caption below, above, to the right,
+to the left or over the picture with `.captionBelow`, `.captionAbove`, `.captionRight`,
+`.captionLeft` or `.captionOver`. Each box centers the whole picture inside its border,
+preserving its proportions. The boxes share one drawing in the PDF. A box added later uses it too.
+With `.caption`, the PDF keeps the picture but doesn't show it.
 
-To turn a button you already have into an image field, in Acrobat too, update it with
-`FormFieldPatch(takesImage: true)`, and set its box's `layout`. `false` turns it back. Although it stores
-a script, the `takesImage` update needs `doc.forms.modify` only. Setting the `layout` needs `doc.annotate.modify` too.
+Use `setFieldImage(_:image:)` for an image field with undo. To put a picture on any push button,
+even one that prints or submits, use `setButtonImage(_:image:)`. Both need permission to fill the
+field. Neither changes the layout or press action. Passing `nil` removes the picture and leaves
+an image field ready for another one.
 
-That script, on the click of every box, is all that makes an image field: not the name, the `layout` or a picture.
-So `takesImage` throws for a button without a box, and changing or removing the `activate` action of one box
-makes the whole field an ordinary button. An ordinary button can show a picture, but it gets no tint or placeholder, and
-`validate()` never asks for it.
+> Important: `setButtonImage(_:image:)` bypasses undo. Check `result.field.detail` for
+> `.pushbutton(hasImage: true, takesImage: false)` on an ordinary button with a picture.
+> An image field has `takesImage: true`. The result contains the updated `field` and the
+> redrawn `widgets`, without mutation metadata.
+
+### Let people add a picture
+
+Use `FormFieldPatch(takesImage: true)` on a push button and choose a layout that shows the picture.
+The patch keeps any existing picture. It needs `doc.forms.modify` alone. Changing an existing
+box's layout also needs permission to update that box.
+
+In `FormCreateFieldInput` and `FormWidgetPlacement`, use `exportValue` for a checkbox
+or radio button and `layout` for a push button. Change an existing box's layout with
+[`FormCapability/updateWidget(_:_:)`](/docs/native/apple/reference/embedpdf#api-43477539a6a043d685ef9276).
+
+In `FormCreateFieldInput` and `FormFieldPatch`, use `options` for a dropdown or list,
+`format` for text or a dropdown, and `takesImage` for a push button. A setting the family
+can't take throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 ### Create with JSON
 
-[`FormCapability/create(draftJSON:)`](/docs/native/apple/reference/embedpdf#api-c8ad102d4658bcc071cf5984) takes the engine's own payload: `kind` for the family, every
-setting, and any number of `widgets` with their style. This makes a group of two that can't be
-left without an answer:
+> Warning: Use `edit` only for a dropdown and `multiSelect` only for a list. Setting either to
+> `true` on the other kind can discard all the flags together. Creation can succeed without
+> `readOnly`, `required` or `noExport`. Check those members on the returned field before you
+> use or share the form. A flag set to `false` clears its bit. Omit inapplicable keys.
+
+[`FormCapability/create(draftJSON:)`](/docs/native/apple/reference/embedpdf#api-c8ad102d4658bcc071cf5984) takes `kind` for the family, every setting and any number
+of `widgets` with their style. Check spelling and family. Creation can ignore a misplaced flag,
+an unknown key or a default on a family without defaults. An update rejects a flag for the
+wrong family with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). When creating a button, specify either
+`takesImage` or the boxes' press actions. Naming both, even `takesImage: false` and
+`activate: null`, throws the same error.
+
+In this group, clicking the selected button again keeps it selected.
 
 ```json
 {"kind": "radio", "name": "plan", "noToggleToOff": true,
@@ -149,7 +225,15 @@ left without an answer:
 The object number is your page's `pageObjectNumber`. [`FormCapability/update(_:patchJSON:)`](/docs/native/apple/reference/embedpdf#api-d90033a32cf92ec7fba9ecaa) and
 [`FormCapability/addWidget(to:placementJSON:)`](/docs/native/apple/reference/embedpdf#api-52b21cea790fe8c5a5948590) take JSON the same way. Malformed JSON, or JSON that
 isn't an object, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) before anything changes.
-Without `widgets` the field stands on no page until you add a box.
+Without `widgets` the field stands on no page until you add a box. Each entry needs a `rect`
+or a `box`. With both, `box` wins. With neither, creation throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+Either takes a clockwise `rotation`. This text runs up the page.
+
+```json
+{"kind": "text", "name": "margin",
+ "widgets": [{"page": {"kind": "objectNumber", "objectNumber": 2},
+              "rect": {"x": 36, "y": 72, "width": 24, "height": 120}, "rotation": 270}]}
+```
 
 `comb` spreads a text over equal cells, one character in each, for a code or an account number. Set
 `maxLength` with it, since that's the number of cells. `multiline` and `password` go in the same place:
@@ -180,25 +264,27 @@ The caption stands in the middle of the button, in the box's own font, size and 
 
 ## Let people place fields
 
-Activate a tool, and a click on the page places a field of the size below. A drag gives it a size
-of its own.
+Check [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a) before offering a tool. Activate it and click to place a field
+at its default size in page points, or drag to set the size. The tool clips the box to the page.
+If less than one point remains in either dimension, it places nothing.
 
-| Tool                                                                                         | Places                                     | Click size |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------ | ---------- |
-| [`ToolID/formEdit`](/docs/native/apple/reference/embedpdf#api-98dea2cdf1dec6b0334bc8d4)      | Nothing: selects, moves and resizes fields |            |
-| [`ToolID/formText`](/docs/native/apple/reference/embedpdf#api-a0460ea4065faddf35d0e907)      | Text box                                   | 160 × 24   |
-| [`ToolID/formCheckbox`](/docs/native/apple/reference/embedpdf#api-f86eaa9dc81f2ab8c145e617)  | Checkbox                                   | 18 × 18    |
-| [`ToolID/formRadio`](/docs/native/apple/reference/embedpdf#api-ed7e0184c3c4a44df636db19)     | Radio button                               | 18 × 18    |
-| [`ToolID/formCombobox`](/docs/native/apple/reference/embedpdf#api-8a1d6c2f8fbb38f7e2364cdd)  | Dropdown                                   | 140 × 24   |
-| [`ToolID/formListbox`](/docs/native/apple/reference/embedpdf#api-c7110d280977a23d83ddfbde)   | List                                       | 140 × 72   |
-| [`ToolID/formButton`](/docs/native/apple/reference/embedpdf#api-b9a6ca89167f9dd6418bfa3c)    | Push button                                | 100 × 28   |
-| [`ToolID/formSignature`](/docs/native/apple/reference/embedpdf#api-1b0dd2596971dfa3fda197ab) | Signature field                            | 160 × 48   |
-| [`ToolID/formImage`](/docs/native/apple/reference/embedpdf#api-c3c7d92b93588de6c9629fcb)     | Image field                                | 120 × 90   |
+| Tool                                                                                         | Places                                                            | Click size |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------- |
+| [`ToolID/formEdit`](/docs/native/apple/reference/embedpdf#api-98dea2cdf1dec6b0334bc8d4)      | Nothing: selects, moves and resizes fields                        |            |
+| [`ToolID/formText`](/docs/native/apple/reference/embedpdf#api-a0460ea4065faddf35d0e907)      | Text box                                                          | 160 × 24   |
+| [`ToolID/formCheckbox`](/docs/native/apple/reference/embedpdf#api-f86eaa9dc81f2ab8c145e617)  | Checkbox                                                          | 18 × 18    |
+| [`ToolID/formRadio`](/docs/native/apple/reference/embedpdf#api-ed7e0184c3c4a44df636db19)     | Radio button                                                      | 18 × 18    |
+| [`ToolID/formCombobox`](/docs/native/apple/reference/embedpdf#api-8a1d6c2f8fbb38f7e2364cdd)  | Dropdown                                                          | 140 × 24   |
+| [`ToolID/formListbox`](/docs/native/apple/reference/embedpdf#api-c7110d280977a23d83ddfbde)   | List                                                              | 140 × 72   |
+| [`ToolID/formButton`](/docs/native/apple/reference/embedpdf#api-b9a6ca89167f9dd6418bfa3c)    | Push button                                                       | 100 × 28   |
+| [`ToolID/formSignature`](/docs/native/apple/reference/embedpdf#api-1b0dd2596971dfa3fda197ab) | Signature field with purpose `signature` (empty hint “Signature”) | 160 × 48   |
+| [`ToolID/formImage`](/docs/native/apple/reference/embedpdf#api-c3c7d92b93588de6c9629fcb)     | Image field                                                       | 120 × 90   |
 
-Use the `form…` tools for an ordinary form. The `signer…` tools are for a document you send out to
-be signed: each sets the field's purpose, draws no border, and makes the field required.
-A field from a `form…` tool isn't required, and its box prints: white, or light gray for a push button, with a gray border of 1 point. An empty one from
-a `signer…` tool prints nothing. These are only settings, so you can turn either kind of field into the other later.
+The `form…` tools make optional fields. Their boxes print with a one-point gray border on white,
+including `form-image`. Only `form-button` uses light gray. The PDF stores the border and
+background. The `signer…` tools set a purpose and leave the border and background out. An empty
+box prints nothing. These tools make fields required except for the signing date. You can change
+those settings later.
 
 | Tool                                                                                                                                                                                                                                                                                                                                                                                             | Places                       | Click size |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- | ---------- |
@@ -207,48 +293,91 @@ a `signer…` tool prints nothing. These are only settings, so you can turn eith
 | [`ToolID/signerDateSigned`](/docs/native/apple/reference/embedpdf#api-c0f36aa7b48729b4a2c5d093)                                                                                                                                                                                                                                                                                                  | Read-only date, not required | 100 × 24   |
 | [`ToolID/signerName`](/docs/native/apple/reference/embedpdf#api-8ad3dc4ab18c9dc97bac30d6), [`ToolID/signerEmail`](/docs/native/apple/reference/embedpdf#api-5942cca60b36a2e1ea21e188), [`ToolID/signerOrganization`](/docs/native/apple/reference/embedpdf#api-ace664a4a1fb1d5f2e9a3196), [`ToolID/signerOrganizationTitle`](/docs/native/apple/reference/embedpdf#api-ff4004f908212a74d59659b1) | Text box                     | 160 × 24   |
 
-A placed field is named after its kind and a number, such as `text_1`; `update` renames it. It's selected at once, so
-`selectedField()` can fill your settings panel. The tool stays active for the next one, unless the annotation settings
-have `{"afterCreate": {"tool": "default"}}`, which here goes back to [`ToolID/formEdit`](/docs/native/apple/reference/embedpdf#api-98dea2cdf1dec6b0334bc8d4). No preview follows the pointer
-before the click.
+The tool picks the first free name for the kind, such as `text_1`. Rename it with `update`.
+With `annotation()`, the default `afterCreate` selects the new box and keeps the tool active.
+Set `select` to `false` to skip selection or `tool` to `"default"` to return to
+[`ToolID/formEdit`](/docs/native/apple/reference/embedpdf#api-98dea2cdf1dec6b0334bc8d4). If the active tool changes before placement finishes, the follow-up can
+be skipped. Check `selectedField()` before opening a panel.
 
 ### Design mode
 
-[`ToolID/formEdit`](/docs/native/apple/reference/embedpdf#api-98dea2cdf1dec6b0334bc8d4) and the field tools put the form in design mode: fields select, move, resize and
-delete as annotations do, and don't fill in. Any other annotation tool shows the form without
-taking input, and [`ToolID/pointer`](/docs/native/apple/reference/embedpdf#api-c90b5cf22705b3cd463a0e36) goes back to filling in. [`FormCapability/isDesigning()`](/docs/native/apple/reference/embedpdf#api-219ba2d1a5622fe81c7fec39) and
-[`FormCapability/layerMode()`](/docs/native/apple/reference/embedpdf#api-bc62f3f51842c86c42844859) say which it is. Read the first after each interaction `.toolChanged` to show the
-field tools in place of your usual toolbar, as [Panels and toolbars](/docs/native/apple/panels-and-toolbars) does for other modes. [`FormCapability/selectedField()`](/docs/native/apple/reference/embedpdf#api-9f714f30322e510441fa0b28) is the field whose
-box is selected, `nil` for a mixed selection, and [`FormCapability/selectedFields()`](/docs/native/apple/reference/embedpdf#api-8cde8b2fd30b5f1005ccf7a5) has them all.
+Drive your Design switch from [`FormCapability/isDesigning()`](/docs/native/apple/reference/embedpdf#api-219ba2d1a5622fe81c7fec39) after each interaction
+`.toolChanged`, as [Panels and toolbars](/docs/native/apple/panels-and-toolbars) does for other modes. Comparing tool ids misses
+custom tools. [`FormCapability/layerMode()`](/docs/native/apple/reference/embedpdf#api-bc62f3f51842c86c42844859) tells you what the form does.
 
-Design mode needs `doc.forms.modify`, and `doc.annotate.modify` to move, resize, turn or restyle a
-box. Without the second, a drag does nothing and reports nothing. Ask [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a)
-before you show the button for it: it answers for the first permission only.
-Without that right the design tools still activate, but they select and place nothing, `isDesigning()` is `false`, and
-the form shows without taking input. Without the annotation plugin it's `false` too.
+| Mode      | When it applies                                                                                                                                                                                          | What people can do                                                               |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `.design` | The active tool enables `form-design`, including [`ToolID/formEdit`](/docs/native/apple/reference/embedpdf#api-98dea2cdf1dec6b0334bc8d4) and the field tools, with `annotation()` and `doc.forms.modify` | Select, move, resize and delete boxes instead of filling in                      |
+| `.fill`   | A tool enables `form-fill`, such as [`ToolID/pointer`](/docs/native/apple/reference/embedpdf#api-c90b5cf22705b3cd463a0e36), outside design mode                                                          | Fill in permitted fields                                                         |
+| `.show`   | Other tools, such as a pen or stamp                                                                                                                                                                      | See the same tint, edge and placeholder as when filling in, without taking input |
 
-The selection is the annotations' own, so [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) works on fields and annotations together:
-`selection.update` changes the look of the boxes, `selection.duplicate(offset:)` copies the selected fields and selects the
-copies, and each is one step to undo. For the boxes they need the form permissions above. `update(_:_:)` with a box's ref
-throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc): use [`FormCapability/updateWidget(_:_:)`](/docs/native/apple/reference/embedpdf#api-43477539a6a043d685ef9276).
+`canDesign()` checks `doc.forms.modify` only. Without it a field tool can activate but can't
+place or select a field. Without `annotation()`, you can place fields with that permission,
+but `isDesigning()` stays `false` and the tool can't select the result.
 
-To select a field you made from code, so that its settings show and people can drag it into place:
+Check that a drag took effect. A denied drag can leave the box where it started without an
+error. After the edit settles, check `bounds` on the result of `widget(_:)`. A missing box
+returns `nil`. See “Undo, events and permissions” below.
+
+[`FormCapability/selectedField()`](/docs/native/apple/reference/embedpdf#api-9f714f30322e510441fa0b28) returns a field when all selected boxes belong to it. An empty
+or mixed selection returns `nil`. [`FormCapability/selectedFields()`](/docs/native/apple/reference/embedpdf#api-8cde8b2fd30b5f1005ccf7a5) lists the selected fields.
+
+Fields and annotations share a selection. On [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5), `selection.update`
+restyles boxes and `selection.duplicate(offset:)` copies selected fields and selects the copies.
+Each is one undo step. Copying doesn't update the original. Calling `update(_:_:)` directly
+with a box's ref throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Use [`FormCapability/updateWidget(_:_:)`](/docs/native/apple/reference/embedpdf#api-43477539a6a043d685ef9276).
+
+To select fields you create in code, apply `SelectCreatedBoxes` to the open document's view.
+Show `problem` in that view. The listener stops on error. A failed selection can leave the
+box in the PDF, so check before adding another.
+
+Keep the error binding with its reader and clear it when the reader changes.
 
 ```swift
-/// Selects each field as it's made, while the form is in design mode.
-func selectNewFields(in form: FormCapability, _ annotations: AnnotationCapability) async {
-  for await event in form.events {
-    guard case let .fieldCreated(field, _) = event, let box = field.widgets.first?.annotationRef,
-      (try? await form.isDesigning()) == true
-    else { continue }
-    try? await annotations.selection.select([box])
+struct SelectCreatedBoxes: ViewModifier {
+  let session: PDFReaderModel.Session
+  @Binding var problem: String?
+
+  func body(content: Content) -> some View {
+    content.task(id: ObjectIdentifier(session.reader)) {
+      do {
+        let form = try await session.viewer.form(for: session.document)
+        let annotations = try await session.viewer.annotations(for: session.document)
+        try await selectNewFields(in: form, annotations)
+      } catch {
+        if !Task.isCancelled { problem = error.localizedDescription }
+      }
+    }
   }
 }
 
-/// One more box for a field, selected. A box added later sends no `.fieldCreated`.
+/// Selects each field as it's made, while the form is in design mode.
+func selectNewFields(in form: FormCapability, _ annotations: AnnotationCapability) async throws {
+  for await event in form.events {
+    guard case let .fieldCreated(field, _) = event, try await form.isDesigning() else { continue }
+    try await selectBox(field.widgets.first?.annotationRef, in: annotations)
+  }
+}
+
+/// One more box for a field, selected. A box added later sends no .fieldCreated.
 func addBox(to field: FormFieldRef, _ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+  guard try await form.isDesigning() else {
+    throw PDFError(.invalidInput, detail: "Enter design mode first.")
+  }
+  try Task.checkCancellation()
   let added = try await form.addWidget(to: field, FormWidgetPlacement())
-  if let box = added.field.widgets.last?.annotationRef { try await annotations.selection.select([box]) }
+  try await selectBox(added.field.widgets.last?.annotationRef, in: annotations)
+}
+
+private func selectBox(_ ref: AnnotationRef?, in annotations: AnnotationCapability) async throws {
+  guard let ref else {
+    throw PDFError(.notFound, detail: "Couldn't locate the new box.")
+  }
+  try Task.checkCancellation()
+  try await annotations.selection.select([ref])
+  guard try await annotations.selected().contains(where: { $0.annotationRef == ref }) else {
+    throw PDFError(.operationFailed, detail: "The box was added but wasn't selected.")
+  }
 }
 ```
 
@@ -262,18 +391,27 @@ A box's [`AnnotationInfo`](/docs/native/apple/reference/embedpdf#api-116dd0e0751
 `fields.anyoneTintColor` or `fields.tintColor` from the form settings. `outline` is the edge of a box that
 has neither a tint nor a border, in your own accent color when its `color` is `nil`. `placeholder` is the text.
 [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) leaves form boxes out, so ask [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2) for
-each one. It has them in design mode only.
+each one. It has them in design mode only. During a drag, `get(_:)` still reports the old
+`rect`. This overlay moves when the drag ends. To follow the box during the drag, read
+`widgetAnchor(_:)` and use its `bounds`.
+
+The sample draws placed boxes in field order, without a preview under the pointer. Like the
+built-in fill controls, it can show overlapping boxes in a different order from the PDF.
+For overlaps, use the page order described in “The look of a box”.
 
 ```swift
 /// Draws what design mode leaves out on one page: each box's tint, its edge and its placeholder.
 struct DesignedFields: View {
+  let retry: UUID
   let page: StageVisiblePage
   let session: PDFReaderModel.Session
+  @State private var problem: String?
   @State private var boxes: [AnnotationInfo] = []
 
   var body: some View {
     ZStack(alignment: .topLeading) {
       Color.clear
+      if let problem { Text(problem).foregroundStyle(.red) }
       if let info = session.pageInfo(for: page) {
         let scale = page.localRect(Rect(x: 0, y: 0, width: 1, height: 1), info: info).width
         ForEach(boxes) { box in
@@ -286,31 +424,58 @@ struct DesignedFields: View {
     // A picture: every click has to reach the tool under it.
     .allowsHitTesting(false)
     .accessibilityHidden(true)
-    .task(id: page.page) { await follow() }
+    .task(id: retry) { await follow() }
   }
 
   private func follow() async {
-    guard let form = try? await session.viewer.form(for: session.document),
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    // Moving a box sends no form event. This comes after every change to a box, a group or the tool.
-    let changes = annotations.drafts.overlayChanges
-    boxes = await read(form, annotations)
-    for await _ in changes { boxes = await read(form, annotations) }
+    do {
+      let form = try await session.viewer.form(for: session.document)
+      let annotations = try await session.viewer.annotations(for: session.document)
+      // Moving a box sends no form event. Subscribe before the initial read.
+      let changes = annotations.drafts.overlayChanges
+      await reload(form, annotations)
+      for await _ in changes {
+        guard !Task.isCancelled else { return }
+        await reload(form, annotations)
+      }
+    } catch {
+      guard !Task.isCancelled else { return }
+      boxes = []
+      problem = error.localizedDescription
+    }
   }
 
-  private func read(_ form: FormCapability, _ annotations: AnnotationCapability) async -> [AnnotationInfo] {
-    // Outside design mode the annotation plugin doesn't have the boxes.
-    guard (try? await form.isDesigning()) == true,
-      let fields = try? await form.fields(FormFilter(page: page.page))
-    else { return [] }
+  private func reload(_ form: FormCapability, _ annotations: AnnotationCapability) async {
+    do {
+      try await read(form, annotations)
+      try Task.checkCancellation()
+      problem = nil
+    } catch {
+      guard !Task.isCancelled else { return }
+      boxes = []
+      problem = error.localizedDescription
+    }
+  }
+
+  private func read(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Retry the read.")
+    }
+    guard try await form.isDesigning() else {
+      try Task.checkCancellation()
+      boxes = []
+      return
+    }
+    let fields = try await form.fields(FormFilter(page: page.page))
     var found: [AnnotationInfo] = []
     for widget in fields.flatMap(\.widgets) where widget.page == page.page {
       guard let ref = widget.annotationRef else { continue }
       // `list(_:)` leaves form boxes out, so ask for each one.
-      if let box = try? await annotations.get(ref) { found.append(box) }
+      try Task.checkCancellation()
+      if let box = try await annotations.get(ref) { found.append(box) }
     }
-    return found
+    try Task.checkCancellation()
+    boxes = found
   }
 }
 
@@ -370,16 +535,62 @@ private struct DesignedField: View {
 
 ### Put a designer together
 
-This screen has a palette of tools, the page with the overlay from above, an outline and handles for
-what's selected, and a switch between designing and filling in. Pass it the panel from "Build a settings
-panel" below, as in `FormDesigner(data: data) { FieldSettingsPanel(form: $0, field: $1) }`:
+Give the designer a `PDFReaderModel(features: [.all, .forms])`. Open the document once and
+show this screen when the model is ready. Handle loading, passwords and errors outside it.
+Keep one `DesignTools` per session and give the designer `.id(ObjectIdentifier(session.reader))`.
+Two viewers can use the same document ID.
+
+The Design switch shows the palette and selection handles or a read-only preview. In preview
+you can't fill in fields, scroll or zoom. For an editable preview, keep a copy of each draft
+until the form accepts it. Unloading a page or disabling a box can discard refused text.
+
+If you used the model for filling, await `commitDrafts()` before switching modes or closing.
+Check for drafts on every loaded page, errors and refusals. Keep the document open for
+corrections. Block navigation, page changes and other edits during the check and tool change.
+Wait for pending changes, save the PDF to keep your edits and await `model.close()` before
+opening another document.
 
 ```swift
+private func requireReadableForm(_ form: FormCapability) async throws {
+  guard try await form.canRead() else {
+    throw PDFError(.permissionDenied, detail: "You can't read this form.")
+  }
+  if try await form.status() != .ready {
+    try Task.checkCancellation()
+    try await form.refresh()
+  }
+  try Task.checkCancellation()
+  guard try await form.status() == .ready else {
+    throw PDFError(.operationFailed, detail: "Couldn't read the form. Try again.")
+  }
+}
+
+@MainActor @Observable
+final class DesignTools {
+  var busy = false
+  var problem: String?
+}
+
 struct FormDesigner<Settings: View>: View {
-  let data: Data
-  /// Your settings panel for one field.
+  let model: PDFReaderModel
+  let changes: DesignTools
   @ViewBuilder let settings: (FormCapability, FormFieldRef) -> Settings
-  @State private var model = PDFReaderModel(features: [.all, .forms])
+
+  var body: some View {
+    if case let .ready(session) = model.phase {
+      DesignScreen(model: model, session: session, changes: changes, settings: settings)
+        .id(ObjectIdentifier(session.reader))
+    }
+  }
+}
+
+private struct DesignScreen<Settings: View>: View {
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
+  let changes: DesignTools
+  let settings: (FormCapability, FormFieldRef) -> Settings
+  @State private var retry = UUID()
+  @State private var readError: String?
   @State private var form: FormCapability?
   @State private var canDesign = false
   @State private var selection: [AnnotationInfo] = []
@@ -388,21 +599,32 @@ struct FormDesigner<Settings: View>: View {
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
-        if let tools = session?.tools {
-          Toggle(
-            "Design",
-            isOn: Binding(
-              get: { isDesigning },
-              set: { on in Task { await design(on, with: tools) } })
-          )
-          .disabled(!canDesign)
+        if let readError { Text(readError).foregroundStyle(.red) }
+        Button("Retry selection and overlays") { retry = UUID() }
+        if let problem = changes.problem { Text(problem).foregroundStyle(.red) }
+        if let error = session.form?.error { Text(error.detail).foregroundStyle(.red) }
+        if let tools = session.tools {
+          Toggle("Design instead of preview", isOn: Binding(
+            get: { isDesigning },
+            set: { request($0 ? .formEdit : .pointer) }))
+            .disabled(!canDesign && !isDesigning)
           if isDesigning {
-            ToolPicker(model: tools, tools: palette) { Label(title($0), systemImage: "plus.rectangle") }
+            HStack {
+              ForEach(palette, id: \.self) { tool in
+                Button(title(tool)) { request(tool) }
+                  .disabled(tools.isDisabled(tool))
+              }
+            }
+            .task(id: ObjectIdentifier(tools)) { await tools.task() }
           }
         }
         // Captured, so that the outlines are drawn again when the selection changes.
-        PDFReaderView(model: model) { [selection] page, session in
-          DesignedFields(page: page, session: session)
+        PDFReaderView(model: model) { [selection, retry] page, session in
+          if form != nil {
+            DesignedFields(retry: retry, page: page, session: session)
+              .id(page.page)
+              .id(ObjectIdentifier(session.reader))
+          }
           if let info = session.pageInfo(for: page) {
             SelectedBoxes(
               places: selection.filter { $0.page == page.page }.map { page.localRect($0.rect, info: info) },
@@ -410,13 +632,39 @@ struct FormDesigner<Settings: View>: View {
               showsHandles: selection.count == 1 && selection[0].canUpdate)
           }
         }
+        .disabled(!isDesigning || changes.busy)
+        .allowsHitTesting(isDesigning && !changes.busy)
       }
       if isDesigning, let form, let selectedField {
         settings(form, selectedField.fieldRef).frame(width: 280)
       }
     }
-    .task { await model.open(data) }
-    .task(id: session?.document.id) { await follow() }
+    .disabled(changes.busy)
+    .allowsHitTesting(!changes.busy)
+    .task(id: retry) {
+      do { try await follow() }
+      catch { failedRead(error) }
+    }
+  }
+
+  private func failedRead(_ error: Error) {
+    guard !Task.isCancelled else { return }
+    selection = []
+    selectedField = nil
+    form = nil
+    canDesign = false
+    readError = error.localizedDescription
+  }
+
+  private func request(_ tool: ToolID) {
+    guard !changes.busy else { return }
+    changes.busy = true
+    changes.problem = nil
+    Task {
+      defer { changes.busy = false }
+      do { try await activate(tool) }
+      catch { changes.problem = error.localizedDescription }
+    }
   }
 
   private var palette: [ToolID] {
@@ -427,31 +675,72 @@ struct FormDesigner<Settings: View>: View {
     tool.rawValue.replacingOccurrences(of: "form-", with: "").capitalized
   }
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
-  }
+  private var isDesigning: Bool { form != nil && session.form?.mode == .design }
 
-  private func design(_ on: Bool, with tools: ToolModel) async {
-    // Writes the text in an open editor before the fields stop taking input.
-    if on { await session?.form?.commitDrafts() }
-    await tools.activate(on ? .formEdit : .pointer)
-  }
-
-  /// `false` too under a design tool when this user may not design the form.
-  private var isDesigning: Bool { session?.form?.mode == .design }
-
-  private func follow() async {
-    (form, canDesign, selection, selectedField) = (nil, false, [], nil)
-    guard let session, let form = try? await session.viewer.form(for: session.document),
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    self.form = form
-    canDesign = (try? await form.canDesign()) ?? false
-    for await _ in annotations.drafts.overlayChanges {
-      selection = (try? await annotations.selected()) ?? []
-      // `nil` when boxes of several fields are selected.
-      selectedField = try? await form.selectedField()
+  private func activate(_ tool: ToolID) async throws {
+    guard let tools = session.tools, let layer = session.form, let form else {
+      throw PDFError(.notFound, detail: "Enable tools and forms on the reader.")
     }
+    if tool != .pointer, !isDesigning {
+      let pages = try await session.viewer.pages(of: session.document)
+      guard case let .ready(now) = model.phase, now.reader === session.reader else {
+        throw CancellationError()
+      }
+      await layer.commitDrafts()
+      try Task.checkCancellation()
+      for page in pages {
+        if layer.items(on: page.page).contains(where: { layer.draft(for: $0) != nil }) {
+          throw PDFError(.invalidInput, detail: "Correct the unfinished fields before designing.")
+        }
+      }
+      if let error = layer.error { throw error }
+      if let refusal = layer.lastRejection {
+        throw PDFError(.invalidInput, detail: "Check the value of \(refusal.field.name).")
+      }
+    }
+    guard case let .ready(now) = model.phase, now.reader === session.reader else {
+      throw CancellationError()
+    }
+    await tools.activate(tool)
+    try Task.checkCancellation()
+    if let error = tools.error { throw error }
+    guard tools.activeToolID == tool, try await form.isDesigning() == (tool != .pointer) else {
+      throw PDFError(.operationFailed, detail: "The requested tool or mode isn't active.")
+    }
+  }
+
+  private func follow() async throws {
+    let form = try await session.viewer.form(for: session.document)
+    let annotations = try await session.viewer.annotations(for: session.document)
+    let changes = annotations.drafts.overlayChanges
+    try await requireReadableForm(form)
+    await reload(form, annotations)
+    for await _ in changes {
+      guard !Task.isCancelled else { return }
+      await reload(form, annotations)
+    }
+  }
+
+  private func reload(_ form: FormCapability, _ annotations: AnnotationCapability) async {
+    do {
+      try await readSelection(form, annotations)
+      try Task.checkCancellation()
+      readError = nil
+    } catch { failedRead(error) }
+  }
+
+  private func readSelection(_ form: FormCapability, _ annotations: AnnotationCapability) async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Retry the read.")
+    }
+    let allowed = try await form.canDesign()
+    let boxes = try await annotations.selected()
+    let field = try await form.selectedField()
+    try Task.checkCancellation()
+    self.form = form
+    canDesign = allowed
+    selection = boxes
+    selectedField = field
   }
 }
 
@@ -485,12 +774,45 @@ private struct SelectedBoxes: View {
 }
 ```
 
-A list of the fields beside it reaches the ones that are hard to find on the page:
+Use “Build a settings panel” below to supply the settings button. Beside the designer,
+show this list in design mode. It leaves switching modes to the designer so a tap can't
+bypass the draft check.
 
 ```swift
+private func requireReadableForm(_ form: FormCapability) async throws {
+  guard try await form.canRead() else {
+    throw PDFError(.permissionDenied, detail: "You can't read this form.")
+  }
+  if try await form.status() != .ready {
+    try Task.checkCancellation()
+    try await form.refresh()
+  }
+  try Task.checkCancellation()
+  guard try await form.status() == .ready else {
+    throw PDFError(.operationFailed, detail: "Couldn't read the form. Try again.")
+  }
+}
+
 /// Beside the reader, in design mode. A field with boxes on two pages is listed on both.
 struct FieldList: View {
   let session: PDFReaderModel.Session
+  var body: some View {
+    DocumentFields(session: session).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct DocumentFields: View {
+  let session: PDFReaderModel.Session
+  @State private var retry = UUID()
+  @State private var readError: String?
+  @State private var problem: String?
+
+  private struct WidgetRequest: Identifiable {
+    let id = UUID()
+    let value: AnnotationRef
+  }
+
+  @State private var requested: WidgetRequest?
   @State private var pages: [(number: Int, boxes: [Box])] = []
 
   struct Box: Identifiable {
@@ -501,15 +823,46 @@ struct FieldList: View {
 
   var body: some View {
     List {
+      if let readError {
+        Text(readError).foregroundStyle(.red)
+        Button("Retry") { retry = UUID() }
+      }
+      if let problem { Text(problem).foregroundStyle(.red) }
       ForEach(pages, id: \.number) { page in
         Section("Page \(page.number)") {
           ForEach(page.boxes) { box in
-            Button(box.name) { Task { try? await show(box) } }
+            Button(box.name) {
+              guard requested == nil else { return }
+              requested = WidgetRequest(value: box.widget)
+            }
+            .disabled(requested != nil || session.form?.mode != .design)
           }
         }
       }
     }
-    .task(id: session.document.id) { try? await follow() }
+    .task(id: retry) {
+      do { try await follow() }
+      catch { failedRead(error) }
+    }
+    .task(id: requested?.id) { [request = requested] in
+      guard let request else { return }
+      defer {
+        if requested?.id == request.id { requested = nil }
+      }
+      do {
+        try Task.checkCancellation()
+        problem = nil
+        try await show(request.value)
+      } catch {
+        if !Task.isCancelled { problem = error.localizedDescription }
+      }
+    }
+  }
+
+  private func failedRead(_ error: Error) {
+    guard !Task.isCancelled else { return }
+    pages = []
+    readError = error.localizedDescription
   }
 
   private func follow() async throws {
@@ -517,15 +870,32 @@ struct FieldList: View {
     let annotations = try await session.viewer.annotations(for: session.document)
     // Unlike the form's events, this also reports an undone delete.
     let changes = annotations.drafts.overlayChanges
-    try await load(form)
-    for await _ in changes { try await load(form) }
+    try await requireReadableForm(form)
+    await reload(form)
+    for await _ in changes {
+      guard !Task.isCancelled else { return }
+      await reload(form)
+    }
+  }
+
+  private func reload(_ form: FormCapability) async {
+    do {
+      try await load(form)
+      try Task.checkCancellation()
+      readError = nil
+    } catch { failedRead(error) }
   }
 
   private func load(_ form: FormCapability) async throws {
+    guard try await form.status() == .ready else {
+      throw PDFError(.operationFailed, detail: "The form isn't ready. Retry the read.")
+    }
     let boxes = try await form.fields().flatMap { field in
       field.widgets.map { (field.name, $0.page, $0.annotationRef) }
     }
-    pages = try await session.viewer.pages(of: session.document).enumerated().compactMap { index, info in
+    let current = try await session.viewer.pages(of: session.document)
+    try Task.checkCancellation()
+    pages = current.enumerated().compactMap { index, info in
       let here = boxes.compactMap { name, page, widget in
         page == info.page ? widget.map { Box(name: name, widget: $0) } : nil
       }
@@ -533,16 +903,20 @@ struct FieldList: View {
     }
   }
 
-  private func show(_ box: Box) async throws {
-    // Fields select in design mode only.
-    if session.form?.mode != .design { await session.tools?.activate(.formEdit) }
-    let annotations = try await session.viewer.annotations(for: session.document)
-    try await annotations.selection.select([box.widget])
+  private func show(_ widget: AnnotationRef) async throws {
     let form = try await session.viewer.form(for: session.document)
-    if let anchor = try await form.widgetAnchor(box.widget) {
-      let stage = try await session.viewer.stage(for: session.document)
-      try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
+    let annotations = try await session.viewer.annotations(for: session.document)
+    guard try await form.isDesigning() else {
+      throw PDFError(.invalidInput, detail: "Enter design mode first.")
     }
+    try Task.checkCancellation()
+    try await annotations.selection.select([widget])
+    guard try await annotations.selected().contains(where: { $0.annotationRef == widget }),
+      let anchor = try await form.widgetAnchor(widget)
+    else { throw PDFError(.operationFailed, detail: "Couldn't select and locate the box.") }
+    let stage = try await session.viewer.stage(for: session.document)
+    try Task.checkCancellation()
+    try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
   }
 }
 ```
@@ -551,30 +925,44 @@ It names fields as the form does, and a radio group once for each button.
 
 ### Say who new fields are for
 
-Before the sender places fields for a signer, pass the signer to
-[`FormCapability/setDesignAssignment(_:)`](/docs/native/apple/reference/embedpdf#api-01539b4cdb6d5cc9a1c16efc): `.group(groupId: "buyer")`, `.anyone` or `.unassigned`.
-Every field placed after that goes to them. While it's `.anyone`, the tools for signatures and the signing date
-place nothing and report no error, because those fields belong to one signer. The initials tool does place a field,
-and the first signer's initials then fill it for everyone. Set a group before you use any of them.
-Turn those buttons off meanwhile. For a date anyone may fill in, use a plain text field with a date format.
+The signature, signing date and initials tools all place fields with the initial assignment,
+`.unassigned`. Leave it there for a signer with access to all fields. For a group, pass
+`.group(groupId: "buyer")` to [`FormCapability/setDesignAssignment(_:)`](/docs/native/apple/reference/embedpdf#api-01539b4cdb6d5cc9a1c16efc). The choice applies
+to subsequent placements until you change it.
 
-It starts as `.unassigned`. [`FormCapability/setDesignGroup(_:)`](/docs/native/apple/reference/embedpdf#api-15c0f77be355b1fb732b787a) is short for the group case, and
-`nil` goes back to `.unassigned`. [`FormCapability/designAssignment()`](/docs/native/apple/reference/embedpdf#api-3d6556642b8503f2553e76e7) and
-[`FormCapability/designGroup()`](/docs/native/apple/reference/embedpdf#api-088df368373fbbec23e1b676) tell a toolbar which signer is chosen. Only the tools follow it:
-`create`, `duplicate` and an import don't, so pass `groupId` or `assignment` from code. For a group this
-user may not give fields to, and for `.anyone` without that right, both setters throw
+With `.anyone`, disable the signature and signing-date tools. They decline the click without
+an error, leaving it available to other pointer handlers. For a shared date, use a text field
+with a date format. Initials still work, but the first signer's initials fill the field for
+everyone. Choose a group for separate initials.
+
+[`FormCapability/setDesignGroup(_:)`](/docs/native/apple/reference/embedpdf#api-15c0f77be355b1fb732b787a) is shorthand for a group, and `nil` restores `.unassigned`.
+[`FormCapability/designGroup()`](/docs/native/apple/reference/embedpdf#api-088df368373fbbec23e1b676) returns `nil` for both `.anyone` and `.unassigned`. Read
+[`FormCapability/designAssignment()`](/docs/native/apple/reference/embedpdf#api-3d6556642b8503f2553e76e7) to tell them apart. Only the tools follow this choice.
+It doesn't affect `create`, `duplicate` or import. Pass `groupId` or `assignment` when creating
+a field in code. Choosing a group or `.anyone` without permission throws
 [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Leaving fields to no one, or taking one out of its group, needs no
 `fields:set-group`. Neither does the user's own group, the `groupId` of their [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92), or
 an update that repeats the assignment a field has.
 
+When you open a PDF without assignment metadata, its fields are `.unassigned`. Assign them
+to signers after opening. In JSON, use `group`, `anyone` or `unassigned` for the assignment's
+`kind`. An unknown kind throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) on creation or update.
+
 For fields already on the page,
 [`FormCapability/assign(_:to:)`](/docs/native/apple/reference/embedpdf#api-9f0e99b1a41f26da34a17ee5) takes the fields and the new assignment, as in
-`form.assign(selected.map(\.fieldRef), to: .group(groupId: "seller"))`.
+`try await form.assign(selected.map(\.fieldRef), to: .group(groupId: "seller"))`.
 [`FormCapability/canAssign(_:)`](/docs/native/apple/reference/embedpdf#api-2bde21c1425d645b0dd5012b) says whether this user may. [Signing with several people](/docs/native/apple/signing-flow) builds the whole flow.
 
 ### Make a tool of your own
 
-A tool's definition is JSON in the form settings. Extend a built-in tool under a new id:
+Keep a document open while you change `toolsJson`. Each entry with `extends` needs a new id
+and a base tool that's built in or listed earlier in the same array. A forward reference,
+an unknown id without `extends` or a duplicate id with `extends` can pass the settings update
+but make every subsequent open fail with [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
+
+Use the still-open document to replace the list or call `resetSettings()` to reset all form
+settings. With no document left open, start a new viewer. Each update replaces the whole list.
+Use `"[]"` to remove your changes to the tools alone.
 
 ```swift
 let settings = try await viewer.form(for: first)
@@ -593,21 +981,36 @@ let document = try await viewer.open(data)  // a document opened after the chang
 let form = try await viewer.form(for: document)
 let interaction = try await viewer.interaction(for: document)
 
-try await interaction.activateTool("form-iban")
-print(try await form.isDesigning())  // true
+guard try await form.canDesign() else {
+  throw PDFError(.permissionDenied, detail: "Form design isn't permitted.")
+}
+func activate(_ tool: ToolID, designing: Bool) async throws {
+  try await interaction.activateTool(tool)
+  guard try await interaction.activeToolID() == tool, try await form.isDesigning() == designing else {
+    throw PDFError(.operationFailed, detail: "Check the active tool and form mode.")
+  }
+}
 
-try await interaction.activateTool(.formEdit)  // select, move and resize fields
-try await interaction.activateTool(.pointer)  // back to filling in
+try await activate("form-iban", designing: true)
+try await activate(.formEdit, designing: true)  // select, move and resize fields
+try await activate(.pointer, designing: false)  // back to filling in
 ```
 
-`field` takes the settings of a new field, all but its kind, name, boxes and group. `defaults` is its box's style,
-such as `{"color": null}` for no border, and `clickCreate` the size of a click. An entry with a built-in id and no
-`extends` changes that tool, as the second one here does: the signing date is `yyyy-mm-dd` otherwise.
+Use `field` for field settings other than the kind, name, boxes and assignment. Use `defaults`
+for box styles such as `{"color": null}` to remove the border. Both inherit omitted members.
+Supply the whole `clickCreate` size to replace it. An existing id without `extends` changes that
+tool. Here the signing date would otherwise use `yyyy-mm-dd`.
 
-Documents read the list when they open, so a document that's already open doesn't get the tool.
-`FormConfig` can't hold the list, which means the very first document can't have one either. A
-mistake shows late: an unknown id without `extends`, or an existing one with it, is accepted here, then makes the
-next open throw `operation-failed`. Each update replaces the whole list; `"[]"` empties it.
+To add a required tax ID with no border or background, include this entry in the array.
+Extending `form-image` or `signer-initials` instead inherits image input.
+
+```json
+{"id": "signer-tax-id", "extends": "signer-name",
+ "field": {"purpose": "tax-id", "placeholder": "Tax ID"}}
+```
+
+Documents read the list when they open. An open document keeps its tools. `FormConfig` has no
+tool list, so the first document uses the built-ins.
 
 ## Change a field
 
@@ -618,11 +1021,14 @@ Setting and clearing the same one throws [`PDFError/Code/invalidInput`](/docs/na
 the boxes: make a new field, or see "The look of a box" below.
 
 * `name` renames the last part only: `"contact"` turns `billing.name` into `billing.contact`, and
-  a name with a dot is refused. So is one that another field under the same parent has. A field can't move to
+  a dot or a sibling's name throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A field can't move to
   another parent.
-* `options` replaces the whole list. A chosen value that's no longer in it is lost, and the field reads
-  empty, unless it's a dropdown people can type in. Read the value first if you need it.
-* `maxLength` can't go below the length of the text already there.
+* `options` replaces the whole list. A list keeps the selected values and defaults that are
+  still options. A dropdown loses a choice that's no longer available unless it allows typing.
+  Before replacing the options, read `value(of:)` if you need the old selection. It returns an
+  optional `FormValueInput`, the type `setValue(_:for:)` takes. Before restoring it, check
+  that the field still exists and accepts those choices.
+* A `maxLength` shorter than the current text throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 The settings marked "JSON only" above go through [`FormCapability/update(_:patchJSON:)`](/docs/native/apple/reference/embedpdf#api-d90033a32cf92ec7fba9ecaa), as
 `{"multiline": true}`. There an explicit `null` is what removes a setting.
@@ -631,143 +1037,230 @@ The settings marked "JSON only" above go through [`FormCapability/update(_:patch
 
 [`FormCapability/fieldSettings(_:)`](/docs/native/apple/reference/embedpdf#api-056b4da14077c9d5fe9d86b2) describes what a field of this family can be set to: a key, a
 label, a kind of control and its limits, with the current values as JSON. Its keys are the patch's,
-so a panel needs no list of families:
+so a panel needs no list of families. Display `properties` in order. If the field is gone,
+the call returns `nil`. Keep any edits visible so the user can copy them.
+
+Keep one `DocumentSettings` and one `DesignTools` with each open session.
+Give `DesignerDocument` that session's identity with `.id(ObjectIdentifier(session.reader))`.
+The sheet shows the same edit even if the selection changes. Before closing or replacing the
+document, wait for `changes.busy` to clear and await `settings.canClose()`. If it returns `false`,
+reopen the edit. Cancel discards the draft but can't undo a PDF write.
 
 ```swift
-import EmbedPDF
-import Foundation
-import SwiftUI
+/// Keep one of these alongside the reader for each open session.
+@MainActor @Observable
+final class DocumentSettings {
+  var edit: FieldEdit?
 
-struct FieldSettingsPanel: View {
-  let form: FormCapability
-  let field: FormFieldRef
-
-  var body: some View {
-    // A new view for each field, so nothing typed for one can end up in another.
-    FieldSettings(form: form, field: field).id(field)
+  func canClose() async -> Bool {
+    await edit?.waitForSubmission()
+    return edit == nil || edit?.completed == true
   }
 }
+```
 
-private struct FieldSettings: View {
-  let form: FormCapability
-  let field: FormFieldRef
-  @State private var properties: [FormSettingProperty] = []
-  @State private var values: [String: Any] = [:]
-  @State private var problem: String?
+Keep the sheet's visibility separate from the edit. Hide lets you leave during a write.
+If the edit still needs attention, choose Resume settings.
+
+```swift
+struct DesignerDocument: View {
+  let model: PDFReaderModel
+  let settings: DocumentSettings
+  @State private var showingSettings = false
+  let changes: DesignTools
 
   var body: some View {
-    Form {
-      ForEach(properties, id: \.key) { property in
-        switch property.control {
-        case .flag:
-          Toggle(
-            property.label,
-            isOn: Binding(
-              get: { values[property.key] as? Bool ?? false },
-              set: { on in Task { problem = await write(property.key, on) } }))
-        case .text:
-          TextSetting(label: property.label, stored: values[property.key] as? String ?? "") { text in
-            // An empty text clears the setting. A field keeps its name, which comes back in the box.
-            await write(property.key, text.isEmpty ? NSNull() : text)
-          }
-        default:
-          // `.number`, `.options`, `.choice`, `.choices`, `.assignment` and `.format`.
-          LabeledContent(property.label, value: "Not shown here")
+    VStack {
+      if settings.edit != nil {
+        Button("Resume settings") { showingSettings = true }
+      }
+      FormDesigner(model: model, changes: changes) { form, field in
+        Button("Settings") {
+          guard settings.edit == nil else { return }
+          settings.edit = FieldEdit(form: form, field: field)
+          showingSettings = true
         }
       }
-      if let problem { Text(problem).foregroundStyle(.red) }
+      .disabled(settings.edit != nil)
+      .allowsHitTesting(settings.edit == nil)
     }
-    .task { await load() }
-  }
-
-  private func load() async {
-    guard let settings = try? await form.fieldSettings(field) else { return }
-    let json = try? JSONSerialization.jsonObject(with: Data(settings.valuesJson.utf8))
-    values = json as? [String: Any] ?? [:]
-    properties = settings.properties
-  }
-
-  /// Why the form refused the value, or `nil` once it's written.
-  private func write(_ key: String, _ value: Any) async -> String? {
-    do {
-      let patch = try JSONSerialization.data(withJSONObject: [key: value])
-      _ = try await form.update(field, patchJSON: String(decoding: patch, as: UTF8.self))
-      await load()
-      return nil
-    } catch {
-      return (error as? PDFError)?.detail ?? error.localizedDescription
+    .interactiveDismissDisabled(settings.edit != nil || changes.busy)
+    .onChange(of: settings.edit?.completed, initial: true) { _, completed in
+      if completed == true && !showingSettings { settings.edit = nil }
     }
-  }
-}
-
-/// Writes what's typed when the cursor leaves the box, and when the panel closes or changes fields.
-private struct TextSetting: View {
-  let label: String
-  let stored: String
-  let write: (String) async -> String?
-  /// What's typed and not written yet. Refused text stays here to be corrected, until the panel closes.
-  @State private var typed: String?
-  @State private var problem: String?
-  @FocusState private var isFocused: Bool
-
-  var body: some View {
-    TextField(
-      label,
-      text: Binding(
-        get: { typed ?? stored },
-        // SwiftUI also sets the text it already shows, when the cursor enters the box.
-        set: { if typed != nil || $0 != stored { typed = $0 } }))
-      .focused($isFocused)
-      .onSubmit(commit)
-      .onChange(of: isFocused) { if !isFocused { commit() } }
-      .onDisappear(perform: commit)
-    if let problem { Text(problem).foregroundStyle(.red) }
-  }
-
-  private func commit() {
-    guard let text = typed else { return }
-    Task {
-      problem = await write(text)
-      if problem == nil, typed == text { typed = nil }
+    .sheet(isPresented: $showingSettings) {
+      if let edit = settings.edit {
+        FieldSettingsPanel(edit: edit) {
+          guard settings.edit === edit else { return }
+          showingSettings = false
+          settings.edit = nil
+        }
+        .id(edit.id)
+      }
     }
   }
 }
 ```
 
-What to draw for the other controls, and what to send:
+In `FieldEdit`, start one task at a time. Closing the sheet leaves the task running.
 
-| `control`     | Draw                                                                                               | Write                                                           |
-| ------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `.text`       | A text box. With `trimmed`, trim the text; `maxLength` is the most it takes, 256 for a placeholder | The text, or `null` when nothing is left                        |
-| `.flag`       | A switch                                                                                           | `true` or `false`                                               |
-| `.number`     | A number box, from `min` up                                                                        | The number, or `null` for none                                  |
-| `.choice`     | A menu of `options`. With `free`, people may type another value                                    | The option's `value`, or `null`                                 |
-| `.choices`    | A list of `options` where several can be chosen                                                    | An array of values                                              |
-| `.options`    | An editor for a dropdown's or list's own options                                                   | An array of `{"label": …, "value": …}`                          |
-| `.assignment` | A menu of `assignments`, "Filled in by"                                                            | The assignment, such as `{"kind": "group", "groupId": "buyer"}` |
-| `.format`     | A menu of `datePatterns` and `timePatterns`                                                        | `{"kind": "date", "pattern": "yyyy-mm-dd"}`, or `null`          |
+```swift
+private(set) var applying = false
+@ObservationIgnored private var submission: Task<Void, Never>?
 
-Labels are English, and `labelKey` is there for your own translations. While the document has groups, a `groupId` menu
-comes along, with the groups this user may give the field to. Often there's an `assignment` too, with the same label: draw that
-one and leave `groupId` out. `purpose` offers the ids it knows and the field's own;
-[`FormCapability/purposes()`](/docs/native/apple/reference/embedpdf#api-a2f5382aac399ed8a675b1c3) has labels to show for them. When [`FormCapability/canWriteScripts()`](/docs/native/apple/reference/embedpdf#api-38b087db075fdaf2292c7a6a)
-is `false`, hide what your app offers for scripts, submissions and links.
+func submit(_ operation: @escaping @MainActor () async throws -> Void) {
+  guard !applying, !completed else { return }
+  applying = true
+  problem = nil
+  submission = Task { @MainActor in
+    defer {
+      applying = false
+      submission = nil
+    }
+    do { try await operation() }
+    catch { problem = error.localizedDescription }
+  }
+}
+
+func waitForSubmission() async {
+  await submission?.value
+}
+```
+
+In `FieldSettingsPanel`, show the draft in each control as soon as the user changes it.
+
+```swift
+private var controls: some View {
+  ForEach(edit.properties, id: \.key) { property in
+    let key = property.key
+    switch property.control {
+    case .flag:
+      Toggle(property.label, isOn: Binding(
+        get: { edit.flags[key] ?? edit.values[key] as? Bool ?? false },
+        set: { if !edit.applying && !edit.needsVerification { edit.flags[key] = $0 } }))
+    case .text:
+      TextField(property.label, text: Binding(
+        get: { edit.text[key] ?? edit.values[key] as? String ?? "" },
+        set: { text in
+          guard !edit.applying, !edit.needsVerification else { return }
+          edit.text[key] = text
+        }))
+    default:
+      LabeledContent(property.label, value: "Not shown here")
+    }
+  }
+  .disabled(edit.applying || edit.needsVerification)
+}
+```
+
+If the read fails after a write, choose Check again. It reads the form without resending
+the patch. If a value differs, correct the draft and choose Apply.
+
+```swift
+@Environment(\.dismiss) private var dismiss
+
+var body: some View {
+  Form {
+    controls
+    unavailableSettings
+    if let problem = edit.problem { Text(problem).foregroundStyle(.red) }
+
+    HStack {
+      Button("Cancel") {
+        guard !edit.applying else { return }
+        finish()
+      }
+      if !edit.needsVerification {
+        Button("Reload") {
+          edit.submit { [edit] in
+            try await edit.form.refresh()
+            try await edit.load()
+          }
+        }
+      }
+      Button(edit.needsVerification ? "Check again" : "Apply") {
+        edit.submit { [edit] in try await edit.apply() }
+      }
+      .disabled(edit.text.isEmpty && edit.flags.isEmpty)
+    }
+    .buttonStyle(.borderless)
+    .disabled(edit.applying)
+    if edit.applying { Button("Hide") { dismiss() } }
+  }
+  .interactiveDismissDisabled()
+  .onAppear {
+    if edit.properties.isEmpty && edit.problem == nil && !edit.needsVerification {
+      edit.submit { [edit] in try await edit.load() }
+    }
+  }
+  .onChange(of: edit.completed, initial: true) { _, completed in
+    if completed { finish() }
+  }
+}
+```
+
+These excerpts show the owner, the submission task, the bindings and the buttons. Use the
+complete `FieldSettingsPanel.swift` sample for the definitions of `FieldEdit`, `load()`,
+`makePatch()`, `apply()` and `unavailableSettings`. Together they keep missing edits visible,
+validate the patch and check each submitted value against the refreshed form.
+
+The sample edits text and switches. It leaves the other controls for you to build.
+Use this table for their values and for the rules the text and switch controls follow.
+
+| `control`     | Draw                                                                                                 | Write                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `.text`       | A text box. With `trimmed`, trim the text. `maxLength` limits a placeholder to 256 UTF-16 code units | The text, or `null` when empty. A name can't be empty           |
+| `.flag`       | A switch                                                                                             | `true` or `false`                                               |
+| `.number`     | A number box, from `min` up                                                                          | The number, or `null` for none                                  |
+| `.choice`     | A menu of `options`. With `free`, people may type another value                                      | The chosen string, or `null`                                    |
+| `.choices`    | A list of `options` where several can be chosen                                                      | An array of values                                              |
+| `.options`    | An editor for a dropdown's or list's own options                                                     | An array of `{"label": "Germany", "value": "DE"}` pairs         |
+| `.assignment` | A menu of `assignments`, "Filled in by"                                                              | The assignment, such as `{"kind": "group", "groupId": "buyer"}` |
+| `.format`     | A menu of `datePatterns` and `timePatterns`                                                          | `{"kind": "date", "pattern": "yyyy-mm-dd"}`, or `null`          |
+
+Use `labelKey` to translate the English labels. For example, `form.settings.tooltip` labels
+`alternateName`. A default-value menu contains stored strings such as `DE`. Match them to the
+field's options to display labels such as “Germany”.
+
+With groups, the `groupId` menu contains ids. Look up their labels in `groups()`. When you also
+get `assignment`, show that control alone. Its `assignments` include the current assignment
+and the alternatives you may choose. There's no menu without an alternative. Signatures and
+signing dates don't offer `.anyone`. Supply your own labels for `.anyone` and `.unassigned`,
+such as “Anyone” and “Nobody yet”.
+
+Use the `purpose` control's `options` for the menu. It includes the field's own purpose,
+even one your app defined. Look up known ids in [`FormCapability/purposes()`](/docs/native/apple/reference/embedpdf#api-a2f5382aac399ed8a675b1c3). Supply your
+own label for a custom id. A field assigned to `.anyone` isn't offered `date-signed`.
+
+When [`FormCapability/canWriteScripts()`](/docs/native/apple/reference/embedpdf#api-38b087db075fdaf2292c7a6a) is `false`, hide what your app offers for
+scripts, submissions and links.
 
 ## Purpose and placeholder
 
 A `purpose` says what belongs in a field, so an app can fill it in for people (see [Moving form data](/docs/native/apple/form-data)).
 [`FormCapability/purposes()`](/docs/native/apple/reference/embedpdf#api-a2f5382aac399ed8a675b1c3) lists the known ones with labels, all about the signer: `name` (the full name),
 `email`, `organization` (the company), `organization-title` (the job title), `date-signed` (the day of signing),
-`signature` and `initials`. Any other text works too, for purposes only your app knows, under the same rules as a
-placeholder. Every family can have one, buttons and signature fields included.
+`signature` and `initials`. You can also use a purpose of your own.
+A purpose leaves the field's family and export format alone. A text field with purpose
+`signature` still takes text.
 
-A `placeholder` is what an empty box says, 1 to 256 characters with no space at either end; anything else throws
-[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Without one, a field with a known purpose shows that purpose's label. One with a purpose
-of your own has no label to show, so give it a placeholder. Text boxes, dropdowns, signature fields and image
-fields show it, only to people who may fill them in, and as you wrote it: only the labels are translated. The
-placeholder is on screen only. It's never the field's value, and it doesn't print.
+Use `date-signed` only for the signing date. When a signer finishes, the signing process
+writes today's date into eligible text fields and dropdowns with that purpose, replacing an
+earlier value. The signing-date tool also sets `readOnly`. Set it yourself when creating the
+field in code. `validate()` leaves signing dates out.
 
-Both are saved in the PDF as entries of this package's own, which other apps ignore.
+A `placeholder` gives an example in an empty box. Without one, a known purpose supplies its
+translated label. Give custom purposes a placeholder if you want a hint. Your text appears as
+written. Neither hint becomes the field's value or prints.
+
+Text fields, dropdowns, signatures and image fields have room for a hint. Omit it for checkboxes,
+radio buttons, lists and ordinary buttons. While filling in, only people who can enter a value
+by hand see it. In design mode your overlay can draw it for every eligible empty box, regardless
+of who fills it in.
+
+Both `purpose` and `placeholder` take 1 to 256 UTF-16 code units, with no leading or trailing
+whitespace and no NUL. Invalid text throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). The PDF stores both
+as custom metadata. Form copies and bundle imports keep them.
 
 ## Dates and times
 
@@ -775,53 +1268,52 @@ Give a text field or a dropdown a format, and it refuses text that can't be read
 pattern. It's lenient: with `yyyy-mm-dd` it takes `3 March` and `2025-3-4` too, and stores them as typed.
 
 ```swift
-_ = try await form.create(
+let delivery = try await form.create(
   FormCreateFieldInput(
     family: .text, name: "delivery", page: page,
     bounds: Rect(x: 72, y: 204, width: 120, height: 24),
     format: .date(pattern: "yyyy-mm-dd"), placeholder: "Delivery date"))
+guard delivery.format == .date(pattern: "yyyy-mm-dd"), delivery.placeholder == "Delivery date"
+else { throw ExampleError.unexpectedSettings }
 ```
 
-| Letters                  | Meaning                    |
-| ------------------------ | -------------------------- |
-| `d`, `dd`                | Day                        |
-| `m`, `mm`, `mmm`, `mmmm` | Month: 3, 03, Mar, March   |
-| `yy`, `yyyy`             | Year                       |
-| `H`, `HH`, `h`, `hh`     | Hour, in 24 or 12 hours    |
-| `MM`, `ss`, `tt`         | Minutes, seconds, AM or PM |
+See [Field formats](/docs/native/apple/field-formats) for the pattern rules and the date and time menus in
+[`FormCapability/fieldSettings(_:)`](/docs/native/apple/reference/embedpdf#api-056b4da14077c9d5fe9d86b2). For a time alone, use `.time(pattern: "HH:MM")`.
+In a pattern, `mm` means the month and `MM` means minutes.
+There's no separate pattern check. Show [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) beside the control
+if `create` or `update` refuses the pattern. Neither changes the form on that error.
 
-Separate the parts with a space, `/`, `-`, `.` or `,`. Two parts written in digits can't touch, so
-`yyyymmdd` is refused. So are a weekday, quoted words, a year, month or day named twice, and more than 64 characters.
-A date pattern may end in one time; a time on its own is `.time(pattern: "HH:MM")`: the hour, `:MM`, then `:ss` and `tt` if
-you like. No call checks a pattern first. `create` and `update` throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) for a bad one and change
-nothing, so show that error beside the control. For a menu, the `format` property of [`FormCapability/fieldSettings(_:)`](/docs/native/apple/reference/embedpdf#api-056b4da14077c9d5fe9d86b2)
-has Acrobat's 14 date patterns in `datePatterns`, such as `mm/dd/yy` and `mmmm d, yyyy`, and its 4 time
-patterns in `timePatterns`. Write the chosen one back as `.date(pattern:)` or `.time(pattern:)`. A field reads as `.date` or `.time` when its format script is one of Acrobat's own calls for that. Any other
-script, such as one for an amount or a percentage, reads as `.other`, which you can clear but not set: write
-the scripts themselves, as in "Scripts and totals" below. A field with only a `keystroke` script has no format.
+Check the field's scripts first. Changing the format replaces both `format` and `keystroke`.
+A patch naming `format` and either script in `actions` throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+For `.other`, write the scripts themselves as in “Scripts and totals” below.
 
-The format is stored as Acrobat's own format scripts, so a date field made in Acrobat reads as one here. Setting a format replaces the
-field's `format` and `keystroke` scripts, and undo brings them back. A patch that has a `format` and also names
-one of those two scripts in `actions` throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+Undo restores the scripts together when it can restore them all. If a script has changed
+since, or the original actions can't all be written back, undo leaves them alone.
 
 A format needs no script permission. [Forms](/docs/native/apple/forms-and-signatures) shows how to turn a `Date` into a
 field's text.
 
 ## The look of a box
 
-A box's style has no typed members. [`FormCapability/updateWidget(_:_:)`](/docs/native/apple/reference/embedpdf#api-43477539a6a043d685ef9276) takes it as JSON:
+Use [`FormCapability/updateWidget(_:_:)`](/docs/native/apple/reference/embedpdf#api-43477539a6a043d685ef9276) with the box's annotation ref and a JSON patch.
+Check the returned `FormWidgetRecord` for the new `bounds`, and `fieldsJson` for the full style.
 
 ```swift
-if let widget = field.widgets.first?.annotationRef {
-  let restyled = try await form.updateWidget(
-    widget,
-    """
-    {"rect": {"x": 72, "y": 72, "width": 240, "height": 28},
-     "color": "#1f6feb", "interiorColor": "#f6f8fa", "strokeWidth": 1,
-     "fontFamily": "courier", "fontSize": 11, "textAlign": "right"}
-    """)
-  print(restyled.bounds)
+guard let widget = field.widgets.first?.annotationRef else {
+  throw PDFError(.notFound, detail: "The field has no box on the page.")
 }
+let restyled = try await form.updateWidget(
+  widget,
+  """
+  {"rect": {"x": 72, "y": 72, "width": 240, "height": 28},
+   "color": "#1f6feb", "interiorColor": "#f6f8fa", "strokeWidth": 1,
+   "fontFamily": "courier", "fontSize": 11, "textAlign": "right"}
+  """)
+guard restyled.bounds == Rect(x: 72, y: 72, width: 240, height: 28) else {
+  throw PDFError(.operationFailed, detail: "Check the box's size and position.")
+}
+let updatedStyle = restyled.fieldsJson
+print("Style available:", !updatedStyle.isEmpty)
 ```
 
 | Key                                                | Value                                                                                                                                        |
@@ -837,17 +1329,24 @@ if let widget = field.widgets.first?.annotationRef {
 | `actions`                                          | What it does, see below                                                                                                                      |
 
 A key that doesn't fit the family throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
-`fontFamily` takes one of the 14 names in [Text boxes and callouts](/docs/native/apple/free-text); any other font throws too. A new `fontSize` or
-`fontColor` alone keeps the font the box has, even one the PDF embeds. Without a `checkStyle` a checkbox
+A box's `fieldsJson` can report an embedded `fontFamily` such as `Roboto-Bold`. To change
+the face, use one of the 14 names in [Text boxes and callouts](/docs/native/apple/free-text). Other replacement names throw. To keep an embedded font,
+omit `fontFamily` when changing `fontSize` or `fontColor`. Without a `checkStyle` a checkbox
 draws a check and a radio button a circle, and `null` goes back to that.
 
 A `readOnly` here is the box's own flag and stops nobody from filling in. Set the field's `readOnly` instead.
 
-`rotation` counts clockwise, and on its own turns the box about its middle. `rect` alone moves or resizes a turned box and
-keeps the turn. In design mode, `selection.rotate(by: 90)` on the document's [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) turns the selected
-fields, several about their common middle, and one near the edge is moved to stay on its page. Fields turn in quarters
-only and get no rotation handle, so give people a button. By 45 nothing happens, and nothing is thrown.
-A turned box reads back with its `rotation`, its `rect`, which is where it stands, and its `box`, the frame before the turn.
+The PDF stores a widget's turn in quarter turns. Placement and updates take 0, 90, 180 or 270
+degrees clockwise. Other angles throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Changing both `rect` and
+`rotation` in one update throws the same error. Send `box` with `rotation` or use two updates.
+
+On its own, `rotation` turns the box about its middle. `rect` alone moves or resizes a turned box and
+keeps the turn. Read `rotation`, `rect` (where it stands) and `box` (the frame before the turn).
+
+In design mode, `selection.rotate(by: 90)` on the document's [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) turns
+the selected fields about their common center. A box near the edge moves to stay on its page.
+Fields have no rotation handle, so offer a button. A 45-degree selection rotation leaves
+fields alone without throwing.
 
 To turn only what's inside the box, and leave the box where it stands, send `rotation` with a `box`. That's the frame
 the contents are laid out in before the turn. It has the same middle as the `rect`, and at 90 and 270 its width and height
@@ -874,9 +1373,36 @@ try await annotations.tools.register(toolJSON: #"{"id":"form-text","upright":fal
 
 For a field tool of your own, declare it in `toolsJson` first and then register its id the same way.
 
-To restack boxes, call [`AnnotationCapability/reorder(_:to:)`](/docs/native/apple/reference/embedpdf#api-e13ee295a5e7681ba17c8544) with their refs in design mode.
-Outside it that call doesn't know the boxes and throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). On a page without a tab order of
-its own, this also changes the order Tab and `focusNext(_:)` take.
+In the PDF, boxes draw above ordinary annotations. Later boxes on the page draw over earlier
+ones. In design mode, pass the refs of boxes on one page to [`AnnotationCapability/reorder(_:to:)`](/docs/native/apple/reference/embedpdf#api-e13ee295a5e7681ba17c8544).
+Use `.start` for the back or `.end` for the front. For `.before` or `.after`, name another box
+on that page. A regular annotation can't be a neighbor.
+
+The call returns no order. Read the page's rows in `snapshot()?.widgetsJson` in array order.
+`widgets(of:)` gives one field's boxes in field order. Restacking the PDF doesn't reorder
+SwiftUI controls. If your overlay draws overlapping boxes, use the page order too.
+
+Outside design mode, the annotation plugin can't find the boxes and throws
+[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). On a page without its own tab order, restacking also changes the
+order for Tab and `focusNext(_:)`.
+
+### How the form recognizes an image field
+
+The PDF records image input as a single script, `event.target.buttonImportIcon()`. Every box must
+run that call alone on either `activate` or `mouseUp`, leaving the other empty. Actions on both,
+extra statements or a following action make the field an ordinary button. Other events such as
+`focus` don't affect this test. An ordinary button gets no tint or placeholder and `validate()`
+never asks for it.
+
+Setting `takesImage` to `true` keeps existing image actions and adds the script to boxes
+without a press action. Another press action, an unreachable box or no boxes at all cause
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Setting it to `false` removes only those image actions. With
+mixed actions this can remove a script even when the field already reads `false`.
+
+A box added to an image field inherits its picture, layout and image input by default. If you
+supply `activate` or `mouseUp`, even as `null`, the new box keeps your choice instead. Check
+`takesImage` again after adding or deleting a box. Deleting the only box with a different press
+can turn an ordinary button into an image field.
 
 ### Actions
 
@@ -900,17 +1426,26 @@ field, and `next` on any action holds a list of actions to run after it:
 {"type": "javascript", "script": "app.alert('Hello')"}
 ```
 
-The page's `objectNumber` is the `pageObjectNumber` of its [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b). The names that work are `NextPage`,
-`PrevPage`, `FirstPage`, `LastPage` and `Print`. A script, a submission or an address needs `doc.forms.script`.
+The page's `objectNumber` is the `pageObjectNumber` of its [`PageRef`](/docs/native/apple/reference/embedpdf#api-b959cf245b5f2f3f2086ed2b). Use
+`NextPage`, `PrevPage`, `FirstPage` or `LastPage` for navigation and `Print` for printing.
+The PDF can store an unknown name without error, but the built-in handler does nothing with it.
+Writing a script, submission or address requires `doc.forms.script`.
 
 > Important: `next` doesn't run in the order you write it. Scripts, hiding and resetting go first, and submitting,
 > addresses, printing and moving to a page wait for the end. So a submission with a reset in its `next` sends
 > the form after the reset, not the answers. Reset from your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) instead, once the answers have arrived.
 
-An event
-you leave out keeps its action, and `null` removes it. `{"actions": null}` removes them all. Writing them only stores them: they run
-with the actions plugin (see [Links and actions](/docs/native/apple/links-and-actions)). A button with an action on its click can't
-become an image field until you remove the action.
+If a script, hide or reset fails, later document actions and the waiting actions are skipped.
+Check each node's `status` in the dispatch result for `.skipped`. When `activate` is
+present, the actions plugin suppresses `mouseUp` for that click.
+
+Omit `actions` to keep the box's actions. If the entire `actions` object still matches the
+current read, the engine ignores that part of the patch. A stale read may no longer match.
+Send only the events you want to change, using the write forms above. Omit an event to keep it.
+Use `null` to remove one or `{"actions": null}` to remove all. Even on a shared PDF object,
+box events and field scripts have separate keys. Updating one preserves the other.
+
+Writing an action stores it. For dispatch, enable the actions plugin (see [Links and actions](/docs/native/apple/links-and-actions)).
 
 ## Scripts and totals
 
@@ -929,7 +1464,17 @@ let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)
 try await form.refresh()
 
-let page = try await viewer.pages(of: document)[0].page
+enum CalculationError: Error {
+  case missingPage, scriptsUnavailable, editableTotal
+  case refusedInput, unexpectedTotal
+}
+
+guard try await form.canWriteScripts() else {
+  throw CalculationError.scriptsUnavailable
+}
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw CalculationError.missingPage
+}
 for (row, name) in ["goods", "shipping"].enumerated() {
   _ = try await form.create(
     FormCreateFieldInput(
@@ -937,22 +1482,30 @@ for (row, name) in ["goods", "shipping"].enumerated() {
       bounds: Rect(x: 72, y: 72 + Double(row) * 36, width: 120, height: 24)))
 }
 
-if try await form.canWriteScripts() {
-  let script = "event.value = Number(this.getField('goods').value) + Number(this.getField('shipping').value);"
-  _ = try await form.create(
-    draftJSON: """
-      {"kind": "text", "name": "total", "readOnly": true,
-       "actions": {"calculate": {"type": "javascript", "script": "\(script)"}},
-       "widgets": [{"page": {"kind": "objectNumber", "objectNumber": \(page.pageObjectNumber)},
-                    "rect": {"x": 72, "y": 144, "width": 120, "height": 24}}]}
-      """)
+let script = "event.value = Number(this.getField('goods').value) + Number(this.getField('shipping').value);"
+let totalField = try await form.create(
+  draftJSON: """
+    {"kind": "text", "name": "total", "readOnly": true,
+     "actions": {"calculate": {"type": "javascript", "script": "\(script)"}},
+     "widgets": [{"page": {"kind": "objectNumber", "objectNumber": \(page.pageObjectNumber)},
+                  "rect": {"x": 72, "y": 144, "width": 120, "height": 24}}]}
+    """)
+guard totalField.readOnly else { throw CalculationError.editableTotal }
+
+for (name, value) in [("goods", "40"), ("shipping", "2.5")] {
+  let result = try await form.setValue(
+    .value(value: value), for: .fqn(name: name))
+  guard result.status != .rejected,
+    case .text(value, _, _, _, _, _) = result.field.detail
+  else {
+    throw CalculationError.refusedInput
+  }
 }
 
-_ = try await form.setValue(.value(value: "40"), for: .fqn(name: "goods"))
-_ = try await form.setValue(.value(value: "2.5"), for: .fqn(name: "shipping"))
-if case let .value(total)? = try await form.value(of: .fqn(name: "total")) {
-  print("total:", total ?? "none")  // 42.5
-}
+guard case let .value(total)? = try await form.value(of: totalField.fieldRef),
+  let total, Double(total) == 42.5
+else { throw CalculationError.unexpectedTotal }
+print(total)
 
 try await viewer.destroy()
 ```
@@ -975,7 +1528,9 @@ try await viewer.start()
 let document = try await viewer.open(data)
 let form = try await viewer.form(for: document)
 try await form.refresh()
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw PDFError(.notFound, detail: "The document has no pages.")
+}
 
 // Two decimals, commas between the thousands, a minus sign, and `$` in front.
 let price = try await form.create(
@@ -986,24 +1541,47 @@ let price = try await form.create(
                   "rect": {"x": 72, "y": 72, "width": 120, "height": 24}, "textAlign": "right"}]}
     """)
 // The page shows $1,234.50. The value stays 1234.5.
-_ = try await form.setValue(.value(value: "1234.5"), for: price.fieldRef)
+let result = try await form.setValue(.value(value: "1234.5"), for: price.fieldRef)
+guard result.status != .rejected,
+  case .text("1234.5", _, _, _, _, _) = result.field.detail
+else {
+  throw PDFError(.invalidInput, detail: "The form refused the price.")
+}
 ```
 
-Calculations run in the form's order, `calculationOrder` in the snapshot. A new one joins at the
-end, so a total that was made before the tax it adds comes out one step behind. Move the tax:
-[`FormCapability/reorderCalculations(_:to:)`](/docs/native/apple/reference/embedpdf#api-41532e86d65504e7d51a3aef) with `[tax.fieldRef]` and
-`.before(field: total.fieldRef)`. A field without a calculation isn't in the order, and naming one throws
-[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). One leaves the order when you remove its `calculate` script or delete it.
+Calculations run in the form's order. Adding a `calculate` script puts the field at the end
+if it isn't already in the order. A total made before the tax it adds can come out one step
+behind. Move the tax with [`FormCapability/reorderCalculations(_:to:)`](/docs/native/apple/reference/embedpdf#api-41532e86d65504e7d51a3aef), passing
+`[tax.fieldRef]` and `.before(field: total.fieldRef)`.
+
+Every field you name must already be in the order. A missing field or one outside the order
+throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). Removing a `calculate` script or deleting its field takes
+the field out of the order.
+
+`reorderCalculations(_:to:)` returns the new order. After adding or removing a calculation,
+check that `status()` is `.ready` and read `calculationOrder` from `snapshot()`. A missing
+snapshot or a `nil` entry leaves you without a complete order. In an existing PDF, check
+the fields' scripts too. An entry in the order alone doesn't establish that a script exists.
 
 A calculated value proves nothing to a server. Another app can skip the script and save any total, so work it
 out again from the fields it adds up.
 
 ## Copy fields
 
+Check `droppedJson` before treating a copy or repeat as complete. It lists omissions and the
+reasons in [Moving form data](/docs/native/apple/form-data). Keep the `fields` and `widgets` the call made. Repeating the whole
+request can create another set of copies. For help choosing what to copy, see [Copying fields](/docs/native/apple/copying-fields).
+
+Here `field` is the one-box text field from the restyling example. The copy starts empty.
+
 ```swift
 let copy = try await form.duplicate(
   [field.fieldRef], options: FormDuplicateOptions(offset: Point(x: 0, y: 36)))
-print(copy.fields.map(\.name))  // reference_2
+print("Fields made:", copy.fields.count)
+print("Boxes made:", copy.widgets.count)
+guard copy.droppedJson == "[]", copy.fields.count == 1, copy.widgets.count == 1 else {
+  throw PDFError(.operationFailed, detail: "Check the copy. Left out: \(copy.droppedJson)")
+}
 ```
 
 [`FormCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-aadd5bb10f64a8038c88233c) copies whole fields. Each copy is a new field under the next
@@ -1015,11 +1593,11 @@ free name, with the settings, scripts and look of its original and no value, unl
 radio button's copy is one more button in its group. Any other box becomes a new field, and boxes of one
 field copied together become one new field with all of them.
 
-Both return the new `fields` and `widgets`, and in `droppedJson` what was left out and why, with the reasons
-[Moving form data](/docs/native/apple/form-data) lists. A date or time format comes along even without `doc.forms.script`. A ref
-the form doesn't have throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3), and then nothing is copied. Copy a few hundred
-fields at a time at most: 500 copies of one field took about 30 seconds on a Mac, and 2,000 fields about 4 minutes. More than
-10,000 fields in one `duplicate` are refused, but only after a long wait.
+A date or time format comes along even without `doc.forms.script`. A ref the form doesn't
+have throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3), and then nothing is copied.
+
+Copy in small batches. The default limit is 10,000 field refs per `duplicate`. Once planning
+starts, cancellation doesn't interrupt it. Check the result before starting the next batch.
 
 ### The same field on every page
 
@@ -1029,10 +1607,17 @@ let initials = try await form.create(
     family: .pushbutton, name: "initials", page: page,
     bounds: Rect(x: 480, y: 740, width: 72, height: 36),
     purpose: "initials", takesImage: true, layout: .image))
-if try await form.canRepeat(initials.fieldRef) {
-  let copies = try await form.repeat(initials.fieldRef, options: FormRepeatOptions(pages: .all))
-  print(copies.fields.map(\.name))  // initials_2, initials_3, …
+guard try await form.canRepeat(initials.fieldRef) else {
+  throw PDFError(.invalidInput, detail: "These initials can't be repeated.")
 }
+let destinations = try await viewer.pages(of: document).count - 1
+let copies = try await form.repeat(
+  initials.fieldRef, options: FormRepeatOptions(pages: .all))
+print("Fields made:", copies.fields.count)
+print("Boxes made:", copies.widgets.count)
+guard copies.droppedJson == "[]", copies.fields.count == destinations,
+  copies.widgets.count == destinations
+else { throw PDFError(.operationFailed, detail: "Check the repeats. Left out: \(copies.droppedJson)") }
 ```
 
 What [`FormCapability/repeat(_:options:)`](/docs/native/apple/reference/embedpdf#api-7c906c51466c70913b5b0cd2) makes depends on the field. An image field, such as
@@ -1048,8 +1633,8 @@ holds the field itself for boxes and the new ones for fields. When no page got a
 new fields out again, except one that has changed since in a way that's no step of its own, as `setButtonImage` does.
 
 As boxes, a page that already shows the field is skipped, so it's safe to repeat again after adding
-pages. As fields, it makes new ones each time. Signature fields can't be repeated, and one call
-covers at most 2,000 pages and makes at most 10,000 fields and boxes.
+pages. As fields, it makes new ones each time. Signature fields can't be repeated. The default
+limits per call are 2,000 pages and 10,000 fields and boxes.
 
 ## Delete fields and boxes
 
@@ -1059,8 +1644,9 @@ covers at most 2,000 pages and makes at most 10,000 fields and boxes.
 | [`FormCapability/deleteWidget(_:)`](/docs/native/apple/reference/embedpdf#api-f71746f72149fd825eb170dd)      | One box. The field stays, even with none left, and is returned as it is now |
 | [`FormCapability/removeWidget(_:from:)`](/docs/native/apple/reference/embedpdf#api-a67cad62f39c24b61b7d79c4) | Only the link: the box stays on the page, in no field                       |
 
-Many PDFs store a field with a single box as one object. Such a box can't be deleted or removed on
-its own, and both calls throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc); delete the field.
+`create` gives the field and its boxes separate PDF objects. Some PDFs store a field
+and its only box as one object. Deleting or detaching that box alone throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Delete the field instead.
 
 In design mode, [`AnnotationSelectionCapability/delete()`](/docs/native/apple/reference/embedpdf#api-55af525f909cf0b79ac24fe7) deletes the selected boxes, as a Delete key would. Unlike
 `deleteWidget(_:)`, it takes the whole field along with its last box. [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) knows the boxes in
@@ -1068,36 +1654,47 @@ that mode only, so from code use the calls above.
 
 ## Repair a form
 
+> Warning: A repair can't be undone and clears undo history. Run it right after opening,
+> before anyone edits the document.
+
 Some PDFs show fields their form doesn't list, so apps disagree about what's in it. Those fields
 have `recovered` set, and you can use them as they are. [`FormCapability/repair(bakeAppearances:)`](/docs/native/apple/reference/embedpdf#api-5cabab2c562de3bd9440d66b)
-puts them in the form for good, and with `true` it also draws the boxes that have no look of their
-own. In a form with `needsAppearances` set, it draws every box again and clears that flag. It never draws push buttons
-or signature fields. It answers what it did as JSON:
+links recoverable fields and boxes into the form. By default `bakeAppearances` is `false` and
+repair draws nothing. With `true`, repair draws boxes that lack an appearance. If
+`needsAppearances` is set, it redraws even those with an appearance. It skips push buttons and
+signature fields. It answers what it did as JSON:
 
 ```json
 {"acroformCreated": false, "fieldsLinked": 1, "widgetsLinked": 0, "fieldsUnrepairable": 0,
  "appearancesBaked": 9, "needsAppearancesCleared": true}
 ```
 
-In order: whether the PDF got a form it didn't have, the fields and boxes put into it, the fields that couldn't be, the
-boxes drawn, and whether the flag was cleared. There's also a `meta` member, which you can ignore. A second repair finds nothing to do, so it's safe to run on every file.
-
-> Warning: A repair can't be undone, and it clears the undo history. Run it right after opening.
+Check `acroformCreated` to see whether repair added a form. The counts tell you how many fields
+and boxes it linked, how many fields it couldn't repair and how many boxes it drew.
+`needsAppearancesCleared` means the PDF no longer asks readers to generate appearances.
+The result also includes `meta`. Check `status()` before using the refreshed fields. If the read
+failed, retry it with `refresh()`. You can repeat repair to check for remaining work.
 
 ## Undo, events and permissions
 
-With `history()` on, each change here except a repair is one step to undo, however many fields it
-touches.
+With `history()` on, each design change is one step to undo, however many fields it touches.
+Repair clears history. For pictures, only `setFieldImage` adds an undo step.
 `FormEvent` reports `.fieldCreated`, `.fieldUpdated` and `.fieldDeleted`, but nothing for a box that's moved, restyled or
 restacked, or for the calculation order: see [Forms](/docs/native/apple/forms-and-signatures). A `duplicate` sends one `.fieldCreated` for each copy.
 
-| Permission                     | What it allows                                                                                           |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `doc.forms.modify`             | Everything on this page except scripts, assigning fields to signers and changing boxes                   |
-| `doc.annotate.modify`          | Moving, resizing, turning and restyling boxes, and their captions and actions, beside `doc.forms.modify` |
-| `doc.forms.script`             | Writing scripts, submit actions and links, beside `doc.forms.modify`                                     |
-| `fields:set-group:group=buyer` | Putting new, copied and existing fields in the group `buyer`, beside `doc.forms.modify`                  |
-| `fields:set-group:all`         | The same for every group, and for `.anyone`                                                              |
+Start with `doc.forms.modify` for design. Handle [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) even after a
+successful permission check. Moving, resizing, turning or restyling an existing box also
+requires annotation update rights. Applicable annotation update rules replace
+the default from `doc.annotate.modify`. For example, `annotations:update:all` covers every box.
+An `annotations:update:self` rule alone doesn't cover an ownerless box.
+
+| Permission                     | What it allows                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `doc.forms.modify`             | Create, edit and delete fields. Add, remove or restack boxes. Set the initial look at placement                     |
+| `doc.annotate.modify`          | Update existing boxes, including geometry, style, captions and actions, alongside `doc.forms.modify`                |
+| `doc.forms.script`             | Writing scripts, submit actions and links, beside `doc.forms.modify`                                                |
+| `fields:set-group:group=buyer` | Putting new, copied and existing fields in the group `buyer`, beside `doc.forms.modify`, unless it's your own group |
+| `fields:set-group:all`         | The same for every group, and for `.anyone`                                                                         |
 
 A certified document can refuse design changes: [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a) is `false` and `create`
 throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).

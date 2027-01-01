@@ -8,41 +8,52 @@ What stays on the device, every address the SDK can contact, and how to open a P
 
 ## Everything runs on the device
 
-The engine is a library in your app's process. Opening, rendering, searching, editing, signing and
-saving all happen there, offline, and no document is uploaded. The package sends no analytics and asks
-for no license key. There's no hosted engine to connect to either: the Swift package has only the local
-one.
+The engine runs in your app's process. You can open, render, search, edit and save a local
+PDF offline. Signing can run locally with a local signer. The package has no hosted engine,
+analytics or license key request. Remote files, signing services and callbacks you install
+can still cause network traffic.
 
-That also means a hostile file is parsed in your process. The package has no sandbox of its own around
+Treat incoming PDFs as untrusted input. The package has no sandbox of its own around
 the engine, so keep it up to date.
 
 ## Every address the SDK can contact
 
-By default there's one: the URL you pass to `open`. The rest exist only once you configure them. The
-two `URLSession` classes follow redirects, so a server can send a request on to another host.
+Opening a remote URL uses `URLSession.shared` by default. The session handles redirects
+and authentication. [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6) starts a GET and forwards the final status
+and body to the viewer. It doesn't set an `Authorization` header or decide whether to forward
+one. A protected destination can answer 401 if it receives no acceptable credentials.
 
-| Request                                                    | When                                   | Turned on by                                                                                                                         |
-| ---------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| GET of a document                                          | you call `open` with a remote URL      | the default [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)                        |
-| POST of a hash, not the document, to a timestamp authority | you sign, with a timestamp             | `timestampAuthority` and [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba) |
-| POST to your revocation route                              | after you sign                         | `revocation`, trust anchors and the transport                                                                                        |
-| POST to your revocation route                              | you check signatures, on open included | `validationRevocation`, trust anchors and the transport                                                                              |
+For private downloads, supply a dedicated session or your own [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5). Check
+the scheme, host and port before sending credentials, including on each redirect. Reject
+unapproved destinations. Test redirects both within and outside the original host before
+using real credentials.
+
+[`URLSessionSignatureTransport`](/docs/native/apple/reference/embedpdf#api-7689beeeb0025bb582d226b7) sends timestamp and revocation requests by POST. Check
+redirect destinations for that session too.
+
+| Request                                              | When                                          | Turned on by                                                                                                                         |
+| ---------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| GET of a document                                    | you call `open` with a remote URL             | the default [`URLSessionDocumentFetcher`](/docs/native/apple/reference/embedpdf#api-927125e1281a2e91342eefc6)                        |
+| POST containing a hash of the data being timestamped | you request a signature or document timestamp | `timestampAuthority` and [`PDFViewer/setSignatureTransport(_:)`](/docs/native/apple/reference/embedpdf#api-4d0d826a5bbfd7386c534fba) |
+| POST to your revocation route                        | after you sign                                | `revocation`, trust anchors and the transport                                                                                        |
+| POST to your revocation route                        | you check signatures, on open included        | `validationRevocation`, trust anchors and the transport                                                                              |
 
 Your own code covers the others. Annotation sync goes through the `connect` closure you write
 ([Syncing annotations](/docs/native/apple/syncing-annotations)), a Submit action through your [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d), and a web link through
 whatever opens it ([Links and actions](/docs/native/apple/links-and-actions)).
 
-These never happen:
+The package doesn't open a website for `app.launchURL` or `getURL`. Links and Submit actions
+need your code to make a request. See [Links and actions](/docs/native/apple/links-and-actions). For online revocation checks,
+the package sends the certificate address to your route. Your server decides whether to
+fetch it. The package doesn't download trust lists, fonts, stamps or languages on its own.
 
-* A link, an action or a script fetching something by itself.
-* A script opening a website. `app.launchURL` and `getURL` do nothing: [Links and actions](/docs/native/apple/links-and-actions).
-* Validation following an address in a certificate. It sends that address to your route, and your
-  route decides whether to fetch it.
-* A download of trust lists, fonts, stamps or languages. You supply the first, and the others are built
-  in, on the system or yours.
+To check your configuration, use a test PDF and test credentials. Record the app's requests
+with a debugging proxy while you open the PDF, sign it and close it. Compare the destinations
+with the table and your callbacks. Repeat with the network disabled to check which operations
+still work. A quiet trace covers only the paths you exercised.
 
-For an app that must prove it, pass a [`DocumentFetcher`](/docs/native/apple/reference/embedpdf#api-455f8352abdb666ef83fa7a5) that refuses everything, as the snippet below
-does, and don't install a signature transport.
+For local reading, the sample below refuses URL fetches and installs no signature transport.
+It doesn't restrict networking elsewhere in your app.
 
 ## Open a PDF you can't trust
 
@@ -65,7 +76,7 @@ final class NoNetwork: DocumentFetcher {
 }
 
 let viewer = try PDFViewer(
-  // No actions plugin: nothing in the file runs, and a link is only reported.
+  // No actions plugin or signature transport.
   ViewerConfigBuilder().scope(["doc.open", "doc.render", "doc.annotate.read"])
     .render(RenderConfig()).interaction().link(),
   documentFetcher: NoNetwork())
@@ -76,7 +87,7 @@ do {
   print("Opened", try await viewer.pages(of: document).count, "pages")
   print("May save a copy:", try await viewer.canDownload(document))
 } catch {
-  print("Refused:", error.code, error.detail)
+  print("Could not finish checking the PDF:", error.code, error.detail)
 }
 
 try await viewer.destroy()
@@ -94,8 +105,9 @@ try await viewer.destroy()
 * Narrow the scope to what the screen does. [Permissions](/docs/native/apple/permissions) has the names.
 * Don't write an attachment out and open it by its name. The name comes from the file too.
 
-A valid signature says who signed and that nothing changed since. It doesn't make a document safe to
-run. [Signatures](/docs/native/apple/signatures) has what a verdict covers.
+Even a signed PDF can contain unsafe actions. A signature can stay valid after someone
+fills in a field, adds a comment or signs again if the signature permits those changes.
+See [See what changed since a signature](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#See-what-changed-since-a-signature) before displaying the results.
 
 Redaction marks remove nothing until you apply them, and an incremental save keeps the old bytes in the
 file. [Redaction](/docs/native/apple/redaction) has the steps.
@@ -107,7 +119,7 @@ repository, which says where to write. Don't open a public issue for it.
 
 ## Build without a network
 
-The app needs nothing at run time. The build does: SwiftPM downloads two things, both from GitHub.
+For a normal network build, SwiftPM downloads two things, both from GitHub.
 
 | Download                                          | From                                                                                               |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |

@@ -10,6 +10,10 @@ needs beside it.
 Here `data` holds the bytes of a PDF you've read, from a file or the network:
 
 ```swift
+import EmbedPDF
+import Foundation
+
+
 // Each method turns one plugin on. A plugin you leave out throws unsupported at its accessor.
 let config = ViewerConfigBuilder()
   .stage(StageConfig())
@@ -20,8 +24,13 @@ let config = ViewerConfigBuilder()
 let viewer = try PDFViewer(config)
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 
 let navigator = try await viewer.pageNavigator(for: document)
+// With no view to report a size, give the stage a viewport in points.
+try await navigator.stage.setViewportSize(Size(width: 800, height: 600))
 if try await navigator.canGoNext() {
   try await navigator.nextPage()
 }
@@ -54,7 +63,9 @@ Its parameter list grows with every plugin we add, which is why the builder exis
 a second spelling we keep in step; a test fails when `ViewerConfig` gains a field the builder
 lacks.
 
-This one sets several things together. Some colors aren't in the configuration, so they follow once there's a viewer:
+Give this screen `.id(url)` where you present it. Save edits before changing files.
+This reader sets the layout at startup and the colors when the session is ready, even if the
+user has to unlock the file first. If text is selected, choosing Highlight can mark it immediately.
 
 ```swift
 import EmbedPDF
@@ -70,72 +81,105 @@ struct ConfiguredReader: View {
       $0.stage(StageConfig(settings: StageSettingsPatch(spread: .odd, zoom: .mode(mode: .fitWidth)))).history()
     })
 
+  @State private var colorError = false
+
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
         .toolbar {
-          if case let .ready(session) = model.phase, let tools = session.tools {
-            Button("Highlight", systemImage: "highlighter") { Task { await tools.buttonTapped(.highlight) } }
-              .task { await tools.task() }
+          if let tools = session?.tools {
+            HighlightButton(tools: tools).id(ObjectIdentifier(tools))
           }
         }
     }
     .task {
+      guard case .idle = model.phase else { return }
       await model.open(url)
-      guard case let .ready(session) = model.phase else { return }
-      try? await setColors(session)
     }
+    .task(id: session.map { ObjectIdentifier($0.reader) }) {
+      colorError = false
+      guard let session else { return }
+      do {
+        try Task.checkCancellation()
+        try await setColors(session)
+      } catch {
+        if !Task.isCancelled { colorError = true }
+      }
+    }
+    .overlay(alignment: .bottom) {
+      if colorError { Text("Some colors may still use the defaults.") }
+    }
+  }
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
   }
 
   // The configuration has no place for these two, so they're set once there's a viewer.
   private func setColors(_ session: PDFReaderModel.Session) async throws {
     try await session.viewer.search(for: session.document).updateSettings(
       SearchSettingsPatch(highlight: SearchHighlightPatch(color: "#c4b5fd", activeColor: "#7c3aed")))
+    try Task.checkCancellation()
     try await session.viewer.annotations(for: session.document).tools
       .updateDefaults(HighlightAnnotationPatch(color: "#a7f3d0"), for: .highlight)
   }
 }
+
+private struct HighlightButton: View {
+  let tools: ToolModel
+
+  var body: some View {
+    Button("Highlight", systemImage: "highlighter") {
+      Task { await tools.buttonTapped(.highlight) }
+    }
+    .disabled(tools.isDisabled(.highlight))
+    .task { await tools.task() }
+    if tools.error != nil { Text("Check the active tool.") }
+  }
+}
 ```
 
-| Plugin       | What it gives you                                                                     | Guide                                                                                                |
-| ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| render       | a page, or part of one, as an image                                                   | [Rendering](/docs/native/apple/rendering)                                                            |
-| stage        | a scrolling, zooming viewport over the pages                                          | [Viewing pages](/docs/native/apple/viewing-pages)                                                    |
-| interaction  | the active tool, and touches sent to whoever handles them                             | [Panels and toolbars](/docs/native/apple/panels-and-toolbars)                                        |
-| selection    | selecting and copying text                                                            | [Text](/docs/native/apple/text)                                                                      |
-| search       | finding text                                                                          | [Text](/docs/native/apple/text)                                                                      |
-| link         | finding and following links                                                           | [Links and actions](/docs/native/apple/links-and-actions)                                            |
-| annotation   | reading, drawing and editing annotations, comments included                           | [Annotations](/docs/native/apple/annotations)                                                        |
-| stamp        | libraries of stamps to place                                                          | [Stamps](/docs/native/apple/stamps)                                                                  |
-| measurement  | scales, distances and areas                                                           | [Measurements](/docs/native/apple/measurements)                                                      |
-| redaction    | removing content for good                                                             | [Redaction](/docs/native/apple/redaction)                                                            |
-| form         | filling and building forms                                                            | [Forms](/docs/native/apple/forms-and-signatures)                                                     |
-| signature    | signing, and checking signatures                                                      | [Signatures](/docs/native/apple/signatures)                                                          |
-| history      | undo and redo                                                                         | [Undo and redo](/docs/native/apple/undo-and-redo)                                                    |
-| outline      | the bookmarks                                                                         | [Outline](/docs/native/apple/outline)                                                                |
-| attachment   | embedded files                                                                        | [Attachments and metadata](/docs/native/apple/attachments-and-metadata)                              |
-| metadata     | the title, the author and the other properties                                        | [Attachments and metadata](/docs/native/apple/attachments-and-metadata)                              |
-| page-edit    | turning, moving, inserting, removing and extracting pages                             | [Pages](/docs/native/apple/pages)                                                                    |
-| view-manager | which documents are open in which pane                                                | [Several documents](/docs/native/apple/several-documents)                                            |
-| commands     | actions with an id, a label, a state and a shortcut                                   | [Commands](/docs/native/apple/commands)                                                              |
-| shell        | which of your panels and menus are open                                               | [Panels and toolbars](/docs/native/apple/panels-and-toolbars)                                        |
-| i18n         | your strings and the command labels in several languages                              | [Translations](/docs/native/apple/translations)                                                      |
-| actions      | what a PDF's buttons, links and scripts do                                            | [Links and actions](/docs/native/apple/links-and-actions)                                            |
-| feedback     | haptics, when your code asks for them, or dispatches a long press that selects a word | none; see [`FeedbackCapability`](/docs/native/apple/reference/embedpdf#api-daea7ded73e4506b3ca8de30) |
+| Plugin       | What it gives you                                                                     | Guide                                                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| render       | a page, or part of one, as an image                                                   | [Rendering](/docs/native/apple/rendering)                                                                                                                                  |
+| stage        | a scrolling, zooming viewport over the pages                                          | [Viewing pages](/docs/native/apple/viewing-pages)                                                                                                                          |
+| interaction  | the active tool, and touches sent to whoever handles them                             | [Panels and toolbars](/docs/native/apple/panels-and-toolbars)                                                                                                              |
+| selection    | selecting and copying text                                                            | [Text](/docs/native/apple/text)                                                                                                                                            |
+| search       | finding text                                                                          | [Text](/docs/native/apple/text)                                                                                                                                            |
+| link         | finding and following links                                                           | [Links and actions](/docs/native/apple/links-and-actions)                                                                                                                  |
+| annotation   | reading, drawing and editing annotations, comments included                           | [Annotations](/docs/native/apple/annotations)                                                                                                                              |
+| stamp        | libraries of stamps to place                                                          | [Stamps](/docs/native/apple/stamps)                                                                                                                                        |
+| measurement  | scales, distances and areas                                                           | [Measurements](/docs/native/apple/measurements)                                                                                                                            |
+| redaction    | removing content for good                                                             | [Redaction](/docs/native/apple/redaction)                                                                                                                                  |
+| form         | filling and building forms                                                            | [Forms](/docs/native/apple/forms-and-signatures)                                                                                                                           |
+| signature    | signing, and checking signatures                                                      | [Signatures](/docs/native/apple/signatures)                                                                                                                                |
+| history      | undo and redo                                                                         | [Undo and redo](/docs/native/apple/undo-and-redo)                                                                                                                          |
+| outline      | the bookmarks                                                                         | [Outline](/docs/native/apple/outline)                                                                                                                                      |
+| attachment   | embedded files                                                                        | [Attachments and metadata](/docs/native/apple/attachments-and-metadata)                                                                                                    |
+| metadata     | the title, the author and the other properties                                        | [Attachments and metadata](/docs/native/apple/attachments-and-metadata)                                                                                                    |
+| page-edit    | turning, moving, inserting, removing and extracting pages                             | [Pages](/docs/native/apple/pages)                                                                                                                                          |
+| view-manager | which documents are open in which pane                                                | [Several documents](/docs/native/apple/several-documents)                                                                                                                  |
+| commands     | actions with an id, a label, a state and a shortcut                                   | [Commands](/docs/native/apple/commands)                                                                                                                                    |
+| shell        | which of your panels and menus are open                                               | [Panels and toolbars](/docs/native/apple/panels-and-toolbars)                                                                                                              |
+| i18n         | your strings and the command labels in several languages                              | [Translations](/docs/native/apple/translations)                                                                                                                            |
+| actions      | what a PDF's buttons, links and scripts do                                            | [Links and actions](/docs/native/apple/links-and-actions)                                                                                                                  |
+| feedback     | haptics, when your code asks for them, or dispatches a long press that selects a word | [Haptics in Components](/docs/native/apple/embed-pdf-ui/components#haptics) and [`FeedbackCapability`](/docs/native/apple/reference/embedpdf#api-daea7ded73e4506b3ca8de30) |
 
 ## Reach a plugin
 
 Each plugin has an accessor on [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca). A per-document plugin takes the document, as
 [`PDFViewer/search(for:)`](/docs/native/apple/reference/embedpdf#api-cd0cfb9f93e443ac51580d10) does; a workspace plugin takes nothing, as [`PDFViewer/stamps()`](/docs/native/apple/reference/embedpdf#api-f101289d2cea9a9987c79691)
-does. The capability it returns keeps the viewer alive, and after its document closes every
-call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+does. The capability it returns keeps the viewer alive. After its document closes,
+calls on a document capability generally throw [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+The stage's `setCamera`, `panBy`, `scrollBy` and `zoomAround` do nothing after close.
 
 A plugin you left out is refused at its accessor with [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), even for a
 document that's closed or still loading. So a capability you hold always has its plugin.
 
 ## What each plugin needs
 
-Some plugins need another beside them;
+Call the builder methods in any order. The viewer puts the plugins in dependency order.
+Some plugins need another beside them.
 [`PDFViewer/init(_:documentFetcher:)-(ViewerConfig,_)`](/docs/native/apple/reference/embedpdf#api-9e47c83469694f5a721136b4) throws when one is
 missing. Some call back into your app through a protocol you implement or one the package ships.
 
@@ -248,6 +292,10 @@ reaches, and what needs a new viewer instead.
 | commands    | commands and categories that are off, and how a disallowed one shows       | [Commands](/docs/native/apple/commands)                             |
 | actions     | the policy, the triggers, the open sequence, JavaScript                    | [Links and actions](/docs/native/apple/links-and-actions)           |
 
+When you change `locales` through `I18nSettingsPatch`, send the whole configured list. The viewer
+removes codes you omit from the previous list. Separately registered codes outside that list
+stay, as do the loaders for lazy languages. See [Translations](/docs/native/apple/translations).
+
 ## One viewer or several
 
 One viewer holds any number of documents ([Several documents](/docs/native/apple/several-documents)), and that's the usual choice for an
@@ -259,9 +307,11 @@ engine thread of its own, and a document open in both is loaded twice, with edit
 ## What the viewer doesn't have
 
 * Fonts of your own. There's no way to register a font or a fallback, and no list of a document's
-  fonts. For text whose font isn't embedded, the engine looks in the system's font folders. On a Mac
-  that covers Chinese, for example; on iOS try your own files on a device, since a script with no match
-  can draw blank.
+  fonts. The engine has built-in faces for the 14 standard PDF fonts. When a PDF doesn't
+  embed the font, the engine can also ask the system for a substitute, for example for
+  Chinese, Japanese or Korean text. Test the scripts you need on
+  each device. If no font covers a character, it can appear blank. For new text boxes and
+  changes to imported text, see [Text boxes and callouts](/docs/native/apple/free-text).
 * An engine on a server. The Swift package always runs on the device ([Security](/docs/native/apple/security)).
 * A setting for how images are encoded or for how edits to signed documents are treated.
   [`RenderCapability/renderPolicy()`](/docs/native/apple/reference/embedpdf#api-644bbfbb58290ee4af0c6718) reads the render policy, and nothing sets it.

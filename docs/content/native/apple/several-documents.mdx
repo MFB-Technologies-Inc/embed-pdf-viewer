@@ -20,12 +20,12 @@ for url in urls {
       try await viewer.open(url, name: url.lastPathComponent, activate: opened.isEmpty))
   } catch {
     // The failed tab stays in documents(). One bad file doesn't stop the others.
-    print("\(url.lastPathComponent) didn't open: \(error.detail)")
+    print("Couldn't open a file:", error.code)
   }
 }
 
 for tab in try await viewer.documents() {
-  print(tab.name ?? "untitled", tab.status, tab.pageCount)
+  print(tab.id, tab.status, tab.pageCount)
 }
 
 if opened.count > 1 {
@@ -35,7 +35,8 @@ if opened.count > 1 {
   // Closing frees the document's memory. Save first to keep its edits.
   try await viewer.close(opened[0])
 }
-print("Active:", try await viewer.activeDocument()?.name ?? "none")
+let activeDocument = try await viewer.activeDocument()
+print("Active:", activeDocument?.id ?? "none")
 
 try await viewer.destroy()
 ```
@@ -46,6 +47,9 @@ layers `PDFReaderView` adds, such as search highlights and form fields, over the
 
 ## Open them
 
+All tabs share the viewer's engine and its thread. A long operation on that thread can hold up
+work on another tab.
+
 No call opens a list, so loop. Pass `activate: false` to leave the active tab as it is. Each open that
 fails leaves a failed tab in [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f), with the reason in its `error`, to
 [`PDFViewer/retry(_:)`](/docs/native/apple/reference/embedpdf#api-ef5039e9d96c1c387fe5ae1b) or [`PDFViewer/close(_:)`](/docs/native/apple/reference/embedpdf#api-4b535aa86fe5b746aff2d68b).
@@ -53,7 +57,16 @@ fails leaves a failed tab in [`PDFViewer/documents()`](/docs/native/apple/refere
 A tab's `name` is what you pass, and `nil` when you pass none, also for a URL. The document's own title
 is metadata ([Attachments and metadata](/docs/native/apple/attachments-and-metadata)).
 
+The viewer also shares one file saver across tabs. For a one-off destination, call
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) with the document and write the returned bytes yourself.
+
 ## A tab bar
+
+Give `TabbedReader` and `PanesView` below `.id(ObjectIdentifier(model))` and keep each model
+with its viewer. Document IDs are unique only within that viewer.
+
+Supply `requestClose` to ask about unsaved changes before calling [`PDFViewer/close(_:)`](/docs/native/apple/reference/embedpdf#api-4b535aa86fe5b746aff2d68b)
+([Opening and saving documents](/docs/native/apple/opening-and-saving)).
 
 ```swift
 import EmbedPDF
@@ -69,6 +82,8 @@ final class TabsModel {
   private(set) var activeID: String?
   private(set) var reader: StageReaderModel?
   @ObservationIgnored private var readerID: String?
+  private(set) var switching = false
+  private(set) var failure = ""
   @ObservationIgnored let viewer: PDFViewer
 
   init(viewer: PDFViewer) { self.viewer = viewer }
@@ -79,24 +94,42 @@ final class TabsModel {
     for await _ in revisions { await refresh() }
   }
 
-  func select(_ tab: DocumentInfo) async { try? await viewer.setActive(tab) }
-  func close(_ tab: DocumentInfo) async { try? await viewer.close(tab) }
+  func select(_ tab: DocumentInfo) {
+    guard !switching else { return }
+    switching = true
+    Task {
+      defer { switching = false }
+      await switchTab(tab)
+    }
+  }
+
+  private func switchTab(_ tab: DocumentInfo) async {
+    failure = ""
+    do { try await viewer.setActive(tab) }
+    catch { failure = error.localizedDescription }
+  }
 
   private func refresh() async {
     do {
-      tabs = try await viewer.documents()
-      activeID = try await viewer.activeDocumentID()
+      let open = try await viewer.documents()
+      let active = try await viewer.activeDocumentID()
+      try Task.checkCancellation()
+      tabs = open
+      activeID = active
       let ready = tabs.first { $0.id == activeID && $0.status == .ready }
       guard ready?.id != readerID else { return }
       reader = nil
       readerID = nil
       guard let ready else { return }
       // The stage keeps the tab's page and zoom, so a new model shows them again.
-      reader = StageReaderModel(
+      let next = StageReaderModel(
         stage: try await viewer.stage(for: ready), render: try await viewer.render(for: ready))
+      try Task.checkCancellation()
+      reader = next
       readerID = ready.id
     } catch {
-      // The viewer or the tab closed meanwhile. The next revision reads again.
+      guard !Task.isCancelled else { return }
+      failure = error.localizedDescription
       reader = nil
       readerID = nil
     }
@@ -105,6 +138,7 @@ final class TabsModel {
 
 struct TabbedReader: View {
   let model: TabsModel
+  let requestClose: (DocumentInfo) -> Void
 
   var body: some View {
     VStack(spacing: 0) {
@@ -112,11 +146,12 @@ struct TabbedReader: View {
         HStack {
           ForEach(model.tabs, id: \.id) { tab in
             HStack {
-              Button(tab.name ?? "Untitled") { Task { await model.select(tab) } }
+              Button(tab.name ?? "Untitled") { model.select(tab) }
+                .disabled(model.switching)
                 .fontWeight(tab.id == model.activeID ? .bold : .regular)
               if tab.status == .loading { ProgressView() }
               if tab.status == .locked { Image(systemName: "lock") }
-              Button("Close", systemImage: "xmark") { Task { await model.close(tab) } }
+              Button("Close", systemImage: "xmark") { requestClose(tab) }
                 .labelStyle(.iconOnly)
             }
           }
@@ -128,6 +163,7 @@ struct TabbedReader: View {
         Spacer()
       }
     }
+    .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
     .task { await model.observe() }
   }
 }
@@ -142,6 +178,9 @@ struct TabbedReader: View {
 | exchange two tabs                          | [`PDFViewer/swap(_:_:)`](/docs/native/apple/reference/embedpdf#api-eb71a182299fb3ee0b33494a)                                                                                                                                             |
 | read or set the whole order                | [`PDFViewer/documentOrder()`](/docs/native/apple/reference/embedpdf#api-7d7d0de4ce99504baa0d505f), [`PDFViewer/setDocumentOrder(_:)`](/docs/native/apple/reference/embedpdf#api-5ea6cc400cb6a2c8e3997aa3), with every open document's id |
 | count the tabs, or check one, in any state | [`PDFViewer/documentCount()`](/docs/native/apple/reference/embedpdf#api-3e8f43a7df469f2723d2ea14), [`PDFViewer/hasDocument(id:)`](/docs/native/apple/reference/embedpdf#api-013fef3dc9ee5741610a3d4a)                                    |
+
+A move past either end puts the tab at that end. For a whole new order, include each open id
+exactly once. A missing or repeated id throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 Being active changes nothing about a document. It's the one you mean when a call takes an optional
 document and you pass `nil`. With nothing open, [`PDFViewer/activeDocument()`](/docs/native/apple/reference/embedpdf#api-9226344ae69d251fd9eaef39) is `nil`, [`PDFViewer/documents()`](/docs/native/apple/reference/embedpdf#api-7157444b6610c54667f5592f) is empty, and such a call has nothing to
@@ -218,6 +257,8 @@ final class PanesModel {
   private(set) var documents: [String: DocumentInfo] = [:]
   /// One for each document a pane shows, by the document's id.
   private(set) var readers: [String: StageReaderModel] = [:]
+  private(set) var switching = false
+  private(set) var failure = ""
   @ObservationIgnored let viewer: PDFViewer
 
   init(viewer: PDFViewer) { self.viewer = viewer }
@@ -225,16 +266,35 @@ final class PanesModel {
   func observe() async {
     // Also covers a switch of tab, which has no event.
     let revisions = viewer.observeStateRevisions()
-    try? await refresh()
-    for await _ in revisions { try? await refresh() }
+    await refreshOrReport()
+    for await _ in revisions { await refreshOrReport() }
   }
 
-  func show(_ tab: DocumentInfo, in pane: PaneInfo) async {
-    let manager = try? await viewer.viewManager()
-    try? await manager?.setActiveDocument(tab, in: pane.id)
-    try? await manager?.setFocusedPane(pane.id)
-    // Calls that take no document go to the active one, which panes don't change.
-    try? await viewer.setActive(tab)
+  private func refreshOrReport() async {
+    do { try await refresh() }
+    catch { if !Task.isCancelled { failure = error.localizedDescription } }
+  }
+
+  func show(_ tab: DocumentInfo, in pane: PaneInfo) {
+    guard !switching else { return }
+    switching = true
+    Task {
+      defer { switching = false }
+      await switchTab(tab, in: pane)
+    }
+  }
+
+  private func switchTab(_ tab: DocumentInfo, in pane: PaneInfo) async {
+    failure = ""
+    do {
+      let manager = try await viewer.viewManager()
+      guard try await viewer.hasDocument(id: tab.id),
+        try await manager.pane(pane.id)?.documentIds.contains(tab.id) == true
+      else { failure = "Tab no longer in this pane."; return }
+      try await manager.setActiveDocument(tab, in: pane.id)
+      try await manager.setFocusedPane(pane.id)
+      try await viewer.setActive(tab)
+    } catch { failure = error.localizedDescription }
   }
 
   private func refresh() async throws {
@@ -249,6 +309,7 @@ final class PanesModel {
     }
     // A scroll is a revision too, so assign only what changed.
     let byID = Dictionary(uniqueKeysWithValues: open.map { ($0.id, $0) })
+    try Task.checkCancellation()
     if documents != byID { documents = byID }
     if readers.keys != next.keys { readers = next }
     if panes != current { panes = current }
@@ -264,7 +325,8 @@ struct PanesView: View {
         VStack(spacing: 0) {
           HStack {
             ForEach(pane.documentIds.compactMap { model.documents[$0] }, id: \.id) { tab in
-              Button(tab.name ?? "Untitled") { Task { await model.show(tab, in: pane) } }
+              Button(tab.name ?? "Untitled") { model.show(tab, in: pane) }
+                .disabled(model.switching)
                 .fontWeight(tab.id == pane.activeDocumentId ? .bold : .regular)
             }
           }
@@ -276,28 +338,38 @@ struct PanesView: View {
         }
       }
     }
+    .safeAreaInset(edge: .bottom) { if !model.failure.isEmpty { Text(model.failure) } }
     .task { await model.observe() }
   }
 }
 ```
 
+Before you create or split a pane, add a document or set the focus, check the ids with
+[`PDFViewer/hasDocument(id:)`](/docs/native/apple/reference/embedpdf#api-013fef3dc9ee5741610a3d4a) and [`ViewManagerCapability/pane(_:)`](/docs/native/apple/reference/embedpdf#api-7bb3b6f1dd8fd2209d850b17). The latter reads one pane by id.
+Using stale ids can put a closed document back in a pane or give focus to an unknown pane.
+Creating or splitting a pane returns the new pane's id and gives it focus.
+
 * [`ViewManagerCapability/splitPane(showing:from:)`](/docs/native/apple/reference/embedpdf#api-6d70eeaa78853f61da5e5397) moves a document into a new pane beside another.
 * [`ViewManagerCapability/createPane(documents:)`](/docs/native/apple/reference/embedpdf#api-dc70be6e22961a2b26492c67) makes a pane, empty or with documents moved in.
 * [`ViewManagerCapability/moveDocument(_:from:to:at:)`](/docs/native/apple/reference/embedpdf#api-1ccb3a21b809bd80079f51cb) drags a tab to another pane, which then shows it.
 * [`ViewManagerCapability/removePane(_:movingDocumentsTo:)`](/docs/native/apple/reference/embedpdf#api-ee70680ab2ec5ef5aa994828) closes a pane and keeps its documents open
-  in another: the one you name, or else the focused pane, or the last one left when you close the focused pane.
+  in the pane you name. Omit the target to use the focused pane or the last remaining pane.
+  With an unknown target or no panes left, the documents have no pane.
 * [`ViewManagerCapability/addDocument(_:to:at:)`](/docs/native/apple/reference/embedpdf#api-f470afc13e1ad8be6169107b) puts an open document in a pane, out of the one it was in.
 * [`ViewManagerCapability/removeDocument(_:from:)`](/docs/native/apple/reference/embedpdf#api-28f7c10d641d607b47737831) takes a tab out of its pane. The document stays open, in no pane, until the
-  next open or close puts it in the focused one.
+  next open, close or tab reorder.
 * [`ViewManagerCapability/moveDocument(_:within:to:)`](/docs/native/apple/reference/embedpdf#api-13ec930f72ca461e2dd4de4b) and [`ViewManagerCapability/movePane(_:to:)`](/docs/native/apple/reference/embedpdf#api-a3044ed52bce6062708cb336) change the order of a pane's tabs, and
-  of the panes.
+  of the panes. A pane index past the last pane moves it to the end. A negative index or one
+  above `UInt32.max` throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
-A document is in one pane at a time, so this doesn't show one document twice. The first document you
-open makes the first pane. A new one lands in the focused pane, which
-[`ViewManagerCapability/setFocusedPane(_:)`](/docs/native/apple/reference/embedpdf#api-79e5b92640f8b6bb45682ba0) picks and [`ViewManagerCapability/focusedPaneId()`](/docs/native/apple/reference/embedpdf#api-184ebee4ed877fb4c1fc8804) names. Pass `nil` to leave none focused.
+A document appears in at most one pane. On an open, close or tab reorder, the viewer puts
+unassigned documents, including new ones, in the focused pane. With no focus, it uses
+the first pane. It creates one if needed. [`ViewManagerCapability/focusedPaneId()`](/docs/native/apple/reference/embedpdf#api-184ebee4ed877fb4c1fc8804) gives
+the focus. Use [`ViewManagerCapability/setFocusedPane(_:)`](/docs/native/apple/reference/embedpdf#api-79e5b92640f8b6bb45682ba0) to change it or pass `nil` to clear it.
 
-The events are `.paneCreated`, `.paneRemoved`, `.focusChanged` and `.documentMoved`. The last has the document and the panes it left and
-entered, either of them `nil`. An open sends a few, the first ones with the tab's temporary id.
+In `.paneCreated` and `.paneRemoved`, `paneId` identifies the pane. In `.focusChanged`, it's
+the new focus or `nil`. A `.documentMoved` event identifies the document and the panes it
+left and entered, either of them `nil`. The first events for a new tab can use its temporary id.
 
 > Important: Panes and the active document don't follow each other. A pane goes on showing the tab it
 > showed when you open another into it, `activate: true` or not, and [`PDFViewer/setActive(_:)`](/docs/native/apple/reference/embedpdf#api-2ffc32eb870ec5865d4d2659) doesn't
@@ -311,8 +383,10 @@ it doesn't know.
 
 Each open document holds its whole file in memory, plus your edits. Close the ones your reader is done
 with, large ones first. [`PDFViewer/close(_:)`](/docs/native/apple/reference/embedpdf#api-4b535aa86fe5b746aff2d68b) drops unsaved edits without asking, so save before it
-([Opening and saving documents](/docs/native/apple/opening-and-saving)). Capabilities and models you still hold for that document throw
-[`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+([Opening and saving documents](/docs/native/apple/opening-and-saving)). Stop using that document's capabilities and models after closing it.
+Calls on its capabilities generally throw [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+The stage's `setCamera`, `panBy`, `scrollBy` and `zoomAround` do nothing.
 
-When you close the active tab, another becomes active, and [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) says which. To
-free the engine as well, call [`PDFViewer/destroy()`](/docs/native/apple/reference/embedpdf#api-534484de17a665b8e1fde1bd).
+When you close the active tab, the preceding tab becomes active. If you closed the first, the
+next becomes active. Close the last remaining tab and there's no active document.
+[`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6) reports the change. To free the engine too, call [`PDFViewer/destroy()`](/docs/native/apple/reference/embedpdf#api-534484de17a665b8e1fde1bd).

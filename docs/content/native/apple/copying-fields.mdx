@@ -1,0 +1,378 @@
+---
+title: "Copying fields"
+---
+
+# Copying fields
+
+Copy a question for a new answer, show the same initials in two places, or ask for fresh initials
+on each page. For copies between documents, use a bundle as in [Moving form data](/docs/native/apple/form-data).
+
+Enable `interaction()` and `form(FormConfig())`, open the PDF and get its [`FormCapability`](/docs/native/apple/reference/embedpdf#api-be61913ae70f125a28778ac2)
+as in [Building forms](/docs/native/apple/building-forms).
+
+## Copy a question below the original
+
+> Important: With no `offset`, both `duplicate` and `duplicateWidgets` move the copy zero points.
+> On the same page it covers the original exactly. Check the returned fields before you try again.
+
+If a call throws or you cancel it, the copy may already exist. Wait for pending edits to finish,
+call `refresh()` and check that `status()` is `.ready`. Inspect the page before trying again.
+If you can't read the form, stop. Keep the document open and serialize edits through the final
+check. Handle [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) even after `canDesign()` passes.
+
+Refresh the text field you showed the user (`question`) and check that it hasn't changed.
+For its only box, read the annotation ref (`original`) and `page`. Call `widget(_:)` with that
+ref to get the `source` box and check its page. The field record omits the bounds.
+
+Get the current `PageInfo` with `try await viewer.page(page, in: document)`. Stop if the page
+is missing. Check that there's room below the box as shown. For a box 24 points high on the
+displayed page, moving down 36 points leaves a 12-point gap. For taller boxes, increase the 36-point move.
+
+`duplicate` takes an offset in unrotated page space, where positive `x` moves right and positive
+`y` moves down. Use `geometry` to move the displayed box down and convert the target back to page
+space. Keep the page rotation fixed through the check.
+
+The placement checks here and in the shared initials example allow a difference of 0.01 point
+in position or size. The engine rounds PDF box edges. Far from the PDF origin, rounding alone
+can exceed that threshold. Inspect the existing copy before trying again.
+
+```swift
+import EmbedPDF
+
+enum QuestionCopy {
+  case checkSource
+  case made(FormField)
+  case review(FormDuplicateResult)
+}
+
+func copyBelow(
+  _ question: FormField, on info: PageInfo, in form: FormCapability
+) async throws -> QuestionCopy {
+  try await form.refresh()
+  guard try await form.status() == .ready,
+    let current = try await form.field(question.fieldRef), current.fieldsJson == question.fieldsJson,
+    current.family == .text, current.widgets.count == 1,
+    let original = current.widgets.first?.annotationRef, let page = current.widgets.first?.page,
+    info.page == page, let source = try await form.widget(original), source.page == page
+  else { return .checkSource }
+
+  let shown = info.geometry.toDisplay(source.bounds)
+  let target = info.geometry.toPage(
+    Rect(x: shown.x, y: shown.y + 36, width: shown.width, height: shown.height))
+  let offset = Point(x: target.x - source.bounds.x, y: target.y - source.bounds.y)
+  try Task.checkCancellation()
+  let result = try await form.duplicate(
+    [question.fieldRef], options: FormDuplicateOptions(offset: offset))
+  guard result.droppedJson == "[]", result.fields.count == 1,
+    let copy = result.fields.first, copy.fieldRef != question.fieldRef,
+    copy.family == question.family, copy.assignment == question.assignment,
+    copy.required == question.required, case .text("", _, _, _, _, _) = copy.detail,
+    result.widgets.count == 1, let box = result.widgets.first, box != original,
+    copy.widgets.first?.page == page,
+    copy.widgets.count == 1, copy.widgets.first?.annotationRef == box,
+    let placed = try await form.widget(box), placed.page == page,
+    abs(placed.bounds.x - target.x) <= 0.01,
+    abs(placed.bounds.y - target.y) <= 0.01,
+    abs(placed.bounds.width - target.width) <= 0.01,
+    abs(placed.bounds.height - target.height) <= 0.01
+  else { return .review(result) }
+  return .made(copy)
+}
+```
+
+On `.checkSource`, reload the field. On `.review`, inspect the result before making more copies.
+On `.made`, use the returned field's name. A copy stays under its parent, so `billing.name`
+becomes `billing.name_2` if that's free. It keeps the settings, including the assignment,
+purpose, placeholder and default. You need permission to give that assignment. A reset can bring
+back the original default even when you leave out the current answer.
+
+Each box stays on its own page unless you set `page` in `FormDuplicateOptions`. That puts all
+the boxes on one page, at their original distances from the unrotated page's top left plus the
+offset. Check for overlap, especially when the pages have different rotations. In design mode,
+`selection.canDuplicate()` also requires `doc.forms.modify` for selected form boxes.
+See [Annotation tools and editing](/docs/native/apple/annotation-tools) for the selection's offset.
+
+By default the new fields start without answers. Before using `values: true`, see [Moving form data](/docs/native/apple/form-data)
+for the risk of changing a checkbox answer when several boxes have different values. That option
+brings current values and button pictures along. A signature field always arrives unsigned.
+
+### Copy a group or add a choice
+
+For a radio group, decide whether you want a new question or another choice.
+
+| You want                      | Pass                                                                                                                                             | What you get                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| A separate question           | Field refs to [`FormCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-aadd5bb10f64a8038c88233c)                       | A new field with its boxes for each ref. A radio group keeps its buttons and their export values     |
+| Another radio choice          | A button's annotation ref to [`FormCapability/duplicateWidgets(_:options:)`](/docs/native/apple/reference/embedpdf#api-7866ff6c9465164f6401842d) | A button in the same group. With two buttons, the search for a free export value starts at `Choice3` |
+| Some boxes of any other field | Their annotation refs to `duplicateWidgets` together                                                                                             | One new field with those boxes                                                                       |
+
+For a specific radio value, use `addWidget` with `exportValue` instead. The form picks the internal
+`onState`. It reuses the state for an existing value. For a new value it uses the lowest free
+number from zero when `hasValuesList` is true, otherwise the value itself.
+
+### Match the copies to the originals
+
+Before copying whole fields, check that each box has an annotation ref and that `widgets(of:)`
+returns every box with those refs. A box the form can't locate can be missing from the copy
+without an entry in `droppedJson`.
+
+`duplicate` returns new `fields` in input order, without a map of old refs to new ones. Check
+`droppedJson`, the field count and each field's boxes before matching by position. An unsupported
+field can drop out and shift the rest.
+
+Give `duplicateWidgets` each annotation ref once. Repeating a ref can give you the same copy
+twice in the result. Check that the returned `widgets` are distinct and match the number and
+order you requested. Its `fields` also includes radio groups that gained buttons. A missing
+source ref throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
+
+Copies and repeats keep each box's look, flags and supported actions. Without `doc.forms.script`,
+the form omits custom scripts, submissions and URI links. Built-in date and time formats still
+come along. See [Moving form data](/docs/native/apple/form-data) for the reasons, including unsupported actions. Show what was
+copied and what was left out.
+
+The default limit for `duplicate` is 10,000 input field refs per call. Even a repeated ref
+counts again. Swift has no setting to raise it. Exceeding it throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) before any copies are made.
+
+## Show the same initials in a second place
+
+Start with an image field whose only box displays its picture. A caption-only box can hold
+initials without showing them. Read the current field (`current`) and its box on the first page
+(`home`). Check that `layout` is present and isn't `.caption`. Keep the field's `hasImage` value.
+
+Use [`FormCapability/addWidget(to:_:)`](/docs/native/apple/reference/embedpdf#api-e470a7d0b0230f200f955f54) to show the same picture on another page. Choose a clear
+spot on that page. The sample sets and checks `bounds` in unrotated page space. If you choose
+a rectangle on the displayed page, convert it with the destination page's `geometry.toPage(_:)`.
+
+A new box inherits the last box's layout even on an ordinary push button.
+Set `.image` to show the picture alone.
+
+```swift
+import EmbedPDF
+
+enum InitialsProblem: Error { case checkSource, checkPlacement }
+
+func shareInitials(_ initials: FormField, on page: PageRef, in form: FormCapability) async throws
+  -> FormField
+{
+  try await form.refresh()
+  guard try await form.status() == .ready,
+    let current = try await form.field(initials.fieldRef), current.fieldsJson == initials.fieldsJson,
+    case let .pushbutton(hasImage, true) = current.detail, current.widgets.count == 1,
+    let home = current.widgets.first?.page, home != page,
+    let sourceRef = current.widgets.first?.annotationRef,
+    let sourceBox = try await form.widget(sourceRef), sourceBox.page == home,
+    let layout = sourceBox.layout, layout != .caption
+  else { throw InitialsProblem.checkSource }
+
+  let bounds = Rect(x: 72, y: 680, width: 72, height: 36)
+  try Task.checkCancellation()
+  let added = try await form.addWidget(
+    to: current.fieldRef, FormWidgetPlacement(page: page, bounds: bounds, layout: .image))
+  guard added.field.fieldRef == current.fieldRef, added.field.widgets.count == 2,
+    case let .pushbutton(stillHasImage, true) = added.field.detail, stillHasImage == hasImage,
+    let retained = added.field.widgets.first(where: { $0.page == home })?.annotationRef,
+    let first = try await form.widget(retained), first.page == home, first.layout == layout,
+    let ref = added.field.widgets.first(where: { $0.page == page })?.annotationRef,
+    let box = try await form.widget(ref), try await form.status() == .ready,
+    ref != retained, box.page == page, box.layout == .image,
+    abs(box.bounds.x - bounds.x) <= 0.01, abs(box.bounds.y - bounds.y) <= 0.01,
+    abs(box.bounds.width - bounds.width) <= 0.01, abs(box.bounds.height - bounds.height) <= 0.01
+  else { throw InitialsProblem.checkPlacement }
+  return added.field
+}
+```
+
+If the call throws or the placement check fails, wait for pending edits and refresh the form.
+Check both pages before retrying. The second box may already be there even if rounding
+puts it outside the example's tolerance.
+
+If you later detach a box with `removeWidget(_:from:)`, its old appearance can still show on
+the page. It has no value of its own, takes no input and no longer follows the field. To remove
+it from the PDF, use `deleteWidget(_:)` after showing the user which box will go. A successful
+deletion returns `nil` for a detached box. Trying to delete a widget directly as an annotation
+throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) when the request reaches the engine, even in design mode.
+
+A field left without boxes stays in the form. Give `addWidget` a page and bounds to show it
+again. See [Building forms](/docs/native/apple/building-forms) for fields that share a PDF object with their only box.
+
+## Ask for separate initials on each page
+
+For separate initials, start with an image field that still has one box in the footer.
+If you tried the shared initials example, use a different field or undo that change first.
+
+Read the current field (`current`) and use its only box's ref (`sourceRef`) to check that the
+box has a `layout` other than `.caption`. Each copy inherits that layout. Check the space on
+every destination page. List each destination once in `pages`, in the order you want the copies
+back. Leave out the original page.
+
+Running this example twice makes two sets of independent fields. Each layout check
+costs one widget read per destination. If the original is required, each copy needs its own
+picture. `validate()` lists the empty required copies this session may fill. A copy assigned to
+someone else may still be empty.
+
+```swift
+import EmbedPDF
+
+enum InitialsBatch {
+  case checkRequest
+  case review(FormRepeatResult)
+  case made([FormField])
+}
+
+func repeatInitials(_ initials: FormField, on pages: [PageRef], in form: FormCapability)
+  async throws -> InitialsBatch
+{
+  try await form.refresh()
+  guard try await form.status() == .ready,
+    let current = try await form.field(initials.fieldRef), current.fieldsJson == initials.fieldsJson,
+    case .pushbutton(_, true) = current.detail, current.widgets.count == 1,
+    let home = current.widgets.first?.page, !pages.contains(home),
+    let sourceRef = current.widgets.first?.annotationRef,
+    let sourceBox = try await form.widget(sourceRef), sourceBox.page == home,
+    let layout = sourceBox.layout, layout != .caption,
+    (1...2_000).contains(pages.count), Set(pages).count == pages.count,
+    try await form.canRepeat(current.fieldRef)
+  else { return .checkRequest }
+
+  try Task.checkCancellation()
+  let result = try await form.repeat(
+    current.fieldRef, options: FormRepeatOptions(pages: .pages(pages: pages), repeatAs: .fields))
+  guard result.droppedJson == "[]", result.fields.count == pages.count,
+    result.widgets.count == pages.count,
+    Set(result.widgets).count == pages.count, Set(result.fields.map(\.fieldRef)).count == pages.count
+  else { return .review(result) }
+  for (index, copy) in result.fields.enumerated() {
+    try Task.checkCancellation()
+    guard copy.fieldRef != current.fieldRef, case .pushbutton(false, true) = copy.detail,
+      copy.assignment == current.assignment, copy.required == current.required,
+      copy.widgets.count == 1, copy.widgets.first?.page == pages[index],
+      let ref = copy.widgets.first?.annotationRef, ref == result.widgets[index], ref != sourceRef,
+      let box = try await form.widget(ref), box.page == pages[index], box.layout == layout
+    else { return .review(result) }
+  }
+  return .made(result.fields)
+}
+```
+
+[`FormCapability/canRepeat(_:)`](/docs/native/apple/reference/embedpdf#api-3b85cc39b204f3bfa305f4c3) checks design permission and looks for a field of a known kind
+with a box on a page. Repeating a signature, an existing field of unknown kind or a field with
+no box on a page throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A missing field or destination page
+throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) before the repeat adds anything. If a ref no longer belongs
+to the form, `fieldSettings(_:)` returns `nil`. Reload the selection as in [Building forms](/docs/native/apple/building-forms).
+
+### Choose which pages share an answer
+
+[`FormCapability/repeat(_:options:)`](/docs/native/apple/reference/embedpdf#api-7c906c51466c70913b5b0cd2) takes the first box it can locate and repeats the boxes
+it finds on that page. First check that every box has an annotation ref and that `widgets(of:)`
+returns all the boxes in field order. Stop if one is missing. It can change the source page or
+leave a gap in every copy without an entry in `droppedJson`.
+
+The form adjusts each box's position and rotation so the text reads the same way on a turned page.
+On smaller pages it moves boxes in and trims any that are too large. Review the fit.
+
+| `repeatAs`                                   | Pages skipped                         | What changes                                                                                                                                                                                     |
+| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.fields` (default for image fields)         | The source page only                  | Each destination gets a new name, the original settings (including assignment, purpose and placeholder), look and permitted scripts, and no answer or picture. Running it again adds another set |
+| `.boxes` (default for other eligible fields) | Every page already showing this field | The new boxes share one answer. An image field shows the same picture in every box whose layout displays it                                                                                      |
+
+With `.boxes`, checkboxes and radio buttons keep their export values and on-states even with a
+PDF values list. Check `radiosInUnison` in the returned group's `detail`. It must be true
+for buttons with the same answer to switch together after the repeat.
+
+With `pages: .all`, the engine uses the pages present when it applies the change, including
+pages added just before it. If the initial check finds no work, the plugin sends no change.
+Each page counts once. The default limits are 2,000 destination pages after skips and 10,000
+new fields and boxes combined. Exceeding either throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and makes
+nothing. For longer forms pass smaller page lists. Five boxes and one field per page fit
+1,666 destinations in one call.
+
+### Check each batch before continuing
+
+Show progress while you wait. Repeats appear when the engine answers. Keep the requested mode
+with each batch, since `FormRepeatResult` doesn't include it. Read `droppedJson` once per batch.
+It lists each omitted action once, even if it affects every page. For each eligible
+destination, check that the number of new boxes matches the field's box count on the source page.
+
+| Result                  | `fields`                        | Events                            |
+| ----------------------- | ------------------------------- | --------------------------------- |
+| Independent fields      | New fields in destination order | One `.fieldCreated` per new field |
+| Shared boxes            | The original field as it is now | One `.fieldUpdated`               |
+| No eligible destination | Empty, as is `widgets`          | Neither                           |
+
+`widgets` lists the new refs page by page. If adding boxes splits a field and its only box
+into separate PDF objects, the first ref is the original box under its new identity. Replace
+the old box ref before you count the additions. `widgetsJson` has the rows in the same order.
+
+For example, share a text field (`current`) with one other page. Start with one box on `home`
+and check its ref (`old`) with `widget(_:)`. Choose a different destination (`page`). Keep
+`original` as the current ref for the first box and count only `added` as new.
+
+```swift
+import EmbedPDF
+
+enum BoxRepeat {
+  case checkSource
+  case review(FormRepeatResult)
+  case shared(original: AnnotationRef, added: AnnotationRef)
+}
+
+func shareText(_ field: FormField, on page: PageRef, in form: FormCapability) async throws -> BoxRepeat {
+  try await form.refresh()
+  guard try await form.status() == .ready,
+    let current = try await form.field(field.fieldRef), current.fieldsJson == field.fieldsJson,
+    current.family == .text, current.widgets.count == 1,
+    let home = current.widgets.first?.page, home != page,
+    let old = current.widgets.first?.annotationRef, try await form.widget(old)?.page == home,
+    try await form.canRepeat(current.fieldRef)
+  else { return .checkSource }
+
+  try Task.checkCancellation()
+  let result = try await form.repeat(
+    current.fieldRef, options: FormRepeatOptions(pages: .pages(pages: [page]), repeatAs: .boxes))
+  guard result.droppedJson == "[]", result.fields.count == 1,
+    let updated = result.fields.first, updated.fieldRef == current.fieldRef,
+    updated.detail == current.detail, updated.widgets.count == 2,
+    let original = updated.widgets.first(where: { $0.page == home })?.annotationRef,
+    let added = updated.widgets.first(where: { $0.page == page })?.annotationRef,
+    added != original, added != old,
+    result.widgets == (original == old ? [added] : [original, added]),
+    try await form.widget(original)?.page == home, try await form.widget(added)?.page == page
+  else { return .review(result) }
+  return .shared(original: original, added: added)
+}
+```
+
+On `.checkRequest` or `.checkSource`, check the source field and page list. On `.review`, stop
+and show which pages got copies. If a batch fails or you cancel it, wait for pending edits,
+refresh the form and confirm it's ready. Retry only pages you verified still need copies.
+
+## Check which copies survived undo
+
+With history enabled, each batch that changes the form is one step. For `.fields`, keep the
+returned fields. After the matching `.undone` event, refresh the form and look for their refs.
+Even when `skipped` is zero, some copies can remain. The count includes a repeat only when the
+whole operation was left alone. For `.boxes`, keep the added widget refs instead and check which
+ones still belong to the original field. See [Undo and redo](/docs/native/apple/undo-and-redo) for handling a failed undo.
+
+```swift
+import EmbedPDF
+
+enum RepeatReadError: Error { case unavailable }
+
+func remainingCopies(_ copies: [FormField], in form: FormCapability) async throws -> [FormField] {
+  try await form.refresh()
+  guard try await form.status() == .ready, let snapshot = try await form.snapshot() else {
+    throw RepeatReadError.unavailable
+  }
+  try Task.checkCancellation()
+  let refs = copies.map(\.fieldRef)
+  return snapshot.fields.filter { refs.contains($0.fieldRef) }
+}
+```
+
+Undo leaves an independent copy whose field or boxes have changed since the repeat. For shared
+boxes, a change to the field or any new box can leave the whole set in place. Redo skips a
+field whose page is gone or whose name conflicts. The same name check applies when undoing a
+field deletion. A field named `billing.name` can't come back alongside another `billing.name`,
+its parent `billing` or a child such as `billing.name.first`.

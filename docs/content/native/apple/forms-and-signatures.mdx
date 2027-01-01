@@ -6,63 +6,80 @@ title: "Forms"
 
 Read a PDF's form fields, fill them in, check them, and add your own interface to them.
 
-Here `data` holds the bytes of a PDF with a form, from a file or the network:
+Import `EmbedPDF` and `Foundation`. Supply the PDF bytes as `data`. This example starts a
+dedicated [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca), fills an empty `billing.name` in a fresh copy of a known form and
+destroys the viewer when done. If you restrict permissions, allow `doc.download` to save.
+Keep the original until you've checked the new PDF bytes.
 
 ```swift
+enum FillError: Error { case unavailable, reviewAnswer }
+
+func fill(_ data: Data, using viewer: PDFViewer) async throws -> Data {
+  let document = try await viewer.open(data)
+  guard document.status == .ready else { throw FillError.unavailable }
+  let form = try await viewer.form(for: document)
+  try await form.refresh()
+  guard try await form.status() == .ready,
+    let name = try await form.field(.fqn(name: "billing.name")),
+    case let .text(value, _, _, _, password, _) = name.detail, value.isEmpty,
+    !password, !name.readOnly, name.purpose != "date-signed", try await form.canFill(name.fieldRef)
+  else { throw FillError.unavailable }
+
+  try Task.checkCancellation()
+  let answer = "Jane Appleseed"
+  let result = try await form.setValue(.value(value: answer), for: name.fieldRef)
+  guard result.status != .rejected, try await form.status() == .ready,
+    try await form.value(of: name.fieldRef) == .value(value: answer)
+  else { throw FillError.reviewAnswer }
+
+  try Task.checkCancellation()
+  return try await viewer.save(document)
+}
+
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().form(FormConfig()))
-try await viewer.start()
-let document = try await viewer.open(data)
-
-let form = try await viewer.form(for: document)
-try await form.refresh()
-
-let fields = try await form.fields()
-for field in fields {
-  print(field.name, field.readOnly ? "(read-only)" : "")
+do {
+  try await viewer.start()
+  let bytes = try await fill(data, using: viewer)
+  print("\(bytes.count) bytes to review")
+} catch {
+  try await viewer.destroy()
+  throw error
 }
-
-if let field = fields.first(where: { !$0.readOnly && $0.family == .text }) {
-  // The result holds the field and its widgets as they read after the write.
-  let updated = try await form.setValue(.value(value: "Jane Appleseed"), for: field.fieldRef)
-  print(updated.field.name)
-}
-
-let filled = try await viewer.save(document)
-print("\(filled.count) bytes")
-
 try await viewer.destroy()
 ```
 
-The form plugin needs interaction. [`PDFViewer/form(for:)`](/docs/native/apple/reference/embedpdf#api-c5b8c3f39f88290619bf1f83) gives you a [`FormCapability`](/docs/native/apple/reference/embedpdf#api-be61913ae70f125a28778ac2) over the
-document's AcroForm. The form is read after the document opens: until that's done
-[`FormCapability/fields(_:)`](/docs/native/apple/reference/embedpdf#api-d759d4c3cd42ab0506624acd) is empty and [`FormCapability/status()`](/docs/native/apple/reference/embedpdf#api-5446c5a4dbbe7c4a5c12e228) is `.loading`.
-[`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4) reads it again and returns once it's there.
+[`PDFViewer/form(for:)`](/docs/native/apple/reference/embedpdf#api-c5b8c3f39f88290619bf1f83) gives you a [`FormCapability`](/docs/native/apple/reference/embedpdf#api-be61913ae70f125a28778ac2) over the document's AcroForm.
+The first read starts after opening. During that read [`FormCapability/status()`](/docs/native/apple/reference/embedpdf#api-5446c5a4dbbe7c4a5c12e228) is
+`.loading` and [`FormCapability/fields(_:)`](/docs/native/apple/reference/embedpdf#api-d759d4c3cd42ab0506624acd) is empty. Await [`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4)
+to request a fresh read and require `.ready` before relying on it.
 
-Ask `status()` before you tell people that a PDF has no form. `.forbidden` means this user may not read it
-(no `doc.forms.read`), and `.error` that reading it failed, so offer to try again with `refresh()`. `.idle` means
-nothing has read it yet. Until a read has worked, `fields(_:)` is empty in each of these, and
-[`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) answers that the form is valid. When a later read fails, both still answer from the last one that worked. A PDF without a form is `.ready` with an empty list, and
-its `formKind` below is `.none`.
+An empty list alone doesn't mean there's no form. `.idle` means the read hasn't started,
+`.forbidden` means the session lacks `doc.forms.read`, and `.error` means the read failed.
+Offer to retry a failed read. Before the first successful read, `fields(_:)` is empty and
+[`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) can report a valid form. After a later failure both can
+still reflect an earlier read. Look for `.ready`, an empty list and `formKind` of `.none`.
 
-This page covers reading and filling. [Building forms](/docs/native/apple/building-forms) creates and changes fields,
-[Moving form data](/docs/native/apple/form-data) moves values and whole forms between documents, [Signatures](/docs/native/apple/signatures) validates and signs,
-and [Signing with several people](/docs/native/apple/signing-flow) has several people fill in one document.
+See [Building forms](/docs/native/apple/building-forms) to create or change fields and [Copying fields](/docs/native/apple/copying-fields) to copy or
+repeat them. [Moving form data](/docs/native/apple/form-data) moves answers or whole forms between documents.
+
+To show an existing form in a reader, start with “Show the form in your app”. To fill it
+from your own data, continue with “Read the form”. Before saving either one, follow
+“Check what's filled in”.
 
 ## Read the form
 
-[`FormCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-8d87b930d08afda427988b4a) gives the whole form: every field, the calculation order,
-`needsAppearances` (the PDF asks apps to draw its fields themselves, which `repair(bakeAppearances:)` in
-[Building forms](/docs/native/apple/building-forms) settles) and `formKind`, which is
-`.none`, `.acroform` or `.xfa`. An XFA form is an older XML format some PDFs carry as well. It never
-runs here; you get the document's regular fields.
+[`FormCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-8d87b930d08afda427988b4a) can be `nil` before the first read. A snapshot includes the
+fields, calculation order and `needsAppearances`, a request for apps to draw the fields.
+See `repair(bakeAppearances:)` in [Building forms](/docs/native/apple/building-forms). The `formKind` is `.none`, `.acroform`
+or `.xfa`. The viewer doesn't run XML forms (XFA). You can use the regular fields alongside one.
 
-Address a field by its full name with `FormFieldRef.fqn(name:)`, as in
-`form.field(.fqn(name: "billing.name"))`. [`FormCapability/field(_:)`](/docs/native/apple/reference/embedpdf#api-91192ffd6441ae75185121fe) answers `nil` for a name the
-form doesn't have, and [`FormCapability/setValue(_:for:)`](/docs/native/apple/reference/embedpdf#api-07307e7200a103d34ab74411) throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3).
-Prefer a field's own `fieldRef` once you hold one, since a rename changes the name.
+Address a field by its full name with `FormFieldRef.fqn(name:)`, including parent names.
+[`FormCapability/field(_:)`](/docs/native/apple/reference/embedpdf#api-91192ffd6441ae75185121fe) returns `nil` for a missing name. A write with
+[`FormCapability/setValue(_:for:)`](/docs/native/apple/reference/embedpdf#api-07307e7200a103d34ab74411) throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) for it.
+Prefer the field's own `fieldRef` once you have it, since a rename changes the name.
 
-`fields(_:)` takes a `FormFilter` with a `family`, a `page` and a `name`, any of them alone or together. This gives the
-signature fields of one page: `form.fields(FormFilter(family: .signature, page: page))`.
+`fields(_:)` takes a `FormFilter` with any combination of `family`, `page` and `name`.
+For signature fields on one page, pass `FormFilter(family: .signature, page: page)`.
 
 | `FormField`                        | What it says                                                                                                                                                                                                                             |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -82,27 +99,34 @@ Besides the value, `detail` holds what a control has to know:
 | Family      | Also in `detail`                                                                                                                                                                     |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Text        | `defaultValue`, `maxLength` (`nil` for no limit), `multiline`, `password`, and `comb` for one character per cell                                                                     |
-| Radio group | `noToggleToOff`, and `radiosInUnison`: buttons with the same export value turn on together. Without it only the first of them does                                                   |
+| Radio group | `noToggleToOff` prevents clearing the group. With `radiosInUnison`, buttons with the same export value and `onState` turn on together. Otherwise a write selects one button.         |
 | Dropdown    | `defaultValue`, and `edit`: people may type a value that isn't an option                                                                                                             |
 | List        | `multiSelect`. `selectedValues` come in the order of the options, not in the order people chose them. `defaultValue` and `topIndex`, the first row in view, are only in `fieldsJson` |
 | Push button | `takesImage` marks an image field, one people put a picture in. `hasImage` says whether there's a picture, which an ordinary button can have too                                     |
 
 An option has a `label` to show, a `value` to store, and `selected` when it's chosen now.
 
-`hasValuesList` on a checkbox or radio group only says that the PDF keeps the boxes' values in a list. Filling in is the
-same. In a box's `toggle`, use `exportValue`: `onState` is the PDF's internal name for the checked state.
+A checkbox or radio button's `toggle.exportValue` identifies the answer. Its `onState` names
+the checked appearance and can differ from the export value. For a choice, the viewer finds
+the first box with that export value, then selects the first box with its `onState`. Different
+answers need distinct export values and distinct `onState` names.
 
-A field's creator has no typed member. `createdBy`, `createdAt` and `importedBy` are in
-`fieldsJson`, the engine's whole record of the field. `createdBy` is the `userId` of the [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) the
-viewer was built with, and `createdAt` is when the field was made. Both are null for a field made without a `userId` or in another app. `importedBy` is who imported the field while keeping its
-creator. The engine writes all three, you can't, and the boxes have none.
+The annotation's `appearanceState` (`/AS`) selects an appearance. In the field's `fieldsJson`,
+a write stores the checked appearance name or `Off` in `valueEntry`.
+An imported PDF can use a different convention. Read each widget's `toggle.checked` to find
+the selected boxes. `hasValuesList` says whether the PDF lists the export values separately.
 
-Nothing in the PDF says who filled in a field. An app that needs to know has to write it down itself, for
-example the current user at each `.valueChanged`.
+Read the creator from `fieldsJson`. When the viewer has a [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) with a `userId`,
+`createdBy` and `createdAt` can tell you who created a field and when. They can be null,
+including for fields made elsewhere. `importedBy` identifies an importer who kept the
+original creator. The engine writes these entries on fields, not on individual widgets.
+
+The field doesn't record who filled it in or when. If you need that history, log the user
+and time in your app when you confirm a write.
 
 A widget is one box of a field. [`FormCapability/widgets(of:)`](/docs/native/apple/reference/embedpdf#api-57c8573f0f4461f1c4058aab) and [`FormCapability/widget(_:)`](/docs/native/apple/reference/embedpdf#api-f9b60452c51eceb8e32c72f1) give
-its page, its `bounds` in page points and its style as JSON.
-Click actions and a button's `caption` and `layout` are in the `widgetsJson` of `snapshot()`, one entry per box.
+its page, `bounds` in page points, optional `layout` and style in `fieldsJson`.
+For click actions and a button's `caption`, read `snapshot()` and its `widgetsJson`.
 [`FormCapability/field(forWidget:)`](/docs/native/apple/reference/embedpdf#api-123d44c1263fbbf6f75e15ff) gives the field a box belongs to. All of this needs `doc.forms.read` only, not
 `doc.annotate.read`.
 For a tap handler of your own, [`FormCapability/widget(at:on:)`](/docs/native/apple/reference/embedpdf#api-9621eb46f85ec69b270c0437) answers which box is under a point of
@@ -110,172 +134,243 @@ the page, as a `FormWidgetHit` with the `field`, `bounds`, `frame` and `rotation
 
 ## Fill in a field
 
-What you read and what you write depend on the family:
+Render the page to see the current appearances ([Rendering](/docs/native/apple/rendering)). There's no single call
+for every widget image in every state.
 
-| Family                 | Read in `detail`                                                     | Write                                         | Clear                         |
-| ---------------------- | -------------------------------------------------------------------- | --------------------------------------------- | ----------------------------- |
-| Text                   | `value`                                                              | `.value(value:)`                              | `.value(value: nil)`          |
-| Checkbox               | `checked`, `exportValue`; with several boxes, each widget's `toggle` | `.checked(checked:)`                          | `.checked(checked: false)`    |
-| Radio group            | `value`, `"Off"` for none                                            | `.value(value:)` with a button's export value | `.value(value: nil)`          |
-| Dropdown               | `value`, `options`                                                   | `.value(value:)` with an option's `value`     | `.value(value: nil)`          |
-| List                   | `selectedValues`, `options`                                          | `.selectedValues(values:)`                    | `.selectedValues(values: [])` |
-| Push button, signature | an image or a signature                                              | not with `setValue`                           |                               |
+What you read and write depends on the family. Run the read, batch and validation examples
+on a test form inside an `async throws` function with the ready `FormCapability` as `form`.
+Show the answers and validation messages in the form. Keep them out of logs. The read example leaves
+password values out of `answers`.
+
+A checkbox field can have several boxes with different export values, such as "Yes" and "No".
+Check each box's `toggle` before offering a choice. Different answers need distinct export
+values and distinct `onState` names. If both boxes use the same `onState`, writing "No" can
+select "Yes". Correct the form before accepting answers.
+
+With distinct names, write `.value(value: "No")` to choose "No". Read the widgets again and
+check each `toggle.checked` against the intended answer. `.checked(checked: true)` selects the
+first box. The `exportValue` in the field's `detail` also describes the first box, even when
+another is checked. See [Moving form data](/docs/native/apple/form-data) before moving these answers.
+
+| Family                      | Read in `detail` unless noted | Write                                                                                                                                   | Clear                                                                 |
+| --------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Text                        | `value`                       | `.value(value:)`                                                                                                                        | `.value(value: nil)`                                                  |
+| Checkbox with one box       | `checked`, `exportValue`      | `.checked(checked:)`                                                                                                                    | `.checked(checked: false)`                                            |
+| Checkbox with several boxes | Each widget's `toggle`        | Check both names as above before writing an export value                                                                                | `.value(value: nil)`                                                  |
+| Radio group                 | `value`, `"Off"` for none     | `.value(value:)` with a button's export value                                                                                           | `.value(value: nil)` or `.value(value: "Off")` unless `noToggleToOff` |
+| Dropdown                    | `value`, `options`            | `.value(value:)` with an option's `value`                                                                                               | `.value(value: nil)`                                                  |
+| List                        | `selectedValues`, `options`   | `.selectedValues(values:)`                                                                                                              | `.selectedValues(values: [])`                                         |
+| Push button, signature      | Picture or signature state    | `setValue` throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) for these families | Use the picture or signature API                                      |
 
 ```swift
-for field in try await form.fields() {
+let answers = try await form.fields().map { field -> (name: String, values: [String]) in
+  let values: [String]
   switch field.detail {
-  case let .text(value, _, _, _, _, _): print(field.name, "text:", value)
+  case let .text(value, _, _, _, password, _):
+    values = password ? [] : [value]
   case .checkbox:
-    // A field can have several boxes, such as "Yes" and "No".
-    let chosen = field.widgets.compactMap(\.toggle).filter(\.checked).map(\.exportValue)
-    print(field.name, "checked:", chosen)
-  case let .radio(value, _, _, _): print(field.name, "chosen:", value)  // "Off" for none
-  case let .combobox(value, _, _, options): print(field.name, value, "of", options.map(\.value))
-  case let .listbox(selected, _, options): print(field.name, selected, "of", options.map(\.value))
-  case let .signature(signed): print(field.name, "signed:", signed)
-  case .pushbutton, .unknown: print(field.name, "holds no value")
+    values = field.widgets.compactMap(\.toggle)
+      .filter(\.checked).map(\.exportValue)
+  case let .radio(value, _, _, _):
+    values = value == "Off" ? [] : [value]
+  case let .combobox(value, _, _, _):
+    values = [value]
+  case let .listbox(selected, _, _):
+    values = selected
+  case let .signature(signed):
+    values = [signed ? "Signed" : "Unsigned"]
+  case let .pushbutton(hasImage, _):
+    values = [hasImage ? "Has picture" : "No picture"]
+  case .unknown:
+    values = []
   }
+  return (field.name, values)
 }
+print("Fields read:", answers.count)
+```
+
+A value can appear while the write is pending. Check the result's `status`. A refusal
+(`.rejected`) keeps the previous answer. For `.applied` or `.unchanged`, compare the returned
+`field` with the answer you intended. With history enabled, a write and its calculations share one undo step.
+After cancellation or failure, refresh and check the values before retrying.
+
+The PDF stores the answer and draws it separately. `FormLayer` edits in a system font.
+The PDF may embed only part of the field font. For missing characters the engine can try
+registered fallbacks and a standard face matching the family, weight and slant. Times New
+Roman maps to Times, Courier New to Courier and Arial to Helvetica. An unknown family uses
+Helvetica for the standard substitute. Width can change and even an `.applied` answer can
+show missing glyphs or blank text. Check the rendered page with the characters you expect.
+
+The field's own limits still apply.
+
+* Write an option's value. A label that isn't a value fails unless the dropdown accepts free text.
+* Text longer than `maxLength` is cut to fit without an error.
+* A list without `multiSelect` refuses two values.
+* A wrong value type or unknown radio option throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+* `readOnly` stops manual edits. Use permissions or groups to restrict writes from code.
+
+### Write several answers
+
+[`FormCapability/setValues(_:)`](/docs/native/apple/reference/embedpdf#api-c2756e4d6c13b34897f508d5) writes a batch as one undo step with history enabled. Check `failed` even if
+the call returns. `applied` includes accepted entries that already held the value.
+`skipped` is empty here, but an import can skip entries. Check all three lists and compare
+the stored answers. This example uses a fresh test form with a single subscribe
+box. It expects `en` before `fr` in the list's option order. Declare this error once for
+both the batch and the validation example.
+
+```swift
+enum ExampleError: Error { case unavailable, reviewAnswers }
 ```
 
 ```swift
-let result = try await form.setValue(
-  .value(value: "Ada Lovelace"), for: .fqn(name: "billing.name"))
-switch result.status {
-case .applied: print("written")
-case .unchanged: print("it already had this value")
-case .rejected: print("the field's own rule refused it, and the old value stands")
-}
-
-let batch = try await form.setValues([
+let entries = [
   FormValueEntry(fieldRef: .fqn(name: "subscribe"), value: .checked(checked: false)),
   FormValueEntry(fieldRef: .fqn(name: "country"), value: .value(value: "DE")),
   FormValueEntry(fieldRef: .fqn(name: "languages"), value: .selectedValues(values: ["en", "fr"])),
-])
-for failure in batch.failed { print(failure.error.code, failure.error.message) }
+]
+try Task.checkCancellation()
+let batch = try await form.setValues(entries)
+for failure in batch.failed { print(failure.error.code) }
+guard batch.failed.isEmpty, batch.skipped.isEmpty, batch.applied.count == entries.count
+else { throw ExampleError.reviewAnswers }
+try await form.refresh()
+guard try await form.status() == .ready else { throw ExampleError.unavailable }
+for entry in entries {
+  guard try await form.value(of: entry.fieldRef) == entry.value
+  else { throw ExampleError.reviewAnswers }
+}
 ```
 
-`setValue(_:for:)` shows the value at once and draws the field again in the PDF itself, so every app shows it in the saved
-file. The totals it changes are part of the same step to undo.
+`setValues` and `importValues` skip each field's keystroke and validation scripts, as a script
+assignment does. When scripts run, the form recalculates once after the batch. Use
+[`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c) before relying on the answers.
 
-Characters the field's own font lacks, because the PDF embeds only part of it, are drawn in Helvetica in the same line.
-Those Helvetica lacks as well, such as Greek letters, show as an empty box, and with one kind of embedded font typed
-characters don't show on the page at all. The write still answers `.applied`. While someone types, `FormLayer` shows the
-system font, so the text can change width once the page draws it.
+### Put a picture in a button
 
-Every write checks the value against the field:
+Use [`FormCapability/setFieldImage(_:image:)`](/docs/native/apple/reference/embedpdf#api-e524e016d483a31ff157e71c) for an image field, such as initials.
+Pass PNG, JPEG or a one-page PDF, or `nil` to remove the picture. Check `hasImage` in the
+returned field's `.pushbutton` detail. The box can report a picture while the write is
+pending. You see it when the page renders again. Check the picture itself after replacement.
 
-* An option has a `label` and a `value`. Write the value: the label throws
-  [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), unless the dropdown is editable and takes any text.
-* Text longer than the field's `maxLength` is cut to it, without an error.
-* A list without `multiSelect` refuses two values.
-* A radio group with `noToggleToOff` can't be cleared once a button is chosen.
-* A value of another kind, such as `.checked` for a text field, and a radio value no button has throw
-  [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and change nothing.
-* `readOnly` stops people, not your code. To keep a user out, use a permission or a group.
+An imported button can have a normal icon (`/MK /I`) and a `FormWidgetRecord.layout`.
+That can give you `hasImage` without `takesImage`. `setFieldImage` rejects such a button
+with [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). [`FormCapability/setButtonImage(_:image:)`](/docs/native/apple/reference/embedpdf#api-c7d8b5add49d3492360d24f7) accepts
+any push button and bypasses undo. Both calls need fill rights and refuse a locked field
+with [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Ask [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) first.
 
-A checkbox field can have several boxes with different export values, such as "Yes" and "No".
-Write `.value(value: "No")` to check that one: `.checked(checked: true)` always checks the first box. Each box's `toggle` says what it stands for and
-whether it's checked. The field's `detail` doesn't: its `exportValue` is the first box's, also when "No" is
-checked. Moving such values takes care too: [Moving form data](/docs/native/apple/form-data).
+The signature checker can count a change to just the picture in an unlocked button as
+filling in the form. A signature that allows filling can stay valid. Save a copy and check
+the signature again before replacing the original.
 
-> Warning: `FormLayer`, and so `PDFReaderView`, gets such a field wrong: a tap on "No" checks "Yes", and no tap
-> checks "No". Give people a radio group for a question with several answers, or draw the field yourself.
+The caption, colors and layout are part of the design. Changing them breaks a level `2`
+certification. See [See what changed since a signature](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/signatureverdicts#See-what-changed-since-a-signature).
 
-[`FormCapability/setValues(_:)`](/docs/native/apple/reference/embedpdf#api-c2756e4d6c13b34897f508d5) writes several fields as one step to undo. It doesn't throw for one
-bad entry: read `failed`, which has each one's error. `applied` counts fields that already held the value, and `skipped`
-is always empty here. It also skips the fields' own keystroke and validate scripts, so call
-[`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c) afterwards. Calculations still run, once, when all the values are in,
-and the new totals are part of the same step.
+### Handle Submit
 
-A push button that takes an image, such as a logo or a signer's initials, is filled in with
-[`FormCapability/setFieldImage(_:image:)`](/docs/native/apple/reference/embedpdf#api-e524e016d483a31ff157e71c): a PNG, a JPEG or a one-page PDF, and `nil` to take it
-out. [`FormCapability/setButtonImage(_:image:)`](/docs/native/apple/reference/embedpdf#api-c7d8b5add49d3492360d24f7) does the same for any push button, but undo
-steps over it. The picture is saved in the PDF for every app, and one put in elsewhere reads the same here.
+A submission doesn't appear in `form.events`. With the actions plugin, receive a permitted
+submission through `form.submissions` or [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d). Both can receive it,
+so send from one place only. A listener can make the action count as executed even if
+you send nothing. See [Links and actions](/docs/native/apple/links-and-actions).
 
-Putting a picture in counts as filling in. Ask [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) first: `doc.forms.fill` is
-enough, or `fields:fill` for the field's group. `setFieldImage` throws
-[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) for a button that isn't an image field, `setButtonImage` only for a field
-of another family. Both throw [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) for a field a signature has locked.
-
-A Submit button sends no form event. It hands the values to the [`ActionSubmitHandler`](/docs/native/apple/reference/embedpdf#api-c444253fd66abd973dff879d) of the actions
-plugin, and sending them is up to you: [Links and actions](/docs/native/apple/links-and-actions).
+The `entries` are a copy taken for that submission. Later edits don't update them.
+Check the names and values before sending. A checkbox can submit its stored state name
+instead of the export value you wrote. If the server expects export values, check the
+answer against the widget selected at submission time. A submission omits `noExport` fields,
+push buttons and signatures.
 
 ## Check what's filled in
 
+> Important: Pause input before you save, export, submit or sign. Keep the answers you need
+> outside the page view. Await `session.form?.commitDrafts()` and finish your own writes.
+> Inspect `draft(for:)` on each edited box and compare the stored answers with what the person
+> entered using [`FormCapability/value(of:)`](/docs/native/apple/reference/embedpdf#api-23114c6c9ffe81338a2c6e4c). For a checkbox this tells you only whether any
+> box is checked. With several boxes, check each widget's `toggle.checked`. Resolve differences
+> before proceeding. An unloaded page or disabled box can lose refused text. Later operations
+> can clear `error` or `lastRejection`. A completed commit or save can't tell you which edits landed.
+
+Refresh, require `.ready` and check that the expected fields exist. Keep input paused through
+the check and the operation it protects. If another edit arrives, check again.
+
 ```swift
+try Task.checkCancellation()
+guard try await form.status() == .ready else { throw ExampleError.unavailable }
 let check = try await form.validate()
 print("\(check.required.count - check.missing.count) of \(check.required.count) filled in")
 
 let values = try await form.validateValues()
-for invalid in values.invalid { print(invalid.field.name, invalid.message ?? "isn't valid") }
+print("Missing:", values.missing.count, "invalid:", values.invalid.count)
+guard values.valid else { throw ExampleError.reviewAnswers }
 ```
 
-[`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) looks for empty required fields. Only fields this user may fill in or
-sign count, in page order, so `missing` and `required` make a "2 of 5" counter. A field that is both
-required and read-only counts too, though nobody can type in it. While it's empty a form can't be
-finished, so make such a field one or the other. A `date-signed` field never counts, even when it's required and
-empty. [`FormCapability/prefill()`](/docs/native/apple/reference/embedpdf#api-e589e0322fb12c8e477c5c64) and finishing a signature write it, so check it yourself if your app submits
-without either.
-[`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c) also runs each field's own rules against the value it holds and
-lists the ones that fail, with the message the rule gives.
-A field a signature locked is in none of these lists. An empty field is never in `invalid`, and neither is a
-`date-signed` one.
+Choose the check by what you need to know.
 
-What counts as filled in is the same here and for `empty` in a `FormFillItem`: any text, a checked box, a
-chosen button or option, a picture in an image field, and a drawn mark or a signature in a signature field.
+| Call                                                                                              | What you learn                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`FormCapability/validate()`](/docs/native/apple/reference/embedpdf#api-e0f013f9ef387b6ccf1ea454) | An immediate count from the current view. `required` and `missing` cover fields this user may fill or sign, in page order. A read-only field or a family excluded by `fillable` can still be missing.                                            |
+| `validateValues()` without JavaScript                                                             | Required fields, plus recognized date and time checks against the pattern. No custom script rules.                                                                                                                                               |
+| `validateValues()` with JavaScript                                                                | Required fields, text keystroke rules and validation rules, even after writes with `FormValidation.none`. Display scripts don't validate. `invalid` lists refusals in page order with an optional `message`. Check both `missing` and `invalid`. |
 
-`validateValues()` changes nothing. It writes and calculates nothing, sends no event, and hands a script's
-alert back as the `message` instead of showing it. Call it after `setValues(_:)` or an import, for
-a PDF that came with values in it, and after writing with `FormValidation.none`. The rules run in page order in a
-script engine of their own, where variables set by earlier writes don't exist. It waits for writes that
-are still on their way, while `validate()` answers at once from what the form shows. It throws when the form can't be read.
+These checks omit signature-locked fields. They also omit fields with purpose `date-signed`.
+[`FormCapability/prefill()`](/docs/native/apple/reference/embedpdf#api-e589e0322fb12c8e477c5c64) and finishing a signature can supply that date. Verify it
+separately. An empty field never appears in `invalid`. Avoid making an empty read-only
+field required unless you supply its value.
 
-To take people to a problem, bring the box into view and then ask for the cursor:
+Any nonempty text, a check, a selected radio button or option, a picture in an image field,
+or a signature or drawn mark counts as filled. Clearing the last mark on an unsigned field
+with [`SignatureCapability/clearField(_:)`](/docs/native/apple/reference/embedpdf#api-d9a1c792aafbd215c2aaf061) makes it empty again. The same test drives
+`FormFillItem.empty` and navigation to empty fields.
+
+`validateValues()` waits behind queued writes and checks one snapshot. It tries to load a
+form that isn't ready and can throw if the read fails. Recheck values that came with the
+PDF or through a batch. A rule comparing two fields doesn't run again just because the
+other field changed. A rule that reads the clock can give a different answer tomorrow.
+
+When there are script rules to check, the viewer runs document scripts afresh in a
+separate engine. Rules in that check can share variables. The next edit keeps its own
+script state. The check writes nothing, recalculates nothing and can return a rule's
+alert as a message instead of showing it.
+
+To show the first missing field, reveal a box before asking it to take focus. Import `EmbedPDFModels`
+for `PDFReaderModel.Session`. This helper needs the stage plugin. A `nil` result says only
+that the current list of missing fields is empty. Keep a record of failed writes as the
+kiosk in [Moving form data](/docs/native/apple/form-data) does.
 
 ```swift
-/// `false` when no box holds refused text and no required field is empty. That doesn't mean every answer
-/// got in.
+enum FollowError: Error { case unreadable, unavailable }
+
 @MainActor
-func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> Bool {
+func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> FormField? {
   let form = try await session.viewer.form(for: session.document)
-  if let layer = session.form {
-    await layer.commitDrafts()
-    // Text a rule refused, or that couldn't be written, goes back into its box while its page is loaded.
-    // `session.pages` lacks pages added since the open.
-    let boxes = try await session.viewer.pages(of: session.document).flatMap { layer.items(on: $0.page) }
-    if let box = boxes.first(where: { layer.draft(for: $0) != nil }) {
-      _ = try await form.focus(box.fieldRef)
-      return true
-    }
-  }
-  guard let field = try await form.validate().missing.first else { return false }
-  // A checkbox or a list takes no cursor in the built-in layer, so bring the box into view first.
-  if let widget = field.widgets.first?.annotationRef,
+  guard try await form.status() == .ready else { throw FollowError.unreadable }
+  guard let field = try await form.validate().missing.first else { return nil }
+  guard let widget = field.widgets.compactMap(\.annotationRef).first,
     let anchor = try await form.widgetAnchor(widget)
-  {
-    let stage = try await session.viewer.stage(for: session.document)
-    try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
+  else { throw FollowError.unavailable }
+
+  let stage = try await session.viewer.stage(for: session.document)
+  try Task.checkCancellation()
+  try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
+  try Task.checkCancellation()
+  if try await !form.focus(field.fieldRef, options: FormFocusOptions(widget: widget)) {
+    print("Choose the field on the page.")
   }
-  _ = try await form.focus(field.fieldRef)
-  return true
+  return field
 }
 ```
 
-Don't submit the form just because this answers `false`. Text that a rule refused, or that couldn't be written,
-is gone once its page has scrolled away, and the layer remembers only the last such problem, until something
-else is written or pressed. Keep a record as they happen, as the kiosk in [Moving form data](/docs/native/apple/form-data) does, and ask before you submit.
-
 ## Move between fields
 
-[`FormCapability/focusNext(_:)`](/docs/native/apple/reference/embedpdf#api-c850796a11094e365b858fe5) moves as Tab does, scrolling to the field when the stage plugin is
-on. `FormFocusNextOptions` can go `backward`, stop only at `empty` fields, `wrap` at the end and start
-`from` a field you name. It has no option for required fields only; take those from `missing`.
-[`FormCapability/focus(_:options:)`](/docs/native/apple/reference/embedpdf#api-5bc9157a257323417cd51d65) goes to one field, and [`FormCapability/focusedField()`](/docs/native/apple/reference/embedpdf#api-469d0fbd236156681fb998cf) says where
-the cursor is. `FormFocusOptions` has `widget`, for one of several boxes, and `select`, which asks the control to select
-its text. `FormLayer` ignores `select`.
+In your Tab handler, call [`FormCapability/focusNext(_:)`](/docs/native/apple/reference/embedpdf#api-c850796a11094e365b858fe5). For Shift+Tab pass
+`FormFocusNextOptions(backward: true)`. Without `from`, it continues from the current
+or last box. With no previous box it starts at the first, or the last going backward.
+Use `empty` to skip filled fields, including marked signatures. For required fields only,
+use `missing`. Without `wrap`, reaching either end returns `false` and leaves focus where
+it is. Your handler can move it outside the form.
 
-The order is page by page, and on each page the one its `/Tabs` entry in the PDF names:
+[`FormCapability/focus(_:options:)`](/docs/native/apple/reference/embedpdf#api-5bc9157a257323417cd51d65) targets one field. Set `FormFocusOptions.widget` to
+choose a particular box. `select` asks the control to select the text. `FormLayer` ignores it.
+
+The PDF's `/Tabs` entry sets the order on each page.
 
 | `/Tabs`                                           | Order on the page                                                         |
 | ------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -288,27 +383,42 @@ Rows and columns are those of the page before its rotation. Fields this person c
 radio group is one stop on each page. No call reads or changes `/Tabs`. For an order of your own, call
 [`FormCapability/focus(_:options:)`](/docs/native/apple/reference/embedpdf#api-5bc9157a257323417cd51d65) with the field you want next.
 
-All of them need a control on screen to take the cursor. Without one they return `false`, or `true` when
-the stage plugin is on and scrolls to a page whose control isn't there yet; `focusedField()` says whether
-the cursor arrived. In the
-built-in `FormLayer` only text boxes do. Checkboxes, radio buttons, lists, buttons and signature
-boxes are passed over, so a "Next" button there visits the text fields alone.
+| Result  | What to do                                                                                                                                                                                                                                              |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `false` | No eligible stop was reached. A missing or ineligible target can return `false` without throwing.                                                                                                                                                       |
+| `true`  | Check [`FormCapability/focusedField()`](/docs/native/apple/reference/embedpdf#api-469d0fbd236156681fb998cf) or `.focusChanged` for arrival. With the stage plugin a scroll can leave the request pending for up to 2 seconds while the target attaches. |
+| Error   | Stop using a closed document's capability.                                                                                                                                                                                                              |
 
-For the arrow keys in radio buttons you draw yourself, [`FormCapability/moveInGroup(_:backward:)`](/docs/native/apple/reference/embedpdf#api-3f5f15ee41e5f7a357c933a5) goes to
-the group's next button and chooses it. That button needs a focus target, as in "Draw every field
-yourself" below.
+Only text editors take focus in `FormLayer`. For custom controls register a target for
+every visible stop. A missing target can stop navigation, even when a later box could
+take focus. Have a mounted target decline with `takesCursor()` when it should be skipped.
+
+### Move through a radio group
+
+Use [`FormCapability/moveInGroup(_:backward:)`](/docs/native/apple/reference/embedpdf#api-3f5f15ee41e5f7a357c933a5) for arrow keys. It wraps through the visible
+buttons in Tab order, the same order `inGroup.position` counts from 1. A group needs at least
+two buttons. A `true` result starts the move. The viewer attempts the selection and calls
+the button's click action when the write settles, even if it fails. Don't call `activate`
+again. Check the selected value separately and follow the actions plugin's events where
+available.
 
 ## Calculations, formats and rules
 
-A PDF field can carry scripts that check, format and calculate values. They run only with the
-actions plugin and a JavaScript engine (see [Links and actions](/docs/native/apple/links-and-actions)), and with
-`FormConfig(validation: .scripts)`, the default.
+The default, `FormConfig(validation: .scripts)`, uses the actions plugin's JavaScript
+engine when enabled ([Links and actions](/docs/native/apple/links-and-actions)). The setting controls writes here. The PDF
+keeps its scripts, so another viewer can still run them during editing.
 
-| Set up                            | What a write does                                                                   |
-| --------------------------------- | ----------------------------------------------------------------------------------- |
-| Scripts on                        | Runs the field's keystroke, validate and format scripts, then recalculates the form |
-| No JavaScript                     | Checks date and time formats only. Totals don't update                              |
-| `validation: FormValidation.none` | Runs no scripts and checks no date or time formats                                  |
+| Single value write                | What runs                                                                                                                      |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| JavaScript on                     | Text keystroke scripts, validation, calculations, then formatting. Scripts can see other pending edits.                        |
+| No JavaScript                     | The viewer checks and formats recognized dates and times. Totals don't update. A format of `.other` adds no restriction.       |
+| `validation: FormValidation.none` | No field scripts or date and time checks. Even arbitrary text can pass a date field. Family and permission checks still apply. |
+
+The first `.focus` reported through `notifyWidgetEvent` can start the engine for a form
+with scripts. Document opening scripts may have started it already. Otherwise the first
+write can do that work. A form with no field scripts doesn't start it for these checks.
+With the default validation and no script engine, the form plugin warns once when it
+tries to use scripts. By default the warning goes to standard error.
 
 > Note: Write `FormValidation.none` and `FormFillable.none` in full. Both settings are optional, so a bare
 > `.none` is Swift's `Optional.none`: it means the default in a `FormConfig` and no change in a
@@ -320,59 +430,65 @@ fit its format. With JavaScript on, don't show `messages`. It's usually empty, a
 as `app.beep is not supported in v1`. The script's own message goes to the `alert` of your [`ActionUiHandler`](/docs/native/apple/reference/embedpdf#api-e2434072ade1196542d69529),
 or to your [`ViewerAlertPresenter`](/docs/native/apple/reference/embedpdf#api-02bc8faab3d19f87aa853727) when there is none ([Links and actions](/docs/native/apple/links-and-actions)), so show a text of your own.
 
-A script with an error in it doesn't stop the write. A broken rule accepts any value, and a broken calculation leaves
-the old total. The error arrives only as `.scriptDiagnosticReported` on the `events` of [`ActionsCapability`](/docs/native/apple/reference/embedpdf#api-41f7fb09803e0855cd42bfb6).
-[`FormCapability/validateValues()`](/docs/native/apple/reference/embedpdf#api-7edb5bfa17fd7249a891a22c) also takes a broken rule as passed, and reports nothing at all.
+Only part of the scripting API is available. `app.beep` reports a diagnostic and continues.
+Calling an undefined function can stop that script. An exception in a rule can leave a
+value accepted, and a failed calculation can leave the old total. Watch
+`.scriptDiagnosticReported` on the `events` of [`ActionsCapability`](/docs/native/apple/reference/embedpdf#api-41f7fb09803e0855cd42bfb6). Even `validateValues()`
+can pass a broken rule without reporting the exception. Check critical values yourself.
 
-A script that sets a field this user may not fill in, or one a signature locked, does stop it: `setValue` throws
-[`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) and nothing is written. The other field can still show the script's value until
-[`FormCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-22049d64604b2fd49331e6d4).
+A calculation can update a total in another group. A forbidden script write can instead
+make `setValue` throw [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Refresh before trusting a value
+you saw while the write was pending.
 
-When a script runs out of time, nothing is written. `setValue` and `validateValues()` throw, `setValues` and
-`importValues` list every entry in `failed`, and `reset` returns no fields. All the scripts of one write share the time:
-50 ms, unless you set another `budget` ([Links and actions](/docs/native/apple/links-and-actions)).
+The scripts of a write share a budget, 50 ms by default (see `budget` in [Links and actions](/docs/native/apple/links-and-actions)).
+A timeout can make `setValue` or `validateValues()` throw. Look for failed entries in a
+batch and check for skipped imports too. A failed recalculation during `reset` can leave
+an empty result. Check the stored fields before continuing.
 
 ## Dates
 
-A date field's `format` is `.date(pattern:)` and a time field's `.time(pattern:)`, also in PDFs made
-elsewhere. Write the value as text in that pattern. The package has no call that turns a `Date` into
-it. `DateFormatter` does, with one trap: PDF patterns write months as `m` and minutes as `M`.
+A text field or dropdown can have a `format` of `.date(pattern:)` or `.time(pattern:)`.
+See [Field formats](/docs/native/apple/field-formats) for the pattern letters and how the viewer recognizes the PDF's
+format scripts. A calendar day carries no time zone. Use the picker's zone to turn a
+`Date` into text. The PDF uses lowercase `m` for months and uppercase `M` for minutes.
+`DateFormatter` uses the reverse. Translate the pattern before formatting, as this
+helper does for `dd/mm/yyyy`.
 
 ```swift
-/// `date` as a field with this date or time pattern takes it.
-func formFieldText(for date: Date, pattern: String) -> String {
-  formFieldFormatter(pattern: pattern).string(from: date)
-}
-
-func formFieldFormatter(pattern: String) -> DateFormatter {
+func deliveryText(_ date: Date, in zone: TimeZone) -> String {
   let formatter = DateFormatter()
   formatter.locale = Locale(identifier: "en_US_POSIX")
   formatter.calendar = Calendar(identifier: .gregorian)
-  // A field writes months `m` and minutes `M`, the other way round from `DateFormatter`.
-  formatter.dateFormat = String(
-    pattern.map { $0 == "m" ? "M" : $0 == "M" ? "m" : $0 }
-  ).replacingOccurrences(of: "tt", with: "a")
-  return formatter
+  formatter.timeZone = zone
+  formatter.dateFormat = "dd/MM/yyyy"
+  return formatter.string(from: date)
 }
 ```
 
-[Building forms](/docs/native/apple/building-forms) lists the pattern letters. The format is stored as Acrobat's own scripts, so a date field made in
-Acrobat reads as `.date` here.
+Check the stored text before sending it. A single write can keep `3 March` as typed and
+display a formatted date. The built-in parser supplies the current year or month and
+defaults the day to 1. Even `99` or `junk` can pass `yyyy-mm-dd`. One supplies a year and
+the other contains `Jun`. Parse the complete answer yourself when you need an exact date.
 
-> Note: What you read back isn't always in the pattern. A field takes other text it can read as a date,
-> such as `3 March`, and keeps it as typed, though the page shows it in the pattern. A missing year or month is
-> today's, and a missing day is the first. Parse leniently, or
-> check the text, before you send it to something that expects one form.
-
-A dropdown with a format is checked by the label people see. What's stored is still the option's value.
+| Where you write               | What to expect                                                                                                                                                                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Text field with JavaScript    | Its own scripts decide what passes. Use a format script to change the displayed text independently. Swift has no separate setter for appearance text.                                                                                             |
+| Dropdown                      | The built-in date check uses the option label, or unmatched typed text in an editable dropdown. The stored option is its value.                                                                                                                   |
+| Dropdown with JavaScript      | The dropdown's keystroke script doesn't run. The viewer checks the pattern itself when it recognizes the corresponding date or time keystroke. A display script alone doesn't restrict free text. A separate validation rule can still refuse it. |
+| `setValues` or `importValues` | Supply the intended display text. These calls skip the input date check and don't format each entry. Fields in the calculation order can still be formatted.                                                                                      |
 
 ## Show the form in your app
+
+> Warning: If one checkbox field offers several answers, `FormLayer`, and so `PDFReaderView`,
+> can check "Yes" when someone taps "No". Use a radio group for a question with several answers,
+> or draw the controls yourself after checking both names as described in “Fill in a field”.
 
 `PDFReaderModel(features: [.all, .forms])` puts a `FormLayer` on every page of a `PDFReaderView`.
 Name `.forms` yourself, since `.all` leaves it out. In a `StageReaderView` you add the layer to the
 page overlay. It draws a placeholder in empty fields, and a tint and an edge where the settings ask
-for them. A tap opens a text editor, a menu or a list. Typed text stays a draft until the cursor
-leaves the box, so call `FormLayerModel.commitDrafts()` before you save, export or submit.
+for them. A tap opens a text editor, a menu or a list. A text editor keeps a draft
+until you leave the box, tap Done or press Return in a single-line field. Leaving the page
+can also start a write. Follow “Check what's filled in” before saving or closing the document.
 
 [`FormCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-35500bb0657afb3a07b01991) changes how it looks. `FormConfig` takes `validation` alone, so make the other
 changes once the first document is open. No event reports them: tell the rest of your app yourself.
@@ -392,407 +508,409 @@ Colors are CSS strings:
 | `fields.background`      | `rgb(255 255 255 / 0.92)` | What stands behind the text being edited, in controls you draw. `FormLayer` ignores it                               |
 | `focus.color`            | `nil`                     | The ring around the box with the cursor, in controls you draw. `nil` means your accent color. `FormLayer` ignores it |
 
-Only fields this user can fill in now get a tint. It's the group's color, else `anyoneTintColor` for a field anyone
-fills in, else `tintColor`. A `tint` of 0 turns them all off, and `clearAnyoneTintColor: true` gives fields for anyone the
-`tintColor`. A tint brings an edge of its color, so `fields.border` shows only on a field with neither a tint nor a border of
-its own. `fields.required` goes before both. Follow the same order in controls you draw.
+Only boxes marked `yours` get a tint. They use the group's color, `anyoneTintColor` for a
+shared field, or `tintColor` for an unassigned field. Set `tint` to 0 to turn tints off.
+`clearAnyoneTintColor: true` makes shared fields use `tintColor`.
 
-`fillable` is about the interface, not security: your code can still write, and
-[`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) doesn't change. To stop writes, leave `doc.forms.fill` out of the scope.
+The layer draws a one-point edge in the tint color even without `fields.border`.
+Without a tint, `fields.border` applies only to your boxes with no border of their own.
+`fields.required` takes priority while a required box of yours is empty.
 
-For a form with several signers, [`FormCapability/setGroups(_:)`](/docs/native/apple/reference/embedpdf#api-c0274347490e9bf9a1b8400e) names the groups and gives each a
-color, which their fields show in. The names last for the session and aren't written to the PDF.
-[Signing with several people](/docs/native/apple/signing-flow) has the rest.
+Leaving `.signature` out of `fillable` also prevents picking a signature box in the layer.
+Disabled controls can still run click actions. Enforce write restrictions with permissions
+and action restrictions with the actions policy. `fillable` leaves `canFill(_:)` unchanged.
+
+[`FormCapability/setGroups(_:)`](/docs/native/apple/reference/embedpdf#api-c0274347490e9bf9a1b8400e) gives signers session names and colors. Repeating the
+same list sends no event. For a legend, add “Anyone” yourself in `anyoneTintColor`.
+[`FormCapability/groups()`](/docs/native/apple/reference/embedpdf#api-71b0289d8728fd79551dffaa) lists only the groups. See [Signing with several people](/docs/native/apple/signing-flow).
 
 ### What you can't change
 
-`FormLayer` has no way to replace one control. You can't swap a checkbox for a switch, or put a
-date picker inside a text box. An editable dropdown offers its options but no free text, and
-there's no focus ring. The keyboard offers no saved name or email either, since the layer sets no text content type. Nor does
-it have a way to take a picture out of an image field: offer a button that calls `setFieldImage(_:image:)` with `nil` while
-`hasImage` is `true`. On a turned field, a dropdown's menu still opens upright.
+`FormLayer` turns the controls with the field and page. The system menu and list popover
+keep their own size at every zoom. A dropdown opens upright and offers no free typing
+even when editable. The layer has no focus ring or text content type for saved names
+and email addresses. To remove a picture, provide a button that calls `setFieldImage`
+with `nil` while `hasImage` is true.
 
-You have two ways around that. Put views on top of the layer for a tag, a button or a picker, or draw every
-field yourself for controls of another kind.
+You can't replace just one control inside the layer. To style a dropdown's list or
+replace a checkbox with a switch, draw your own controls. For a calendar or a label
+beside a field, keep the layer and add an overlay.
 
-VoiceOver reads a field's `alternateName` or name, its group's label, its hint and its value. It
-doesn't say that a field is required. Say so in the field's `alternateName` when it matters.
-A radio button is read as its field's name and then the option it stands for, such as "plan: monthly". Its place
-in the group, "1 of 2", isn't read.
+The layer supplies VoiceOver with the field's `alternateName` or name, the group's
+label when available even on another person's disabled field, and any hint. It gives
+a password box an empty accessibility value. A radio button includes its option, such
+as “plan: monthly”, but omits its position. Include “Required” in `alternateName` when needed.
 
 ### Put your own views on a field
 
-The page overlay of a `PDFReaderView` lies above the form layer. This one tags empty required fields
-and shows a calendar under a date field once the cursor is in it:
+A `PDFReaderView` page overlay sits above the form. Tags keep their size as you zoom,
+so leave room at page edges. You can show a signer's name from `groupId`, a check mark
+for a filled field or a tag on each empty required box.
+
+For these views, import `SwiftUI`, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI`.
+This calendar accepts an empty text field with the exact date pattern `dd/mm/yyyy`.
+Bind `day` to a date you keep with this field in this session. Start with today in the supplied
+time zone. Set proposes the displayed day. Close hides the picker without changing the field.
+The choice survives scrolling the page out of view.
+
+Keep at most one `DeliveryProposal` for the field with its original session until the
+person accepts or discards it. On acceptance, pause input, finish pending drafts and check
+the answers before calling `apply()` once. Run one write at a time. `commitText(_:for:)`
+updates the editor too. On cancellation, error or mismatch, keep the proposal for review.
+Read the field again before creating a new proposal.
 
 ```swift
-struct FormReaderWithExtras: View {
-  let data: Data
-  @State private var reader = PDFReaderModel(features: [.all, .forms])
-  /// The last box that took the cursor. A click in the calendar takes the cursor out of the box, and
-  /// the calendar has to stay.
-  @State private var openBox: AnnotationRef?
+enum DeliveryError: Error { case changed, review }
 
-  var body: some View {
-    PDFReaderView(model: reader) { page, session in
-      if let form = session.form, let info = session.pageInfo(for: page) {
-        ForEach(form.items(on: page.page), id: \.annotObjectNumber) { item in
-          let box = page.localRect(item.bounds, info: info)
-          if item.required, item.empty, item.yours {
-            Text("Required")
-              .font(.caption2).padding(.horizontal, 4)
-              .background(.yellow, in: .capsule)
-              .position(x: box.maxX, y: box.minY)
-              .allowsHitTesting(false)
-          }
-          if case let .date(pattern)? = item.format, let widget = item.annotationRef,
-            widget == openBox, form.mode == .fill, !item.disabled
-          {
-            DayPicker(pattern: pattern, value: form.draft(for: item) ?? fieldText(item)) { day in
-              openBox = nil
-              guard let day else { return }
-              Task { await form.commitText(formFieldText(for: day, pattern: pattern), for: item) }
-            }
-            .position(x: box.midX, y: box.maxY + 24)
-          }
-        }
-      }
-    }
-    .task { await reader.open(data) }
-    .onChange(of: focusedWidget) { if let focusedWidget { openBox = focusedWidget } }
+@MainActor
+final class DeliveryProposal {
+  let session: PDFReaderModel.Session
+  let page: PageRef
+  let box: FormFillItem
+  let text: String
+  private var started = false
+
+  init(session: PDFReaderModel.Session, page: PageRef, box: FormFillItem, text: String) {
+    self.session = session
+    self.page = page
+    self.box = box
+    self.text = text
   }
 
-  private var focusedWidget: AnnotationRef? {
-    if case let .ready(session) = reader.phase { session.form?.focusedWidget } else { nil }
-  }
-
-  private func fieldText(_ item: FormFillItem) -> String {
-    if case let .text(value, _, _, _, _) = item.control { value } else { "" }
-  }
-}
-
-struct DayPicker: View {
-  /// Gets `nil` when the user closes the calendar without a date.
-  let picked: (Date?) -> Void
-  private let pattern: String
-  private let value: String
-  @State private var day: Date
-
-  init(pattern: String, value: String, picked: @escaping (Date?) -> Void) {
-    self.picked = picked
-    self.pattern = pattern
-    self.value = value
-    // Starts on the date in the field, or today.
-    _day = State(initialValue: formFieldFormatter(pattern: pattern).date(from: value) ?? .now)
-  }
-
-  var body: some View {
-    HStack {
-      DatePicker("Pick a date", selection: $day, displayedComponents: .date)
-        .labelsHidden()
-      // A button, since choosing the day already shown changes nothing.
-      Button("Set") { picked(day) }
-      Button("Close", systemImage: "xmark") { picked(nil) }
-        .labelStyle(.iconOnly)
-    }
-    .padding(4)
-    .background(.regularMaterial, in: .rect(cornerRadius: 8))
-    .fixedSize()
-    // Follows a date typed in the field while the calendar is open.
-    .onChange(of: value) {
-      if let typed = formFieldFormatter(pattern: pattern).date(from: value) { day = typed }
-    }
+  func apply() async throws {
+    guard !started else { throw DeliveryError.review }
+    started = true
+    guard let layer = session.form else { throw DeliveryError.changed }
+    let form = try await session.viewer.form(for: session.document)
+    try await form.refresh()
+    guard try await form.status() == .ready, try await form.layerMode() == .fill,
+      try await form.widgets(on: page).contains(box), layer.items(on: page).contains(box),
+      layer.mode == .fill, box.yours, box.empty, box.purpose != "date-signed",
+      box.format == .date(pattern: "dd/mm/yyyy"), case .text = box.control,
+      layer.draft(for: box) == nil, layer.committedText(for: box) == nil
+    else { throw DeliveryError.changed }
+    try Task.checkCancellation()
+    await layer.commitText(text, for: box)
+    try Task.checkCancellation()
+    guard layer.error == nil, layer.lastRejection == nil, layer.draft(for: box) == nil,
+      try await form.status() == .ready, try await form.value(of: box.fieldRef) == .value(value: text)
+    else { throw DeliveryError.review }
   }
 }
 ```
 
-The calendar writes with `commitText(_:for:)`, since text still in the open editor would otherwise overwrite the day.
-The field keeps the cursor after Set or Close, so the calendar comes back only once people have been in another field.
-Other tags work the same way: the signer's name from the item's `groupId`, or a check mark once a field isn't `empty`.
-
-To lead people through a long form, tag only the next empty required field, as a button. In `FormLayer` only a text box
-takes the cursor from it:
+Use that proposal and `deliveryText(_:in:)` from “Dates” in the overlay. Pass the current
+page, session and delivery field. Use `propose` to pass the choice to the document owner.
 
 ```swift
-struct ReaderWithNextTag: View {
-  let data: Data
-  @State private var reader = PDFReaderModel(features: [.all, .forms])
-  @State private var next: FormFieldRef?
+struct DeliveryOverlay: View {
+  let page: StageVisiblePage
+  let session: PDFReaderModel.Session
+  let delivery: FormField
+  let zone: TimeZone
+  @Binding var day: Date
+  let propose: (DeliveryProposal) -> Void
 
   var body: some View {
-    // Captured, so that the tag is drawn again when `next` changes.
-    PDFReaderView(model: reader) { [next] page, session in
-      if let form = session.form, let info = session.pageInfo(for: page),
-        let item = form.items(on: page.page).first(where: { $0.fieldRef == next })
-      {
+    if let layer = session.form, layer.mode == .fill, let info = session.pageInfo(for: page) {
+      ForEach(layer.items(on: page.page), id: \.annotObjectNumber) { item in
         let box = page.localRect(item.bounds, info: info)
-        Button("Next") {
-          Task { _ = try? await session.viewer.form(for: session.document).focus(item.fieldRef) }
+        if item.required, item.empty, item.yours, item.purpose != "date-signed" {
+          Text("Required")
+            .font(.caption2).padding(.horizontal, 4)
+            .background(.yellow, in: .capsule)
+            .position(x: box.maxX, y: box.minY)
+            .allowsHitTesting(false)
         }
+        if item.fieldRef == delivery.fieldRef, item.format == .date(pattern: "dd/mm/yyyy"),
+          case .text = item.control, item.purpose != "date-signed", item.empty, item.yours,
+          let widget = item.annotationRef, layer.draft(for: item) == nil,
+          layer.committedText(for: item) == nil
+        {
+          DayPicker(focused: layer.focusedWidget == widget, zone: zone, day: $day) { date in
+            propose(DeliveryProposal(session: session, page: page.page, box: item,
+              text: deliveryText(date, in: zone)))
+          }
+          .id(widget)
+          .id(session.document.id)
+          .id(ObjectIdentifier(session.viewer))
+          .position(x: box.midX, y: box.maxY + 24)
+        }
+      }
+    }
+  }
+}
+
+private struct DayPicker: View {
+  let focused: Bool
+  let zone: TimeZone
+  @Binding var day: Date
+  let picked: (Date) -> Void
+  @State private var open = false
+
+  var body: some View {
+    Group {
+      if open {
+        HStack {
+          DatePicker("Delivery date", selection: $day, displayedComponents: .date)
+            .environment(\.timeZone, zone)
+            .environment(\.calendar, Calendar(identifier: .gregorian))
+          Button("Set") {
+            open = false
+            picked(day)
+          }
+          .focusable(false)
+          Button("Close") { open = false }
+            .focusable(false)
+        }
+        .padding(4)
+        .background(.regularMaterial, in: .rect(cornerRadius: 8))
+        .fixedSize()
+      } else {
+        Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+      }
+    }
+    .onChange(of: focused, initial: true) { if focused { open = true } }
+  }
+}
+```
+
+For a single Next tag, pass the first field from `validate().missing`. Refresh the choice
+after edits. Key the view by `ObjectIdentifier(session.reader)` and field so
+requests can't carry over.
+The button appears for an eligible text box on its page. For other kinds, reveal the box
+as in “Check what's filled in”.
+
+```swift
+struct NextFieldTag: View {
+  let page: StageVisiblePage
+  let session: PDFReaderModel.Session
+  let missing: FormField
+  @State private var requested: FormFillItem?
+  @State private var failed = false
+
+  var body: some View {
+    if let layer = session.form, layer.mode == .fill, let info = session.pageInfo(for: page),
+      let item = layer.items(on: page.page).first(where: matches)
+    {
+      let box = page.localRect(item.bounds, info: info)
+      Button(failed ? "Retry" : "Next") { requested = item }
+        .focusable(false)
+        .disabled(requested != nil)
         .buttonStyle(.borderedProminent)
         .fixedSize()
         .position(x: box.minX - 32, y: box.midY)
-      }
-    }
-    .task {
-      await reader.open(data)
-      guard case let .ready(session) = reader.phase,
-        let form = try? await session.viewer.form(for: session.document)
-      else { return }
-      let events = form.events
-      // Before the form is read, nothing is missing.
-      try? await form.refresh()
-      next = try? await form.validate().missing.first?.fieldRef
-      for await event in events {
-        switch event {
-        case .valueChanged, .resynced: next = try? await form.validate().missing.first?.fieldRef
-        default: break
+        .task(id: requested) {
+          guard let request = requested else { return }
+          defer { requested = nil }
+          do {
+            let form = try await session.viewer.form(for: session.document)
+            guard try await form.status() == .ready,
+              try await form.validate().missing.first == missing,
+              layer.items(on: page.page).contains(request), layer.mode == .fill
+            else { failed = true; return }
+            try Task.checkCancellation()
+            let accepted = await layer.focus(request)
+            if !Task.isCancelled { failed = !accepted }
+          } catch {
+            if !Task.isCancelled { failed = true }
+          }
         }
-      }
     }
   }
-}
-```
 
-A button in the overlay that clears a text box also uses `commitText(_:for:)`, then puts the cursor back in the box.
-Here `form` is `session.form` and `item` the box's:
-
-```swift
-Button("Clear", systemImage: "xmark.circle.fill") {
-  Task {
-    await form.commitText("", for: item)
-    await form.focus(item)
+  private func matches(_ item: FormFillItem) -> Bool {
+    guard case .text = item.control else { return false }
+    return item.fieldRef == missing.fieldRef && item.yours && item.empty && item.annotationRef != nil
+      && item.purpose != "date-signed"
   }
 }
 ```
 
-Outside a page overlay, [`FormCapability/widgetAnchor(_:)`](/docs/native/apple/reference/embedpdf#api-7b709d88b4322ae22fb94e4d) gives the page and box to attach to. It's for one box, so a
-field with several needs a tag for each.
+For a Clear button, confirm the exact box and current answer, retain the original and
+commit an empty string with `commitText(_:for:)`. Verify the empty text before restoring
+focus. Keep helper buttons out of the form's focus targets. Use `.focusable(false)`
+for a button that should also stay out of keyboard navigation. Keep an accessible way to
+perform its action.
+
+[`FormCapability/widgetAnchor(_:)`](/docs/native/apple/reference/embedpdf#api-7b709d88b4322ae22fb94e4d) works without `FormLayer`. It gives one box's page
+and bounds at that moment. Ask again after a move in design mode and remove the tag if
+the anchor is `nil`. A field with several boxes needs an anchor for each.
 
 ### Draw every field yourself
 
-[`FormCapability/widgets(on:)`](/docs/native/apple/reference/embedpdf#api-341682624afcabe17bda8b4d) returns one `FormFillItem` per box. That's what `FormLayer` draws
-from, and it's all you need for UIKit, AppKit or a layer of your own. Your controls change the screen only: prints, the saved
-PDF and other apps show the field as the PDF draws it. Read the items again after a
-`.valueChanged` or `.resynced` event. This draws the text fields of a page, writes what people type, and
-takes part in the Tab order:
+Use [`FormCapability/widgets(on:)`](/docs/native/apple/reference/embedpdf#api-341682624afcabe17bda8b4d) in SwiftUI, UIKit or AppKit. For a custom reader,
+install the form plugin with `interaction()` and `form(FormConfig())` and omit the
+built-in `.forms` layer. A view changes only the screen. The PDF supplies the appearance
+for print and saved copies.
+
+Import `SwiftUI`, `EmbedPDF`, `EmbedPDFModels` and `EmbedPDFUI`. This example edits one text
+box. Create a `TextEdit` from a fresh item and keep it with its session when the page leaves
+the screen. Identify the session by both viewer and document. Finish or resolve outstanding
+work before switching documents or viewers, even when the document IDs match.
 
 ```swift
-struct ReaderWithOwnFields: View {
-  let data: Data
-  // The form plugin without `.forms`, which would add the built-in `FormLayer`.
-  @State private var reader = PDFReaderModel(configure: { $0.form(FormConfig()) })
-  @State private var cursor = CursorMoves()
+enum EditError: Error { case changed, reviewAnswer }
 
-  var body: some View {
-    PDFReaderView(model: reader) { page, session in
-      OwnTextFields(page: page, session: session, cursor: cursor)
-    }
-      .task { await reader.open(data) }
-  }
-}
-
-/// Tells the form where the cursor is, one move at a time. Every page's fields share it, because the
-/// form has to hear that a field was left before it hears which one was entered.
-@MainActor
-final class CursorMoves {
-  private var current: (widget: AnnotationRef, leave: () async -> Void)?
-  private var last: Task<Void, Never>?
-
-  func entered(_ widget: AnnotationRef, tell: @escaping () async -> Void, leave: @escaping () async -> Void) {
-    // SwiftUI can report the field that was entered first.
-    if let current, current.widget != widget { left(current.widget) }
-    current = (widget, leave)
-    inOrder(tell)
-  }
-
-  func left(_ widget: AnnotationRef) {
-    guard let current, current.widget == widget else { return }
-    self.current = nil
-    inOrder(current.leave)
-  }
-
-  private func inOrder(_ work: @escaping () async -> Void) {
-    last = Task { [last] in
-      await last?.value
-      await work()
-    }
-  }
-}
-
-/// The text fields of one page.
-struct OwnTextFields: View {
-  let page: StageVisiblePage
+@MainActor @Observable
+final class TextEdit {
   let session: PDFReaderModel.Session
-  let cursor: CursorMoves
-  @State private var form: FormCapability?
-  @State private var items: [FormFillItem] = []
-  @State private var mode: FormLayerMode = .fill
+  let page: PageRef
+  let item: FormFillItem
+  private(set) var text: String
+  private var accepted: String
+  var hasChanges: Bool { text != accepted }
+  private(set) var needsReview = false
+  private(set) var writing = false
 
-  var body: some View {
-    ZStack {
-      if let form, let info = session.pageInfo(for: page), mode != .design {
-        let scale = page.localRect(Rect(x: 0, y: 0, width: 1, height: 1), info: info).width
-        ForEach(items.filter(isText), id: \.annotObjectNumber) { item in
-          let box = page.localRect(item.bounds, info: info)
-          OwnTextField(item: item, form: form, cursor: cursor, scale: scale)
-            // Laid out as the box is before its turn, then turned with it and with the page.
-            .frame(width: item.frame.width * scale, height: item.frame.height * scale)
-            .rotationEffect(.degrees(item.rotation + page.transform.rotation))
-            .position(x: box.midX, y: box.midY)
-        }
-      }
-    }
-    // Under `.show`, a pen has to reach the page through the fields.
-    .allowsHitTesting(mode == .fill)
-    .task(id: page.page) { await follow() }
-    .task(id: session.tools?.activeToolID) {
-      guard let form = try? await session.viewer.form(for: session.document) else { return }
-      mode = (try? await form.layerMode()) ?? .show
+  init?(session: PDFReaderModel.Session, page: PageRef, item: FormFillItem) {
+    guard case let .text(value, _, _, _, _) = item.control, item.yours,
+      item.annotationRef != nil, item.purpose != "date-signed" else { return nil }
+    self.session = session
+    self.page = page
+    self.item = item
+    self.text = value
+    self.accepted = value
+  }
+
+  func write() async throws {
+    guard !writing else { throw EditError.changed }
+    guard !needsReview else { throw EditError.reviewAnswer }
+    guard hasChanges else { return }
+    writing = true
+    defer { writing = false }
+    do {
+      let answer = text
+      let form = try await session.viewer.form(for: session.document)
+      try await form.refresh()
+      guard try await form.status() == .ready, try await form.layerMode() == .fill,
+        try await form.widgets(on: page).contains(item), text == answer
+      else { throw EditError.changed }
+      try Task.checkCancellation()
+      let result = try await form.setValue(
+        .value(value: answer.isEmpty ? nil : answer), for: item.fieldRef)
+      try Task.checkCancellation()
+      guard result.status != .rejected, try await form.status() == .ready,
+        let current = try await form.field(item.fieldRef),
+        case let .text(stored, _, _, _, _, _) = current.detail,
+        stored == answer, text == answer else { throw EditError.reviewAnswer }
+      try Task.checkCancellation()
+      accepted = answer
+    } catch {
+      needsReview = true
+      throw error
     }
   }
 
-  private func follow() async {
-    guard let form = try? await session.viewer.form(for: session.document) else { return }
-    self.form = form
-    let events = form.events
-    items = (try? await form.widgets(on: page.page)) ?? []
-    for await event in events {
-      switch event {
-      case .valueChanged, .resynced, .fieldCreated, .fieldUpdated, .fieldDeleted, .groupsChanged:
-        items = (try? await form.widgets(on: page.page)) ?? []
-      default: break
-      }
-    }
+  var binding: Binding<String> {
+    Binding(get: { self.text }, set: { self.text = $0 })
   }
+}
+```
 
-  private func isText(_ item: FormFillItem) -> Bool {
-    if case .text = item.control { true } else { false }
+Add this extension to `TextEdit`. Pass the matching visible page, its page information and
+the box's focus binding. The control uses a system font and a 12-point fallback for automatic
+sizing. Supply your own comb layout. For repeated fields, share the draft by field and keep
+a separate page, item and focus binding for each box.
+
+```swift
+extension TextEdit {
+  func control(
+    on visible: StageVisiblePage, info: PageInfo, focused: FocusState<Bool>.Binding,
+    reportFocus: @escaping (Bool) -> Void
+  ) -> some View {
+    OwnTextField(item: item, page: visible, info: info, focused: focused, text: binding)
+      .onChange(of: focused.wrappedValue) { _, active in reportFocus(active) }
   }
 }
 
-private struct OwnTextField: View {
-  /// The members of `lookJson` this control uses.
-  private struct Look: Decodable {
+struct OwnTextField: View {
+  struct Look: Decodable {
     var fontSize: Double?
     var textAlign: String?
   }
 
   let item: FormFillItem
-  let form: FormCapability
-  let cursor: CursorMoves
-  let scale: CGFloat
-  @State private var typed = ""
-  /// The value the form has.
-  @State private var written = ""
-  @State private var isRefused = false
-  @FocusState private var isFocused: Bool
+  let page: StageVisiblePage
+  let info: PageInfo
+  let focused: FocusState<Bool>.Binding
+  @Binding var text: String
+
+  @Environment(\.layoutDirection) private var direction
+
+  private func alignment(_ value: String?) -> TextAlignment {
+    switch value {
+    case "center": return .center
+    case "right": return direction == .rightToLeft ? .leading : .trailing
+    default: return direction == .rightToLeft ? .trailing : .leading
+    }
+  }
 
   var body: some View {
-    let look = (try? JSONDecoder().decode(Look.self, from: Data(item.lookJson.utf8))) ?? Look()
+    let box = page.localRect(item.bounds, info: info)
+    let unit = Rect(x: 0, y: 0, width: 1, height: 1)
+    let scale = page.localRect(unit, info: info).width
+    let look = try? JSONDecoder().decode(Look.self, from: Data(item.lookJson.utf8))
+    let size = look?.fontSize.flatMap { $0 > 0 ? $0 : nil } ?? 12
     let prompt = item.placeholder.map { Text($0) }
-    Group {
-      if case .text(_, _, true, _, _) = item.control {
-        SecureField(item.label, text: $typed, prompt: prompt)
-      } else if case .text(_, true, _, _, _) = item.control {
-        TextField(item.label, text: $typed, prompt: prompt, axis: .vertical)
-      } else {
-        TextField(item.label, text: $typed, prompt: prompt)
+    if case let .text(_, multiline, password, _, _) = item.control {
+      Group {
+        if password {
+          SecureField(item.label, text: $text, prompt: prompt)
+        } else {
+          TextField(item.label, text: $text, prompt: prompt, axis: multiline ? .vertical : .horizontal)
+        }
       }
+      .focused(focused)
+      .onSubmit { if !multiline { focused.wrappedValue = false } }
+      .textFieldStyle(.plain)
+      .font(.system(size: size * scale))
+      .multilineTextAlignment(alignment(look?.textAlign))
+      .padding(.horizontal, 2 * scale)
+      .frame(width: item.frame.width * scale, height: item.frame.height * scale)
+      .foregroundStyle(.black)
+      .background(.white)
+      .border(focused.wrappedValue ? Color.accentColor : .clear)
+      .disabled(!item.yours || item.purpose == "date-signed")
+      .accessibilityHint([item.required ? "Required" : nil, item.hint].compactMap { $0 }.joined(separator: ". "))
+      .rotationEffect(.degrees(item.rotation + page.transform.rotation))
+      .position(x: box.midX, y: box.midY)
     }
-    .textFieldStyle(.plain)
-    // A size of 0 means the text fits itself to the box.
-    .font(.system(size: (look.fontSize.flatMap { $0 > 0 ? $0 : nil } ?? 12) * scale))
-    .multilineTextAlignment(look.textAlign == "center" ? .center : look.textAlign == "right" ? .trailing : .leading)
-    .padding(.horizontal, 2 * scale)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    // Opaque, since the page image shows the field too, and white in dark mode, as the paper is.
-    .foregroundStyle(.black)
-    .background(.white)
-    .border(isRefused ? Color.red : .accentColor)
-    .disabled(item.disabled)
-    .accessibilityHint([item.required ? "Required" : nil, item.hint].compactMap { $0 }.joined(separator: ". "))
-    .focused($isFocused)
-    .onSubmit { Task { await write() } }
-    .onChange(of: isFocused) { _, entered in
-      guard let widget = item.annotationRef else { return }
-      guard entered else { return cursor.left(widget) }
-      cursor.entered(
-        widget, tell: { try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: .focus) },
-        leave: {
-          // Write first, so an action on leaving the field sees the new value.
-          await write()
-          try? await form.notifyWidgetEvent(item.fieldRef, widget: widget, event: .blur)
-        })
-    }
-    // Another box of the field, a script or an undo can change the value.
-    .onChange(of: stored, initial: true) {
-      written = stored
-      if !isFocused { typed = stored }
-    }
-    .task(id: item.annotationRef) { await joinTabOrder() }
-  }
-
-  private var stored: String {
-    if case let .text(value, _, _, _, _) = item.control { value } else { "" }
-  }
-
-  private func write() async {
-    guard typed != written else { return }
-    do {
-      let result = try await form.setValue(.value(value: typed.isEmpty ? nil : typed), for: item.fieldRef)
-      isRefused = result.status == .rejected
-      // The form may have cut or changed the text. A refused one stays, to be corrected.
-      if !isRefused, case let .text(value, _, _, _, _, _) = result.field.detail {
-        typed = value
-        // Now, and not once `items` is read again: leaving the box would write the same text a second time.
-        written = value
-      }
-    } catch {
-      isRefused = true
-    }
-  }
-
-  /// Lets `focusNext(_:)` put the cursor here for as long as the control is on screen.
-  private func joinTabOrder() async {
-    guard let widget = item.annotationRef else { return }
-    let focus = $isFocused
-    let target = CursorTarget { focus.wrappedValue = true }
-    guard let registration = try? await form.attachFocusTarget(widget, target: target) else { return }
-    // SwiftUI cancels the task when the control goes away.
-    while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
-    registration.unregister()
-  }
-}
-
-/// The form calls it on its own thread.
-private final class CursorTarget: FormFocusTarget {
-  private let moveCursor: @MainActor @Sendable () -> Void
-
-  init(moveCursor: @escaping @MainActor @Sendable () -> Void) { self.moveCursor = moveCursor }
-
-  func focus(select: Bool) -> Bool {
-    let moveCursor = moveCursor
-    Task { @MainActor in moveCursor() }
-    return true
   }
 }
 ```
+
+Have `reportFocus` queue changes as in “Report focus changes”. Return in a single-line box
+ends focus. On focus loss, pause input and other edits, await `write()` once, then report
+blur. Queue the same transition if a focused page disappears. Skip duplicate transitions.
+An accepted answer needs no second write. On failure or cancellation, keep the draft and
+compare it with a fresh read before retrying with a new editor.
+
+Read the visible items again when a page returns and after `.valueChanged`, `.fieldUpdated`,
+`.fieldDeleted`, `.groupsChanged` or `.resynced`. Wait for pending writes. After a successful
+write, recreate the editor from the fresh item before resuming input. For other updates,
+replace the editor only if both `hasChanges` and `needsReview` are false. If a script, undo
+or another box changed the field during editing, preserve both answers for review.
+If the box disappeared, keep the draft off the page.
+
+Use these members to decide which controls to show and what input to accept.
 
 | `FormFillItem`                    | Use it for                                                                                                                                                                                                                                        |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `control`                         | Which control to draw, with its value, options and limits. See the next table                                                                                                                                                                     |
 | `fieldRef`, `annotationRef`       | `setValue` takes the first. `activate`, `moveInGroup` and `attachFocusTarget` take the second                                                                                                                                                     |
-| `bounds`, `frame`, `rotation`     | Lay the control out in `frame`, then turn it by `rotation` about its center. `bounds` is the space it takes on the page                                                                                                                           |
-| `disabled`                        | Draw it, take no input. The field is read-only, as one placed for the signing date is, or locked, this user may not fill it in, or `fillable` leaves its kind out                                                                                 |
+| `bounds`, `frame`, `rotation`     | Use `frame` and rotate about its center. At zero rotation `frame` equals `bounds`                                                                                                                                                                 |
+| `disabled`                        | Take no edits. Check `purpose` too. Never accept input for `date-signed`, even when enabled. Finishing can overwrite it.                                                                                                                          |
 | `yours`, `required`, `empty`      | Whether to ask this user for a value. `yours` is `true` when they may fill it in, it takes input, and it still takes a value: never for a plain button or a signed field                                                                          |
-| `canFill`                         | Whether the user may fill the field in, whatever `fillable` and `readOnly` say                                                                                                                                                                    |
+| `canFill`                         | Permission and no signature lock, independent of `readOnly` and `fillable`. For a signature this tests signing rights. Ask `SignatureCapability.canSign(_:)` separately from `FormCapability.canFill(_:)`.                                        |
 | `groupId`, `assignment`           | Whose field it is                                                                                                                                                                                                                                 |
 | `purpose`, `format`               | What belongs in it, for example to pick a keyboard and a text content type, and the date or time pattern of a text box or dropdown                                                                                                                |
-| `placeholder`, `placeholderAlign` | The text to show and where, so that it sits where the value will: in the middle of signature and image boxes. It's `nil` unless the box is `yours` and empty, so draw it as it comes                                                              |
+| `placeholder`, `placeholderAlign` | Only empty boxes that are `yours` can show a placeholder. Center it for images and signatures. A drawn mark hides it even before signing, as does a mark preview. Use physical left and right within the box, including for right-to-left text.   |
 | `accent`                          | The color and strength of its tint, only while the box is `yours`. Fill the box with it, or it has none                                                                                                                                           |
-| `lookJson`                        | The author's `border`, `borderWidth`, `borderStyle`, `background`, `color`, `fontFamily`, `fontSize` and `textAlign`                                                                                                                              |
+| `lookJson`                        | The author's `border`, `borderWidth`, `borderStyle`, `background`, `color`, `fontFamily`, `fontSize` and `textAlign`. Map the family name to an installed font. The item supplies no font file.                                                   |
 | `label`, `hint`                   | Accessibility. `label` is the `alternateName` or else the full name, then the group's label or "Anyone". Only a `date-signed` field this user will sign has a `hint`, "Filled in when you sign" ([Translations](/docs/native/apple/translations)) |
+
+Choose a view from the control case.
 
 | `control`    | Draw                                                   | It holds                                                                       |
 | ------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------ |
@@ -803,7 +921,7 @@ private final class CursorTarget: FormFocusTarget {
 | `.image`     | An image field                                         | `hasImage`                                                                     |
 | `.button`    | Any other push button. A logo is one too               |                                                                                |
 
-A view in the page overlay moves with the page but doesn't grow with it. Multiply the `frame` and the
+To make a replacement control zoom with the page, multiply its `frame` and
 `fontSize` by the size `localRect(_:info:)` gives one page point, as the sample does. `rotation` is
 clockwise, and the page's own turn comes on top. The page image shows the field as well, so give the control an opaque
 background. If you render the pages yourself, `includeFormFields: false` leaves the fields out
@@ -815,132 +933,204 @@ fields but let touches through to the tool. In `.design`, draw nothing, since th
 VoiceOver needs two things from you that `FormLayer` leaves out: say when a field is `required`, and
 use `inGroup` for "1 of 2" on a radio button.
 
-A click on a box is a [`FormCapability/setValue(_:for:)`](/docs/native/apple/reference/embedpdf#api-07307e7200a103d34ab74411) for a checkbox or radio button, then
-[`FormCapability/activate(_:)`](/docs/native/apple/reference/embedpdf#api-021f09704fca180174fc7e10), which runs the box's action.
+### Handle a press
 
-A press on a signature box is a [`SignatureCapability/setTarget(_:)`](/docs/native/apple/reference/embedpdf#api-151abe174c318c7be50dc5d3) with its `fieldRef`, unless it's
-`disabled` or already `signed`. Answer the `.targetChanged` that follows with your signature pad, as
-[Signatures](/docs/native/apple/signatures) shows. An image box works the same way: ask for a picture with a photo or file picker and pass its bytes to
-`setFieldImage`, and offer to take it out while `hasImage` is `true`.
+For a checkbox field with several boxes, `control` can report every box as checked when only
+one is. Read each widget's `toggle` from [`FormCapability/field(_:)`](/docs/native/apple/reference/embedpdf#api-91192ffd6441ae75185121fe). Different answers need
+distinct export values and distinct `onState` names. If either is shared, correct the form
+first. Otherwise, write the chosen box's export value, or `.value(value: nil)` to clear it.
+Read the widgets again and verify the selection before accepting the answer.
 
-In a checkbox field with several boxes, `control` says `checked` for all of them when one is. Take each box's
-state from its widget's `toggle`, in the `widgets` of [`FormCapability/field(_:)`](/docs/native/apple/reference/embedpdf#api-91192ffd6441ae75185121fe). For a click, write
-`.value(value:)` with the `exportValue` in the box's `control`, or `.value(value: nil)` when that box is checked.
+For a single checkbox or a radio button, write the choice and inspect the result.
+After a checkbox or radio press, run the click action once with [`FormCapability/activate(_:)`](/docs/native/apple/reference/embedpdf#api-021f09704fca180174fc7e10).
+For `.form`, check the result's `status`.
+For `.dispatched`, follow the actions plugin's events for blocking or failure.
+Activation omits press and release actions.
+Use [`FormCapability/notifyWidgetEvent(_:widget:event:)`](/docs/native/apple/reference/embedpdf#api-3a95d2435ab516a93250f72e) for `.mouseDown`, `.mouseUp`,
+`.cursorEnter` and `.cursorExit`. The actions plugin reports the outcomes.
 
-To join the Tab order from UIKit or AppKit, lend
-the form a target for each control on screen. Its `takesCursor()` returns `false` when `focusNext(_:)` should pass over the
-control, and `true` in `focus(select:)` asks you to select the text too:
+With the signature plugin, use [`SignatureCapability/setTarget(_:)`](/docs/native/apple/reference/embedpdf#api-151abe174c318c7be50dc5d3) for an enabled,
+unsigned signature box. Pass the `fieldRef` and check `target()` when opening your pad.
+Observe `.targetChanged` for changes. See [Signatures](/docs/native/apple/signatures).
+
+An enabled image box accepts a first or replacement picture. `FormLayer` targets it
+through the signature plugin without running the button's click script. In your own
+picker, check the document, target and current picture again before calling `setFieldImage`.
+Offer removal when `hasImage` is true.
+
+### Report focus changes
+
+> Important: Report `.blur` on the old box before `.focus` on the new one. Use one ordered
+> queue per document, across pages. Finish the old editor's write first so a blur action
+> sees the stored answer. Wait for each notification before sending the next. Keep control
+> of printing and submission in your app.
+
+Awaiting the notification tells you that the form received it. Follow the actions plugin's
+events for the outcome of an action it starts.
 
 ```swift
-/// Moves the app's cursor when the form asks. The form calls it on its own thread.
-final class ControlTarget: FormFocusTarget {
-  private let moveCursor: @MainActor @Sendable () -> Void
+enum CursorError: Error { case noWidget }
 
-  init(moveCursor: @escaping @MainActor @Sendable () -> Void) {
-    self.moveCursor = moveCursor
+func cursorMoved(
+  from left: FormFillItem?, to entered: FormFillItem?, in form: FormCapability
+) async throws {
+  try Task.checkCancellation()
+  if let left {
+    guard let widget = left.annotationRef else { throw CursorError.noWidget }
+    try await form.notifyWidgetEvent(left.fieldRef, widget: widget, event: .blur)
   }
+  if let entered {
+    guard let widget = entered.annotationRef else { throw CursorError.noWidget }
+    try await form.notifyWidgetEvent(entered.fieldRef, widget: widget, event: .focus)
+  }
+}
+```
+
+Run `mount` in a view task for each visible control, keyed by session and widget.
+Handle registration failures and cancel the task on removal. The target forwards requests
+to the main actor. A `true` argument asks `moveCursor` to select the text. Report actual
+focus changes back to the form and use [`FormCapability/isWidgetFocused(_:)`](/docs/native/apple/reference/embedpdf#api-c70f64d983e5cd1cbc352335) for a ring.
+
+```swift
+final class ControlTarget: FormFocusTarget {
+  let request: AsyncStream<Bool>.Continuation
+
+  init(_ request: AsyncStream<Bool>.Continuation) { self.request = request }
 
   func focus(select: Bool) -> Bool {
-    let moveCursor = moveCursor
-    Task { @MainActor in moveCursor() }
+    if case .terminated = request.yield(select) { return false }
     return true
   }
 }
 
+@MainActor
 func mount(
-  _ item: FormFillItem, in form: FormCapability, moveCursor: @escaping @MainActor @Sendable () -> Void
-) async throws -> Registration? {
-  guard let widget = item.annotationRef else { return nil }
-  // Keep the registration while the control is on screen, then call its `unregister()`.
-  return try await form.attachFocusTarget(widget, target: ControlTarget(moveCursor: moveCursor))
-}
-
-/// Call it once for each move of the cursor, so `focusNext(_:)` knows where to go on from. The control
-/// it left comes first, and `nil` stands for no control. Wait for one call before you make the next.
-func cursorMoved(
-  from left: FormFillItem?, to entered: FormFillItem?, in form: FormCapability
+  _ widget: AnnotationRef, in form: FormCapability, moveCursor: (Bool) -> Void
 ) async throws {
-  if let left, let widget = left.annotationRef {
-    try await form.notifyWidgetEvent(left.fieldRef, widget: widget, event: .blur)
-  }
-  if let entered, let widget = entered.annotationRef {
-    try await form.notifyWidgetEvent(entered.fieldRef, widget: widget, event: .focus)
+  let (moves, request) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  defer { request.finish() }
+  try Task.checkCancellation()
+  let registration = try await form.attachFocusTarget(widget, target: ControlTarget(request))
+  defer { registration.unregister() }
+  for await select in moves {
+    try Task.checkCancellation()
+    moveCursor(select)
   }
 }
 ```
 
 ## Events
 
-`form.events` reports changes to values and fields, from your code, the user and undo alike. The exceptions are below the table. This saves the values each
-time one changes:
+> Warning: Save the PDF too when answers include pictures. JSON alone loses photos and
+> initials and can lose which checkbox was chosen ([Moving form data](/docs/native/apple/form-data)). Watch `.fieldUpdated`
+> as well as `.valueChanged`. Finish writes and check the answers before saving.
+
+Read `form.events` before accepting edits and pass that stream to one listener per document.
+Run the listener in `.task(id: ObjectIdentifier(session.reader))` and bind both callbacks
+to that reader.
+Have `requestCheckpoint` immediately mark the document as needing a save and increment an
+edit counter. A replacement picture or drawn mark can leave the form snapshot unchanged.
+Count every `.fieldUpdated`, even when the snapshots match.
+
+Save separately, one copy at a time. Combine requests after a batch. Record the counter
+before saving. Clear pending work only after you've stored and checked the PDF and the
+counter still matches. On failure, cancellation or another edit, keep the document open
+and save again.
+
+Use `requestReview` to check your edit counter. Don't refresh or save just for `.resynced`.
+A refresh can send that event itself. Request a checkpoint directly after undo, redo or any
+edit the listener might miss. Before closing, pause edits, save and check a final copy
+even if no event arrived, then stop the listener.
 
 ```swift
-func autosave(_ form: FormCapability, store: @Sendable (String) async -> Void) async {
-  for await event in form.events {
+@MainActor
+func autosave(
+  _ events: AsyncStream<FormEvent>,
+  requestCheckpoint: () -> Void,
+  requestReview: () -> Void
+) async {
+  for await event in events {
+    guard !Task.isCancelled else { return }
     switch event {
-    case .valueChanged, .resynced:
-      // Doesn't say which box is checked in a checkbox field with several.
-      if let values = try? await form.exportValues() { await store(values) }
-    case let .validationRejected(field, messages):
-      // For a log. With JavaScript on, these aren't reasons to show to people.
-      print("refused:", field.name, messages)
+    case .valueChanged, .fieldUpdated, .fieldCreated, .fieldDeleted:
+      requestCheckpoint()
+    case .resynced:
+      requestReview()
     default: break
     }
   }
 }
 ```
 
-A write that throws sends no event. When the form layer made it, the error is in the `error` of
-`session.form`, the reader's `FormLayerModel`, and the last refused value is in its `lastRejection`.
+Use the event to decide what to read again. A thrown write needn't send any form event.
+Check the layer's `error` and `lastRejection` as failures happen.
 
-| `FormEvent`                                       | When                                                                                                                                                                                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.valueChanged`                                   | A field has a new value, calculated ones included                                                                                                                                                                         |
-| `.validationRejected`                             | A rule refused a value. With JavaScript on, `messages` isn't a reason to show                                                                                                                                             |
-| `.focusChanged`                                   | The cursor moved to another box, or left the form. It carries the `field` and the `widget`, both `nil` when it left                                                                                                       |
-| `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | A field was made, changed or deleted. The first two carry the `field`, the last its `fieldRef`, and all three `originJson`. `.fieldUpdated` also comes when a box is added or removed and when a button's picture changes |
-| `.groupsChanged`, `.designGroupChanged`           | The signers, or whom new fields are for, changed. The second carries the new `groupId` and `assignment`                                                                                                                   |
-| `.resynced`                                       | The whole form was read again, so read what you keep again too                                                                                                                                                            |
+| `FormEvent`                                       | What it tells you                                                                                                                                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.valueChanged`                                   | The updated `field` with its value and `originJson`. A batch can send several events. A reset sends one per changed field. Calculated values count. Writing the same value can also send it, so compare before writing back. |
+| `.validationRejected`                             | A rule refused the value. With JavaScript on, `messages` can contain technical notes.                                                                                                                                        |
+| `.focusChanged`                                   | The new `field` and `widget`, both `nil` when the cursor leaves.                                                                                                                                                             |
+| `.fieldCreated`, `.fieldUpdated`, `.fieldDeleted` | The first two carry the `field`, deletion its `fieldRef`. All carry `originJson`. Updates include button pictures, drawn signature marks and appearance text, such as a formatted date or time.                              |
+| `.groupsChanged`, `.designGroupChanged`           | The first carries the new `groups` list. The second carries the new `groupId` and `assignment` for new fields.                                                                                                               |
+| `.resynced`                                       | A fresh read, including after repair. There's no snapshot in the event. Check status and call `snapshot()` again.                                                                                                            |
 
-> Important: A change to a field's box sends no event: its place, look, caption, actions or stacking. Neither
-> does an undo or redo that brings a field back, or [`FormCapability/reorderCalculations(_:to:)`](/docs/native/apple/reference/embedpdf#api-41532e86d65504e7d51a3aef). When you sync or save a form's
-> design, compare [`FormCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-8d87b930d08afda427988b4a) with the last one you kept.
+Adding or removing a box updates its field. [`FormCapability/deleteWidget(_:)`](/docs/native/apple/reference/embedpdf#api-f71746f72149fd825eb170dd) and
+widget restoration send an update only when the event includes an owning field. An
+orphan has none. Keep the operation result and fetch current widget records separately,
+including after repeating boxes. Design events omit the result and changed widget rows.
 
-[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) writes the answers as ordinary form values, so other PDF apps open the form filled in.
+> Important: Compare snapshots after undo or redo to update the controls. Restoring a field,
+> changing a widget's position, style, caption, actions or stacking, and
+> [`FormCapability/reorderCalculations(_:to:)`](/docs/native/apple/reference/embedpdf#api-41532e86d65504e7d51a3aef)
+> can leave no matching form event. Refresh the affected controls yourself.
+
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) writes stored answers as ordinary PDF form values.
 
 ## Permissions
 
-Without a scope, the PDF's own flags decide. One with no restrictions allows all of this, and one that
-forbids filling in throws for a write. With a scope (see [Permissions](/docs/native/apple/permissions)):
+Check the PDF's own flags and any scope restrictions ([Permissions](/docs/native/apple/permissions)). The following
+rights still depend on document protection and field locks.
 
-| Permission                | What it allows                                                   |
-| ------------------------- | ---------------------------------------------------------------- |
-| `doc.forms.read`          | Reading fields and values. Any of the ones below brings it along |
-| `doc.forms.fill`          | Filling in every field, and reset                                |
-| `fields:fill:group=buyer` | Filling in the fields of the group `buyer` only                  |
-| `doc.forms.modify`        | Designing the form, and filling it in                            |
+| Permission                | What it allows                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `doc.forms.read`          | Reading fields and values. Any of the ones below brings it along                                   |
+| `doc.forms.fill`          | Filling in fields and resetting values. Signing needs its own permission.                          |
+| `fields:fill:group=buyer` | Filling in the buyer's fields and shared `.anyone` fields. Unassigned fields need separate rights. |
+| `doc.forms.modify`        | Designing the form, and filling it in                                                              |
 
-A write without its permission throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Ask
+A single value write without permission throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). Ask
 [`FormCapability/canRead()`](/docs/native/apple/reference/embedpdf#api-2dc29179712d4032d0ecdc7c), [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) and [`FormCapability/canDesign()`](/docs/native/apple/reference/embedpdf#api-aa924a74c2ad65d55e5dd74a) first to
 hide what won't work.
 
 ## Signed documents
 
-A signature can lock the form or some of its fields. [`FormCapability/canFill(_:)`](/docs/native/apple/reference/embedpdf#api-b1585b436e2034a1486a15ce) is `false` for a
-locked field, a write to it throws [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991), and `lockedBy` names the
-signature. A certified document can also refuse design changes while its fields still fill in.
+A signature can lock the whole form or selected fields immediately. Signing here also
+marks locked fields read-only. Other writers can omit that flag. Check `lockedBy` for
+the signature and `canFill(_:)` for permission. A locked field refuses a write with
+[`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991). A certified document can allow filling but forbid
+design changes.
+
+If a later signer must change inputs to a calculated total, leave the total unlocked.
+With JavaScript on, a write that tries to change a locked total can fail with
+[`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991) even when the input itself is unlocked.
+See [Signing with several people](/docs/native/apple/signing-flow).
 
 ## A field that reads but won't change
 
-A few PDFs store a field inside another object. You can read it, but a write throws
-[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3), and it makes a whole [`FormCapability/setValues(_:)`](/docs/native/apple/reference/embedpdf#api-c2756e4d6c13b34897f508d5),
-[`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d) or [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56) that includes it fail. `setValues` and
-`importValues` don't throw then: they list every entry in `failed`. [`FormCapability/repair(bakeAppearances:)`](/docs/native/apple/reference/embedpdf#api-5cabab2c562de3bd9440d66b) can't fix
-it. Name the other fields in the call instead.
+Some PDFs store a field inside another object. You can read it, but `setValue` throws
+[`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). [`FormCapability/reset(_:)`](/docs/native/apple/reference/embedpdf#api-fd119782be0f5d427bf63c56) without a list can throw
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) if it selects that field. A reset with an explicit list
+can fail too.
+
+A batch that reaches this field can fail every entry it tried to write. Inspect `failed`
+in `setValues` and [`FormCapability/importValues(_:)`](/docs/native/apple/reference/embedpdf#api-872d762cad5b13072692575d) and check `skipped` on import.
+[`FormCapability/repair(bakeAppearances:)`](/docs/native/apple/reference/embedpdf#api-5cabab2c562de3bd9440d66b) can't give the field its own object.
+Name only the other fields and check the result.
 
 ## Sign and validate
 
 A signature field is a form field, and the signature plugin sits on top of the form plugin.
 [Signatures](/docs/native/apple/signatures) covers signing a field with a key in the Keychain or a service, drawing a mark
-without a certificate, timestamps, and telling a reader which signatures hold.
+without a certificate and adding timestamps. See [Read and show signature verdicts](/docs/native/apple/signature-verdicts) to show readers
+which signatures hold and [Check signatures with your server and trusted lists](/docs/native/apple/trust-lists) to check trusted lists on your server.
 [Signing with several people](/docs/native/apple/signing-flow) covers a document that several people fill in and sign in turn.

@@ -17,7 +17,8 @@ In a `Package.swift`:
 // In the package's dependencies
 .package(url: "https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git", exact: "0.0.0-swift.23")
 // In the target's dependencies
-.product(name: "EmbedPDF", package: "embed-pdf-swift")
+.product(name: "EmbedPDF", package: "embed-pdf-swift"),
+.product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
 
 Depend on `EmbedPDF` for the viewer, `EmbedPDFModels` for observable models,
@@ -28,7 +29,9 @@ or later.
 
 ## Quick start
 
-Here `url` is the PDF to open. [Getting started](https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal/docs/native/apple/getting-started)
+Give each PDF its own screen with `ReaderScreen(url: url).id(url)`, using the file URL.
+Open only while the model is idle so the screen keeps your edits when it reappears.
+Save before changing the URL. [Getting started](https://mfb-technologies-inc.github.io/embed-pdf-viewer/universal/docs/native/apple/getting-started)
 builds on this reader with a tool picker, an outline and form input.
 
 ```swift

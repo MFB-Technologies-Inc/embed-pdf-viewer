@@ -18,13 +18,15 @@ let document = try await viewer.open(data)
 // The outline and the metadata are empty until you load them.
 let outline = try await viewer.outline(for: document)
 try await outline.ensureLoaded()
-for row in try await outline.rows() {
-  print(String(repeating: "  ", count: Int(row.depth)) + row.item.title)
+let bookmarks = try await outline.rows().map {
+  (title: $0.item.title, depth: $0.depth)
 }
+print("Bookmarks:", bookmarks.count)
 
 let metadata = try await viewer.metadata(for: document)
 try await metadata.ensureLoaded()
-print(try await metadata.snapshot()?.title ?? "untitled")
+let documentTitle = try await metadata.snapshot()?.title
+print("Has title:", documentTitle != nil)
 
 let pageEdit = try await viewer.pageEdit(for: document)
 let first = try await viewer.pages(of: document)[0].page
@@ -47,7 +49,8 @@ try await viewer.destroy()
 | undo and redo changes                                      | [`HistoryCapability`](/docs/native/apple/reference/embedpdf#api-2557a4311829a8039357443e)    | [Undo and redo](/docs/native/apple/undo-and-redo)                       |
 
 None of these plugins needs another beside it. Each works on one document and keeps its viewer
-alive, and after the document closes every call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+alive. Release its capabilities when you close the document. Calls on them can throw
+[`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
 
 The outline, the attachments and the metadata are read on demand: opening a document reads none of
 them. Call the capability's `ensureLoaded()` before you read, or the outline and the file list come

@@ -8,7 +8,9 @@ title: "The reader in one view"
 
 Show a PDF with search, text selection, tools, links and form input in one SwiftUI view.
 
-Here the screen takes `data`, the bytes of the PDF to show, from whoever presents it:
+For screens that take a file URL, give the screen `.id(url)` where you present it. Save edits
+before switching files. This first screen takes `data`, the PDF's bytes, and uses them as its
+identity. Give it a separate ID if two files can have identical bytes.
 
 ```swift
 import EmbedPDF
@@ -16,6 +18,14 @@ import EmbedPDFUI
 import SwiftUI
 
 struct ReaderScreen: View {
+  let data: Data
+
+  var body: some View {
+    ReaderScreenContent(data: data).id(data)
+  }
+}
+
+private struct ReaderScreenContent: View {
   let data: Data
   @State private var model = PDFReaderModel()
   @Environment(\.openURL) private var openURL
@@ -33,7 +43,10 @@ struct ReaderScreen: View {
         }
       }
     )
-    .task { await model.open(data, name: "Sample.pdf") }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(data, name: "Sample.pdf")
+    }
   }
 }
 ```
@@ -60,6 +73,8 @@ struct PhasesScreen: View {
   let recentFiles: [URL]
   @State private var model = PDFReaderModel()
   @State private var url: URL?
+  @State private var attempt = 0
+  @State private var lastStarted = 0
 
   var body: some View {
     PDFReaderView(model: model)
@@ -76,16 +91,30 @@ struct PhasesScreen: View {
           Button("Try again") { open(url) }.padding()
         }
       }
+      .task(id: attempt) {
+        guard !Task.isCancelled, let url, attempt != lastStarted else { return }
+        lastStarted = attempt
+        switch model.phase {
+        case .idle, .failed:
+          await model.open(url)
+        default:
+          break
+        }
+      }
   }
 
   private func open(_ url: URL) {
     self.url = url
-    Task { await model.open(url) }
+    attempt += 1
   }
 }
 ```
 
-A call made while an earlier open is still loading supersedes it.
+The model creates its own viewer. To use an existing viewer, start with [Building your own reader](/docs/native/apple/embed-pdf-ui/components).
+Save your edits before opening another document or calling `close()`. A new open supersedes a
+pending open. `close()` sets the phase to `.idle` and attempts to destroy the viewer. An open
+that supersedes the close before it runs can reuse that viewer. Release sessions and
+capabilities you no longer need.
 
 The bar and the screens around it are fixed. [`PDFReaderView`](/docs/native/apple/reference/embedpdfui#api-a0798e4feafd0a575adef867) has no parameter that adds, removes or
 moves a control, and none for colors; the `EmbedPDF` article on theming has what you can recolor. Put
@@ -96,6 +125,27 @@ No setting changes the size of the search bar's buttons: they're SwiftUI control
 
 It looks the same at every width. There's no size class or breakpoint in it, so arrange your toolbar and
 panels for iPhone and iPad yourself. It stays inside the safe area unless you tell SwiftUI otherwise.
+
+On a phone, put the main tools within thumb's reach. This example moves the same bar above the
+pages at 600 points, a breakpoint you choose. Pass the reader as `pages` and your controls as `bar`.
+
+```swift
+import SwiftUI
+
+struct AdaptiveBar<Pages: View, Bar: View>: View {
+  @ViewBuilder let pages: () -> Pages
+  @ViewBuilder let bar: () -> Bar
+
+  var body: some View {
+    GeometryReader { window in
+      let edge: VerticalEdge = window.size.width < 600 ? .bottom : .top
+      pages().safeAreaInset(edge: edge, spacing: 0) {
+        bar().frame(maxWidth: .infinity).background(.bar)
+      }
+    }
+  }
+}
+```
 
 ## Pick the features
 
@@ -111,11 +161,14 @@ panels for iPhone and iPad yourself. It stays inside the safe area unless you te
 | `.links`     | interaction, link            | none: taps reach `onLinkActivation` |
 | `.forms`     | interaction, form, signature | `form`                              |
 
-Every reader also installs the render and stage plugins. With `.tools`, the interaction plugin
-registers the `pointer`, `pan` and `zoom` tools and the annotation plugin registers its drawing
-and markup tools, such as `ink`, `highlight`, `square`, `freeText` and `note`. The annotation
-plugin is already there, so `configure:` doesn't need to add it. Without `.tools` nobody can draw or edit, but the annotations in
-the file still show.
+Every reader installs render and stage. With `.tools`, interaction registers `pointer`, `pan` and
+`zoom`, and annotation adds tools such as `ink`, `square`, `freeText` and `note`. You can omit
+`annotation()` in `configure:`. For `highlight`, `underline`, `strikeout`, `squiggly`, `insertText`,
+`replaceText` and `redact`, include `.selection` too. Without the selection plugin those tools
+aren't registered, even for a redaction you draw as a box.
+
+Without `.tools` the reader has no annotation editor. The page image still shows annotations
+the session may read.
 
 `features` and `configure` are fixed once the model is made. To add tools while the app runs, such as after an upgrade, make a new
 model and open the document in it.
@@ -161,7 +214,15 @@ moves it, a drag from an edge or corner of a selected one resizes it, and a drag
 
 Most tools that draw or place annotations do the same with a drag that starts on an annotation: it
 moves that annotation, and nothing is drawn. An ink stroke begun on top of a square drags the square.
-The ink eraser is an exception. `pan` is the tool for editing because it never draws.
+Use `pan` for edits without drawing.
+The ink eraser and the calibration line (`calibrate`) work over annotations. Like `zoom` and
+`snapshot`, they leave `annotation-edit` off.
+
+If you route touches yourself, call `try await interaction.wouldClaimTouch(sample)` on the
+document's `InteractionCapability` with the initial `PointerSample` before starting a scroll.
+Give the tool the gesture if it answers `true`. With annotation editing active, a handle
+qualifies, as does a hit on a selected annotation when the whole selection can move.
+If the check fails, cancel the gesture.
 
 A selected annotation that can turn has one more handle, 32 points out from its edge, and a drag that
 starts there rotates it. The reader doesn't draw that handle either, so a pan begun at that spot turns the
@@ -199,31 +260,50 @@ import SwiftUI
 
 struct MacReaderScreen: View {
   let url: URL
+  @State private var copyError: String?
+  @State private var copying = false
   @State private var model = PDFReaderModel()
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
+        .safeAreaInset(edge: .bottom) { if let copyError { Text(copyError) } }
         .contextMenu { copyButton }
         .toolbar { copyButton.keyboardShortcut("c", modifiers: .command) }
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+    .onDisappear { copying = false }
+    .task(id: copying) {
+      guard copying else { return }
+      await copy()
+      if !Task.isCancelled { copying = false }
+    }
   }
 
   // Disabled with nothing selected, so Command-C is left to the search field.
   private var copyButton: some View {
-    Button("Copy") { Task { await copy() } }
-      .disabled(session?.selection?.rects.isEmpty ?? true)
+    Button("Copy") { copying = true }
+      .disabled(copying || (session?.selection?.rects.isEmpty ?? true))
   }
 
   private func copy() async {
-    // Throws `permission-denied` when the document forbids copying.
-    guard let session,
-      let selection = try? await session.viewer.selection(for: session.document),
-      let text = try? await selection.readText(), !text.isEmpty
-    else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
+    guard let session else { return }
+    copyError = nil
+    do {
+      let selection = try await session.viewer.selection(for: session.document)
+      let text = try await selection.readText()
+      guard !Task.isCancelled, !text.isEmpty, self.session?.reader === session.reader else { return }
+      let pasteboard = NSPasteboard.general
+      pasteboard.clearContents()
+      if !pasteboard.setString(text, forType: .string) {
+        copyError = "Couldn't copy the selected text."
+      }
+    } catch {
+      if !Task.isCancelled { copyError = error.detail }
+    }
   }
 
   private var session: PDFReaderModel.Session? {
@@ -268,7 +348,9 @@ struct ReadingPosition: Codable {
   @MainActor
   func restore(in session: PDFReaderModel.Session) async throws {
     // The file can have fewer pages than when the position was saved.
-    guard session.pages.indices.contains(pageIndex) else { return }
+    guard session.pages.indices.contains(pageIndex) else {
+      throw PDFError(.notFound, detail: "The saved page is no longer in this file.")
+    }
     let viewpoint = StageViewpoint(
       anchor: ViewAnchor(pageIndex: UInt32(pageIndex), fx: x, fy: y),
       zoom: zoom.map { .level(level: $0) } ?? .mode(mode: .automatic))
@@ -281,42 +363,97 @@ struct ReadingPosition: Codable {
 struct ResumingReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
-  @AppStorage("readingPosition") private var saved: Data?
   @Environment(\.scenePhase) private var scenePhase
+  @AppStorage private var saved: Data?
+  @State private var restoredReader: ObjectIdentifier?
+  @State private var restoreFailure: String?
+  @State private var openingPosition: StageViewpoint?
+
+  init(url: URL) {
+    self.url = url
+    _saved = AppStorage("readingPosition." + url.absoluteString)
+  }
 
   var body: some View {
     PDFReaderView(model: model)
-      .task {
-        await model.open(url)
-        guard let session, let saved else { return }
-        let position = try? JSONDecoder().decode(ReadingPosition.self, from: saved)
-        try? await position?.restore(in: session)
+      .safeAreaInset(edge: .bottom) {
+        if let restoreFailure { Text(restoreFailure) }
       }
-      .onChange(of: scenePhase) {
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
+      .task(id: session.map { ObjectIdentifier($0.reader) }) {
+        guard let session else { return }
+        let id = ObjectIdentifier(session.reader)
+        guard restoredReader != id else { return }
+
+        restoreFailure = nil
+        openingPosition = nil
+        do {
+          if let saved {
+            let position = try JSONDecoder().decode(
+              ReadingPosition.self, from: saved)
+            try await position.restore(in: session)
+          }
+          guard !Task.isCancelled,
+            self.session?.reader === session.reader
+          else { return }
+          restoredReader = id
+        } catch {
+          if !Task.isCancelled, self.session?.reader === session.reader {
+            restoreFailure = error.localizedDescription
+            let initial = try? await session.reader.stage.viewpoint()
+            guard !Task.isCancelled, self.session?.reader === session.reader else { return }
+            openingPosition = initial
+            restoredReader = id
+          }
+        }
+      }
+      .task(id: scenePhase) {
         guard scenePhase != .active else { return }
-        Task { await savePosition() }
+        await savePosition()
       }
   }
 
   private func savePosition() async {
     guard let session,
-      let stage = try? await session.viewer.stage(for: session.document),
-      let viewpoint = try? await stage.viewpoint()
+      restoredReader == ObjectIdentifier(session.reader),
+      let viewpoint = try? await session.reader.stage.viewpoint(),
+      let data = try? JSONEncoder().encode(ReadingPosition(viewpoint)),
+      !Task.isCancelled, self.session?.reader === session.reader
     else { return }
-    saved = try? JSONEncoder().encode(ReadingPosition(viewpoint))
+    if restoreFailure != nil {
+      // Keep the old data until the reader moves away from the opening position.
+      guard let openingPosition else {
+        self.openingPosition = viewpoint
+        return
+      }
+      guard viewpoint != openingPosition else { return }
+      restoreFailure = nil
+    }
+    saved = data
   }
 
   private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    // A navigation request can return before the stage places its first page.
+    guard case let .ready(session) = model.phase,
+      !session.reader.visiblePages.isEmpty
+    else { return nil }
+    return session
   }
 }
 ```
 
-It restores correctly in a window of another size, because it's a spot on the page and not a scroll offset.
+The position uses a spot on the page, so it works in a window of another size. Restore it once the
+session is ready, including after a password prompt. Wait for restoration to finish before
+replacing the saved position. The snippet keeps one position per file URL.
 
-The snippet keeps one position. Key yours by document. A page index stops matching once pages are
+A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
 store the ones you offer and set them with `updateSettings(_:)` before you restore the position.
+The fractions across and down the page refer to the way it's turned. Save `viewRotation()` too
+and call `setViewRotation(_:)` before returning to that spot.
 
 ## Search and tools
 
@@ -338,14 +475,22 @@ struct AnnotatingReaderScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      // `.tools` is one of the default features, so a ready session has a `ToolModel`.
-      if case let .ready(session) = model.phase, let tools = session.tools {
-        ToolPicker(model: tools, tools: [.pointer, .pan, .ink, .highlight, .freeText], label: label)
-          .padding(8)
+      if case let .ready(session) = model.phase,
+        let tools = session.tools
+      {
+        ToolPicker(
+          model: tools,
+          tools: [.pointer, .pan, .ink, .highlight, .freeText],
+          label: label
+        )
+        .padding(8)
       }
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 
   func label(for tool: ToolID) -> Label<Text, Image> {
@@ -366,8 +511,11 @@ disabled button.
 
 With `.tools`, `session.overlay` is an `AnnotationOverlayModel`. The view runs its `start()` and
 lays an [`AnnotationOverlay`](/docs/native/apple/reference/embedpdfui#api-e8a1aa497240b3d15c4bb96d) over each page, above the form layer and below your page overlay. It
-draws a stroke or shape while you make it. After a commit it keeps drawing it until the page image
-shows the new render, so the mark never blinks out. In a [`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804) of your own, lay
+draws a stroke or shape while you make it. After a commit it holds the drawing until the displayed
+revision changes or a two-second timer expires. Another hold on that page restarts the timer.
+If the timer expires first, the mark disappears until the page redraws.
+
+In a [`StageReaderView`](/docs/native/apple/reference/embedpdfui#api-b95cfcace378e6e149907804) of your own, lay
 `AnnotationOverlay(info:model:visiblePage:)` over each page with `session.overlay` and run its
 `start()` once yourself. A model you build yourself takes
 `revision: { reader.presentedRevision(for: $0) }`, the revision each page image shows, which
@@ -400,7 +548,9 @@ above the text selection, the form layer and the annotation overlay, in the page
 origin at the page's top left. Your overlay's own gestures take a touch before the reader's drag
 and before text selection. Convert a page rectangle with `localRect(_:info:)` on the
 `StageVisiblePage`, and a point back with `pagePoint(_:info:)`. The overlay is one upright layer: `localRect(_:info:)` counts the
-page's turn, but a view that should turn with the page is yours to rotate. This draws pins:
+page's turn, but a view that should turn with the page is yours to rotate.
+
+Give the overlay only the pins for the open file. Page references can repeat in other files.
 
 ```swift
 import EmbedPDF
@@ -506,14 +656,23 @@ The layer shows no errors. `session.form?.error` holds the latest failure of a w
 move, a signature or image target, or a press whose action couldn't be started, and
 `session.form?.lastRejection` the latest value the form's validation refused.
 
-> Important: Text in an editor that's still open is a draft the document doesn't hold yet. Call
-> `await session.form?.commitDrafts()` before you save or export; it writes every pending draft
-> and returns once the writes land. The reader does the same before its next open or `close()`.
-> Sign through `session.form?.sign(_:with:)` or `finish(_:with:)`, which commit the drafts first,
-> rather than through the signature capability directly. A draft that doesn't land stops the
-> signing before anything is sealed: text the form refuses throws `invalid-input` and shows in
-> `lastRejection`, and a write that fails throws its own error and shows in `error`. Either way
-> the text stays as the draft, except in a disabled box or on an unloaded page.
+> Important: Pause input before saving, exporting or signing. Await any field writes your app
+> started. Text in an open editor can still be a draft. Call `await session.form?.commitDrafts()`
+> to finish the layer's pending text drafts. It gives you no list of failures and doesn't wait
+> for every button or choice action. Check `draft(for:)` on each edited box. A later write can
+> clear `error` or `lastRejection`.
+>
+> If you need to know when every change has finished, use controls that await and check each
+> `FormCapability.setValue(_:for:)` result.
+>
+> A disabled box or an unloaded page can lose the failed text. Keep the answers you need and
+> compare them with `FormCapability.value(of:)`. For a checkbox with several boxes, check
+> each widget's `toggle?.checked` against the intended answer. Resolve any differences first.
+> Another open or `close()` attempts a commit but doesn't save the file.
+>
+> Sign through `session.form?.sign(_:with:)` or `finish(_:with:)` to commit drafts before signing.
+> A rejection these calls detect throws `invalid-input`. A failed write they detect throws its
+> own error. The next call retries retained drafts unless newer text has replaced them.
 
 The layer costs engine reads. Each write reads every loaded page's widgets again, each draft
 written costs a value write and a read of every loaded page, and each stage revision, a scroll

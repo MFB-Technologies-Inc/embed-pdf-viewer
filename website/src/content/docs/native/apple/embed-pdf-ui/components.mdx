@@ -16,7 +16,8 @@ second run of most models' `task()` supersedes the first.
 
 ## One piece at a time
 
-Start with the pages alone. This is a whole reader that scrolls, zooms and does nothing else:
+Give each screen `.id(url)` where you present it. Save edits before changing the URL.
+Start with an unlocked PDF and the pages alone. This reader scrolls and zooms.
 
 ```swift
 import EmbedPDF
@@ -30,13 +31,27 @@ final class SmallReader {
   private(set) var pages: StageReaderModel?
   private(set) var failure: String?
 
+  private var opening = false
+
   func open(_ url: URL) async {
+    guard !opening, pages == nil, failure == nil else { return }
+    opening = true
+    await Task { await self.load(url) }.value
+    opening = false
+  }
+
+  private func load(_ url: URL) async {
     do {
       let viewer = try PDFViewer(ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig()))
       try await viewer.start()
       let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
-      pages = StageReaderModel(
+      guard document.status == .ready else {
+        failure = "Open an unlocked PDF."
+        return
+      }
+      let pages = StageReaderModel(
         stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
+      self.pages = pages
     } catch {
       failure = (error as? PDFError)?.detail ?? error.localizedDescription
     }
@@ -75,24 +90,60 @@ final class OwnReader {
   private(set) var selection: TextSelectionModel?
   /// The size and rotation of each page, which an overlay needs.
   private(set) var pageInfo: [PageRef: PageInfo] = [:]
-  var failure: String?
+  private(set) var failure: String?
+  private(set) var operation: Task<Void, Never>?
+  private(set) var savedURL: URL?
+  private(set) var markCount: Int?
+
+  private func perform(_ work: @escaping @MainActor () async -> Void) {
+    guard operation == nil, pages != nil else { return }
+    failure = nil
+    savedURL = nil
+    markCount = nil
+    operation = Task {
+      defer { self.operation = nil }
+      await work()
+    }
+  }
+
+  private var opening: Task<Void, Never>?
 
   func open(_ url: URL) async {
+    guard pages == nil, failure == nil else { return }
+    if let opening {
+      await opening.value
+      return
+    }
+    let task = Task { await self.load(url) }
+    opening = task
+    await task.value
+    opening = nil
+  }
+
+  private func load(_ url: URL) async {
     do {
       let viewer = try PDFViewer(
         ViewerConfigBuilder().stage(StageConfig()).render(RenderConfig())
           .interaction().selection().annotation())
       try await viewer.start()
       let document = try await viewer.open(try Data(contentsOf: url), name: url.lastPathComponent)
+      guard document.status == .ready else {
+        if !Task.isCancelled { failure = "Open an unlocked PDF." }
+        return
+      }
       let infos = try await viewer.pages(of: document)
-      pageInfo = Dictionary(uniqueKeysWithValues: infos.map { ($0.page, $0) })
-      selection = TextSelectionModel(selection: try await viewer.selection(for: document))
+      let pageInfo = Dictionary(uniqueKeysWithValues: infos.map { ($0.page, $0) })
+      let selection = TextSelectionModel(selection: try await viewer.selection(for: document))
       let pages = StageReaderModel(
         stage: try await viewer.stage(for: document), render: try await viewer.render(for: document))
-      // The long press that starts a selection needs the pan to wait for a movement.
+      try Task.checkCancellation()
+      self.selection = selection
+      self.pageInfo = pageInfo
+      // Let a long press start a selection before the page pans.
       pages.panBeginsOnMovement = true
       (self.viewer, self.document, self.pages) = (viewer, document, pages)
     } catch {
+      guard !Task.isCancelled else { return }
       failure = (error as? PDFError)?.detail ?? error.localizedDescription
     }
   }
@@ -122,70 +173,111 @@ struct ZoomButtons: View {
   let pages: StageReaderModel
 
   var body: some View {
-    Button("Zoom out", systemImage: "minus.magnifyingglass") { Task { try? await pages.stage.zoomOut() } }
-    Button("Zoom in", systemImage: "plus.magnifyingglass") { Task { try? await pages.stage.zoomIn() } }
-  }
-}
-```
-
-A highlighter button marks the selected text, and the page draws itself again with the highlight:
-
-```swift
-extension OwnReader {
-  /// Highlights the selected text and clears the selection.
-  func highlight() async {
-    guard let viewer, let document else { return }
-    do {
-      _ = try await viewer.annotations(for: document).drafts.createFromSelection(tool: .highlight)
-    } catch {
-      failure = error.detail
+    HStack {
+      Button("Zoom out", systemImage: "minus.magnifyingglass") {
+        Task { try? await pages.stage.zoomOut() }
+      }
+      Button("Zoom in", systemImage: "plus.magnifyingglass") {
+        Task { try? await pages.stage.zoomIn() }
+      }
     }
   }
 }
 ```
 
-Saving returns the PDF as bytes, for you to write where you like:
+The Highlight button requests a mark and checks whether the engine returned any marks. The page
+redraws after an edit. A selection across several pages can produce a partial result. Check
+the pages before retrying an interrupted edit.
 
 ```swift
 extension OwnReader {
-  /// The PDF with the highlights in it.
-  func save(to url: URL) async {
+  func highlight() {
     guard let viewer, let document else { return }
-    do {
-      try await viewer.save(document).write(to: url, options: .atomic)
-    } catch {
-      failure = (error as? PDFError)?.detail ?? error.localizedDescription
+    perform { [self] in
+      do throws(PDFError) {
+        let annotations = try await viewer.annotations(for: document)
+        guard try await annotations.canCreate() else {
+          failure = "This document doesn't allow highlights."
+          return
+        }
+
+        let marks = try await annotations.drafts
+          .createFromSelection(tool: .highlight, clear: false)
+
+        guard !marks.isEmpty else {
+          failure = "No highlight was confirmed. Check the selection."
+          return
+        }
+        markCount = marks.count
+        await selection?.clear()
+      } catch {
+        failure = error.detail
+      }
     }
   }
 }
 ```
 
-The screen puts them together. `copyURL` is a file your app may write to:
+Choose a new `copyURL` for each saved copy. The write fails if a file already exists there,
+so it leaves the original and earlier copies alone.
+
+```swift
+extension OwnReader {
+  func save(to url: URL) {
+    guard let viewer, let document else { return }
+    perform { [self] in
+      do {
+        let bytes = try await viewer.save(document)
+        try bytes.write(to: url, options: .withoutOverwriting)
+        savedURL = url
+      } catch {
+        failure = (error as? PDFError)?.detail
+          ?? error.localizedDescription
+      }
+    }
+  }
+}
+```
+
+Keep one `OwnReader` per file in the parent and pass it to the screen. The reader finishes an
+accepted edit or save even if the screen disappears. Before replacing the document, stop accepting
+edits, await `reader.operation?.value` and check `reader.failure`. Save any remaining edits and
+check that `savedURL` is the URL you chose for that copy.
 
 ```swift
 struct OwnReaderScreen: View {
   let url: URL
   let copyURL: URL
-  @State private var reader = OwnReader()
+  let reader: OwnReader
 
   var body: some View {
     NavigationStack {
-      Group {
+      VStack {
         if let pages = reader.pages {
           SelectablePages(reader: reader, pages: pages)
             .toolbar {
               ZoomButtons(pages: pages)
-              Button("Highlight", systemImage: "highlighter") { Task { await reader.highlight() } }
-                .disabled(reader.selection?.rects.isEmpty ?? true)
-              Button("Save", systemImage: "square.and.arrow.down") {
-                Task { await reader.save(to: copyURL) }
-              }
+              Button("Highlight", systemImage: "highlighter") { reader.highlight() }
+                .disabled(reader.operation != nil || (reader.selection?.rects.isEmpty ?? true))
+              Button("Save", systemImage: "square.and.arrow.down") { reader.save(to: copyURL) }
+                .disabled(reader.operation != nil)
             }
-        } else {
+            .disabled(reader.operation != nil)
+        } else if reader.failure == nil {
           ProgressView()
         }
       }
-      .safeAreaInset(edge: .bottom) { if let failure = reader.failure { Text(failure) } }
+      .safeAreaInset(edge: .bottom) {
+        if reader.operation != nil {
+          ProgressView()
+        } else if let failure = reader.failure {
+          Text(failure)
+        } else if let url = reader.savedURL {
+          Text("Saved \(url.lastPathComponent)")
+        } else if let count = reader.markCount {
+          Text("Highlights confirmed: \(count)")
+        }
+      }
     }
     .task { await reader.open(url) }
   }
@@ -204,11 +296,14 @@ and the outcome reaches `onLinkActivation`. A link to a place in the document mo
 there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you. With a
 `ViewerURIOpener` set on the viewer it reports `.openedUri` instead, and the opener has the address.
 
+On a Mac, adding Control or Command to a scroll wheel event doesn't make the reader zoom.
+Offer a pinch, a double tap or zoom buttons.
+
 [`StageReaderView/init(model:pageOverlay:overlayTakesTap:onLinkActivation:)`](/docs/native/apple/reference/embedpdfui#api-cd9074177c31d6dc6274f69d) lays your view over
 each visible page, above the page image. The overlay gets the page's frame, origin at the page's
-top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` on that page turns a point in
-the overlay into the viewport point `StageCapability.viewportToPage(_:_:)` takes, which answers
-the page point, or `nil` when the location is off the page.
+top left, and the `StageVisiblePage` it covers. `viewportPoint(_:)` converts an overlay point to
+a viewport point. `StageCapability.viewportToPage(_:_:)` maps it onto a page in `visiblePages()`.
+The result can lie outside that page. Use `page(at:)` to find the page under a touch.
 
 SwiftUI gives an overlay's own gestures priority over the reader's drag, so an overlay's drag
 needs nothing more. A tap does: the reader still sees it, so it follows a link under your overlay,
@@ -225,7 +320,8 @@ stage's ladder: the automatic fit, the page's width, 2.5 times the automatic fit
 
 [`StageReaderView/pageBackground(_:)`](/docs/native/apple/reference/embedpdfui#api-4fc1b8720b32e6fa69a64272) draws your view under each page image, in the same frame
 as the overlay. While a page renders the background shows in place of the spinner, so a white
-page with a shadow can stand in for paper. [`StageReaderView/onPagePhase(_:)`](/docs/native/apple/reference/embedpdfui#api-21b7400dc57c817851a79a77) reports each page
+page with a shadow can stand in for paper. Read `@Environment(\.colorScheme)` to choose a shadow
+for each appearance, such as a lighter shadow in dark mode. [`StageReaderView/onPagePhase(_:)`](/docs/native/apple/reference/embedpdfui#api-21b7400dc57c817851a79a77) reports each page
 render's [`PageImageView/Phase`](/docs/native/apple/reference/embedpdfui#api-41d33dbb39e2d2ad8913b2d8), the same `.began`, `.painted` and `.settled` that
 [`TiledPageImage`](/docs/native/apple/reference/embedpdfui#api-98ed3d49871354fe897dd960) reports.
 
@@ -269,6 +365,18 @@ struct PagePicker: View {
   let viewer: PDFViewer
   let document: DocumentInfo
   @Binding var picked: PageRef?
+
+  var body: some View {
+    PageGrid(viewer: viewer, document: document, picked: $picked)
+      .id(document.id)
+      .id(ObjectIdentifier(viewer))
+  }
+}
+
+private struct PageGrid: View {
+  let viewer: PDFViewer
+  let document: DocumentInfo
+  @Binding var picked: PageRef?
   @State private var pages: [PageInfo] = []
   @State private var thumbnails: ThumbnailModel?
 
@@ -289,9 +397,9 @@ struct PagePicker: View {
         .padding()
       }
     }
-    .task(id: document.id) {
+    .task {
       guard let render = try? await viewer.render(for: document),
-        let pages = try? await viewer.pages(of: document)
+        let pages = try? await viewer.pages(of: document), !Task.isCancelled
       else { return }
       self.pages = pages
       thumbnails = ThumbnailModel(render: render, pages: pages)
@@ -299,6 +407,11 @@ struct PagePicker: View {
   }
 }
 ```
+
+For a label with words, put `Text("Page \(page.index + 1)")` in the same place and translate
+it in your app's string catalog.
+
+Keep `picked` with its document. Clear it when switching files, since page references can repeat.
 
 Beside a reader, give the strip the session's pages and go to the page that's tapped:
 
@@ -310,38 +423,69 @@ import SwiftUI
 struct PagesReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
-  @State private var thumbnails: ThumbnailModel?
 
   var body: some View {
     HStack(spacing: 0) {
-      if let session, let thumbnails {
-        ThumbnailStrip(
-          model: thumbnails, pages: session.pages, current: currentPage(in: session), axis: .vertical
-        ) { page in
-          Task { try? await session.viewer.pageNavigator(for: session.document).goToPage(page.page) }
-        }
-        .frame(width: 120)
+      if case let .ready(session) = model.phase {
+        ReaderThumbnails(session: session)
+          .id(ObjectIdentifier(session.reader))
       }
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
-    // One thumbnail model per document, made once its session is ready.
-    .task(id: session?.document.id) {
-      thumbnails = nil
-      guard let session,
-        let render = try? await session.viewer.render(for: session.document)
-      else { return }
-      thumbnails = ThumbnailModel(render: render, pages: session.pages)
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
     }
   }
+}
 
-  private func currentPage(in session: PDFReaderModel.Session) -> PageRef? {
-    let index = session.reader.pageIndex
-    return session.pages.indices.contains(index) ? session.pages[index].page : nil
-  }
+private struct ReaderThumbnails: View {
+  let session: PDFReaderModel.Session
+  @State private var thumbnails: ThumbnailModel?
+  @State private var navigating = false
+  @State private var failure: String?
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  var body: some View {
+    VStack {
+      if let failure { Text(failure) }
+      if let thumbnails {
+        if thumbnails.error != nil { Text("Thumbnail unavailable.") }
+        let index = session.reader.pageIndex
+        let current = session.pages.indices.contains(index)
+          ? session.pages[index].page : nil
+
+        ThumbnailStrip(
+          model: thumbnails,
+          pages: session.pages,
+          current: current,
+          axis: .vertical
+        ) { page in
+          guard !navigating else { return }
+          navigating = true
+          Task {
+            defer { navigating = false }
+            do {
+              try await session.reader.stage.goToPage(page.page)
+              failure = nil
+            } catch {
+              failure = "Can’t go to that page."
+            }
+          }
+        }
+      }
+    }
+    .frame(width: 120)
+    .task {
+      guard thumbnails == nil else { return }
+      do {
+        let render = try await session.viewer.render(for: session.document)
+        try Task.checkCancellation()
+        thumbnails = ThumbnailModel(render: render, pages: session.pages)
+        failure = nil
+      } catch {
+        if !Task.isCancelled { failure = "Can’t load thumbnails." }
+      }
+    }
   }
 }
 ```
@@ -451,7 +595,75 @@ model drops what was pending.
 * [`HistoryControls`](/docs/native/apple/reference/embedpdfui#api-ad3822e6d059fa7db6c904a9) clears its "submitting" state as soon as an undo or redo call returns,
   which is before the engine confirms it.
 
-None of them takes a button of yours inside, so put yours above or below the panel.
+Put extra buttons outside the panel, above or below it. To indent a bookmark, move it to the
+end of the previous sibling's children and expand that sibling. To outdent it, move it up one
+level, immediately after its parent. Disable these buttons while a change is underway, when
+the outline is incomplete or when editing is forbidden.
+
+```swift
+import EmbedPDF
+import Observation
+
+enum LevelError: Error { case unavailable, noSibling, atRoot, treeChanged }
+
+@MainActor
+@Observable
+final class OutlineEdits {
+  let outline: OutlineCapability
+  private(set) var operation: Task<Void, Never>?
+  private(set) var result: Result<Void, Error>?
+
+  init(outline: OutlineCapability) { self.outline = outline }
+
+  func move(_ id: OutlineItemRef, indent: Bool) {
+    guard operation == nil else { return }
+    result = nil
+    operation = Task {
+      defer { self.operation = nil }
+      do {
+        try await changeLevel(id, indent: indent, in: outline)
+        result = .success(())
+      } catch {
+        result = .failure(error)
+      }
+    }
+  }
+}
+
+private func changeLevel(_ id: OutlineItemRef, indent: Bool, in outline: OutlineCapability) async throws {
+  try await outline.ensureLoaded()
+  guard try await outline.status() == .ready, try await !outline.isIncomplete(),
+    try await outline.canEdit(), let item = try await outline.item(id)
+  else { throw LevelError.unavailable }
+
+  if indent {
+    let siblings = try await outline.children(of: item.parent)
+    guard let index = siblings.firstIndex(where: { $0.itemRef == id }), index > 0
+    else { throw LevelError.noSibling }
+    let previous = siblings[index - 1].itemRef
+    try Task.checkCancellation()
+    try await outline.move([id], to: previous, position: .end)
+    guard try await outline.item(id)?.parent == previous else { throw LevelError.treeChanged }
+    try Task.checkCancellation()
+    try await outline.expand(previous)
+    guard try await outline.isExpanded(previous) else { throw LevelError.treeChanged }
+  } else {
+    guard let parent = item.parent else { throw LevelError.atRoot }
+    guard let row = try await outline.item(parent) else { throw LevelError.treeChanged }
+    try Task.checkCancellation()
+    try await outline.move([id], to: row.parent, position: .after(item: parent))
+    let siblings = try await outline.children(of: row.parent)
+    guard let index = siblings.firstIndex(where: { $0.itemRef == parent }),
+      index + 1 < siblings.count, siblings[index + 1].itemRef == id
+    else { throw LevelError.treeChanged }
+  }
+}
+```
+
+Keep one `OutlineEdits` per document. Call `move(_:indent:)` from the button and disable both
+buttons while `operation` runs. Before replacing the document, await `operation?.value` and check
+`result`. A move and an expansion are separate. After cancellation or an error, read the tree
+again before retrying. The move may already have succeeded.
 
 These three are all the panels there are. Comments, annotation styles, stamps, signatures, redaction
 and measurement have capabilities in `EmbedPDF` and no view here.
@@ -462,8 +674,9 @@ passwords.
 ## Haptics
 
 [`HapticFeedback`](/docs/native/apple/reference/embedpdfui#api-81cb65c760746a54e296ca06) adapts the viewer's feedback requests to the platform's haptics. Install it
-with `ViewerConfigBuilder().feedback(FeedbackConfig(provider: HapticFeedback()))`. On macOS it
-needs a haptic trackpad, and it doesn't distinguish impact weights or outcomes.
+with `ViewerConfigBuilder().feedback(FeedbackConfig(provider: HapticFeedback()))`. You can leave the provider installed.
+Output depends on device support and settings. A request can return without any vibration.
+On macOS it needs a haptic trackpad, and it doesn't distinguish impact weights or outcomes.
 
 Installing it doesn't make the reader play any: no view here and no model in `EmbedPDFModels` asks
 for one. Ask from your own code, with `selection()`, `impact(_:)` or `notify(_:)` on the capability

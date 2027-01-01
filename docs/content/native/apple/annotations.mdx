@@ -11,10 +11,13 @@ An annotation is a standard PDF mark on top of the page's own content. Acrobat a
 edit it, and changing or deleting one leaves the page under it alone. [`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) writes annotations,
 comments and stamps into the PDF. They're kept nowhere else, unless you sync or export them.
 
-The engine draws each annotation and stores that picture, its appearance, in the PDF, so other apps show the same. What
-another app drew stays as it is until you change how the annotation looks. From then on the engine draws it.
+A PDF can store a picture of an annotation, called its appearance. The engine normally keeps
+another app's picture until an edit needs a new one. Before you restyle an imported text box,
+keep an original copy of the PDF. Even an opacity change can replace the font. See [Text boxes and callouts](/docs/native/apple/free-text).
 
-Here `data` holds the bytes of a PDF you've read, from a file or the network:
+The annotation plugin needs interaction. Reach it with [`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80).
+Create a draft, keep its ref, and use that ref to update or delete the annotation.
+Here `data` holds the bytes of a PDF you've read from a file or the network.
 
 ```swift
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation())
@@ -33,14 +36,19 @@ let square = try await annotations.create(
 // A patch changes only the members you set.
 try await annotations.update(square, SquareAnnotationPatch(color: "#e5484d", strokeWidth: 2))
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list() {
-  print(info)
+  print(info.subtype)
 }
 
 try await viewer.destroy()
 ```
-
-The annotation plugin needs interaction. Reach it with [`PDFViewer/annotations(for:)`](/docs/native/apple/reference/embedpdf#api-41136b5a53b9a039de0c6d80).
 
 ## Kinds
 
@@ -64,6 +72,128 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 
 ## Read
 
+Annotations load when a document opens. Check `canRead()` before offering a list. A denied
+read can return an empty list without throwing. Call
+[`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510) to wait for outstanding reads, then check that
+[`AnnotationCapability/status()`](/docs/native/apple/reference/embedpdf#api-dc0d0984f36a311b1e54b79a) is `.ready` before treating the list as complete.
+Show a permission message for `.forbidden` and offer a retry for `.error`.
+[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) requests another full read and waits for it. While the status is
+`.idle` or `.loading`, the list can be empty or out of date.
+
+This list reads again when annotations change. Tap a row to jump to it with
+[`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5). A failed edit has its own message.
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+struct AnnotationList: View {
+  let session: PDFReaderModel.Session
+
+  var body: some View {
+    DocumentRows(session: session).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct DocumentRows: View {
+  let session: PDFReaderModel.Session
+  @State private var rows: [AnnotationInfo]?
+  @State private var readError: String?
+  @State private var writeError: String?
+  @State private var navigationError: String?
+  @State private var retry = 0
+  @State private var destination: AnnotationInfo?
+
+  var body: some View {
+    VStack {
+      if let navigationError { Text(navigationError) }
+      if let writeError { Text(writeError) }
+      if let readError {
+        Text(readError)
+        Button("Retry") { retry += 1 }
+      } else if let rows {
+        List(rows) { info in
+          Button { destination = info } label: {
+            VStack(alignment: .leading) {
+              Text(info.contents ?? info.subtype.rawValue)
+              Text(info.author ?? "Unknown").font(.caption)
+            }
+          }
+        }
+        .navigationTitle("\(rows.count) annotations")
+      } else { ProgressView() }
+    }
+    .task(id: retry) { await follow() }
+    .task(id: destination) { [destination] in
+      guard let info = destination else { return }
+      navigationError = nil
+      do {
+        let stage = try await session.viewer.stage(for: session.document)
+        let annotations = try await session.viewer.annotations(for: session.document)
+        try Task.checkCancellation()
+        try await stage.reveal(info.page, options: StageRevealOptions(rect: info.rect))
+        try Task.checkCancellation()
+        try await annotations.selection.select([info.annotationRef])
+      } catch {
+        if !Task.isCancelled { navigationError = "Couldn't show this annotation: \(error)" }
+      }
+      if !Task.isCancelled { self.destination = nil }
+    }
+    .onDisappear { destination = nil }
+  }
+
+  private func follow() async {
+    rows = nil
+    readError = nil
+    do {
+      let annotations = try await session.viewer.annotations(for: session.document)
+      let events = annotations.events
+      try await read(annotations, refresh: retry > 0)
+      for await event in events {
+        try Task.checkCancellation()
+        switch event {
+        case let .writeFailed(refs, error):
+          writeError = "Couldn't save \(refs): \(error.message)"
+          try await read(annotations)
+        case .created, .updated, .deleted, .reordered, .resynced:
+          try await read(annotations)
+        default: break
+        }
+      }
+    } catch {
+      guard !Task.isCancelled else { return }
+      rows = nil
+      readError = "Couldn't read annotations: \(error)"
+    }
+  }
+
+  private func read(_ annotations: AnnotationCapability, refresh: Bool = false) async throws {
+    guard try await annotations.canRead() else {
+      throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+    }
+    if refresh { try await annotations.refresh() }
+    try await annotations.whenSynced()
+    let status = try await annotations.status()
+    guard status == .ready else {
+      throw PDFError(status == .forbidden ? .permissionDenied : .notReady, detail: "Read failed: \(status)")
+    }
+    let all = try await annotations.list()
+    try Task.checkCancellation()
+    rows = try all.filter { info in
+      guard info.subtype != .popup else { return false }
+      guard info.inReplyTo != nil else { return true }
+      guard info.subtype != .link else { return false }
+      let fields = try JSONDecoder().decode(AnnotationCommonFields.self, from: Data(info.fieldsJSON.utf8))
+      guard case let .value(reply) = fields.reply else {
+        throw PDFError(.notReady, detail: "Missing relationship for \(info.annotationRef)")
+      }
+      return reply.type == .group
+    }
+  }
+}
+```
+
 [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2),
 [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157),
 [`AnnotationCapability/selected()`](/docs/native/apple/reference/embedpdf#api-dd2c00fcc119b3adce0912f7) and
@@ -73,90 +203,37 @@ tap or a drag does with each. A measurement is a line, polyline or polygon with 
 subtype except popup and widget has typed members of its own. `record` gives the generated
 [`AnnotationRecord`](/docs/native/apple/reference/embedpdf#api-cf212e9956258dbe3229b2a5) back when you need a field the typed layer doesn't have.
 
-A list is in drawing order, the bottom annotation first. [`AnnotationFilter`](/docs/native/apple/reference/embedpdf#api-d24bb68ba4a14bef2c1f404d) narrows it to pages, or to
+`list` copies matching records from the viewer without asking the engine. On large documents
+pass just the visible pages in `AnnotationFilter.pages`. You get annotations in drawing order,
+bottom first, with no entries for empty pages. For all pages use `viewer.pages(of:)`. Match
+`AnnotationInfo.page` or a search hit's page to the `PageRef` in that list.
+
+[`AnnotationFilter`](/docs/native/apple/reference/embedpdf#api-d24bb68ba4a14bef2c1f404d) narrows the list to pages, or to
 a subtype by the `rawValue` of its [`AnnotationSubtype`](/docs/native/apple/reference/embedpdf#api-dd1481f34a936e483e82d94c), such as `"free-text"`. Another spelling finds
 nothing and doesn't throw. A list can hold more than what your users drew:
 
 * Replies and review verdicts, which are hidden notes. A list for people should start from
-  [`AnnotationThreadsCapability/threads()`](/docs/native/apple/reference/embedpdf#api-6d9f60fb9d7c11191c311fa2).
+  [`AnnotationThreadsCapability/threads()`](/docs/native/apple/reference/embedpdf#api-6d9f60fb9d7c11191c311fa2). When filtering a flat list, keep `.group`
+  relationships. Group members also have an `inReplyTo`.
 * The popups another app saved.
+* Links attached to other marks. Skip `.link` records with an `inReplyTo` to avoid listing
+  these separately.
 * Kinds the engine has no reader for, such as sound or 3D. They read as
-  [`AnnotationSubtype/unsupported`](/docs/native/apple/reference/embedpdf#api-64f1e2cef1e64aa74baae323), and a save keeps them.
+  [`AnnotationSubtype/unsupported`](/docs/native/apple/reference/embedpdf#api-64f1e2cef1e64aa74baae323) with a position and common fields. A save keeps them.
+  You can't update these marks, even if `canUpdate` is true.
 
 Form fields aren't in it. Their widgets belong to the form plugin: [Forms](/docs/native/apple/forms-and-signatures).
 
-A document's annotations load by themselves when it opens, and later changes arrive on their own. Until they're in,
-a list is empty: [`AnnotationCapability/whenSynced()`](/docs/native/apple/reference/embedpdf#api-821b68a7b097ee2031570510) waits for them.
-[`AnnotationCapability/status()`](/docs/native/apple/reference/embedpdf#api-dc0d0984f36a311b1e54b79a) tells without waiting: `idle`, `loading`, `ready`, `forbidden` when the user may not
-read annotations, or `error`. [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) re-reads every annotation from the engine and waits
-for it.
+[`AnnotationCapability/hitTest(at:on:)`](/docs/native/apple/reference/embedpdf#api-69515477817c13a498f2c432) takes a page point and returns the topmost hit or `nil`.
+Other marks take precedence over text markup and redaction marks, even if you reorder them.
+An unfilled shape answers only on its line. Hidden, `noView` and read-only marks don't answer.
 
-[`AnnotationCapability/hitTest(at:on:)`](/docs/native/apple/reference/embedpdf#api-69515477817c13a498f2c432) takes a point in page space and returns the topmost annotation there, or `nil`.
-The handles of the selected one count as part of it. A shape without a fill answers only on its line, and hidden and
-read-only annotations never do.
-
-A list of your own reads again after each event, and jumps to a row with [`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5). The
-same loop tells the user about an edit that wasn't saved:
-
-```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
-
-struct AnnotationList: View {
-  let session: PDFReaderModel.Session
-  @State private var rows: [AnnotationInfo] = []
-  @State private var failure: String?
-
-  var body: some View {
-    List(rows) { info in
-      Button { Task { await show(info) } } label: {
-        VStack(alignment: .leading) {
-          Text(info.contents ?? info.subtype.rawValue)
-          Text(info.author ?? "Unknown").font(.caption)
-        }
-      }
-    }
-    .navigationTitle("\(rows.count) annotations")
-    .alert("Your change wasn't saved", isPresented: .constant(failure != nil)) {
-      Button("OK") { failure = nil }
-    } message: {
-      Text(failure ?? "")
-    }
-    .task(id: session.document.id) { await follow() }
-  }
-
-  private func follow() async {
-    guard let annotations = try? await session.viewer.annotations(for: session.document) else { return }
-    let events = annotations.events
-    try? await annotations.whenSynced()
-    await read(annotations)
-    for await event in events {
-      switch event {
-      case .created, .updated, .deleted, .reordered, .resynced: await read(annotations)
-      case let .writeFailed(_, error): failure = error.message
-      default: break
-      }
-    }
-  }
-
-  private func read(_ annotations: AnnotationCapability) async {
-    let all = (try? await annotations.list()) ?? []
-    // Replies and verdicts belong to a thread, and popups to the annotation they show.
-    rows = all.filter { $0.inReplyTo == nil && $0.subtype != .popup }
-  }
-
-  private func show(_ info: AnnotationInfo) async {
-    do {
-      let stage = try await session.viewer.stage(for: session.document)
-      try await stage.reveal(info.page, options: StageRevealOptions(rect: info.rect))
-      try await session.viewer.annotations(for: session.document).selection.select([info.annotationRef])
-    } catch {
-      print("Couldn't show it:", error)
-    }
-  }
-}
-```
+Selected handles count too. The call tests at one unit per page point, so when you zoom in it
+can find a handle farther from the shape than you see it. Pointer gestures use the actual zoom.
+They treat notes and attachment icons as fixed in size and upright. Above 100% the page image can
+enlarge the icon, and page rotation can turn it, so a tap near its edge can miss. If nothing was selected, try
+`hitTest(at:on:)` at the tap's page point. Check the returned mark before passing its ref to
+`selection.select(_:adding:)` in an array.
 
 ## Create and edit
 
@@ -169,6 +246,8 @@ only, because creating one needs image or file bytes:
 
 `create` ignores the style your user picked for a tool, and leaves the selection alone. Pass `tool:` to
 fill in what the draft leaves out from that tool's defaults, and `select: true` to select the result.
+Use `tools.updateDefaults(_:for:)` for style. It can store a `box` or an `id` without checking it.
+Neither sets the position or identity of the next mark you draw.
 
 The typed layer leaves out popup and widget. The JSON field bag,
 [`AnnotationCapability/update(_:_:history:)-(AnnotationRef,String,Bool)`](/docs/native/apple/reference/embedpdf#api-80439dc27d5b9d8265c1363e), still takes those.
@@ -183,15 +262,11 @@ Four members repeat across the drafts and patches:
 * `measure` is the [`PdfMeasurement`](/docs/native/apple/reference/embedpdf#api-169b20c2caefd63125e4d7d3) scale of a dimension, on lines, polygons and polylines.
 
 Rich text sets `contents` to its plain text. A free-text note written with the rich text
-"Checked " and a bold "twice" reads back `"Checked twice"` in `contents`. A line drawn 144 points
-long with `intent: .value(.lineDimension)` and a scale of `1 in = 1 ft` reads back its scale in `measure` and
-the label the engine works out from it, `"2.00 ft"`, in `contents`. Without the intent it stays a plain line
-with no value. [`MeasurementCapability/createMeasurement(_:)`](/docs/native/apple/reference/embedpdf#api-0efb9d76791ec7d4cb03163c) sets both for you.
+"Checked " and a bold "twice" reads back `"Checked twice"` in `contents`.
 
-> Important: Each write is checked against the engine's schema. A scale needs its `x`, `distance`
-> and `area` formats, or the write throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) ("Missing x formats").
-> And `contents` passed beside `richText` has to equal its plain text, or it's refused the same
-> way.
+> Important: If you pass `contents` beside `richText`, it must equal the plain text.
+> The engine checks each write against its schema and throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc)
+> if they differ.
 
 A link and a stamp have no `blendMode`. The engine writes a blend mode while it draws an
 appearance, and it draws neither.
@@ -200,18 +275,24 @@ appearance, and it draws neither.
 
 [`AnnotationCommonFields`](/docs/native/apple/reference/embedpdf#api-fceec61d168b674b1d2f24a9) goes in a draft's or a patch's `common`:
 
-| Member    | What it is                                                                                                                                                                                                                                                                                                                         |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nm`      | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws. |
-| `subject` | A short label that PDF apps show with the comment. `.null` clears it.                                                                                                                                                                                                                                                              |
-| `reply`   | The annotation this one answers, or is grouped with. Both have to be on one page.                                                                                                                                                                                                                                                  |
-| The flags | See Flags, below                                                                                                                                                                                                                                                                                                                   |
+| Member    | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nm`      | The annotation's name, unique on its page. The engine makes one. You can choose it in a draft, but one the page already has throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) and creates nothing. In a typed patch it's ignored, and in a JSON patch another name throws.                                                                                                                                                          |
+| `subject` | A short label that PDF apps show with the comment. `.null` clears it.                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `reply`   | The mark this one answers or groups with. A reply across pages throws `invalidInput`.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `groupID` | On creation, the draft's group wins. If you omit it, a tool you pass can supply its own default. Otherwise the engine uses your group. On an update, omit it to keep the current group. Changing it requires update rights. Assigning another group also needs permission for that group. For example, `.value("legal")` needs `annotations:set-group:group=legal` if that's another group ([Permissions](/docs/native/apple/permissions)). You can't clear an existing group with `.null`. |
+| The flags | See Flags, below                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
-The page can't change. To put an annotation on another page, duplicate it there and delete the first.
+Use the same nonempty `nm` when retrying a create on the same page. If that name is taken,
+check the existing mark before treating it as yours. For imported marks with missing or
+duplicate names, use `annotationRef`. You can't rename them.
+
+To move a mark to another page, duplicate it there. Check the copy, its replies and
+`droppedJson` before deleting the original. A patch can't change the page.
 
 In a tagged PDF, `structurePosition` in [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356) says where the annotation sits in the document's
-logical structure, as a list of numbers. It's `null` for one that isn't tagged. The engine works it out, so
-you can't write it.
+logical structure. Compare the child indexes from the root down, one number at a time, to sort
+tagged annotations in reading order. It's `null` for untagged marks and you can't write it.
 
 ### Change, move and clear
 
@@ -225,7 +306,7 @@ try await annotations.refresh()
 
 let square = try await annotations.create(
   SquareAnnotationDraft(
-    box: Rect(x: 72, y: 72, width: 144, height: 72), color: "#1f6feb", interiorColor: "#ffeb96"),
+    box: Rect(x: 72, y: 72, width: 144, height: 72), color: "#1f6feb", interiorColor: "#ffeb96", contents: "Check"),
   on: page)
 
 // Move it, and take its fill away. `.null` clears a value, and leaving a member out keeps it.
@@ -238,30 +319,36 @@ try await annotations.reorder([square], to: .start)
 
 let copies = try await annotations.duplicate(
   [square], options: AnnotationDuplicateOptions(offset: Point(x: 160, y: 0)))
-print("copied \(copies.annotations.count)")
+try Task.checkCancellation()
+guard copies.annotations.count == 1, copies.droppedJson == "[]", try await annotations.status() == .ready,
+  let ref = copies.annotations.first?.annotationRef, ref != square,
+  try await annotations.isPending(ref) == false,
+  let copy = try await annotations.get(ref), copy.page == page, copy.contents == "Check",
+  copy.square?.box == Rect(x: 232, y: 172, width: 144, height: 72)
+else { throw PDFError(.notReady, detail: "Copy incomplete. The original is unchanged.") }
 
 // The same annotation, drawn as an ellipse from now on.
 try await annotations.update(square, ##"{"subtype":"circle","color":"#1d4ed8"}"##)
-print(try await annotations.get(square)?.subtype.rawValue ?? "gone")
+guard try await annotations.get(square)?.subtype == .circle else {
+  throw PDFError(.notReady, detail: "Conversion unconfirmed.")
+}
 
+try Task.checkCancellation()
 try await annotations.delete(square)
-print(try await annotations.get(square) == nil ? "deleted" : "still there")
+guard try await annotations.status() == .ready, try await annotations.get(square) == nil else {
+  throw PDFError(.notReady, detail: "Deletion unconfirmed.")
+}
 
 try await viewer.destroy()
 ```
 
-A member that can be empty is a [`Nullable`](/docs/native/apple/reference/embedpdf#api-bf544b2a4441c713c572d28d): `.null` clears it, and `nil`, or leaving it out, keeps it. A member you set
+For a clearable [`Nullable`](/docs/native/apple/reference/embedpdf#api-bf544b2a4441c713c572d28d) member, `.null` clears it. Use `nil` or omit it to keep it. A member you set
 is replaced whole. Send all the points, dashes, line endings or rich text, not only what changed.
 
-You can also change one key of [`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356) and send all of it back. What reads the same is left alone, and
-what only the engine writes, such as `ref`, `author` and the dates, is ignored:
-
-```swift
-var fields = try JSONSerialization.jsonObject(with: Data(info.fieldsJSON.utf8)) as? [String: Any] ?? [:]
-fields["opacity"] = 0.5
-let json = String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
-try await annotations.update(info.annotationRef, json)
-```
+For a JSON update, send only the keys you mean to change. Sending all of
+[`AnnotationInfo/fieldsJSON`](/docs/native/apple/reference/embedpdf#api-f40203a5e3b2977a0b4fa356) can overwrite a newer edit. The engine ignores read-only fields
+such as `ref`, `author` and dates. Omit an empty `fontFamily` from an imported text box.
+An empty string isn't a valid font choice. To halve full opacity, send just `{"opacity":0.5}`.
 
 A drawn annotation moves by what it's drawn from: `box`, the points, or a mark's `quadPoints`. Notes,
 links, attachments and redactions move by `rect`. For the drawn kinds [`AnnotationInfo/rect`](/docs/native/apple/reference/embedpdf#api-fc8d6982e82e57d65b334a64) is worked
@@ -276,10 +363,16 @@ try await annotations.update(
   #"{"rect":{"x":\#(rect.x + 40),"y":\#(rect.y),"width":\#(rect.width),"height":\#(rect.height)}}"#)
 ```
 
-A `rect` of another size stretches the drawing. The line and its endings keep their size, so the `rect` you read afterwards
-can differ a little from the one you sent. The `rect` as you read it changes nothing. One beside a new `box`, one without
-a width or a height, or another size on a drawing
-turned by anything but a quarter turn, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+A different size stretches the drawing but keeps the stroke width and ending sizes. Read
+`rect` again for the actual bounds. Sending it back unchanged has no effect.
+
+| What you're moving                                    | How to resize it                                                                                                                                                                          |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Note, link or attachment                              | Check both dimensions yourself. These take even a zero width or height, which can leave no area to tap.                                                                                   |
+| Unturned drawing or a box turned by a multiple of 90° | Change `rect` or the underlying geometry. Changing a dimension to or from zero throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). |
+| Other turned drawings, including a line turned 90°    | Move with `rect` at the same size. Resize through the box or points. A different size in `rect` throws `invalidInput`.                                                                    |
+
+Don't send a changed `rect` alongside a changed `box`. The engine refuses competing changes.
 
 No call works out the `box` or the points that put an annotation at a rectangle of your choice. To place a
 copy somewhere, duplicate it, then set the copy's `rect` this way.
@@ -287,7 +380,8 @@ copy somewhere, duplicate it, then set the copy's `rect` this way.
 ### Change the kind
 
 Highlight, underline, squiggly and strikeout can become one another, and so can square and circle. The
-annotation keeps its ref, replies, author and place in the order. Only a JSON update does it, because
+annotation keeps its ref, name, author, creation date and place in the order. Its replies,
+popup and group stay with it. Only a JSON update does it, because
 a typed patch carries no subtype. A typed patch of a sibling kind changes the members it sets and leaves
 the kind alone.
 
@@ -312,50 +406,76 @@ another. Several refs move together and end up in the order you pass them. Form 
 
 ### Copy
 
-[`AnnotationCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-bcd42dc60d2f37fd0a5351f8) copies annotations inside the document, by an offset, to
-another page, or both. All the copies are one step to undo. A copy has the original's look, text, flags,
-file and link, but its own ref and name, you as its author, and today's dates.
+Use [`AnnotationCapability/duplicate(_:options:)`](/docs/native/apple/reference/embedpdf#api-bcd42dc60d2f37fd0a5351f8) to copy marks within the document.
+For another page, set `page` in [`AnnotationDuplicateOptions`](/docs/native/apple/reference/embedpdf#api-3b67c6f557aa72a772783e4a) to a `PageRef` from
+`viewer.pages(of:)`. An index won't do. The copy keeps its distance from the top left
+corner. Set `offset` in page points to move it. Without an offset on the same page, the
+copy covers the original. Use `select: true` to select the copies.
 
-Without an `offset` in [`AnnotationDuplicateOptions`](/docs/native/apple/reference/embedpdf#api-3b67c6f557aa72a772783e4a), a copy lies exactly on its original, where nobody sees it. The
-offset is in page points. On another page, a copy keeps its distance from the page's top left corner. `select: true`
-selects the copies.
+Before deleting an original, check the copy's page, position, text and replies, and look
+for omissions in `droppedJson`. The copies share one undo step. Each has its own ref and
+name, you as its author and today's dates. Check that the look, flags, file and link came
+across too.
 
 Ask [`AnnotationCapability/canDuplicate(_:)`](/docs/native/apple/reference/embedpdf#api-91f57d982de2ea78b6f63588) before you offer a Duplicate button. It's `false` for an empty list, when the
 user may not create annotations, and when one of them is locked or of a kind that can't be copied. `duplicate` itself
 does copy a locked one, and the copy is locked too.
 
+[`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies what's selected, 10 points down and to the
+right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
+PDF, export them: [Importing annotations](/docs/native/apple/importing-annotations).
+
+#### Check what was copied
+
 The `annotations` of the [`AnnotationDuplicateResult`](/docs/native/apple/reference/embedpdf#api-c69fb24b9cc5f98ee70e7556) are in the order you named the originals, and a ref named twice is
-copied twice.
+copied twice. A reply or group member points to the first copy. There's no ref map.
+To pair originals and copies by position, first omit originals listed in `droppedJson` without
+a `field`. A drop with a `field` still has a copy. Check the counts before pairing.
 
 Replies and verdicts don't come along, unless you name them. Copied with what they belong to, they point at the copy, so a
 whole group makes a group of its own. A member of a group copied alone stands
 alone. `droppedJson` lists what the engine had to leave out, as
 `"[]"` when that's nothing: a kind it doesn't know, a popup without its annotation, or one field, such as a link's action
-it can't create or a map's scale. [Importing annotations](/docs/native/apple/importing-annotations) has the reasons. An annotation from another app that the engine
-can't make again, such as a text box in Calibri or a stamp without a picture, makes the whole call throw
-[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) instead; [Importing annotations](/docs/native/apple/importing-annotations) lists the usual ones. A single file over 50 MB can't be copied, and neither can more than 10,000
-annotations or 50 MB in one call.
+it can't create or a map's scale. [Importing annotations](/docs/native/apple/importing-annotations) lists the reasons.
 
-[`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies what's selected, 10 points down and to the
-right (or up and left where the page ends), and selects the copies. To carry annotations to another document, or store them apart from the
-PDF, export them: [Importing annotations](/docs/native/apple/importing-annotations).
+Even after `canDuplicate` returns `true`, handle errors. An imported box the engine can't recreate
+can fail the whole copy with `invalidInput`. Also handle a stamp without a picture or an
+attachment without bytes. The default limits are 10,000 annotations and 2,000 resources
+(files and pictures), with 50 MiB per resource and 50 MiB for all resources together. A shared
+stamp drawing counts once. Each copy of a file counts again. Exceeding a limit throws
+`invalidInput` and copies nothing. Check `PDFError.detail` for the limit's name or the
+maximum permitted file size.
 
-Creating from the `fieldsJSON` of an annotation isn't a copy. Its `nm` comes along, which the page already has, so the call
-throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), as it does for a kind or a value the engine can't write. A form field's box isn't copied by `duplicate` either: it throws
+Creating from `fieldsJSON` also sends the original `nm`. If the page already has that name,
+the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc), as it does for a kind or a value the engine can't write. A form field's box isn't copied by `duplicate` either: it throws
 [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) in design mode and [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) outside it. Use
 [`FormCapability/duplicateWidgets(_:options:)`](/docs/native/apple/reference/embedpdf#api-7866ff6c9465164f6401842d), or `duplicate(offset:)` on a selection made in design mode.
 
 ### Delete
 
-[`AnnotationCapability/delete(_:history:)`](/docs/native/apple/reference/embedpdf#api-410db36aae49314f735dde2b) takes an annotation's replies, verdicts, popup and link with
-it, and the parts grouped under it. One undo brings all of it back.
+[`AnnotationCapability/delete(_:history:)`](/docs/native/apple/reference/embedpdf#api-410db36aae49314f735dde2b) takes the mark's replies, verdicts, popup and attached
+links with it. When you group marks, the backmost one becomes the parent. Deleting that parent
+by ref deletes the whole group. Deleting another member leaves the others.
+
+Ungroup first to keep the children when deleting the parent. Do the same before regrouping
+after a reorder. Grouping writes links on all but the new parent, which can still point to
+the old one. Deleting either can then remove both.
+
+One undo normally restores the deletion. If you deleted a popup alone and its parent changed
+or got another popup, undo skips the step. It restores the popup and its link together or neither.
 
 ### When a change shows
 
-A change shows at once and goes to the engine behind it. The call returns when the engine has taken it,
-and [`AnnotationCapability/isPending(_:)`](/docs/native/apple/reference/embedpdf#api-0dc73ae067c523920afd2b5d) says whether one is still on its way. When the engine refuses,
-the change is taken back, the call throws, and `.writeFailed` arrives on
-[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324), which also covers what your user did by hand.
+An edit can appear before the engine accepts it. [`AnnotationCapability/isPending(_:)`](/docs/native/apple/reference/embedpdf#api-0dc73ae067c523920afd2b5d) tells you
+whether the displayed record differs from the confirmed one.
+
+A refused `create`, `update` or `delete` throws. For a batch, check `failed` in the result. For
+typing, `draftContents` submits the text and `endTextEdit()` ends the edit. Neither confirms that
+the engine saved the text. Keep the draft and check the box as [Text boxes and callouts](/docs/native/apple/free-text) shows.
+
+Listen for `.writeFailed` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). It reports the affected refs and the
+error for a refused staged change. Read those annotations again. After cancellation or closure,
+check the outcome before retrying.
 
 Each call is its own step in [Undo and redo](/docs/native/apple/undo-and-redo), or none with `history: false`. Marking selected text is one step
 for each page. No call makes several
@@ -374,6 +494,9 @@ everything selected the same change, comes closest.
 | `dashArray`     | Lengths of line and gap for `.dashed`     | `[3, 3]`                                                                                                   |
 | `blendMode`     | How the color mixes with the page         | `.multiply` for a highlight, else `.normal`                                                                |
 
+For a dashed border from another app, `dashArray` can be `nil`. Show the default pattern in
+your style panel in that case. An explicitly empty dash pattern reads as solid.
+
 A dashed line takes both members, such as `borderStyle: .dashed, dashArray: [6, 3]`. With `dashArray` alone the line stays
 solid, and keeps the pattern for when you make it `.dashed`. A pattern needs at least one length and none below 0, or
 the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). Don't set it to `.null` on a dashed line: the engine then draws 3 on and 3
@@ -385,7 +508,8 @@ An [`AnnotationColor`](/docs/native/apple/reference/embedpdf#api-7f8c5b18b73f1f4
 ## Mark text
 
 A mark takes one [`Quad`](/docs/native/apple/reference/embedpdf#api-57db3c38ddadf5e5d0842af9) for each line it covers, and at least one, or the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A
-search match has them ready:
+search match has them ready. Use the matched spelling when the search returns a snippet.
+Otherwise this example uses the query as the comment.
 
 ```swift
 let viewer = try PDFViewer(
@@ -397,56 +521,69 @@ try await annotations.refresh()
 
 let phrase = "language"
 let search = try await viewer.search(for: document)
+var created = 0
 for match in try await search.findAll(SearchQuery(text: phrase)) {
   // One quad for each line the match covers.
   _ = try await annotations.create(
     UnderlineAnnotationDraft(
-      quadPoints: match.segments.map(\.quad), color: "#1d4ed8", contents: .value(phrase)),
+      quadPoints: match.segments.map(\.quad), color: "#1d4ed8", contents: .value(match.snippet?.matched ?? phrase)),
     on: match.page)
+  created += 1
 }
 
-let marks = try await annotations.list(AnnotationFilter(subtype: "underline"))
-print("\(marks.count) underlined")
+print("\(created) underlined")
 
 try await viewer.destroy()
 ```
 
-Pass the quads as you get them. Their corners are named as the text stands, so `upperLeft` is the start
-of the letters' top edge even in turned text. Other apps store the corners in other orders, and the engine sorts them as it
-reads. A mark over three lines is one annotation with three quads.
+Pass the quads as you get them. Read the corners with the letters upright, even for turned
+text. `upperLeft` is the left end of the top edge. Arabic starts at `upperRight`. To put a
+caret after a right-to-left line, use `lowerLeft`. The engine sorts other corner orders on
+read. A mark over three lines is one annotation with three quads.
 To move it to other text, patch `quadPoints`, which replaces them all.
 
-For the text the user has selected, one call does it:
+With the selection plugin, activating a markup tool through `InteractionCapability.activateTool(_:)`
+can immediately mark a completed selection and clear it. Treat that button as an edit.
+To mark the selection explicitly, use `createFromSelection`.
+
+For a selection made in code, call [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) on every page
+and check `isLoaded(_:)` before marking it. A failed read can return normally. An unloaded
+page gets no mark. Do this even after `selectAll()`.
 
 ```swift
 let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
 ```
 
-It makes one annotation on each page the selection covers (`.insertText`, below, makes one in all), with the tool's style, and returns an empty
-list when nothing is selected. It skips pages whose text isn't loaded, without an error, so call
-[`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) for each page before you mark a selection made in code, such as after
-`selectAll()`. With dozens of pages, the returned list can leave out some of the new annotations, so read
-[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) to find them all. It needs the selection plugin.
+By default the call clears the selection. It makes one mark per selected page in the tool's
+style (`.insertText` makes one in all). With no selection it returns an empty list.
+With dozens of pages, the returned list can leave out some of the new annotations. Wait for
+reads to finish and check for `.ready` before using
+[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) to find them all. Without the selection plugin the result is empty.
 
-`tool:` takes a text-marking tool of your own too. The call clears the text selection; `clear: false` keeps it.
+`tool:` takes a text-marking tool of your own too. An unregistered tool or one without
+selection behavior throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3). Use `clear: false` to keep the selection.
 
 A mark stores where the text is, not what it says. If you want the words later, put them in `contents`
 when you create it. PDF apps then show them as the mark's comment. For that, create the marks yourself from the selection's
-quads:
+quads. This example selects one page. For several pages, read each page's words separately.
+`readText()` joins the whole selection with newlines.
 
 ```swift
 let selection = try await viewer.selection(for: document)
 try await selection.ensureLoaded(page)
+guard try await selection.canSelect(), try await selection.canCopy(), try await selection.isLoaded(page)
+else { throw PDFError(.notReady, detail: "Page text is unavailable.") }
 try await selection.selectPage(page)
+let quads = try await selection.segments(on: page).map(\.quad)
+guard try await selection.selectedPages() == [page], !quads.isEmpty else {
+  throw PDFError(.notReady, detail: "Select text on this page only.")
+}
 
 // Read the words first: `createFromSelection(tool:)` would clear the selection.
 let words = try await selection.readText()
-for page in try await selection.selectedPages() {
-  _ = try await annotations.create(
-    HighlightAnnotationDraft(
-      quadPoints: try await selection.segments(on: page).map(\.quad), contents: .value(words)),
-    on: page, tool: .highlight)
-}
+try Task.checkCancellation()
+_ = try await annotations.create(
+  HighlightAnnotationDraft(quadPoints: quads, contents: .value(words)), on: page, tool: .highlight)
 ```
 
 ### Suggest an edit
@@ -473,7 +610,7 @@ _ = try await annotations.create(
   CaretAnnotationDraft(box: Rect(x: 208, y: 82, width: 8, height: 8), contents: "not "), on: page)
 
 // A replacement: a caret with the new text at the end of the old text, and the old text struck out.
-// `oldText` is the quad of those words, from a search match for example.
+// For this left-to-right line, put the caret at `lowerRight`. Use `lowerLeft` for a right-to-left line.
 let end = oldText.lowerRight
 let caret = try await annotations.create(
   CaretAnnotationDraft(
@@ -515,6 +652,13 @@ _ = try await annotations.create(arrow, on: page)
 _ = try await annotations.create(cloud, on: page)
 _ = try await annotations.create(stroke, on: page)
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list(AnnotationFilter(pages: [page])) {
   print(info.subtype.rawValue, info.rect)
 }
@@ -522,11 +666,15 @@ for info in try await annotations.list(AnnotationFilter(pages: [page])) {
 try await viewer.destroy()
 ```
 
-A polyline needs two points and a polygon three. A polygon closes itself.
+A polyline needs at least two points and a polygon at least three. A polygon closes itself.
+Use at least two points for a perimeter and three for an area. A distance needs exactly two points.
+An invalid count throws `invalidInput` and creates nothing.
 
 The line of a square or circle is drawn inside its `box`, so a thicker one doesn't make the shape bigger. Ink is drawn as a
-smooth curve along its points, with round ends, and a stroke of one point as a dot. It needs a `strokeWidth` above 0 and at
-least one stroke, none of them empty, and it has no `interiorColor`. Anything else throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+smooth curve with round ends. The curve can miss a sample point by about 1.4 page points.
+One point makes a dot. Ink uses one width throughout and keeps no pen pressure.
+Give it a positive `strokeWidth` and at least one stroke. Empty strokes or an `interiorColor`
+throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
 | [`AnnotationLineEnding`](/docs/native/apple/reference/embedpdf#api-3c343d2e9e25e64d44df6902) | What's drawn                                              |
 | -------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -543,8 +691,10 @@ draws nothing.
 
 * No line: `color: .null` draws the fill alone. The fill stops where the middle of the line would be, and the line comes
   back at the same `strokeWidth` when you set a color. Ink without a color draws nothing. `strokeWidth: 0` isn't the same,
-  because a line or
-  polyline can still draw as a hairline. A shape from another app whose file gives no color reads `nil`.
+  because a line or polyline can still draw as a hairline. A horizontal or vertical line with
+  no endings can disappear at zero width. To keep only filled endings on a line or polyline,
+  clear `color` and keep `interiorColor` and `strokeWidth`. The endings keep their size.
+  A shape from another app whose file gives no color reads `nil`.
 * Cloudy: `cloudyIntensity`, usually 1 or 2, on a square, circle or polygon. The bumps stick out past
   `box`, and `rect` makes room for them. They're always solid, so a dash pattern does nothing here. A polygon's
   `.polygonCloud` intent is a label and draws none.
@@ -554,12 +704,7 @@ draws nothing.
   `blendMode: .multiply`. The intent is a label; the other three make the look.
 
 A shape from another app can read `beveled` or `inset` as its border style. It draws solid, and you can't
-set either one.
-
-For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a cloud
-is `/BE` with `/RD`. The turn, and the box before it, are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
-angles do. A suggestion is `/IRT` with `/RT /Group`, `/IT /Replace` on the caret and `/IT /StrikeOutTextEdit` on the
-strikeout.
+set either one. Sending the same value back in JSON preserves it.
 
 ### Turned shapes
 
@@ -584,6 +729,13 @@ call gives them as the page shows them. To get those, turn each point clockwise 
 the box around all of them. With that middle at (cx, cy) and an angle r, a point (x, y) lands at
 cx + (x - cx) cos r - (y - cy) sin r and cy + (x - cx) sin r + (y - cy) cos r.
 
+For readers who know PDF: the points are `/L`, `/Vertices` and `/InkList`, the endings `/LE`, the fill `/IC`, and a cloud
+is `/BE`. Clearing a stroke stores an empty `/C` array. For a cloud, `/RD` gives the
+distances from the outer `/Rect` around the bumps to the shape inside. The turn and the box
+before it are in `/EMBD_Metadata`, where the angle counts counterclockwise as PDF
+angles do. A suggestion is `/IRT` with `/RT /Group`, `/IT /Replace` on the caret and `/IT /StrikeOutTextEdit` on the
+strikeout.
+
 ## Attach a file
 
 A file attachment is an icon on the page that holds a file:
@@ -602,12 +754,25 @@ let attached = try await annotations.drafts.createAttachment(
   file, at: Point(x: 72, y: 72), on: page)
 try await annotations.update(attached, FileAttachmentAnnotationPatch(icon: .graph))
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list() {
-  // Another app can save an attachment without its file, and reading that one throws.
-  guard let file = info.fileAttachment?.file,
-    let bytes = try? await annotations.drafts.readAttachment(info.annotationRef)
-  else { continue }
-  print(file.name, bytes.count, "bytes")
+  try Task.checkCancellation()
+  guard info.subtype == .fileAttachment else { continue }
+  guard let attachment = info.fileAttachment else {
+    throw PDFError(.notReady, detail: "Unreadable attachment: \(info.annotationRef)")
+  }
+  guard attachment.file != nil else {
+    print("Missing file:", info.annotationRef)
+    continue
+  }
+  let bytes = try await annotations.drafts.readAttachment(info.annotationRef)
+  print(bytes.count, "bytes")
 }
 
 try await viewer.destroy()
@@ -615,15 +780,23 @@ try await viewer.destroy()
 
 The icon is 24 points square with its top left corner at the point you give. [`FileAttachmentAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-e4427bf53cfe901d7005b62c)
 changes its `icon` (`.graph`, `.pushPin`, `.paperclip`, `.tag`), color, opacity and `rect`. A new one is a
-yellow paperclip, and an icon from another app that isn't one of the four reads as `.pushPin`.
+yellow paperclip. The icon fills `rect`, so a larger box makes it larger. For a 20 by 20 point
+icon, set both dimensions to 20. The PDF stores the icon in `/Name`. An unknown name reads
+as `.pushPin`.
 
-You can't replace the bytes of an attached file. Attach the new file and delete the old annotation. The
+You can't replace the bytes of an attached file. Attach the new file and check it before deleting
+the old annotation. Setting `"file": null` on an annotation with a file throws `invalidInput`. The
 file's name can't be empty, and `rawModifiedAt` is `nil` for a file attached here.
 
 The `name` is the only thing an [`AnnotationAttachmentFile`](/docs/native/apple/reference/embedpdf#api-dbcb173a20c9df47eb970484) needs besides the bytes. `mimeType` and `description`, which PDF
-apps show beside the file, are optional, and the type is never guessed. [`AnnotationInfo/fileAttachment`](/docs/native/apple/reference/embedpdf#api-a63acb72196dc460409c0085) has the `file` with
-its `sizeBytes`, its `md5` and its `rawCreatedAt`, which is when you attached it. A copy of the annotation keeps the file's
-name, type, description and dates, and is drawn with the engine's own icon even where another app drew the original's.
+apps show beside the file, are optional, and the type is never guessed.
+[`AnnotationInfo/fileAttachment`](/docs/native/apple/reference/embedpdf#api-a63acb72196dc460409c0085) has an optional `file`.
+Its `sizeBytes`, `md5`, `rawCreatedAt` and `rawModifiedAt` are read-only and can each be `nil`.
+Updates ignore them. The raw dates are ISO 8601 strings. Use `createdAt` and `modifiedAt` for
+`Date` values. The engine normally writes the attachment time in UTC.
+
+A copy keeps the file's name, type, description and dates. The engine draws its own icon
+even if another app drew the original.
 
 The name, type and description can change, but only as JSON. Send all you want to keep, because a key you leave out is
 removed, and without `name` the call throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc):
@@ -633,7 +806,14 @@ try await annotations.update(
   attached, #"{"file":{"name":"totals-may.csv","mimeType":"text/csv","description":"May"}}"#)
 ```
 
-These buttons attach a file the user picks, and save an attached one:
+These buttons attach a file the user picks and save an attached file. Keep the page or
+attachment together with the reader session you obtained it from. When the session changes,
+discard that target and read it again. Document IDs belong to a viewer. Page and annotation
+refs belong to a file.
+
+Keep one `AttachmentWriter` in the document model for each ready session. It finishes the
+create even if the button disappears. Show the returned ref or the error. If the result is
+uncertain, check the document before attaching the file again.
 
 ```swift
 import EmbedPDF
@@ -641,46 +821,164 @@ import EmbedPDFUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Puts the picked file at `point` on `page`.
-struct AttachButton: View {
+@MainActor @Observable
+final class AttachmentWriter {
   let session: PDFReaderModel.Session
-  let page: PageRef
-  let point: Point
-  @State private var isPicking = false
+  private(set) var busy = false
+  private(set) var created: AnnotationRef?
+  private(set) var failure: String?
 
-  var body: some View {
-    Button("Attach a File") { isPicking = true }
-      .fileImporter(isPresented: $isPicking, allowedContentTypes: [.data]) { result in
-        guard case let .success(url) = result else { return }
-        Task {
-          do { try await attach(url) } catch { print("Couldn't attach it:", error) }
-        }
-      }
+  init(session: PDFReaderModel.Session) {
+    self.session = session
   }
 
-  private func attach(_ url: URL) async throws {
-    let isScoped = url.startAccessingSecurityScopedResource()
-    defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-    let file = AnnotationAttachmentFile(
-      bytes: try Data(contentsOf: url), name: url.lastPathComponent,
-      mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType)
-    _ = try await session.viewer.annotations(for: session.document).drafts
-      .createAttachment(file, at: point, on: page)
+  func attach(_ url: URL, at point: Point, on page: PageRef) {
+    guard !busy else { return }
+    busy = true
+    created = nil
+    failure = nil
+
+    Task {
+      defer { busy = false }
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+      }
+
+      do {
+        let file = AnnotationAttachmentFile(
+          bytes: try Data(contentsOf: url),
+          name: url.lastPathComponent,
+          mimeType: UTType(
+            filenameExtension: url.pathExtension
+          )?.preferredMIMEType)
+
+        let annotations = try await session.viewer.annotations(
+          for: session.document)
+        created = try await annotations.drafts.createAttachment(
+          file, at: point, on: page)
+      } catch {
+        failure = "Attachment wasn't confirmed: \(error)"
+      }
+    }
   }
 }
 
-/// Saves the file of `attachment`, such as the one in `selected()`.
-struct SaveAttachmentButton: View {
+/// Keep the page and point with the session that supplied them.
+struct Placement {
   let session: PDFReaderModel.Session
-  let attachment: AnnotationInfo
-  @State private var file: ExportedFile?
-  @State private var isExporting = false
+  let page: PageRef
+  let point: Point
+}
+
+struct AttachButton: View {
+  let writer: AttachmentWriter
+  let target: Placement
 
   var body: some View {
-    Button("Save the File") { Task { await read() } }
-      .disabled(attachment.fileAttachment?.file == nil)
+    VStack {
+      if target.session.reader === writer.session.reader {
+        ImportButton(writer: writer, target: target)
+          .id(ObjectIdentifier(writer.session.reader))
+          .id(target.page)
+          .id(target.point)
+      }
+      if writer.busy { ProgressView() }
+      if let failure = writer.failure { Text(failure) }
+      if let ref = writer.created { Text("Attached: \(String(describing: ref))") }
+    }
+  }
+}
+
+private struct ImportButton: View {
+  let writer: AttachmentWriter
+  let target: Placement
+  @State private var isPicking = false
+  @State private var pickerError: String?
+  @State private var active = false
+
+  var body: some View {
+    Button("Attach a File") {
+      pickerError = nil
+      isPicking = true
+    }
+    .disabled(writer.busy)
+    .fileImporter(isPresented: $isPicking, allowedContentTypes: [.data]) { result in
+      guard active, writer.session.reader === target.session.reader else { return }
+      do {
+        writer.attach(try result.get(), at: target.point, on: target.page)
+      } catch {
+        pickerError = String(describing: error)
+      }
+    }
+    .onAppear { active = true }
+    .onDisappear {
+      active = false
+      isPicking = false
+    }
+    if let pickerError { Text(pickerError) }
+  }
+}
+
+struct AttachmentTarget {
+  let session: PDFReaderModel.Session
+  let attachment: AnnotationInfo
+}
+
+struct SaveAttachmentButton: View {
+  let session: PDFReaderModel.Session
+  let target: AttachmentTarget
+
+  var body: some View {
+    if session.reader === target.session.reader {
+      ExportButton(session: session, attachment: target.attachment)
+        .id(ObjectIdentifier(session.reader))
+        .id(target.attachment)
+    }
+  }
+}
+
+private struct ExportButton: View {
+  let session: PDFReaderModel.Session
+  let attachment: AnnotationInfo
+  @State private var failure: String?
+  @State private var file: ExportedFile?
+  @State private var reading = false
+  @State private var isExporting = false
+  @State private var owner: ObjectIdentifier?
+
+  var body: some View {
+    if let failure { Text(failure) }
+    Button("Save the File") {
+      failure = nil
+      reading = true
+    }
+      .disabled(reading || attachment.fileAttachment?.file == nil)
+      .onAppear { owner = ObjectIdentifier(session.reader) }
+      .onDisappear {
+        owner = nil
+        reading = false
+        isExporting = false
+        file = nil
+      }
+      .task(id: reading) { [reading] in
+        guard reading else { return }
+        let id = ObjectIdentifier(session.reader)
+        do {
+          let annotations = try await session.viewer.annotations(for: session.document)
+          try Task.checkCancellation()
+          let data = try await annotations.drafts.readAttachment(attachment.annotationRef)
+          try Task.checkCancellation()
+          guard owner == id else { return }
+          file = ExportedFile(data: data)
+          isExporting = true
+        } catch {
+          if !Task.isCancelled { failure = "Couldn't read it: \(error)" }
+        }
+        if !Task.isCancelled { self.reading = false }
+      }
       .fileExporter(isPresented: $isExporting, document: file, contentType: .data, defaultFilename: name) { result in
-        if case let .failure(error) = result { print("Couldn't save it:", error) }
+        if case let .failure(error) = result { failure = "Couldn't save it: \(error)" }
         file = nil
       }
   }
@@ -689,16 +987,6 @@ struct SaveAttachmentButton: View {
   private var name: String {
     ((attachment.fileAttachment?.file?.name ?? "") as NSString).lastPathComponent
   }
-
-  private func read() async {
-    do {
-      let annotations = try await session.viewer.annotations(for: session.document)
-      file = ExportedFile(data: try await annotations.drafts.readAttachment(attachment.annotationRef))
-      isExporting = true
-    } catch {
-      print("Couldn't read it:", error)
-    }
-  }
 }
 
 struct ExportedFile: FileDocument {
@@ -706,7 +994,10 @@ struct ExportedFile: FileDocument {
   var data: Data
 
   init(data: Data) { self.data = data }
-  init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+  init(configuration: ReadConfiguration) throws {
+    guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+    data = bytes
+  }
   func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
     FileWrapper(regularFileWithContents: data)
   }
@@ -728,11 +1019,11 @@ Flags are members of `common`. They tell PDF apps how to treat an annotation:
 | `print`              | Prints with the page. On for everything you create but a popup.                                                                                          |
 | `hidden`             | Neither shown nor printed, and not found by [`AnnotationCapability/hitTest(at:on:)`](/docs/native/apple/reference/embedpdf#api-69515477817c13a498f2c432) |
 | `noView`             | Not shown on screen; it can still print                                                                                                                  |
-| `toggleNoView`       | Flips `noView` while the pointer is over it                                                                                                              |
+| `toggleNoView`       | Hovering doesn't change visibility. A selected annotation with both `noView` and `toggleNoView` can appear in the viewer's annotation layer.             |
 | `locked`             | People can't move, resize or delete it                                                                                                                   |
 | `lockedContents`     | People can't change its text                                                                                                                             |
 | `readOnly`           | People can't change it at all                                                                                                                            |
-| `noZoom`, `noRotate` | Keeps its size, or stays upright, when the page doesn't                                                                                                  |
+| `noZoom`, `noRotate` | Requests a fixed size or upright position. The page image can still scale or turn the mark. See Read above.                                              |
 | `invisible`          | Hidden in an app that doesn't know the kind                                                                                                              |
 
 ```swift
@@ -796,14 +1087,21 @@ try await annotations.refresh()
 _ = try await annotations.create(
   NoteAnnotationDraft(rect: Rect(x: 72, y: 72, width: 20, height: 20), contents: "Mine"), on: page)
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list() {
-  print(info.author ?? "unknown", info.canUpdate ? "can change" : "read only")
+  print(info.canUpdate ? "can change" : "read only")
 }
 
 try await viewer.destroy()
 ```
 
-The actions are `create`, `update` and `delete`, and the filter is required: `annotations:create` alone
+The actions `create`, `update` and `delete` each need a filter. `annotations:create` alone
 makes every open throw [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). `:self` covers what the viewer's own `userId` owns, so it needs an
 identity with one. `:group=legal` covers a group's, and `:all` everybody's. [Permissions](/docs/native/apple/permissions) has the full
 list.
@@ -812,7 +1110,7 @@ list.
 | ---------------------------------- | ----------------------------------------------------------------- |
 | Mark text                          | `annotations:create` and `doc.text.select`. Copying isn't needed. |
 | Put the marked words in `contents` | `doc.text.copy` as well, to read them                             |
-| Copy annotations                   | `annotations:create`                                              |
+| Copy annotations                   | `doc.annotate.read` and `annotations:create`                      |
 | Attach a file                      | `annotations:create`, not `doc.attachments.modify`                |
 | Read an attached file              | `doc.download`                                                    |
 | Export annotations                 | `doc.annotate.read` and `doc.download`                            |
@@ -822,6 +1120,10 @@ your buttons. They count the flags too: a locked annotation says `false`. Your c
 because flags bind people and permissions bind both.
 
 ## Links
+
+Use a link annotation for a named page command. On another mark, pass only `.goto` or `.uri`
+to `setLink(_:on:)`. A `.named` target can leave the old destination or make a link that does
+nothing, even when the call returns normally.
 
 ```swift
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation())
@@ -843,12 +1145,20 @@ let website = try await annotations.create(
 try await annotations.update(
   website, LinkAnnotationPatch(target: .value(.uri("https://example.com/pricing"))))
 
+guard try await annotations.canRead() else {
+  throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+}
+try await annotations.whenSynced()
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations unavailable.")
+}
 for info in try await annotations.list(AnnotationFilter(subtype: "link")) {
   do {
-    switch try await annotations.threads.linkTarget(info.annotationRef) {
-    case let .goto(destination): print("page", destination)
-    case let .uri(address): print("web", address)
-    case let .named(verb): print("command", verb)
+    let target = try await annotations.threads.linkTarget(info.annotationRef)
+    switch target {
+    case .goto: print("Page destination")
+    case .uri: print("Web address")
+    case .named: print("Command")
     case nil: print("does nothing")
     }
   } catch where error.code == .operationFailed {
@@ -886,7 +1196,8 @@ Change a link annotation with a [`LinkAnnotationPatch`](/docs/native/apple/refer
 nothing. [`LinkAnnotationDraft`](/docs/native/apple/reference/embedpdf#api-7c515a4c310f1c947ffb95de) always needs a target, so create such a link with any and clear it. Any other annotation can
 carry a link of its own, a stamp that opens a website for example:
 [`AnnotationThreadsCapability/setLink(_:on:)-(AnnotationLinkTarget,_)`](/docs/native/apple/reference/embedpdf#api-7ed08c9150b38877e1f07117) writes it and
-[`AnnotationThreadsCapability/clearLink(_:)`](/docs/native/apple/reference/embedpdf#api-efddaeaeef0eb81de15177a7) removes it. Neither does anything on a link annotation.
+[`AnnotationThreadsCapability/clearLink(_:)`](/docs/native/apple/reference/embedpdf#api-efddaeaeef0eb81de15177a7) removes it. Neither changes a link annotation
+or a missing mark. Read back the target before showing success.
 [`AnnotationThreadsCapability/linkTarget(_:)`](/docs/native/apple/reference/embedpdf#api-7aa135090f90765ffbc61510) reads both sorts. Reach the
 threads part through [`AnnotationCapability/threads`](/docs/native/apple/reference/embedpdf#api-87eb062e342bdb07d4b3b98e). [`LinkCapability`](/docs/native/apple/reference/embedpdf#api-a8632e394fb753efac743494) takes the same type in
 [`LinkCapability/resolve(_:)`](/docs/native/apple/reference/embedpdf#api-4e2c619b7cbfab3d699db541), [`LinkCapability/activate(_:)-(AnnotationLinkTarget)`](/docs/native/apple/reference/embedpdf#api-cc2c83aec45f4808441f2917) and
@@ -907,13 +1218,15 @@ that carries one selects the shape.
 ## Settings
 
 [`ViewerConfigBuilder/annotation(settingsJSON:)`](/docs/native/apple/reference/embedpdf#api-e6da61329fdfd6abdebc6ad4) takes the plugin's settings as JSON, and
-[`AnnotationCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-689b425151e23d0b75bbcde8) changes them while the app runs, in every open document.
+[`AnnotationCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-689b425151e23d0b75bbcde8) changes shared settings while the app runs.
+Each document builds its tools only when it opens. To change a tool in an open document,
+use `tools.register(toolJSON:)`. Keep the returned registration if you want to undo that change.
 [`AnnotationCapability/resetSettings()`](/docs/native/apple/reference/embedpdf#api-f523b83688b05bba086bf3fc) goes back to what you built the viewer with. A key the engine
 doesn't know is kept and does nothing, so check your spelling.
 
 | Key              | What it does                                                                                                                                         | Default                  |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `tools`          | Changes the built-in tools or adds your own: [Annotation tools and editing](/docs/native/apple/annotation-tools)                                     | `[]`                     |
+| `tools`          | Changes or adds tools for documents opened later. See [Annotation tools and editing](/docs/native/apple/annotation-tools)                            | `[]`                     |
 | `afterCreate`    | After a tool draws: `select` the result, whether the `tool` stays active (`"stay"` or `"default"`), and `editText` to start typing in a new text box | `true`, `"stay"`, `true` |
 | `editable`       | What people may change by hand: `true`, `false`, or a list of subtypes                                                                               | `true`                   |
 | `snap`, `chrome` | Snapping, and the sizes and look of the handles                                                                                                      | on                       |
@@ -925,8 +1238,12 @@ doesn't know is kept and does nothing, so check your spelling.
 A page image has its annotations drawn in. For the page without them, render it with
 `RenderPageOptions(includeAnnotations: false)`; [Rendering](/docs/native/apple/rendering) has the rest.
 
-There's no call that renders one annotation as an image, or lists its rollover and pressed looks. To get
-a few annotations as a PDF, make them a stamp and take its bytes:
+`update` doesn't tell you whether the appearance changed. With the render plugin, use
+`.invalidated` on `RenderCapability.events` to find pages to redraw. A PDF can store normal,
+rollover and pressed appearances, even for a button. Page rendering uses the normal one.
+There's no call to list the variants or render a single annotation as an image.
+
+To get a few annotations as a PDF, make them a stamp and take its bytes.
 
 ```swift
 // Needs the stamp plugin.
@@ -947,7 +1264,12 @@ panel for the style of what's selected.
 
 ## The parts of the capability
 
-[`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) covers the document's annotations as a whole, and hands out four parts:
+For a list or inspector, read rows with [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) and edit them with
+[`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129).
+`AnnotationModel` in `EmbedPDFModels` holds only whether the user may read and create
+annotations. Use it to enable controls.
+
+[`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) gives you four parts for more specific tasks.
 
 * [`AnnotationCapability/selection`](/docs/native/apple/reference/embedpdf#api-af3b279536befd9248424313), an [`AnnotationSelectionCapability`](/docs/native/apple/reference/embedpdf#api-01f2c9e7c6f3fc14d1136c58), selects and edits the
   selected annotations. The select calls return at once. `update`, `delete` and `updateLink`
@@ -969,6 +1291,13 @@ the reader says which gestures edit an annotation there.
 Three plugins build on annotations, each with a guide of its own: [Measurements](/docs/native/apple/measurements), [Stamps](/docs/native/apple/stamps) and
 [Redaction](/docs/native/apple/redaction).
 
+A line drawn 144 points long with `intent: .value(.lineDimension)` and a scale of
+`1 in = 1 ft` reads back its scale in `measure` and the label `"2.00 ft"` in `contents`.
+Without the intent it stays a plain line with no value.
+[`MeasurementCapability/createMeasurement(_:)`](/docs/native/apple/reference/embedpdf#api-0efb9d76791ec7d4cb03163c) sets both for you. If you supply the scale
+yourself, include its `x`, `distance` and `area` formats or the write throws
+[`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) (for example, "Missing x formats").
+
 > Warning: Applying redactions doesn't make the file safe to share. What you removed can be recovered from
 > a plain save. [Redaction](/docs/native/apple/redaction) shows what to share instead.
 
@@ -979,47 +1308,86 @@ annotation plugins, and its ready session's `tools` is a `ToolModel` over them. 
 `EmbedPDFUI`'s `ToolPicker` to let the user pick a drawing or markup tool; [Getting started](/docs/native/apple/getting-started)
 shows one above the reader.
 
+Use [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324) to keep your list current. Read the affected rows again
+after a change or a `.writeFailed` event. A refused change can already be on screen.
+Show the error even when the editor has closed.
+
 | [`AnnotationEvent`](/docs/native/apple/reference/embedpdf#api-4bc937b542267caeb8a72ee8) | What it carries                                                                                                                                     |
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.created`, `.updated`                                                                  | the annotation after the change, as [`AnnotationCapability/get(_:)`](/docs/native/apple/reference/embedpdf#api-40450521c69ed8cb2b378fa2) returns it |
 | `.deleted`                                                                              | the page and the refs: the annotation's own first, then its replies and popup                                                                       |
+| `.writeFailed`                                                                          | the affected refs and the error                                                                                                                     |
 | `.reordered`                                                                            | the page and all its annotations in the new order, from back to front                                                                               |
 | `.resynced`                                                                             | the pages that were read again, or `all`, so you can list only those                                                                                |
 
-This list of what happened is built from the first three:
+This activity list also shows which edits failed.
 
 ```swift
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
 struct ActivityList: View {
-  let annotations: AnnotationCapability
-  @State private var entries: [String] = []
+  let session: PDFReaderModel.Session
 
   var body: some View {
-    List(entries.indices, id: \.self) { Text(entries[$0]) }
-      .task { await follow() }
+    ActivityLog(session: session).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct ActivityLog: View {
+  let session: PDFReaderModel.Session
+  @State private var entries: [String] = []
+  @State private var failure: String?
+  @State private var retry = 0
+
+  var body: some View {
+    VStack {
+      if let failure {
+        Text(failure)
+        Button("Retry") { retry += 1 }
+      }
+      List(entries.indices, id: \.self) { Text(entries[$0]) }
+    }
+    .task(id: retry) {
+      do { try await follow() } catch {
+        if !Task.isCancelled { failure = "Cannot read annotations: \(error)" }
+      }
+    }
   }
 
-  private func follow() async {
-    // `.deleted` names refs only, so remember what each one was.
+  private func follow() async throws {
+    failure = nil
+    let annotations = try await session.viewer.annotations(for: session.document)
     var known: [AnnotationRef: String] = [:]
     let events = annotations.events
-    try? await annotations.whenSynced()
-    for info in (try? await annotations.list()) ?? [] { known[info.annotationRef] = title(of: info) }
-
+    guard try await annotations.canRead() else {
+      throw PDFError(.permissionDenied, detail: "Cannot read annotations.")
+    }
+    if retry > 0 { try await annotations.refresh() }
+    try await annotations.whenSynced()
+    let status = try await annotations.status()
+    guard status == .ready else {
+      throw PDFError(status == .forbidden ? .permissionDenied : .notReady, detail: "Read failed: \(status)")
+    }
+    for info in try await annotations.list() { known[info.annotationRef] = title(of: info) }
+    try Task.checkCancellation()
     for await event in events {
+      try Task.checkCancellation()
       switch event {
       case let .created(event):
         let title = title(of: event.annotationInfo)
         known[event.annotationInfo.annotationRef] = title
         entries.append("Added: \(title)")
       case let .updated(event):
+        known[event.annotationInfo.annotationRef] = title(of: event.annotationInfo)
         entries.append("Changed: \(title(of: event.annotationInfo))")
       case let .deleted(event):
         // The deleted annotation comes first, then the replies and the popup that went with it.
         guard let ref = event.refs.first else { continue }
         entries.append("Deleted: \(known[ref] ?? "an annotation")")
+      case let .writeFailed(refs, error):
+        entries.append("Couldn't save \(refs): \(error.message)")
       default: break
       }
     }
@@ -1030,10 +1398,3 @@ struct ActivityList: View {
   }
 }
 ```
-
-For a list or an inspector of your own, use the [`AnnotationCapability`](/docs/native/apple/reference/embedpdf#api-74501b457f021bf55d8ff1c5) itself. Read the rows with
-[`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157), read them again after `.created`, `.updated`, `.deleted`,
-`.reordered` and `.resynced` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324), and edit with
-[`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129). `AnnotationModel`
-in `EmbedPDFModels` holds only whether the user may read and create annotations, for enabling your
-controls.

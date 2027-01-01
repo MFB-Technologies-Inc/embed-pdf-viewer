@@ -12,7 +12,10 @@ input one step at a time.
 The engine runs inside your app: documents open on the device, offline, and nothing is uploaded.
 [Security](/docs/native/apple/security) lists every address the package can contact.
 
-Here `url` is the file URL of the PDF to open:
+Each screen holds one document. Give it `.id(url)` where you present it, as in
+`ReaderScreen(url: url).id(url)`, with the PDF's file URL. Open only while the model is idle.
+The screen can reappear with edits still in memory. Save them before changing the URL.
+Changing it gives the file a new model and cancels the old view's task.
 
 ```swift
 import EmbedPDF
@@ -25,7 +28,10 @@ struct ReaderScreen: View {
 
   var body: some View {
     PDFReaderView(model: model)
-      .task { await model.open(url) }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
+      }
   }
 }
 ```
@@ -42,6 +48,8 @@ You can start with the first and drop down later, since all three share the same
 
 ## Add the package
 
+> Important: The package needs Xcode 27.1 or later.
+
 Add `https://github.com/MFB-Technologies-Inc/embed-pdf-swift.git` in Xcode or in
 your `Package.swift`. Choose an exact version, such as `0.0.0-swift.23`. The
 [Swift package tags](https://github.com/MFB-Technologies-Inc/embed-pdf-swift/tags) list newer ones.
@@ -56,12 +64,8 @@ In a `Package.swift`:
 .product(name: "EmbedPDFUI", package: "embed-pdf-swift"),
 ```
 
-> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
-> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
-> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
-> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
-
-The package runs on iOS 17 and macOS 14 or later, and has three products:
+The package runs on iOS 17 and macOS 14 or later. An Intel Mac can't run the iOS simulator build.
+Choose from three products:
 
 * `EmbedPDF`, the viewer and its typed capabilities. Every app imports it.
 * `EmbedPDFModels`, observable models on the main actor. It imports no SwiftUI, so a UIKit or
@@ -76,19 +80,6 @@ The package runs on iOS 17 and macOS 14 or later, and has three products:
 > due to missing import of defining module 'EmbedPDFBindings'". The snippets in these articles leave
 > it out. There's no product to add: the module comes with `EmbedPDF`.
 
-The engine is a prebuilt binary, `EmbedPDFBindings.xcframework.zip`, which SwiftPM downloads from
-the release the manifest pins and checks against its checksum. Nothing builds Rust on your
-machine.
-
-> Important: The package needs Xcode 27.1 or later.
-
-> Note: The engine archive is a download of about 125 MiB, with three slices: `ios-arm64`,
-> `ios-arm64-simulator` and `macos-arm64_x86_64`. There's no x86\_64 simulator slice, so an iOS
-> simulator on an Intel Mac can't run it.
-
-The engine makes a finished iOS app about 48 MB larger, or about 21 MB in a zip. Turning features or plugins off doesn't change that,
-because the engine is prebuilt. App Store Connect shows the real size for each device after an upload.
-
 ## Let a macOS app read the file
 
 A sandboxed macOS app opens a file only where its entitlements reach. Turn them on under
@@ -100,6 +91,9 @@ Signing & Capabilities, App Sandbox:
   Folder for a file in `~/Downloads`. User Selected File alone doesn't reach it.
 * Outgoing Connections (Client) to open a remote URL.
 
+Use HTTPS for remote documents. With the standard URL session, App Transport Security can block
+a plain HTTP request unless your app has an exception for that host in `Info.plist`.
+
 On iOS there's no entitlement to add, but a file the user picks needs security-scoped access around
 the open. [Opening and saving documents](/docs/native/apple/opening-and-saving) shows it.
 
@@ -108,10 +102,10 @@ the read was refused.
 
 ## Show a PDF
 
-The snippet above is a whole reader. `PDFReaderModel` starts a viewer, opens one document at a
-time and builds the models a reader shows. `PDFReaderView` draws whatever the model's `phase`
-is: a progress view while the document loads, a password prompt for a protected one, the error
-after a failure, and the pages once it's ready.
+`PDFReaderModel` starts its own viewer on the first open. You can't start it earlier through the
+model. It reuses the viewer for one document at a time and builds the models a reader shows.
+`PDFReaderView` follows the model's `phase`. It shows progress while loading, a password prompt
+for a locked PDF, the error after a failure and the pages once the document is ready.
 
 `open` never throws. The outcome is the model's `phase`, so there's nothing to catch. To open
 bytes you already hold, call `open(data, name:)` instead of `open(url)`.
@@ -126,8 +120,8 @@ or an `NSHostingView`. To draw the pages with your own views instead, start from
 
 ## Add a tool picker
 
-The reader places no tool picker, because which tools to offer is up to you. A ready session
-already has a `ToolModel`, so give it to a `ToolPicker`:
+You choose which tools to offer and where to put the picker. With the default features, a ready
+session already has a `ToolModel`. Give it to a `ToolPicker`:
 
 ```swift
 import EmbedPDF
@@ -140,14 +134,22 @@ struct AnnotatingReaderScreen: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      // `.tools` is one of the default features, so a ready session has a `ToolModel`.
-      if case let .ready(session) = model.phase, let tools = session.tools {
-        ToolPicker(model: tools, tools: [.pointer, .pan, .ink, .highlight, .freeText], label: label)
-          .padding(8)
+      if case let .ready(session) = model.phase,
+        let tools = session.tools
+      {
+        ToolPicker(
+          model: tools,
+          tools: [.pointer, .pan, .ink, .highlight, .freeText],
+          label: label
+        )
+        .padding(8)
       }
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
   }
 
   func label(for tool: ToolID) -> Label<Text, Image> {
@@ -163,22 +165,35 @@ struct AnnotatingReaderScreen: View {
 }
 ```
 
-`.tools` installs the interaction and annotation plugins. Together they register the
-`pointer`, `pan` and `zoom` tools and the annotation tools, such as `ink`, `highlight`,
-`square`, `freeText` and `note`. You don't make a `ToolModel` or an `InteractionCapability`
-yourself.
+`.tools` installs interaction (`pointer`, `pan`, `zoom`) and annotation (`ink`, `square`, `freeText`
+and `note`, among others). You don't make a `ToolModel` or an `InteractionCapability` yourself.
 
-`ToolPicker` shows one button per tool you name, with the label you give it. A tool that isn't
-registered, such as a form tool without `.forms`, shows a disabled button. If you make your own
-buttons over the `ToolModel` instead, run its `task()` in a `.task` of the view. Until it has run,
-`isDisabled(_:)` is `true` for every tool. [`ToolID/builtIn`](/docs/native/apple/reference/embedpdf#api-250528ba565422ebb6cbd8c5)
-lists every tool id the package names, which is more than any one reader registers, so name
-the tools you want to offer.
+Keep `.selection` with `.tools` for highlighting and other text tools. Without selection the
+reader skips `highlight`, `underline`, `strikeout`, `squiggly`, `insertText`, `replaceText` and
+`redact`, even for area redaction. Their buttons stay disabled.
+
+`ToolPicker` shows each tool you name with your label. It disables unregistered tools, such as
+form tools without `.forms`. [`ToolID/builtIn`](/docs/native/apple/reference/embedpdf#api-250528ba565422ebb6cbd8c5) lists more tools than any one reader registers.
+For custom buttons, run the `ToolModel`'s `task()` in your view's `.task` or `isDisabled(_:)`
+stays `true` for every tool.
 
 ## Add zoom and share buttons
 
 The session's viewer has the rest. [`PDFViewer/pageZoom(for:)`](/docs/native/apple/reference/embedpdf#api-12e3d2aa1aa730e92b195d10) gives the zoom steps and the level, and
-[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) the edited PDF as bytes:
+[`PDFViewer/save(_:mode:)`](/docs/native/apple/reference/embedpdf#api-eb9730979cc0ddfa094930f6) the edited PDF as bytes.
+
+This example uses the default reader, which has no form editors. For a reader with `.forms`,
+finish and verify the field writes before offering the saved copy.
+
+The system requests the PDF bytes when it prepares the transfer. Edits after the tap can be
+included. For a copy fixed at the tap, prepare the bytes first.
+
+> Warning: This incremental copy includes the original PDF, even after you remove content.
+> If earlier content must stay private, follow [Opening and saving documents](/docs/native/apple/opening-and-saving) and verify the saved
+> copy before sharing.
+
+Keep one `SharedPDF` with the open reader. The toolbar can disappear and return while the
+system prepares the transfer. Keep the document open and the reader alive until it finishes.
 
 ```swift
 import CoreTransferable
@@ -187,65 +202,143 @@ import EmbedPDFModels
 import EmbedPDFUI
 import SwiftUI
 
-/// The document as a PDF, saved only when the user picks where it goes.
-struct SharedPDF: Transferable {
-  let viewer: PDFViewer
-  let document: DocumentInfo
-  let form: FormLayerModel?
-
-  static var transferRepresentation: some TransferRepresentation {
+/// The document as a PDF, saved when the system requests the transfer data.
+@MainActor @Observable
+final class SharedPDF: Transferable {
+  nonisolated static var transferRepresentation: some TransferRepresentation {
     DataRepresentation(exportedContentType: .pdf) { pdf in
-      // Text in an open form field isn't in the document yet.
-      await pdf.form?.commitDrafts()
-      return try await pdf.viewer.save(pdf.document)
+      try await pdf.bytes()
     }
     .suggestedFileName("Shared.pdf")
+  }
+
+  let model: PDFReaderModel
+  let session: PDFReaderModel.Session
+  private(set) var saving = false
+  private(set) var failed = false
+
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
+  }
+
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+
+  private func bytes() async throws -> Data {
+    try Task.checkCancellation()
+    guard current, !saving else {
+      throw PDFError(.invalidState, detail: "Check the open document and pending share.")
+    }
+    saving = true
+    defer { saving = false }
+
+    do {
+      let data = try await Task { @MainActor in
+        guard current,
+          try await session.viewer.canDownload(session.document),
+          current else { throw CancellationError() }
+        return try await session.viewer.save(session.document)
+      }.value
+
+      try Task.checkCancellation()
+      guard current else { throw CancellationError() }
+      failed = false
+      return data
+    } catch {
+      failed = true
+      throw error
+    }
   }
 }
 
 struct ToolbarReaderScreen: View {
   let url: URL
   @State private var model = PDFReaderModel()
-  @State private var level = 1.0
-  @State private var canShare = false
+  @State private var copy: SharedPDF?
+
+  private var session: PDFReaderModel.Session? {
+    if case let .ready(session) = model.phase { session } else { nil }
+  }
 
   var body: some View {
     NavigationStack {
       PDFReaderView(model: model)
         .toolbar {
-          Button("Zoom out", systemImage: "minus.magnifyingglass") { zoom { try await $0.zoomOut() } }
-          Text(level, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-          Button("Zoom in", systemImage: "plus.magnifyingglass") { zoom { try await $0.zoomIn() } }
-          if let session {
-            ShareLink(
-              item: SharedPDF(
-                viewer: session.viewer, document: session.document, form: session.form),
-              preview: SharePreview("Shared.pdf")
-            )
-            .disabled(!canShare)
+          if let copy, copy.current {
+            ToolbarItem {
+              ReaderToolbar(copy: copy)
+                .id(ObjectIdentifier(copy.session.reader))
+            }
           }
         }
     }
-    .task { await model.open(url) }
-    .task(id: session?.document.id) {
-      guard let session else { return }
-      // Saving needs `doc.download`.
-      canShare = (try? await session.viewer.canDownload(session.document)) ?? false
+    .onChange(of: session.map { ObjectIdentifier($0.reader) }, initial: true) {
+      guard let session else {
+        copy = nil
+        return
+      }
+      if copy?.session.reader !== session.reader {
+        copy = SharedPDF(model: model, session: session)
+      }
     }
-    // The camera changes with every zoom, so read the level again when it does.
-    .task(id: session?.reader.camera) {
-      guard let session, let zoom = try? await session.viewer.pageZoom(for: session.document) else { return }
-      level = (try? await zoom.zoomLevel()) ?? level
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
+    }
+  }
+}
+
+private struct ReaderToolbar: View {
+  let copy: SharedPDF
+  private var session: PDFReaderModel.Session { copy.session }
+  @State private var canShare = false
+  @State private var permissionFailed = false
+  @State private var stepFailed = false
+  @State private var stepping = false
+
+  var body: some View {
+    HStack {
+      Button("Zoom out", systemImage: "minus.magnifyingglass") { step(inward: false) }
+      if let level = session.reader.camera?.zoom {
+        Text(level, format: .percent.precision(.fractionLength(0)))
+          .monospacedDigit()
+      } else {
+        Text("Zoom unavailable.")
+      }
+
+      Button("Zoom in", systemImage: "plus.magnifyingglass") { step(inward: true) }
+      ShareLink(item: copy, preview: SharePreview("Shared.pdf"))
+        .disabled(!canShare || !copy.current || copy.saving)
+      if permissionFailed { Text("Can’t check sharing permission.") }
+      if copy.failed { Text("Couldn’t prepare PDF.") }
+      if stepFailed { Text("Can’t change zoom.") }
+    }
+    .task {
+      let allowed = try? await session.viewer.canDownload(session.document)
+      guard !Task.isCancelled else { return }
+      canShare = allowed == true
+      permissionFailed = allowed == nil
     }
   }
 
-  private func zoom(_ step: @escaping @Sendable (PageZoom) async throws -> Void) {
-    guard let session else { return }
-    Task { try? await step(session.viewer.pageZoom(for: session.document)) }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+  private func step(inward: Bool) {
+    guard !stepping else { return }
+    stepping = true
+    Task {
+      defer { stepping = false }
+      do {
+        let zoom = try await session.viewer.pageZoom(for: session.document)
+        let available = try await (inward ? zoom.canZoomIn() : zoom.canZoomOut())
+        guard available else { stepFailed = true; return }
+        if inward { try await zoom.zoomIn() } else { try await zoom.zoomOut() }
+        stepFailed = false
+      } catch {
+        stepFailed = true
+      }
+    }
   }
 }
 ```
@@ -266,78 +359,95 @@ import SwiftUI
 
 struct OutlinedReaderScreen: View {
   let url: URL
-  // No feature installs the outline plugin, so add it with `configure`.
-  @State private var model = PDFReaderModel(configure: { $0.outline() })
-  @State private var outline: OutlineModel?
+  @State private var model = PDFReaderModel {
+    $0.outline()
+  }
 
   var body: some View {
     NavigationSplitView {
-      if let outline {
-        OutlinePanel(model: outline)
+      if case let .ready(session) = model.phase {
+        ReaderOutline(session: session)
+          .id(ObjectIdentifier(session.reader))
       }
     } detail: {
       PDFReaderView(model: model)
     }
-    .task { await model.open(url) }
-    // Each document gets its own outline model, made once its session is ready.
-    .task(id: session?.document.id) {
-      outline = nil
-      guard let session else { return }
-      if let capability = try? await session.viewer.outline(for: session.document) {
-        outline = OutlineModel(viewer: session.viewer, outline: capability)
-      }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(url)
     }
   }
+}
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+private struct ReaderOutline: View {
+  let session: PDFReaderModel.Session
+  @State private var outline: OutlineModel?
+  @State private var failure: String?
+
+  var body: some View {
+    Group {
+      if let outline { OutlinePanel(model: outline) }
+      else if let failure { Text(failure) }
+      else { ProgressView() }
+    }
+    .task {
+      guard outline == nil else { return }
+      failure = nil
+      do throws(PDFError) {
+        let capability = try await session.viewer.outline(
+          for: session.document)
+        guard !Task.isCancelled else { return }
+        outline = OutlineModel(
+          viewer: session.viewer, outline: capability)
+      } catch {
+        if !Task.isCancelled { failure = error.detail }
+      }
+    }
   }
 }
 ```
 
-The model belongs to one document, so the snippet makes a new one each time a document becomes
-ready, keyed on its id. The cost is one more async step per open, and the panel stays empty
-until it lands.
+The outline belongs to one reader. Wait for its session to become ready, even if the user has
+to unlock the PDF first. Looking up the capability takes one more async step per open. The
+sidebar shows progress while it waits.
 
-Undo and redo take the same steps. `.tools` makes edits but doesn't install the history plugin,
-so add `history()` in `configure:` and make a `HistoryModel(viewer:history:)` for
-`HistoryControls`:
+Undo and redo follow the same pattern. `.tools` makes edits but doesn't install history.
+Add `history()` in `configure:` and keep the model and any error on the screen.
 
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
+@State private var model = PDFReaderModel { $0.history() }
+@State private var history: HistoryModel?
+@State private var failure: String?
 
-struct UndoableReaderScreen: View {
-  let url: URL
-  // `.tools` makes the edits, but no feature installs the history plugin,
-  // so add it with `configure`.
-  @State private var model = PDFReaderModel(configure: { $0.history() })
-  @State private var history: HistoryModel?
+private var session: PDFReaderModel.Session? {
+  if case let .ready(session) = model.phase { session } else { nil }
+}
+```
 
-  var body: some View {
-    NavigationStack {
-      PDFReaderView(model: model)
-        .toolbar {
-          if let history {
-            // Command-Z and Shift-Command-Z come with the controls.
-            ToolbarItem { HistoryControls(model: history) }
-          }
-        }
-    }
-    .task { await model.open(url) }
-    // Each document gets its own history model, made once its session is ready.
-    .task(id: session?.document.id) {
-      history = nil
-      guard let session else { return }
-      if let capability = try? await session.viewer.history(for: session.document) {
-        history = HistoryModel(viewer: session.viewer, history: capability)
-      }
-    }
+Put the reader in a `NavigationStack` and attach the toolbar to `PDFReaderView`.
+
+```swift
+.toolbar {
+  if let history {
+    ToolbarItem { HistoryControls(model: history) }
   }
+}
+.safeAreaInset(edge: .bottom) { if let failure { Text(failure) } }
+```
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+Alongside the task that opens the file, watch for a ready session and make its `HistoryModel`.
+
+```swift
+.task(id: session.map { ObjectIdentifier($0.reader) }) {
+  history = nil
+  failure = nil
+  guard let session else { return }
+  do throws(PDFError) {
+    let capability = try await session.viewer.history(for: session.document)
+    guard !Task.isCancelled, self.session?.reader === session.reader else { return }
+    history = HistoryModel(viewer: session.viewer, history: capability)
+  } catch {
+    if !Task.isCancelled { failure = error.detail }
   }
 }
 ```
@@ -366,14 +476,44 @@ every plugin, its model and its view.
 The search bar's place and its buttons are fixed. To move them, leave `.search` out and lay out a
 `SearchBar` yourself, as the `EmbedPDFUI` article on building your own reader describes.
 
+## What the package includes
+
+SwiftPM downloads the prebuilt `EmbedPDFBindings.xcframework.zip` (about 125 MiB) from the
+pinned release and checks its checksum. You don't need to build Rust. It includes `ios-arm64`,
+`ios-arm64-simulator` and `macos-arm64_x86_64`.
+
+The engine adds about 48 MB to an iOS app, or 21 MB zipped. Disabling features or plugins
+doesn't shrink the binary. App Store Connect shows each device's size after upload.
+
+### Upgrade the package
+
+> Important: These are preview versions, numbered `0.0.0-swift.<n>`, and any of them can rename or remove a
+> call. That's why the version is exact. Before you move to a newer one, read `RELEASE_NOTES.md` in the package's
+> repository, at the tag of each version you skip as well: a "Breaking changes" section, when there is one, says what to
+> rewrite, and "Changed" and "Corrected" can matter too. Then build, since most breaks are compiler errors, and try your own documents.
+
+Check any command, tool, category or panel IDs you store when you upgrade. They're strings, so a
+renamed ID can break a saved toolbar even when the app still compiles.
+
 ## Take form input
 
-`PDFReaderModel(features: [.all, .forms])` gives a reader that fills form fields and takes
-signatures. `.forms` isn't part of `.all`. The reader lays its form layer over each page, so
-there's no view to add.
+Use `PDFReaderModel(features: [.all, .forms])` to show form controls on each page.
+`.forms` isn't part of `.all`. Tapping an enabled signature box sets a target.
+Your app supplies the signing step (see [Signatures](/docs/native/apple/signatures)).
 
-Text still open in a field's editor isn't in the document yet. Before you save, call
-`await session.form?.commitDrafts()`.
+A field can take another edit while a write is pending. In your own controls, call
+[`FormCapability/setValue(_:for:)`](/docs/native/apple/reference/embedpdf#api-07307e7200a103d34ab74411) for one change at a time in the order you received them.
+Handle errors and check the result's `status`. A form can return `.rejected` without throwing.
+
+Pause input before saving. Await the field writes your app started. Call
+`await session.form?.commitDrafts()` to finish pending text drafts. That call doesn't wait for
+every button or choice action.
+
+Check `draft(for:)` for text the layer kept. A failed write can leave no draft if its
+page unloaded or its box became disabled. Keep the answers you need and compare them with
+`FormCapability.value(of:)` before saving. For a checkbox with several boxes, check each
+widget's `toggle?.checked` against the intended answer. Resolve any differences first.
+A later write can clear `error` or `lastRejection`. See [Forms](/docs/native/apple/forms-and-signatures).
 
 ## Work with the viewer directly
 
@@ -381,7 +521,7 @@ Under the reader is [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d1
 with no interface, such as reading or searching a document on a background task, or to reach a
 capability the reader's models don't wrap. A reader's viewer is the session's `viewer`.
 
-Here `url` is the file URL of the PDF to open:
+Here `url` is the file URL of an unlocked PDF.
 
 ```swift
 let viewer = try PDFViewer(ViewerConfigBuilder().search(SearchConfig()))
@@ -393,7 +533,7 @@ print("\(document.pageCount) pages")
 // Each plugin you turned on is reached through a capability for one document.
 let search = try await viewer.search(for: document)
 for hit in try await search.findAll(SearchQuery(text: "invoice")) {
-  print("page \(hit.pageIndex + 1): \(hit.snippet?.matched ?? "")")
+  print("page \(hit.pageIndex + 1)")
 }
 
 try await viewer.destroy()
@@ -402,13 +542,16 @@ try await viewer.destroy()
 You build a viewer from a [`ViewerConfigBuilder`](/docs/native/apple/reference/embedpdf#api-3a928f9ec7e7da224d005e53) that names the plugins you want, then call
 [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b) once before you open anything.
 
-`open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` gives you a [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6), a tab in the viewer. You pass it
+`open(_:name:password:activate:sync:syncStorage:annotationNamePrefix:)` gives you a [`DocumentInfo`](/docs/native/apple/reference/embedpdf#api-546bfb524eb876d37625ccd6), a tab in the viewer.
+Check `document.status` before using it. A locked file can return `.locked` without throwing.
+[Opening and saving documents](/docs/native/apple/opening-and-saving) shows how to unlock it and check for `.ready`. Pass the ready document
 to every call that works on one document, including each plugin's accessor, such as
 [`PDFViewer/search(for:)`](/docs/native/apple/reference/embedpdf#api-cd0cfb9f93e443ac51580d10). The accessor returns a capability, here a
 [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5), that keeps the viewer alive for as long as you hold it.
 
 Call [`PDFViewer/destroy()`](/docs/native/apple/reference/embedpdf#api-534484de17a665b8e1fde1bd) when you're done. It closes every document and finishes every
-stream the viewer handed out. After it, every call throws [`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3).
+stream the viewer handed out. After destruction, calls that need the running viewer throw
+[`PDFError/Code/instanceClosed`](/docs/native/apple/reference/embedpdf#api-636a2d5165097aeac0a80bf3). The immediate stage movement calls in [Viewing pages](/docs/native/apple/viewing-pages) do nothing.
 
 You can make the viewer and start it before you have a document, such as at launch, so that the first open has less to wait for.
 
@@ -416,16 +559,19 @@ In a unit test, use the real engine: it runs on the Mac and in a simulator. Make
 test bundle, and `destroy()` it, once per test. A test of scrolling or zoom also calls [`StageCapability/setViewportSize(_:)`](/docs/native/apple/reference/embedpdf#api-3b3a6bb3f792a3baed020eb4), because
 without a view the stage has no size.
 
-> Note: Every document call is `async` and safe from any task or actor. The engine runs on a
+> Note: Most document calls are `async` and safe from any task or actor. The engine runs on a
 > thread of its own and starts your calls in the order you make them, but a call that waits on
 > document work, such as an open, a save or a close, can finish after a later call.
 
 A plugin you don't name isn't installed, and its accessor throws [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed).
-Add a builder method for each plugin you call:
-
-Here `data` holds the bytes of a PDF you've read, from a file or the network:
+Here `data` holds a PDF's bytes from a file or the network. Add a builder method for each plugin
+you call.
 
 ```swift
+import EmbedPDF
+import Foundation
+
+
 // Each method turns one plugin on. A plugin you leave out throws unsupported at its accessor.
 let config = ViewerConfigBuilder()
   .stage(StageConfig())
@@ -436,8 +582,13 @@ let config = ViewerConfigBuilder()
 let viewer = try PDFViewer(config)
 try await viewer.start()
 let document = try await viewer.open(data)
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 
 let navigator = try await viewer.pageNavigator(for: document)
+// With no view to report a size, give the stage a viewport in points.
+try await navigator.stage.setViewportSize(Size(width: 800, height: 600))
 if try await navigator.canGoNext() {
   try await navigator.nextPage()
 }
@@ -459,7 +610,8 @@ try await viewer.destroy()
 ## From a PDF to a saved copy
 
 Here is one document without a view, from opening it to saving a copy. `url` is the PDF and `output` is where
-the copy goes:
+the copy goes. Use a new output URL so the write can't overwrite the original or an earlier copy.
+This example assumes an unlocked PDF.
 
 ```swift
 let viewer = try PDFViewer(
@@ -479,18 +631,22 @@ if let first = try await viewer.page(at: 0, in: document) {
     in: SelectionTextRange(
       start: SelectionTextPosition(page: first.page, index: 0),
       end: SelectionTextPosition(page: first.page, index: .max)))
-  print(text)
+  print("Characters:", text.count)
 }
 
 // Find a word, and highlight the first match in the document itself.
 let hits = try await viewer.search(for: document).findAll(SearchQuery(text: "page"))
 if let hit = hits.first {
   let highlight = HighlightAnnotationDraft(quadPoints: hit.segments.map(\.quad), color: "#ffd500")
-  _ = try await viewer.annotations(for: document).create(highlight, on: hit.page)
+  let mark = try await viewer.annotations(for: document).create(highlight, on: hit.page)
+  print("Created highlight", mark)
+} else {
+  print("No match to highlight")
 }
 
-// A copy with the highlight in it. The file you opened isn't touched.
-try await viewer.save(document).write(to: output)
+// Save a copy with any edits. The file you opened isn't touched.
+try await viewer.save(document).write(to: output, options: .withoutOverwriting)
+print("Saved")
 try await viewer.close(document)
 try await viewer.destroy()
 ```
@@ -500,13 +656,14 @@ Each step has a guide: [Opening and saving documents](/docs/native/apple/opening
 
 ## When something doesn't show up
 
-| You see                                                                                                                                                                                                                                             | The mistake                                                                                                                     | The fix                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Making the [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15), with `requires capability "interaction"` | A plugin is missing that another one needs                                                                                      | Add the one it names. [Plugins](/docs/native/apple/plugins) has the list. The advice in the message about `interactionPlugin()` is for JavaScript |
-| An accessor throws [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), with `No capability "search"`                                                                                                 | The plugin isn't in the configuration                                                                                           | Add its builder method                                                                                                                            |
-| A failed tab, or `.failed` in a reader, for a file that's there                                                                                                                                                                                     | On macOS, no sandbox entitlement. On iOS, no security-scoped access                                                             | The section on macOS above, or [Opening and saving documents](/docs/native/apple/opening-and-saving)                                              |
-| Tool buttons that stay disabled, or a panel that stays empty                                                                                                                                                                                        | Nothing runs the model's `task()`                                                                                               | Run it in a `.task` of your view. The package's own views do it for their model                                                                   |
-| Nothing at all                                                                                                                                                                                                                                      | A document was opened before [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b) returned | Await `start()` first                                                                                                                             |
+| You see                                                                                                                                                                                                                                             | The mistake                                                                                                                     | The fix                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Making the [`PDFViewer`](/docs/native/apple/reference/embedpdf#api-a6d100c0e726ade4e1a484ca) throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15), with `requires capability "interaction"` | A plugin is missing that another one needs                                                                                      | Add the one it names. [Plugins](/docs/native/apple/plugins) has the list. Use `interaction()` for the `interactionPlugin()` named in the message |
+| An accessor throws [`PDFError/Code/unsupported`](/docs/native/apple/reference/embedpdf#api-1f3c7ad90d41cd0d8f78caed), with `No capability "search"`                                                                                                 | The plugin isn't in the configuration                                                                                           | Add its builder method                                                                                                                           |
+| A failed tab, or `.failed` in a reader, for a file that's there                                                                                                                                                                                     | On macOS, no sandbox entitlement. On iOS, no security-scoped access                                                             | The section on macOS above, or [Opening and saving documents](/docs/native/apple/opening-and-saving)                                             |
+| Tool buttons that stay disabled, or a panel that stays empty                                                                                                                                                                                        | Nothing runs the model's `task()`                                                                                               | Run it in a `.task` of your view. The package's own views do it for their model                                                                  |
+| `activateTool(_:)` throws [`PDFError/Code/notFound`](/docs/native/apple/reference/embedpdf#api-70d46cb113d01922c92d46a3) even though `canMark()` allows redaction                                                                                   | The tool isn't registered                                                                                                       | Include `.selection` with `.tools`                                                                                                               |
+| Nothing at all                                                                                                                                                                                                                                      | A document was opened before [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b) returned | Await `start()` first                                                                                                                            |
 
 The last one is easy to miss. An open before `start()` isn't refused, and much of the viewer works anyway, but the
 plugins do their setup in it.

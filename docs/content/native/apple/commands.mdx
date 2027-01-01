@@ -8,12 +8,475 @@ Give each action one id, with its label, state and shortcut, and run it from a b
 palette or a key.
 
 Install the commands plugin with [`ViewerConfigBuilder/commands(_:)`](/docs/native/apple/reference/embedpdf#api-13a723be0875e3d7db982c0d) and get the registry with
-[`PDFViewer/commands()`](/docs/native/apple/reference/embedpdf#api-c06ef78973084945f4c81e63). The registry belongs to the viewer, not to a document, so most calls take
+[`PDFViewer/commands()`](/docs/native/apple/reference/embedpdf#api-c06ef78973084945f4c81e63). The registry belongs to the viewer. Most calls take
 the document to act on and use the active one when you leave it out.
 
 You don't need commands for a toolbar with a few buttons: call the capability and be done. They
 earn their place once the same action shows in several places, or has to be turned off, translated
 or bound to a key.
+
+## Show a command
+
+Start with zoom, undo and redo. The reader already installs the stage. Add history, the
+registry and both standard command lists when you create the reader.
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+
+let model = PDFReaderModel(configure: {
+  $0.history().commands().standardCommands([.stage, .history])
+})
+```
+
+For each ready session, keep one `DocumentCommands(session: session)` in the document's
+model. Put `CommandBar(actions: actions, formatShortcut: shortcutLabel)` in the toolbar.
+Give the bar `.id(ObjectIdentifier(session.reader))`. Two viewers can use the same document id.
+
+Use the same shortcut labels in the toolbar, shortcut sheet and command palette.
+
+```swift
+func shortcutLabel(_ shortcut: String) -> String {
+  let parts = shortcut.split(separator: "+", omittingEmptySubsequences: false)
+  let modifiers = Set(parts.dropLast().map { $0.lowercased() })
+  var label = ""
+  if !modifiers.isDisjoint(with: ["ctrl", "control"]) { label += "⌃" }
+  if !modifiers.isDisjoint(with: ["alt", "option"]) { label += "⌥" }
+  if modifiers.contains("shift") { label += "⇧" }
+  if !modifiers.isDisjoint(with: ["mod", "cmd", "command", "meta"]) { label += "⌘" }
+  let key = String(parts.last ?? "")
+  let names = ["ArrowLeft": "←", "ArrowRight": "→", "Escape": "⎋", "Backspace": "⌫",
+               "Delete": "⌦", "Enter": "↩", "Home": "↖", "End": "↘"]
+  return label + (names[key] ?? (key.count == 1 ? key.uppercased() : key))
+}
+```
+
+Read [`CommandsCapability/commands(document:)`](/docs/native/apple/reference/embedpdf#api-752d7d5447144a8dbaf8896c) for a list or
+[`CommandsCapability/resolve(_:document:)`](/docs/native/apple/reference/embedpdf#api-f6954a07ac061fe8a2e41949) for one button. Each [`ResolvedCommand`](/docs/native/apple/reference/embedpdf#api-8827fa3c69318fbc9649db7e)
+gives you the current label and state. Leave hidden commands out and disable buttons that
+can't run. There's no command change stream. Subscribe to [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308)
+before the first read and read again on each revision.
+
+On a tap, pass the id and document to `execute`. Handle rejections and thrown errors.
+`.executed` means the command ran. Undo and redo can still fail or skip changes. Before
+enabling them, run `HistoryModel.task()` for the reader and show its `error` and `notice`
+([Undo and redo](/docs/native/apple/undo-and-redo)). Keep the document open until the work finishes.
+
+The view's `.task` stops reading when the toolbar goes away. The document model finishes
+a command even if you leave the screen and refuses a second start while it's busy.
+
+```swift
+import EmbedPDF
+import EmbedPDFUI
+import SwiftUI
+
+@MainActor @Observable
+final class DocumentCommands {
+  let session: PDFReaderModel.Session
+  private(set) var running = false
+  private(set) var failure: String?
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  func run(_ id: String, onExecution: @escaping () -> Void = {}) {
+    guard !running else { return }
+    running = true
+    Task {
+      defer { running = false }
+      do {
+        let commands = try await session.viewer.commands()
+        switch try await commands.execute(id, document: session.document) {
+        case .executed:
+          failure = nil
+          onExecution()
+        case .rejected:
+          failure = "Command unavailable."
+        }
+      } catch {
+        failure = "Check the document before trying again."
+      }
+    }
+  }
+}
+
+struct CommandBar: View {
+  let actions: DocumentCommands
+  let formatShortcut: (String) -> String
+  @State private var items: [ResolvedCommand] = []
+  @State private var readFailed = false
+
+  private let symbols = [
+    "zoom:out": "minus.magnifyingglass", "zoom:in": "plus.magnifyingglass",
+    "history:undo": "arrow.uturn.backward", "history:redo": "arrow.uturn.forward",
+  ]
+
+  var body: some View {
+    VStack {
+      HStack {
+        ForEach(items, id: \.id) { item in
+          let key = item.shortcuts.first.map(formatShortcut) ?? ""
+          let hint = [key, item.disabledReason ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+          Button(item.label, systemImage: symbols[item.id] ?? "questionmark") { actions.run(item.id) }
+            .disabled(!item.enabled || actions.running)
+            .help(item.label + " " + hint)
+            .accessibilityHint(Text(hint))
+        }
+      }
+      if readFailed { Text("Can’t read the toolbar commands.") }
+      if let failure = actions.failure { Text(failure) }
+    }
+    .task(id: ObjectIdentifier(actions.session.reader)) {
+      let viewer = actions.session.viewer
+      let document = actions.session.document
+      let revisions = viewer.observeStateRevisions()
+      do {
+        let commands = try await viewer.commands()
+        @MainActor func refresh() async throws {
+          let next = try await commands.commands(document: document)
+            .filter { $0.visible && symbols[$0.id] != nil }
+          try Task.checkCancellation()
+          readFailed = false
+          if items != next { items = next }
+        }
+        try await refresh()
+        for await _ in revisions { try await refresh() }
+      } catch {
+        if !Task.isCancelled {
+          items = []
+          readFailed = true
+        }
+      }
+    }
+  }
+}
+```
+
+A scroll is a revision too, so compare before you redraw. Give VoiceOver the shortcut and any
+`disabledReason` in the accessibility hint. For an icon, use the label as its name and tooltip.
+The packaged outline and attachment rows have no tooltip for a long name. If you truncate one in
+your own panel, show it in full with `.help(_:)`.
+
+Give the menu the same reader identity and pass `{ actions.run($0) }` for `run`.
+A `Toggle` draws a check mark for an active command.
+
+```swift
+import EmbedPDF
+import SwiftUI
+
+struct CommandMenu: View {
+  let title: String
+  let commands: [ResolvedCommand]
+  let run: (String) -> Void
+
+  var body: some View {
+    Menu(title) {
+      ForEach(commands.filter(\.visible), id: \.id) { command in
+        Group {
+          if command.pressable {
+            Toggle(command.label, isOn: Binding(get: { command.active }, set: { _ in run(command.id) }))
+          } else {
+            Button(command.label) { run(command.id) }
+          }
+        }
+        .disabled(!command.enabled)
+      }
+    }
+  }
+}
+```
+
+| Member                      | Use it for                                                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `label`                     | the button's title, already translated. A `tool:` command's is the tool's id, such as `free-text-callout`, unless the translation plugin is installed: [Translations](/docs/native/apple/translations) |
+| `enabled`, `disabledReason` | graying it out, and the sentence that says why, when there is one                                                                                                                                      |
+| `visible`                   | leaving it out                                                                                                                                                                                         |
+| `active`, `pressable`       | a pressed look; `pressable` says the command is a toggle at all                                                                                                                                        |
+| `icon`, `iconAccent`        | your own artwork                                                                                                                                                                                       |
+| `shortcuts`                 | a hint in the menu                                                                                                                                                                                     |
+| `menu`                      | the id of the menu to show, as a submenu when this command is itself a menu item                                                                                                                       |
+
+`icon` is only a name, such as `zoom-in`. The package ships no artwork for it, so map the names you
+use to SF Symbols or images of your own. The standard commands use these:
+
+| Commands                                                 | `icon`                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------- |
+| `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page` | `zoom-in`, `zoom-out`, `fit-width`, `fit-page`          |
+| `page:next`, `page:previous`, `page:first`, `page:last`  | `next-page`, `previous-page`, `first-page`, `last-page` |
+| `view:rotate-clockwise`, `view:rotate-counterclockwise`  | `rotate-clockwise`, `rotate-counterclockwise`           |
+| `selection:copy`, `snapshot:copy`                        | `copy`                                                  |
+| `annotation:delete`, `history:undo`, `history:redo`      | `delete`, `undo`, `redo`                                |
+| `document:download`, `snapshot:save`                     | `download`                                              |
+| `document:print`                                         | `print`                                                 |
+| `tool:<id>`                                              | the tool's id                                           |
+| `snapshot:clear`                                         | none                                                    |
+
+### Look one up
+
+[`CommandsCapability/commandIds()`](/docs/native/apple/reference/embedpdf#api-a83ee11cabe3a80e7c325ecd) lists every id, [`CommandsCapability/hasCommand(_:)`](/docs/native/apple/reference/embedpdf#api-274f295a75ac254ef0ca616a) checks one, and
+[`CommandsCapability/command(_:)`](/docs/native/apple/reference/embedpdf#api-559417c1acab68c17817ad43) gives its definition. [`CommandsCapability/canExecute(_:document:)`](/docs/native/apple/reference/embedpdf#api-2037904517862fc5490e3de2) says whether it exists and is
+enabled and visible right now. [`CommandsCapability/resolve(_:document:)`](/docs/native/apple/reference/embedpdf#api-f6954a07ac061fe8a2e41949) is `nil` for an id that no command has, so hide that
+button yourself. With the `.interaction` list, even an unknown `tool:<id>` matches the family.
+It resolves to a hidden command and execution returns `.rejected(reason: .hidden)` unless you
+supply your own definition.
+
+## Define a command
+
+A [`CommandDefinition`](/docs/native/apple/reference/embedpdf#api-2c5172964840adcb9bbc7a5b) with a [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca) is a command of yours. `run` does the work in
+a `Task` of its own. The other closures decide how to display it. Here `commands` comes from
+`viewer` and `document` is an open document. The action logs a request for review.
+
+```swift
+// The hooks run on the viewer's kernel thread, so they answer from what they're given.
+let approve = CommandDefinition(
+  id: "review:approve",
+  labelKey: "Approve",
+  icon: "checkmark.seal",
+  shortcuts: ["Mod+Shift+A"],
+  categories: ["review"],
+  handler: CommandHandler(
+    run: { context in
+      guard let id = context.documentId, let target = try await viewer.document(id: id),
+        target.status == .ready else { throw PDFError(.notFound, detail: "No document ready") }
+      print("Approval requested for", target.id)
+    },
+    enabled: { $0.documentId != nil }))
+
+let registration = try await commands.register(approve)
+defer { registration.unregister() }
+
+switch try await commands.execute("review:approve", document: document) {
+case .executed: print("Ran")
+case let .rejected(reason): print("Refused:", reason)
+}
+```
+
+[`CommandsCapability/execute(_:document:args:)`](/docs/native/apple/reference/embedpdf#api-8739cf2aaa64786eda35c1ce) returns `.executed`, or `.rejected` with
+`.notFound`, `.disabled` or `.hidden`. It asks the hooks again when it's called, so a button that's a
+moment out of date can't run a disabled command. If `run` throws, [`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d)
+reports `.executionFailed` and `execute` throws a [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5): yours if `run` threw one, `operation-cancelled`
+for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `args` reach `run` as
+`argsJson`. Cancelling the task that waits in `execute` doesn't stop `run`.
+
+> Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel
+> thread. Answer from state you already have. A hook that
+> waits for the main actor stalls the engine.
+
+A hook that reads a property of your app can leave the button stale. The viewer can reuse its
+answer until viewer state changes. Send the values together as JSON with
+[`CommandsCapability/setAppState(_:)`](/docs/native/apple/reference/embedpdf#api-2d6e484a016ec462f0e0eaa0). A new value replaces the viewer's command state.
+Every hook receives it as `appStateJson`.
+
+### Give a tool a shortcut
+
+The `.interaction` list gives each registered tool a `tool:<id>` command. Add a translation
+under `commands.tool.<id>` for its label. To add a shortcut, supply the whole command, including
+the action and the hooks. With i18n installed, translate `Pin` or use `commands.tool.pin`
+as the key.
+
+Use the reader under “Keyboard shortcuts” below. Keep one `PinTool` for that reader and
+pass it to `ReaderKeys`. In its ready branch, put
+`PinControls(session: session, follow: followPin, pin: pin)` from [Panels and toolbars](/docs/native/apple/panels-and-toolbars)
+and the key-handling content in a `VStack`. Move `.id(ObjectIdentifier(session.reader))`
+to the stack. The controls install the tool and handler before registering the command.
+Command-Shift-K selects Pin. Cancel Pin leaves the shortcut ready to use again.
+
+Make these three edits to pass the tool to the controls.
+
+1. In `KeyboardReaderScreen`, add `@State private var pin = PinTool()` after `let url: URL`.
+2. Replace `.modifier(ReaderKeys(model: model))` with `.modifier(ReaderKeys(model: model, pin: pin))`.
+3. In `ReaderKeys`, add `let pin: PinTool` after `let model: PDFReaderModel`.
+
+This example owns the viewer's command state. To combine it with the toolbar mode in
+[Panels and toolbars](/docs/native/apple/panels-and-toolbars), define one `Codable` type for both. Have both commands decode
+that type and one owner publish the complete value whenever either part changes.
+Make the Review selection optional so you can hide that command during a switch
+without clearing Pin's state. Refresh when permissions change independently of a tool switch. When the
+controls disappear or the document closes, `followPin` unregisters the command before
+the controls remove the tool.
+
+```swift
+import EmbedPDF
+import EmbedPDFModels
+import Foundation
+
+private struct PinState: Codable {
+  let document: String
+  let available: Bool
+  let allowed: Bool
+  let selected: Bool
+
+  static func read(_ context: CommandContext) -> Self? {
+    let data = Data(context.appStateJson.utf8)
+    guard let state = try? JSONDecoder().decode(Self.self, from: data),
+      state.document == context.documentId else { return nil }
+    return state
+  }
+}
+
+@MainActor
+func followPin(
+  in session: PDFReaderModel.Session,
+  activate: @escaping @MainActor @Sendable () async throws -> Void
+) async throws {
+  let viewer = session.viewer
+  let document = session.document
+  let commands = try await viewer.commands()
+  let tools = try await viewer.interaction(for: document)
+  let definition = CommandDefinition(
+    id: "tool:pin", labelKey: "Pin", shortcuts: ["Mod+Shift+K"], categories: ["tool"],
+    handler: CommandHandler(
+      run: { context in
+        guard context.documentId == document.id else {
+          throw PDFError(.permissionDenied, detail: "Pin is unavailable here")
+        }
+        try await activate()
+      },
+      enabled: { PinState.read($0)?.allowed == true },
+      active: { PinState.read($0)?.selected == true },
+      visible: { PinState.read($0)?.available == true }))
+
+  func refresh() async throws {
+    let state = try await PinState(
+      document: document.id, available: tools.hasTool("pin"),
+      allowed: tools.canUseTool("pin"), selected: tools.activeToolID() == "pin")
+    try Task.checkCancellation()
+    try await commands.setAppState(JSONEncoder().encode(state))
+  }
+
+  try Task.checkCancellation()
+  let events = tools.events
+  try await refresh()
+  try Task.checkCancellation()
+  let registration = try await commands.register(definition)
+  defer { registration.unregister() }
+  for await event in events {
+    if case .toolChanged = event { try await refresh() }
+  }
+}
+```
+
+The Boolean closures on [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca) can't throw. If decoding `appStateJson` fails, return
+`false`. That disables the button for `enabled`, clears its check mark for `active` and hides it
+for `visible`. Disable a temporary action such as Copy with nothing selected. Hide or turn off a
+command a user may never run, and enforce that restriction in the action too.
+
+### Keep a command for the life of a screen
+
+Prefix your own ids, as in `review:approve`, to avoid collisions with future standard commands.
+The viewer keeps the handler and what it captures, including a screen's model. Keep the
+[`Registration`](/docs/native/apple/reference/embedpdf#api-dbce305e0904e4ef4aad7186) and call [`Registration/unregister()`](/docs/native/apple/reference/embedpdf#api-1e1d770682f43f3e1fa9f9b2) when the screen goes away. Dropping it
+leaves the command installed.
+
+`register` also takes a list under one registration. A conflict partway through can leave earlier
+commands installed without returning a registration to remove them. Register individually if
+you need to undo a partial installation.
+
+For “Delete 3 pages”, supply the count in your view. Swift command labels have no parameter
+slots. To change a label in the palette and menus too, register the full definition again
+with a new `labelKey` and `replace: true`. With translations installed, supply the new string
+and check for a translation under the id, which takes precedence ([Translations](/docs/native/apple/translations)).
+
+A command can also open a panel, a menu or a sheet. See [Panels and toolbars](/docs/native/apple/panels-and-toolbars).
+
+### Replace a standard command
+
+Registering an id that's taken throws [`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7), unless you pass `replace: true`. A
+generated `tool:<id>` lets you register your own definition once without `replace: true`.
+Explicit definitions such as `tool:pointer`, `tool:pan`, `tool:zoom` and, with the `.render` list,
+`tool:snapshot` still need it.
+The replacement is a whole new command: nothing carries over, its shortcuts included.
+[`Registration/unregister()`](/docs/native/apple/reference/embedpdf#api-1e1d770682f43f3e1fa9f9b2) brings a standard command back. A previous definition of your own
+is gone. To keep a translated standard label, reuse its key, such as
+`commands.document.download`, with the i18n plugin installed.
+
+```swift
+let bigger = CommandDefinition(
+  id: "zoom:in", labelKey: "Bigger", shortcuts: ["Mod+="],
+  handler: CommandHandler(run: { context in
+    guard let id = context.documentId, let target = try await viewer.document(id: id),
+      target.status == .ready else { throw PDFError(.notFound, detail: "No document ready") }
+    let zoom = try await viewer.pageZoom(for: target)
+    guard try await zoom.canZoomIn() else {
+      throw PDFError(.invalidInput, detail: "Already at maximum zoom")
+    }
+    try await zoom.zoomIn()
+  }))
+let replacement = try await commands.register(bigger, replace: true)
+defer { replacement.unregister() }  // Restore the standard command on exit.
+switch try await commands.execute("zoom:in", document: document) {
+case .executed: print("Zoom command ran")
+case let .rejected(reason): print("Refused:", reason)
+}
+```
+
+By default, the standard commands hide when the user may not download or print. Check
+permission in the replacement. This example takes your tracked save and print functions.
+Return `false` for an unconfirmed save and throw on failure. Install the pair once for the
+viewer. Keep both registrations so you can remove the commands.
+
+```swift
+import EmbedPDF
+
+// This model belongs to one viewer, so document ids are unique within it.
+private actor CommandSaves {
+  private var saving: Set<String> = []
+
+  func start(_ document: DocumentInfo, save: @Sendable (DocumentInfo) async throws -> Bool) async throws {
+    guard saving.insert(document.id).inserted else {
+      throw PDFError(.operationFailed, detail: "Save already in progress")
+    }
+    defer { saving.remove(document.id) }
+    guard try await save(document) else {
+      throw PDFError(.operationFailed, detail: "Check for outstanding edits before closing")
+    }
+  }
+}
+
+func replaceFileCommands(
+  in viewer: PDFViewer,
+  save: @escaping @Sendable (DocumentInfo) async throws -> Bool,
+  printDocument: @escaping @Sendable (DocumentInfo) async throws -> Void
+) async throws -> [Registration] {
+  let saves = CommandSaves()
+  let commands = try await viewer.commands()
+  @Sendable func target(_ context: CommandContext) async throws -> DocumentInfo {
+    guard let id = context.documentId, let document = try await viewer.document(id: id),
+      document.status == .ready else {
+      throw PDFError(.notFound, detail: "No document to use")
+    }
+    return document
+  }
+
+  let download = CommandDefinition(
+    id: "document:download", labelKey: "Save to my files", icon: "folder", shortcuts: ["Mod+S"],
+    handler: CommandHandler(
+      run: { context in
+        let document = try await target(context)
+        guard try await viewer.canDownload(document) else {
+          throw PDFError(.permissionDenied, detail: "Download is unavailable")
+        }
+        try await saves.start(document, save: save)
+      }, enabled: { $0.documentId != nil }))
+  let printCommand = CommandDefinition(
+    id: "document:print", labelKey: "Print", icon: "printer", shortcuts: ["Mod+P"],
+    handler: CommandHandler(
+      run: { context in
+        let document = try await target(context)
+        guard try await viewer.allows(.print, in: document) else {
+          throw PDFError(.permissionDenied, detail: "Printing is unavailable")
+        }
+        try await printDocument(document)
+      }, enabled: { $0.documentId != nil }))
+
+  let first = try await commands.register(download, replace: true)
+  do {
+    return [first, try await commands.register(printCommand, replace: true)]
+  } catch {
+    first.unregister()
+    throw error
+  }
+}
+```
 
 ## Standard commands
 
@@ -21,7 +484,10 @@ The commands plugin can install ready-made commands for the other plugins' actio
 buttons and command palette. Name the lists you want with
 [`ViewerConfigBuilder/standardCommands(_:)`](/docs/native/apple/reference/embedpdf#api-ea8804cada9c7c31356f0ae3), beside
 [`ViewerConfigBuilder/commands(_:)`](/docs/native/apple/reference/embedpdf#api-13a723be0875e3d7db982c0d), and give the viewer a [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) for the
-clipboard and the files:
+clipboard. This example leaves files to a [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da). Supply the PDF bytes as `data`.
+
+> Warning: The standard download keeps the original PDF in the saved copy. Before sharing
+> a file that must omit earlier content, follow [Opening and saving documents](/docs/native/apple/opening-and-saving) and verify the copy.
 
 ```swift
 import EmbedPDF
@@ -58,7 +524,10 @@ final class Clipboard: StandardCommandsPlatform {
       UIPasteboard.general.string = text
       #else
       NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(text, forType: .string)
+      guard NSPasteboard.general.setString(text, forType: .string) else {
+        completion.fail(PDFError(.operationFailed, detail: "Check the clipboard"))
+        return
+      }
       #endif
       completion.finish()
     }
@@ -70,7 +539,10 @@ final class Clipboard: StandardCommandsPlatform {
       UIPasteboard.general.setData(png, forPasteboardType: "public.png")
       #else
       NSPasteboard.general.clearContents()
-      NSPasteboard.general.setData(png, forType: .png)
+      guard NSPasteboard.general.setData(png, forType: .png) else {
+        completion.fail(PDFError(.operationFailed, detail: "Check the clipboard"))
+        return
+      }
       #endif
       completion.finish()
     }
@@ -84,6 +556,9 @@ try viewer.setPlatform(FolderSaver(folder: .documentsDirectory))
 viewer.setCommandsPlatform(Clipboard(), savesFiles: false)
 try await viewer.start()
 let document = try await viewer.open(data, name: "Sample.pdf")
+guard document.status == .ready else {
+  throw PDFError(.notReady, detail: "Open an unlocked PDF for this example")
+}
 
 let commands = try await viewer.commands()
 for command in try await commands.commands(document: document) where command.visible {
@@ -91,8 +566,9 @@ for command in try await commands.commands(document: document) where command.vis
 }
 
 try await viewer.selection(for: document).selectAll()
-if try await commands.execute("selection:copy", document: document) == .executed {
-  print("Copied")
+switch try await commands.execute("selection:copy", document: document) {
+case .executed: print("Copy command ran")
+case let .rejected(reason): print("Copy unavailable:", reason)
 }
 
 try await viewer.destroy()
@@ -111,12 +587,25 @@ try await viewer.destroy()
 |                | `snapshot:copy`, `snapshot:save`, `snapshot:clear`                                       | `snapshot`   |
 | `.document`    | `document:download`, `document:print`                                                    | `document`   |
 
-Each is enabled only when it can do something: `selection:copy` with a selection the user may copy, `annotation:delete` with a selected
-annotation they may delete, undo and redo with a step to take, the snapshot commands with a snapshot, and the page and zoom commands
-while there's another page or zoom step in that direction.
+The rotation commands turn the view. To turn pages in the file, see [Pages](/docs/native/apple/pages).
 
-A list doesn't install its plugin. Without the plugin its commands are there but disabled or
-hidden, so name only the lists whose plugins you install.
+A list doesn't install its plugin. Choose the lists for the plugins you install. Here's what to
+check when a button is missing or gray.
+
+| Command                                            | What it needs                           |
+| -------------------------------------------------- | --------------------------------------- |
+| Page, zoom step, undo or redo                      | Another page or step in that direction  |
+| `selection:copy`, `annotation:delete`              | A selection the user may copy or delete |
+| `tool:<id>`                                        | A registered tool the user can use      |
+| `snapshot:copy`, `snapshot:save`, `snapshot:clear` | A snapshot                              |
+| `document:download`                                | An open document the user may download  |
+
+`annotation:delete` discards the batch result. To delete exactly what the user confirmed,
+follow “Delete by reference” in [Annotation tools and editing](/docs/native/apple/annotation-tools). A selection can change while you
+check permissions. Use `annotations.selection.delete()` only if you can keep the selection
+fixed from confirmation through deletion. Check your `editable` rules and
+`annotations.canDelete(_:)` for each target first. Inspect `applied` and `failed`, then
+read the annotations back. A skipped item can appear in `applied`.
 
 `document:print` never prints, because printing isn't implemented. For an open document it's hidden by
 default, and shows disabled when the `notAllowed` setting in [`CommandsSettings`](/docs/native/apple/reference/embedpdf#api-6456844fb2aa28ed41867989) is `.disable`. With
@@ -129,310 +618,161 @@ menus by its id.
 
 ### Store what a command saves
 
-`document:download` and `snapshot:save` hand their file to your [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da), which you set with
-[`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637). The command waits for it. When it returns `.saved`, the command is `.executed`, and the document has no unsaved changes. When it throws,
-the command throws and the changes stay unsaved. For a user who cancels, return `.cancelled`: the command is `.executed` then too, and
-the changes stay unsaved. To tell the two apart, call [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) instead of the command. It returns `.saved` or `.cancelled`.
-If you keep a flag for unsaved changes, clear it for this command too, as [Opening and saving documents](/docs/native/apple/opening-and-saving) shows.
+`document:download` and `snapshot:save` hand their file to your [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da). Set it with
+[`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637). With `PDFReaderModel`, set it on `session.viewer` as soon as the
+session is ready, before enabling saves. Repeat for each new viewer. The saver runs off the viewer thread.
+Present dialogs on `@MainActor` and keep the main thread free while you await the save.
 
-> Warning: Check `context.kind` before you store the bytes as the document. It's `.document` for the document and `.snapshot`
-> for a snapshot, and a snapshot can overwrite the PDF otherwise. The `name` is the document's name, ending in `.pdf`, or
-> `document.pdf` without one. A snapshot's is that name with the page number, such as `Report p2.png`.
+> Warning: Check both `context.kind` and `context.documentId` before writing to a document's
+> destination. A `.snapshot` can otherwise overwrite the PDF. The standard download saves
+> incrementally, including the original PDF. Check that the destination may receive it
+> before uploading. If you need a rewrite, replace the command and use `.rewrite`
+> every time. A later incremental download can put the original revisions back.
 
-This one uploads:
+The command waits for your saver. Throw to fail it. Both `.saved` and `.cancelled` give an
+`.executed` command. Call [`PDFViewer/saveDocument(_:mode:)`](/docs/native/apple/reference/embedpdf#api-5377c7aa5ae721cb1e65e382) directly to tell them apart.
+Leave your own unsaved-changes flag alone for both commands. A snapshot doesn't save the
+document, and edits can arrive during a download. To clear the flag, have a replacement
+command use `changes.save(session, mode:)` from [Opening and saving documents](/docs/native/apple/opening-and-saving). Keep the document open on `false` or error.
+See that guide for pending edits and the checks before closing.
 
-```swift
-import EmbedPDF
-import Foundation
+Include `.document` in `standardCommands(_:)` when you create the reader. If you already
+use a viewer platform, add the saver to it. Calling `setPlatform(_:)` replaces the platform
+and can drop queued messages and addresses.
 
-struct Uploader: ViewerFileSaver {
-  let address: URL
-
-  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
-    // A snapshot arrives here too, and must not replace the PDF.
-    guard context.kind == .document else {
-      throw PDFError(.unsupported, detail: "Only the document goes to the server")
-    }
-    var request = URLRequest(url: address)
-    request.httpMethod = "PUT"
-    request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
-    let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
-    guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
-      throw URLError(.badServerResponse)
-    }
-    return .saved  // The document has no unsaved changes now.
-  }
-}
-
-/// Runs the command. Returns what to tell the user, or `nil` when there's nothing to say.
-func download(_ document: DocumentInfo, in viewer: PDFViewer) async -> String? {
-  do {
-    _ = try await viewer.commands().execute("document:download", document: document)
-    return nil
-  } catch {
-    return "The document wasn't saved: \(error.localizedDescription)"
-  }
-}
-```
-
-A [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) has a `saveFile(bytes:fileName:contentType:)` of its own, and it goes first for these commands. Pass
-`savesFiles: false` to [`PDFViewer/setCommandsPlatform(_:savesFiles:)`](/docs/native/apple/reference/embedpdf#api-0a9817df85cc0c9985a960b3), as the first sample does, to leave files to the [`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da). An app
-that saves there already can stay as it is, but it runs on the viewer's thread and has two limits. Returning counts
-as saved, so a write that you start there and that fails later leaves the document marked as saved. And it can't say that the user cancelled.
-Throw to fail the command.
-
-## Show a command
-
-[`CommandsCapability/commands(document:)`](/docs/native/apple/reference/embedpdf#api-752d7d5447144a8dbaf8896c) and [`CommandsCapability/resolve(_:document:)`](/docs/native/apple/reference/embedpdf#api-f6954a07ac061fe8a2e41949) give a
-[`ResolvedCommand`](/docs/native/apple/reference/embedpdf#api-8827fa3c69318fbc9649db7e): what a button needs right now. There's no stream of command changes. Read again
-after each [`PDFViewer/observeStateRevisions()`](/docs/native/apple/reference/embedpdf#api-13af5c5b8d5d86b1a9cea308), as this toolbar does:
+The suggested `name` ends in `.pdf` for a document (`document.pdf` without a name). A snapshot
+adds the page number, as in `Report p2.png`. This saver uploads only one document. Give it a
+dedicated HTTPS address where a completed PUT confirms storage. Serialize uploads to that
+address so an older copy can't arrive last. Create one `DocumentUpload` for the ready session
+and keep it in the document model. Its initializer installs the saver once. Call `download()`
+and show `message`. Route every upload to that address through the same model.
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
-import SwiftUI
+import Foundation
+import Observation
 
-struct CommandReaderScreen: View {
-  let url: URL
-  @State private var model = PDFReaderModel(configure: {
-    $0.history().commands().standardCommands([.stage, .history])
-  })
-  @State private var commands: [ResolvedCommand] = []
-  @State private var failure: String?
+private struct Uploader: ViewerFileSaver {
+  let address: URL
+  let documentID: String
 
-  // The commands to offer, and the symbol for each. A command carries only an icon name.
-  private let symbols = [
-    "zoom:out": "minus.magnifyingglass", "zoom:in": "plus.magnifyingglass",
-    "history:undo": "arrow.uturn.backward", "history:redo": "arrow.uturn.forward",
-  ]
-
-  var body: some View {
-    NavigationStack {
-      PDFReaderView(model: model)
-        .toolbar {
-          ForEach(commands.filter(\.visible), id: \.id) { command in
-            Button(command.label, systemImage: symbols[command.id] ?? "questionmark") {
-              Task { await run(command.id) }
-            }
-            .disabled(!command.enabled)
-            .help(command.disabledReason ?? ([command.label] + command.shortcuts.prefix(1)).joined(separator: "  "))
-          }
-        }
+  func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
+    // A snapshot arrives here too, and must not replace the PDF.
+    guard context.kind == .document, context.documentId == documentID else {
+      throw PDFError(.unsupported, detail: "Only the document goes to the server")
     }
-    .task { await model.open(url) }
-    .task(id: session?.document.id) { await follow() }
-    .alert("The command failed", isPresented: .constant(failure != nil)) {
-      Button("OK") { failure = nil }
-    } message: {
-      Text(failure ?? "")
+    try Task.checkCancellation()
+    var request = URLRequest(url: address)
+    request.httpMethod = "PUT"
+    request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
+    let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
+    guard let status = (response as? HTTPURLResponse)?.statusCode, [200, 201, 204].contains(status) else {
+      throw URLError(.badServerResponse)
     }
-  }
-
-  /// Reads the commands again after each change in the viewer.
-  private func follow() async {
-    commands = []
-    guard let session, let capability = try? await session.viewer.commands() else { return }
-    // Subscribe before the first read, so no change falls between the two.
-    let revisions = session.viewer.observeStateRevisions()
-    await read(capability, for: session.document)
-    for await _ in revisions { await read(capability, for: session.document) }
-  }
-
-  private func read(_ capability: CommandsCapability, for document: DocumentInfo) async {
-    let all = (try? await capability.commands(document: document)) ?? []
-    let mine = all.filter { symbols[$0.id] != nil }
-    // A scroll is a change too, so redraw only when a command differs.
-    if mine != commands { commands = mine }
-  }
-
-  private func run(_ id: String) async {
-    guard let session, let capability = try? await session.viewer.commands() else { return }
-    do {
-      _ = try await capability.execute(id, document: session.document)
-    } catch {
-      failure = error.detail
-    }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    return .saved  // The server accepted this copy.
   }
 }
-```
 
-A scroll is a revision too, so the read runs often. Compare before you redraw, as the snippet does.
+@MainActor @Observable
+final class DocumentUpload {
+  let session: PDFReaderModel.Session
+  private(set) var running = false
+  private(set) var message: String?
 
-In a menu, a `Toggle` draws the check mark of a command that's on:
+  init(session: PDFReaderModel.Session, address: URL) throws {
+    self.session = session
+    try session.viewer.setPlatform(Uploader(address: address, documentID: session.document.id))
+  }
 
-```swift
-import EmbedPDF
-import SwiftUI
-
-struct CommandMenu: View {
-  let title: String
-  let commands: [ResolvedCommand]
-  let run: (String) -> Void
-
-  var body: some View {
-    Menu(title) {
-      ForEach(commands.filter(\.visible), id: \.id) { command in
-        Group {
-          if command.pressable {
-            Toggle(command.label, isOn: Binding(get: { command.active }, set: { _ in run(command.id) }))
-          } else {
-            Button(command.label) { run(command.id) }
-          }
+  func download() {
+    guard !running else { return }
+    running = true
+    message = nil
+    Task {
+      defer { running = false }
+      do {
+        let commands = try await session.viewer.commands()
+        switch try await commands.execute("document:download", document: session.document) {
+        case .executed: message = "Download command ran."
+        case .rejected: message = "Download unavailable."
         }
-        .disabled(!command.enabled)
+      } catch {
+        message = "Check the server before retrying."
       }
     }
   }
 }
 ```
 
-| Member                      | Use it for                                                                                                                                                                                             |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `label`                     | the button's title, already translated. A `tool:` command's is the tool's id, such as `free-text-callout`, unless the translation plugin is installed: [Translations](/docs/native/apple/translations) |
-| `enabled`, `disabledReason` | graying it out, and the sentence that says why, when there is one                                                                                                                                      |
-| `visible`                   | leaving it out                                                                                                                                                                                         |
-| `active`, `pressable`       | a pressed look; `pressable` says the command is a toggle at all                                                                                                                                        |
-| `icon`, `iconAccent`        | your own artwork                                                                                                                                                                                       |
-| `shortcuts`                 | a hint in the menu                                                                                                                                                                                     |
-| `menu`                      | the menu it opens, when it opens one                                                                                                                                                                   |
+A [`StandardCommandsPlatform`](/docs/native/apple/reference/embedpdf#api-5cc745cedd18296633c59867) takes precedence for these commands. Pass `savesFiles: false`
+to [`PDFViewer/setCommandsPlatform(_:savesFiles:)`](/docs/native/apple/reference/embedpdf#api-0a9817df85cc0c9985a960b3) as in the clipboard sample to leave files to the
+[`ViewerFileSaver`](/docs/native/apple/reference/embedpdf#api-f43a892cc48a6e4ecd5075da). The commands platform's `saveFile(bytes:fileName:contentType:)` runs on the
+viewer thread. Returning counts as saved, even if a write you started fails later. It can't
+report cancellation. Throw to fail the command.
 
-`icon` is only a name, such as `zoom-in`. The package ships no artwork for it, so map the names you
-use to SF Symbols or images of your own. The standard commands use these:
+### Add commands for other actions
 
-| Commands                                                 | `icon`                                                  |
-| -------------------------------------------------------- | ------------------------------------------------------- |
-| `zoom:in`, `zoom:out`, `zoom:fit-width`, `zoom:fit-page` | `zoom-in`, `zoom-out`, `fit-width`, `fit-page`          |
-| `page:next`, `page:previous`, `page:first`, `page:last`  | `next-page`, `previous-page`, `first-page`, `last-page` |
-| `view:rotate-clockwise`, `view:rotate-counterclockwise`  | `rotate-clockwise`, `rotate-counterclockwise`           |
-| `selection:copy`, `snapshot:copy`                        | `copy`                                                  |
-| `annotation:delete`, `history:undo`, `history:redo`      | `delete`, `undo`, `redo`                                |
-| `document:download`, `snapshot:save`                     | `download`                                              |
-| `document:print`                                         | `print`                                                 |
-| `tool:<id>`                                              | the tool's id                                           |
-| `snapshot:clear`                                         | none                                                    |
+For an action outside the standard lists, register a command with a `run` handler. Use
+the document named by `context.documentId`. Check permissions and the current selection
+again in `run`. Compare batch results with what you asked to change. Throw on incomplete
+work so callers can report it and refresh before retrying.
 
-### Look one up
+Your app presents menus, shortcut help, full screen and panels ([Panels and toolbars](/docs/native/apple/panels-and-toolbars)).
+To open a file, pick it and call `viewer.open`. Cancelling the wait doesn't stop an open
+from `Data`. Check the status and close an unwanted tab with `viewer.close(_:)` when it's
+safe to discard ([Opening and saving documents](/docs/native/apple/opening-and-saving)).
 
-[`CommandsCapability/commandIds()`](/docs/native/apple/reference/embedpdf#api-a83ee11cabe3a80e7c325ecd) lists every id, [`CommandsCapability/hasCommand(_:)`](/docs/native/apple/reference/embedpdf#api-274f295a75ac254ef0ca616a) checks one, and
-[`CommandsCapability/command(_:)`](/docs/native/apple/reference/embedpdf#api-559417c1acab68c17817ad43) gives its definition. [`CommandsCapability/canExecute(_:document:)`](/docs/native/apple/reference/embedpdf#api-2037904517862fc5490e3de2) says whether it exists and is
-enabled and visible right now. [`CommandsCapability/resolve(_:document:)`](/docs/native/apple/reference/embedpdf#api-f6954a07ac061fe8a2e41949) is `nil` for an id that no command has, so hide that
-button yourself.
+| Action               | What to call                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arrange pages        | In `stage.updateSettings(_:)` use `.odd` for pairs, `.even` for a separate cover or `StageSpreadMode.none` for single pages. Use `layout: .horizontal` to scroll sideways and `flow: .paged` for one spread at a time ([Viewing pages](/docs/native/apple/viewing-pages)).                                                                                        |
+| Zoom or jump         | Use `stage.fitAutomatic()` or `stage.zoomTo(.level(level: 1.5))` for 150% within the zoom limits. Pass a `PageRef` to `stage.goToPage(_:)` or a zero-based index to `stage.goToPageIndex(_:)` ([Viewing pages](/docs/native/apple/viewing-pages)).                                                                                                                |
+| Find                 | Focus the field, pass a `SearchQuery` to `search.search(_:from:)` and use `nextHit()` or `previousHit()` ([Text](/docs/native/apple/text)).                                                                                                                                                                                                                       |
+| Organize pages       | On `pageEdit`, pass page references to `select(_:)`, `rotate(_:by:)`, `duplicate(_:at:)` or `deletePages(_:)`. After `insertBlank(_:)` or `insert(contentsOf:options:)`, use `pageEdit.select(result.inserted)` to select the new pages. Save the bytes from `extract(_:)` ([Pages](/docs/native/apple/pages)).                                                   |
+| Edit bookmarks       | Use `outline.create(_:options:)` for a sibling or child, `update(_:_:)` to rename or retarget and `delete(_:)` to remove. Show or hide children with `expandAll()` or `collapseAll()` ([Outline](/docs/native/apple/outline)).                                                                                                                                    |
+| Manage files         | Use `attachments.add(_:)` or `remove(_:)`. Save the bytes from `download(_:)`. With annotations, `reveal(_:)` selects a page's file annotation and scrolls to it with a stage. It does nothing for document attachments. For an annotation use `annotations.drafts.readAttachment(_:)` ([Attachments and metadata](/docs/native/apple/attachments-and-metadata)). |
+| Review comments      | On `annotations.threads`, use `setStatus(_:of:)`, `reply(to:_:)` or `deleteThread(_:)`. Check `deleted` and `failed` ([Comments and reviews](/docs/native/apple/comments)).                                                                                                                                                                                       |
+| Mark selected text   | Activating `tool:highlight` can mark selected text immediately. To keep the current tool, call `annotations.drafts.createFromSelection(tool: .highlight)` and check the returned marks. You can also use `.underline` or `.strikeout` ([Annotations](/docs/native/apple/annotations)).                                                                            |
+| Group or copy marks  | Check selection and locks. On `annotations.selection` check `canGroup()`, `canUngroup()` or `canDuplicate()` before `group()`, `ungroup()` or `duplicate(offset:)`. Verify the group or copies afterward ([Annotation tools and editing](/docs/native/apple/annotation-tools)).                                                                                   |
+| Change style or link | Read `annotations.selection.props()` and check results from `update(_:)` or `updateLink(_:)`. Clearing a target leaves the link area. See [Annotation tools and editing](/docs/native/apple/annotation-tools) for edits with their own operations.                                                                                                                |
+| Put a stamp away     | Call `annotations.drafts.disarmStamp()` or, for a library stamp, `stamps.disarm(in:)` ([Stamps](/docs/native/apple/stamps)).                                                                                                                                                                                                                                      |
 
-## Define a command
+For [Building forms](/docs/native/apple/building-forms), install forms and annotations and check `doc.forms.modify`.
+Activate `.formEdit` to enter design mode or `.pointer` to leave it. The interaction list
+provides `tool:form-edit` and `tool:pointer` when available. Check `form.isDesigning()`
+before rotating selected boxes with `annotations.selection.rotate(by: 90)`. Check which
+turned. Locked boxes can stay in place.
 
-A [`CommandDefinition`](/docs/native/apple/reference/embedpdf#api-2c5172964840adcb9bbc7a5b) with a [`CommandHandler`](/docs/native/apple/reference/embedpdf#api-26988ae9967ce07f80afceca) is a command of yours. `run` is its work, in a
-`Task` of its own, and the other closures answer how it shows:
+For [Measurements](/docs/native/apple/measurements), call `measurement.startCalibration()`. After two points, read
+`calibrationRequest()`. Pass its page and endpoints, the known length and unit to
+`calibrate(_:options:)`. Check the page reports and annotation failures.
 
-```swift
-// The hooks run on the viewer's kernel thread, so they answer from what they're given.
-let approve = CommandDefinition(
-  id: "review:approve",
-  labelKey: "Approve",
-  icon: "checkmark.seal",
-  shortcuts: ["Mod+Shift+A"],
-  categories: ["review"],
-  handler: CommandHandler(
-    run: { context in
-      // Your work goes here. A throw fails the command, and `execute` throws a `PDFError`.
-      print("Approved", context.documentId ?? "nothing")
-    },
-    enabled: { $0.documentId != nil }))
+For [Signatures](/docs/native/apple/signatures), `signatures.refresh()` reads the snapshot and `signatures.signatures()`
+lists signed fields. `verdicts()` gives the last results or `nil` before validation.
+Call `validate()` for a new assessment. See [Read and show signature verdicts](/docs/native/apple/signature-verdicts) before displaying the results.
 
-let registration = try await commands.register(approve)
-
-switch try await commands.execute("review:approve", document: document) {
-case .executed: print("Ran")
-case let .rejected(reason): print("Refused:", reason)
-}
-```
-
-[`CommandsCapability/execute(_:document:args:)`](/docs/native/apple/reference/embedpdf#api-8739cf2aaa64786eda35c1ce) returns `.executed`, or `.rejected` with
-`.notFound`, `.disabled` or `.hidden`. It asks the hooks again when it's called, so a button that's a
-moment out of date can't run a disabled command. If `run` throws, [`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d)
-reports `.executionFailed` and `execute` throws a [`PDFError`](/docs/native/apple/reference/embedpdf#api-566cd64b967966a468a8a4b5): yours if `run` threw one, `operation-cancelled`
-for a `CancellationError`, otherwise `operation-failed`. The bytes you pass as `args` reach `run` as
-`argsJson`. Cancelling the task that waits in `execute` doesn't stop `run`.
-
-> Important: `enabled`, `active`, `visible`, `iconAccent` and `locked` run on the viewer's kernel
-> thread. Answer from state you already have. A hook that
-> waits for the main actor stalls the engine.
-
-State the hooks need from your app goes in with [`CommandsCapability/setAppState(_:)`](/docs/native/apple/reference/embedpdf#api-2d6e484a016ec462f0e0eaa0), as JSON. Each
-call replaces the whole value, every hook gets it as `appStateJson`, and the commands are worked out
-again.
-
-A label is a fixed string or a translation key, with no slot for a value. For "Delete 3 pages", take
-the command's state and write that label yourself. [Translations](/docs/native/apple/translations) says how a label is looked up.
-
-A command can also open a panel, a menu or a sheet instead of running code. That's
-[Panels and toolbars](/docs/native/apple/panels-and-toolbars).
-
-`register` also takes a list, under one [`Registration`](/docs/native/apple/reference/embedpdf#api-dbce305e0904e4ef4aad7186). A tool you register gets a `tool:<id>` command by itself. Give it a label with
-the string `commands.tool.<id>` ([Translations](/docs/native/apple/translations)), or a shortcut by registering a command of your own under that id.
-
-### Replace a standard command
-
-Registering an id that's taken throws [`PDFError/Code/conflict`](/docs/native/apple/reference/embedpdf#api-4d8d25472942dc18b78a57d7), unless you pass `replace: true`. The
-`tool:<id>` commands are different: yours replaces one without an
-error, apart from `tool:pointer`, `tool:pan`, `tool:zoom` and, with the `.render` list, `tool:snapshot`.
-The replacement is a whole new command: nothing carries over, its shortcuts included.
-[`Registration/unregister()`](/docs/native/apple/reference/embedpdf#api-1e1d770682f43f3e1fa9f9b2) brings a standard command back.
-
-```swift
-let bigger = CommandDefinition(
-  id: "zoom:in", labelKey: "Bigger", shortcuts: ["Mod+="],
-  handler: CommandHandler(run: { _ in print("Your own zoom") }))
-let replacement = try await commands.register(bigger, replace: true)
-print(try await commands.execute("zoom:in", document: document))
-
-// The standard command comes back.
-replacement.unregister()
-```
-
-Download and print are worth replacing: one to save your own way, the other because the standard one never prints. The standard ones also
-hide when the user may not download or print. A replacement doesn't, so ask [`PDFViewer/allows(_:in:)`](/docs/native/apple/reference/embedpdf#api-d2cc4555bacd6f6cf75e57b9) before you print. With your print
-code in a function, the command, its key and your button all call the same one:
-
-```swift
-import EmbedPDF
-import Foundation
-
-// `store` and `printDocument` are your app's own functions.
-let commands = try await viewer.commands()
-let registration = try await commands.register(
-  [
-    CommandDefinition(
-      id: "document:download", labelKey: "Save to my files", icon: "folder", shortcuts: ["Mod+S"],
-      handler: CommandHandler(
-        run: { context in
-          guard let id = context.documentId, let document = try await viewer.document(id: id) else { return }
-          try await store(viewer.save(document))
-        },
-        enabled: { $0.documentId != nil })),
-    CommandDefinition(
-      id: "document:print", labelKey: "Print", icon: "printer", shortcuts: ["Mod+P"],
-      handler: CommandHandler(
-        run: { context in
-          // The standard command hides when the user may not print. This one has to ask.
-          guard let id = context.documentId, let document = try await viewer.document(id: id),
-            try await viewer.allows(.print, in: document)
-          else { return }
-          try await printDocument()
-        },
-        enabled: { $0.documentId != nil })),
-  ], replace: true)
-```
+> Warning: Applying redactions is irreversible. Confirm the pending marks and their pages
+> before calling `redaction.apply(_:)` for approved references or `applyAll()` for all pending
+> marks. Check that the returned scope covers every approved mark and every intended page
+> reports `.applied`. Verify the saved copy before sharing ([Redaction](/docs/native/apple/redaction)).
 
 ## Keyboard shortcuts
 
-The package binds none of these keys. Two views in `EmbedPDFUI` bind their own: `HistoryControls` takes
+The registry binds no keys by itself. Two views in `EmbedPDFUI` bind their own: `HistoryControls` takes
 Command-Z and Shift-Command-Z, and `AttachmentPanel` Shift-Command-O. Pass each key press to
 [`CommandsCapability/matchStroke(_:isMac:inTextField:)`](/docs/native/apple/reference/embedpdf#api-10f81f243950bc6ef1473d10), which finds the command for the active
-document, and run what it returns:
+document. Give each shortcut one owner. For example, leave Command-Z to `HistoryControls`
+or handle it here. Follow history events for skipped changes and failures as in [Undo and redo](/docs/native/apple/undo-and-redo).
+
+Give `KeyboardReaderScreen` the identity `.id(url)` and save edits before changing files.
+This reader takes every key on key-down, including keys it doesn't use. It ignores repeats
+and drops strokes while busy. Give each reader its own focus state. Leave typing to text
+fields. If you route their keys through the registry, pass `inTextField: true` so these
+commands don't match.
+
+This reader binds Delete and Backspace to the current selection. If deletion needs
+confirmation, omit `.annotation` from the command lists and use “Delete by reference”
+in [Annotation tools and editing](/docs/native/apple/annotation-tools).
 
 ```swift
 import EmbedPDF
@@ -445,38 +785,98 @@ struct KeyboardReaderScreen: View {
   @State private var model = PDFReaderModel(
     features: [.selection, .tools, .links],
     configure: { $0.history().commands().standardCommands([.stage, .annotation, .history]) })
-  @State private var commands: CommandsCapability?
-  @FocusState private var focused: Bool
-
   var body: some View {
     PDFReaderView(model: model)
-      .focusable()
-      .focused($focused)
-      .onKeyPress(phases: [.down, .repeat]) { press in
-        guard let commands, let session else { return .ignored }
-        let stroke = CommandKeyStroke(press)
-        // SwiftUI wants its answer now, so the match runs after the key is taken.
-        Task {
-          guard let match = try? await commands.matchStroke(stroke, isMac: true), match.refusal == nil
-          else { return }
-          _ = try? await commands.execute(match.commandId, document: session.document)
-        }
-        return .handled
-      }
-      .task { await model.open(url) }
-      .task(id: session?.document.id) {
-        commands = try? await session?.viewer.commands()
-        focused = commands != nil
+      .modifier(ReaderKeys(model: model))
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(url)
       }
   }
+}
 
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+private struct ReaderKeys: ViewModifier {
+  let model: PDFReaderModel
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if case let .ready(session) = model.phase {
+      content.modifier(SessionKeys(session: session)).id(ObjectIdentifier(session.reader))
+    } else {
+      content
+    }
+  }
+}
+
+@MainActor @Observable
+private final class KeyCommands {
+  private(set) var running = false
+  private(set) var failure: String?
+
+  func run(_ match: CommandShortcutMatch, using commands: CommandsCapability, for document: DocumentInfo) {
+    guard !running else { return }
+    if let refusal = match.refusal { failure = refusal.message; return }
+    running = true
+    Task {
+      defer { running = false }
+      do {
+        switch try await commands.execute(match.commandId, document: document) {
+        case .executed: failure = nil
+        case .rejected: failure = "Command unavailable."
+        }
+      } catch {
+        failure = "Check the document before trying again."
+      }
+    }
+  }
+}
+
+private struct SessionKeys: ViewModifier {
+  let session: PDFReaderModel.Session
+  @FocusState private var focused: Bool
+  @State private var send: AsyncStream<CommandKeyStroke>.Continuation?
+  @State private var actions = KeyCommands()
+  @State private var stopped = false
+
+  func body(content: Content) -> some View {
+    content
+      .focusable()
+      .focused($focused)
+      .onAppear { focused = true }
+      .onKeyPress(phases: .down) { press in
+        guard focused, let send else { return .ignored }
+        if !actions.running { send.yield(CommandKeyStroke(press)) }
+        return .handled
+      }
+      .overlay(alignment: .bottom) {
+        if stopped { Text("Shortcuts unavailable.") }
+        else if let failure = actions.failure { Text(failure) }
+      }
+      .task(id: focused) {
+        send = nil
+        guard focused else { return }
+        do {
+          let commands = try await session.viewer.commands()
+          try Task.checkCancellation()
+          let (keys, sender) = AsyncStream.makeStream(
+            of: CommandKeyStroke.self, bufferingPolicy: .bufferingNewest(0))
+          send = sender
+          stopped = false
+          defer { sender.finish() }
+          for await stroke in keys {
+            guard focused, !Task.isCancelled else { break }
+            let match = try await commands.matchStroke(stroke, isMac: true)
+            guard focused, !Task.isCancelled else { break }
+            if let match { actions.run(match, using: commands, for: session.document) }
+          }
+        } catch {
+          if !Task.isCancelled { send = nil; stopped = true }
+        }
+      }
   }
 }
 
 extension CommandKeyStroke {
-  /// SwiftUI gives characters, and the viewer reads the names the web gives keys.
+  /// Map SwiftUI characters to the names the registry expects.
   init(_ press: KeyPress) {
     let names: [KeyEquivalent: String] = [
       .leftArrow: "ArrowLeft", .rightArrow: "ArrowRight", .upArrow: "ArrowUp",
@@ -490,39 +890,11 @@ extension CommandKeyStroke {
       alt: press.modifiers.contains(.option), shift: press.modifiers.contains(.shift))
   }
 }
-
-struct ShortcutsSheet: View {
-  let commands: CommandsCapability
-  @State private var rows: [(id: String, label: String, keys: String)] = []
-
-  var body: some View {
-    List(rows, id: \.id) { LabeledContent($0.label, value: $0.keys) }
-      .task {
-        var rows: [(id: String, label: String, keys: String)] = []
-        for binding in (try? await commands.shortcuts()) ?? [] {
-          guard let command = try? await commands.resolve(binding.commandId) else { continue }
-          // "Mod+=" is Command on an Apple device. There's no formatter in the package.
-          let keys = binding.shortcut.replacingOccurrences(of: "Mod+", with: "⌘")
-            .replacingOccurrences(of: "Shift+", with: "⇧")
-          // Two commands can share a shortcut, and one can have several.
-          rows.append(("\(binding.commandId) \(binding.shortcut)", command.label, keys))
-        }
-        self.rows = rows
-      }
-  }
-}
 ```
-
-SwiftUI wants to know at once whether you took the key, and the match is a call to the engine, so the
-sample takes every key the reader sees. The cost is that nothing behind it gets a key you don't use.
-Don't put it around a view with a text field. Two readers on screen each need a focus state of their own, so that a key goes only to
-the one with the focus. If you do handle keys while text is being edited, pass
-`inTextField: true`: then none of your commands match.
 
 A shortcut is modifiers and a key joined with `+`, such as `Mod+Shift+A`. The modifiers are `Mod`,
 `Ctrl` or `Control`, `Meta`, `Cmd` or `Command`, `Alt` or `Option`, and `Shift`; `Mod` is Command when
-`isMac` is `true`, which suits a hardware keyboard on an iPad too. Keys have the names the web gives
-them, such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `register` throw.
+`isMac` is `true`, which suits a hardware keyboard on an iPad too. Use key names such as `ArrowRight`, `Escape` and `Enter`. An unknown modifier makes `register` throw.
 
 | Shortcut                                                    | Command                                                               |
 | ----------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -552,27 +924,55 @@ menu then shows the keys, and you keep them in step yourself.
 ### List the shortcuts
 
 [`CommandsCapability/shortcuts()`](/docs/native/apple/reference/embedpdf#api-95c9c3c0d0099fffd2b59d21) pairs each shortcut with its command's id. The strings are as you
-wrote them, `Mod+=` and all, and the package has no formatter for them:
+wrote them, `Mod+=` and all, and the package has no formatter for them. For
+`isMac: true`, show `Mod` as ⌘, `Ctrl` as ⌃, `Alt` as ⌥ and `Shift` as ⇧. The list includes
+commands you've turned off. Resolve each for the document and skip hidden or refused commands.
+Use `shortcutLabel` from the toolbar example. Give `ShortcutsSheet(session: session)` the
+same `.id(ObjectIdentifier(session.reader))` as the toolbar. The sheet rebuilds the list
+on viewer revisions, including changes to the language or available commands.
 
 ```swift
 struct ShortcutsSheet: View {
-  let commands: CommandsCapability
-  @State private var rows: [(id: String, label: String, keys: String)] = []
+  let session: PDFReaderModel.Session
+  private struct Row: Equatable {
+    let label: String
+    let keys: String
+  }
+  @State private var rows: [Row] = []
+  @State private var failed = false
 
   var body: some View {
-    List(rows, id: \.id) { LabeledContent($0.label, value: $0.keys) }
-      .task {
-        var rows: [(id: String, label: String, keys: String)] = []
-        for binding in (try? await commands.shortcuts()) ?? [] {
-          guard let command = try? await commands.resolve(binding.commandId) else { continue }
-          // "Mod+=" is Command on an Apple device. There's no formatter in the package.
-          let keys = binding.shortcut.replacingOccurrences(of: "Mod+", with: "⌘")
-            .replacingOccurrences(of: "Shift+", with: "⇧")
-          // Two commands can share a shortcut, and one can have several.
-          rows.append(("\(binding.commandId) \(binding.shortcut)", command.label, keys))
-        }
-        self.rows = rows
+    List {
+      if failed { Text("Can't load shortcuts.") }
+      ForEach(rows.indices, id: \.self) { index in
+        LabeledContent(rows[index].label, value: rows[index].keys)
       }
+    }
+    .task {
+      rows = []
+      failed = false
+      let revisions = session.viewer.observeStateRevisions()
+      do {
+        let commands = try await session.viewer.commands()
+        let document = session.document
+        @MainActor func refresh() async throws {
+          var next: [Row] = []
+          for binding in try await commands.shortcuts() {
+            try Task.checkCancellation()
+            guard let command = try await commands.resolve(binding.commandId, document: document),
+              command.visible, try await commands.refusal(command.id, document: document) == nil
+            else { continue }
+            next.append(Row(label: command.label, keys: shortcutLabel(binding.shortcut)))
+          }
+          try Task.checkCancellation()
+          if rows != next { rows = next }
+        }
+        try await refresh()
+        for await _ in revisions { try await refresh() }
+      } catch {
+        if !Task.isCancelled { rows = []; failed = true }
+      }
+    }
   }
 }
 ```
@@ -580,38 +980,63 @@ struct ShortcutsSheet: View {
 ## A command palette
 
 [`CommandsCapability/search(_:document:)`](/docs/native/apple/reference/embedpdf#api-f91eb885dc9b9dbad869127a) returns the visible commands whose label or id contains
-the text, ignoring case in the label. An empty query returns all of them.
+the text, ignoring case in the label. An empty query returns all of them. Pass `shortcutLabel`
+from the toolbar above for `formatShortcut`. From the same `DocumentCommands`, pass
+`actions.session`, `actions.running`, `actions.failure` and `actions.run`. Bind `query` to text you keep
+with the reader while the sheet is closed. Present a fresh sheet for each reader with
+`.id(ObjectIdentifier(session.reader))`. Dismissal after `.executed` says only that the command ran.
 
 ```swift
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
 struct CommandPaletteView: View {
-  let commands: CommandsCapability
-  let document: DocumentInfo
-  @State private var query = ""
+  let session: PDFReaderModel.Session
+  let running: Bool
+  let failure: String?
+  let run: (String, @escaping () -> Void) -> Void
+  let formatShortcut: (String) -> String
+  @Binding var query: String
   @State private var matches: [ResolvedCommand] = []
+  @State private var failedRead = false
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     NavigationStack {
-      List(matches, id: \.id) { command in
-        Button {
-          Task {
-            _ = try? await commands.execute(command.id, document: document)
-            dismiss()
+      List {
+        if failedRead { Text("Can't load commands.") }
+        if let failure { Text(failure) }
+        ForEach(matches, id: \.id) { command in
+          Button { run(command.id) { dismiss() } } label: {
+            LabeledContent(command.label, value: command.shortcuts.first.map(formatShortcut) ?? "")
           }
-        } label: {
-          LabeledContent(command.label, value: command.shortcuts.first ?? "")
+          .disabled(!command.enabled || running)
         }
-        .disabled(!command.enabled)
       }
       .searchable(text: $query)
       .navigationTitle("Commands")
     }
-    // An empty query matches every command that's visible.
     .task(id: query) {
-      matches = (try? await commands.search(query, document: document)) ?? []
+      matches = []
+      let viewer = session.viewer
+      let revisions = viewer.observeStateRevisions()
+      do {
+        let commands = try await viewer.commands()
+        @MainActor func refresh() async throws {
+          let next = try await commands.search(query, document: session.document)
+          try Task.checkCancellation()
+          failedRead = false
+          if next != matches { matches = next }
+        }
+        try await refresh()
+        for await _ in revisions { try await refresh() }
+      } catch {
+        if !Task.isCancelled {
+          matches = []
+          failedRead = true
+        }
+      }
     }
   }
 }
@@ -619,8 +1044,9 @@ struct CommandPaletteView: View {
 
 ## Turn commands off
 
-Turn off a command by its id or a whole category. It disappears everywhere at once: `visible` is
-`false`, `execute` returns `.rejected(reason: .hidden)`, and its key gets a refusal.
+Turn off a command by id or a whole category. This hides the command and makes `execute`
+return `.rejected(reason: .hidden)`. Its shortcut can report a refusal. Another command
+sharing that shortcut can still take it.
 
 ```swift
 try await commands.disableCategory("review")
@@ -639,9 +1065,9 @@ replace the whole list, and `disabledCategories` and `disabledCommands` in [`Com
 do the same through [`CommandsCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-45b4d5437c45a5ab38763fb1). The builder has no place for these, so
 turn commands off right after [`PDFViewer/start()`](/docs/native/apple/reference/embedpdf#api-9019686bd55c7db61481085b). [Permissions](/docs/native/apple/permissions) has a snippet that does.
 
-> Warning: This changes what people see, not what the engine allows. Your code, and any view that
-> calls a capability directly, can still do it. To stop the action itself, leave the plugin out or
-> narrow the scope.
+> Warning: Hiding or disabling a command changes the command interface. Direct calls still
+> run subject to the capability's checks. Enforce your restrictions there too, for example
+> by narrowing the scope or leaving out the plugin.
 
 ## Why a command is refused
 
@@ -669,3 +1095,5 @@ A locked command shows disabled whatever `notAllowed` says, and still reads as `
 
 [`CommandsCapability/events`](/docs/native/apple/reference/embedpdf#api-1c74f6f0a07fa5d01491444d) yields `.executed` and `.executionFailed`, each with the command's id
 and the document's. `.executed` has the `argsJson` it ran with too. A refused command yields neither.
+On `.executionFailed`, branch on `error.code`. The error also has a `message`, the originating
+`capability` and an optional `permission`.

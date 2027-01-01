@@ -85,6 +85,7 @@ rounded to whole pixels, at least 1, so the scale down the page can differ from 
 its image arrives: [`PageGeometry/displayCGSize`](/docs/native/apple/reference/embedpdf#api-64e2560e49ceb815e329deaa) and [`PageGeometry/toDisplay(_:)-(CGRect)`](/docs/native/apple/reference/embedpdf#api-8fc9c35294fcfc961f3aa961) need no render. The engine here draws any size you ask
 for, so [`RenderCapability/renderPolicy()`](/docs/native/apple/reference/embedpdf#api-644bbfbb58290ee4af0c6718) always answers `.continuous`.
 
+The `CGImage` uses sRGB with 8 bits per component in RGBA order and straight alpha.
 A [`RenderedPage`](/docs/native/apple/reference/embedpdf#api-edaf638dff4f68694fdd5dee) owns its pixels, at 4 bytes each, so it stays valid after the document closes.
 A 1200 by 1600 image takes 7.7 MB, and doubling the width makes that four times as much. An image
 whose pixels pass 2 GiB fails with [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
@@ -141,6 +142,11 @@ A reader view always draws the annotations and form fields the session may read:
 without `doc.annotate.read` and `doc.forms.read`, which also ends editing them, or draw the pages yourself with
 `includeAnnotations: false`.
 
+For a form kiosk, include `doc.annotate.read` alongside `doc.render`, `doc.forms.read` and
+`doc.forms.fill` to show instructions in notes and free-text boxes. Without that read permission, those
+annotations disappear from the page even though the user can still fill in the form.
+See [Moving form data](/docs/native/apple/form-data).
+
 ## Render several pages
 
 [`RenderCapability/renderPages(_:options:concurrency:)`](/docs/native/apple/reference/embedpdf#api-68467215d450de3fd48808bf) renders up to `concurrency` pages at a
@@ -152,14 +158,15 @@ Cancelling the task throws [`PDFError/Code/operationCancelled`](/docs/native/app
 
 ## What's cached
 
-Whole unturned pages are cached for each open document, up to about 128 MiB, so asking for the same page at the
-same width again is quick. That's memory of your app's, once per document you keep open. A part of a page and a
-turned page aren't cached, so keep those images yourself.
+Views and direct calls can reuse the same cached image for a whole, unturned page in one
+open document. Match the pixel width, included layers, epoch, format and explicit quality.
+Budget about 128 MiB of cache per open document. Crops and turned images bypass the cache,
+so keep your own copies if you need them again.
 
 ## Save as PNG or JPEG
 
 The package has no image encoder. Hand the `CGImage` to ImageIO, as `pngData` does above, or pass
-`UTType.jpeg` for a JPEG. The `format` and `quality` render settings change nothing here.
+`UTType.jpeg` for a JPEG. The `format` and `quality` render settings don't encode the image.
 
 Unpainted paper renders as opaque white. There's no option for another background or for
 transparency.
@@ -168,7 +175,9 @@ transparency.
 
 [`RenderCapability/renderThumbnail(_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-2585c7e45a36682a6ab60f57) draws the whole page
 with its long side at 512 pixels. It needs only `doc.render.thumbnail`, so a document that forbids
-full rendering can still show its thumbnails. Check with [`RenderCapability/canRenderThumbnail()`](/docs/native/apple/reference/embedpdf#api-58ece90138c89f517b97d62f).
+full rendering can still show its thumbnails. That lets someone find a page by its layout.
+Ordinary text may be hard to read, but large type can still be legible. Only grant thumbnail
+access to pages the user may see. Check with [`RenderCapability/canRenderThumbnail()`](/docs/native/apple/reference/embedpdf#api-58ece90138c89f517b97d62f).
 
 `ThumbnailModel` in `EmbedPDFModels` caches them, turned to the way each page shows. `EmbedPDFUI`
 draws a `ThumbnailStrip` or single `ThumbnailCell`s from it. The strip highlights the page you
@@ -177,6 +186,14 @@ moves the reader:
 
 ```swift
 struct ReaderWithThumbnails: View {
+  let session: PDFReaderModel.Session
+
+  var body: some View {
+    ReaderWithThumbnailsContent(session: session).id(ObjectIdentifier(session.reader))
+  }
+}
+
+private struct ReaderWithThumbnailsContent: View {
   let session: PDFReaderModel.Session
   @State private var thumbnails: ThumbnailModel?
 
@@ -207,12 +224,15 @@ struct ReaderWithThumbnails: View {
       }
     }
     .task {
-      guard let render = try? await session.viewer.render(for: session.document) else { return }
+      guard let render = try? await session.viewer.render(for: session.document), !Task.isCancelled else { return }
       thumbnails = ThumbnailModel(render: render, pages: session.pages)
     }
   }
 }
 ```
+
+The sample centers the current thumbnail. Omit `anchor: .center` from `proxy.scrollTo` to
+scroll only as far as needed and leave a visible thumbnail where it is.
 
 > Note: Page labels such as "iv" or "A-1" aren't available. [`PageInfo`](/docs/native/apple/reference/embedpdf#api-7f3e18945c4521745d24fd52) has only the zero-based
 > `index`, so show `index + 1`.
@@ -220,7 +240,16 @@ struct ReaderWithThumbnails: View {
 ## Show one page in SwiftUI
 
 `PageImageView` in `EmbedPDFUI` renders a page when it's on screen and again when its `scale` or
-`revision` changes:
+`revision` changes. Give `SinglePage` a new identity whenever you switch documents. Two files
+can use the same page object number. In a ready session, use the reader as the identity.
+
+```swift
+SinglePage(render: render, info: info)
+  .id(ObjectIdentifier(session.reader))
+```
+
+Without a reader, use an ID your app creates for each open. Give each open its own
+`PagePreviews` too.
 
 ```swift
 struct SinglePage: View {
@@ -266,6 +295,12 @@ A page whose first render fails shows "Page unavailable". `onPhase` reports `.be
 and `.settled`. A render that ends without `.painted` has failed, and the phase doesn't carry the
 error; call [`RenderCapability/renderPage(_:options:)`](/docs/native/apple/reference/embedpdf#api-6dd7d603a7239b98152873da) yourself when you need it.
 
+Apply `.background(.white)` and `.shadow(radius: 3)` to the fitted view for a paper edge.
+The picture has no search highlights. To draw your own, turn each hit rectangle with
+`info.geometry.toDisplay(_:)` and scale it to the fitted width as in the pixel example above.
+`SearchHighlightOverlay` needs a reader's `StageVisiblePage` as well as the page info and search
+model.
+
 It's a picture and takes no touches: links, text selection, form fields and annotation tools don't work in it. Use a
 `StageReaderView` where they should.
 
@@ -275,8 +310,9 @@ want to say so.
 
 ## Redraw after a change
 
-An edit made through the package invalidates the pages it touches, and the reader views and
-thumbnails redraw them. Rotating a page doesn't, so after you rotate, insert or delete pages, make a new
+Edits that change page content, annotations or fields invalidate the affected pages, including
+edits received through sync. The reader and thumbnails redraw them. Rotating a page doesn't
+invalidate it, so after you rotate, insert or delete pages, make a new
 `ThumbnailModel` from [`PDFViewer/pages(of:)`](/docs/native/apple/reference/embedpdf#api-e7b4c7db201e6c9de1096f1a). For your own images, `RenderRevisions` in `EmbedPDFModels` counts each
 page's invalidations, or follow `.invalidated` in [`RenderCapability/events`](/docs/native/apple/reference/embedpdf#api-08de490a33f761b323163dc6).
 [`RenderCapability/renderEpoch(_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-658a967065112b2ec23aae86) is a number that rises
@@ -286,7 +322,8 @@ when a page's pixels change, which makes it a good cache key.
 The scope is `.content` unless you pass `.annotations` or `.fields`, which leave alone the renders
 that don't draw that layer.
 
-This keeps previews of your own current. `.invalidated` carries the pages and the scope:
+For previews of your own, subscribe before the first render. Write results don't give you a
+general list of pages to redraw. Use the pages and scope in `.invalidated` instead.
 
 ```swift
 import EmbedPDF
@@ -329,7 +366,11 @@ the boxes that look different now. Nor can you read a form box's stored pictures
 
 The snapshot tool turns a box dragged on a page into an image, and a click takes the whole page.
 It needs the interaction plugin, and both `doc.render` and `doc.content.copy`; check with
-[`RenderCapability/canSnapshot()`](/docs/native/apple/reference/embedpdf#api-71253f453f02a21651fbe6f4).
+[`RenderCapability/canSnapshot()`](/docs/native/apple/reference/embedpdf#api-71253f453f02a21651fbe6f4). For a registered snapshot tool, `canUseTool(_:)` can
+return `true` even when the session may not take a snapshot.
+
+Keep the picture and share button in a view keyed to the ready session. When the document
+closes, the stream can end without sending a final `nil`.
 
 ```swift
 import EmbedPDF
@@ -338,39 +379,81 @@ import SwiftUI
 
 struct SnapshotReader: View {
   let model: PDFReaderModel
-  @State private var picture: CGImage?
-  @State private var canSnapshot = false
 
   var body: some View {
     PDFReaderView(model: model) { page, session in
       SnapshotBox(session: session, page: page)
+        .id(ObjectIdentifier(session.reader))
     }
     .toolbar {
       if case let .ready(session) = model.phase, let tools = session.tools {
-        Button("Snapshot", systemImage: "camera.viewfinder") {
-          Task { await tools.buttonTapped(.snapshot) }
-        }
-        .disabled(tools.isDisabled(.snapshot) || !canSnapshot)
-        // Your own button runs the model, as `ToolPicker` would. Until then every tool is disabled.
-        .task { await tools.task() }
-        .task { await follow(session) }
+        SnapshotControls(session: session, tools: tools)
+          .id(ObjectIdentifier(session.reader))
       }
-      if let picture {
-        ShareLink(
-          item: Image(decorative: picture, scale: 2),
-          preview: SharePreview("Snapshot", image: Image(decorative: picture, scale: 2)))
-      }
+    }
+  }
+}
+
+private struct SnapshotControls: View {
+  let session: PDFReaderModel.Session
+  let tools: ToolModel
+  @State private var picture: CGImage?
+  @State private var canSnapshot = false
+  @State private var observation = 0
+
+  var body: some View {
+    Button("Snapshot", systemImage: "camera.viewfinder") {
+      Task { await tools.buttonTapped(.snapshot) }
+    }
+    .disabled(tools.isDisabled(.snapshot) || !canSnapshot)
+    .task { await tools.task() }
+    .task { await follow(session) }
+    if let picture, canSnapshot {
+      ShareLink(
+        item: Image(decorative: picture, scale: 2),
+        preview: SharePreview("Snapshot", image: Image(decorative: picture, scale: 2)))
     }
   }
 
   private func follow(_ session: PDFReaderModel.Session) async {
-    guard let render = try? await session.viewer.render(for: session.document) else { return }
-    // The model doesn't check this permission.
-    canSnapshot = (try? await render.canSnapshot()) ?? false
-    for await snapshot in render.snapshotChanges {
-      // `nil` arrives when the snapshot is cleared, as when the user picks another tool.
-      picture = try? await snapshot?.image().image
+    observation &+= 1
+    let mine = observation
+    picture = nil
+    canSnapshot = false
+
+    guard let render = try? await session.viewer.render(
+      for: session.document
+    ) else { return }
+
+    let changes = render.snapshotChanges
+    guard (try? await render.canSnapshot()) == true,
+      !Task.isCancelled, observation == mine
+    else { return }
+
+    canSnapshot = true
+    defer {
+      if observation == mine {
+        picture = nil
+        canSnapshot = false
+      }
     }
+
+    await refresh(render, observation: mine)
+    for await _ in changes {
+      guard !Task.isCancelled, observation == mine else { return }
+      await refresh(render, observation: mine)
+    }
+  }
+
+  private func refresh(
+    _ render: RenderCapability, observation mine: Int
+  ) async {
+    guard !Task.isCancelled, observation == mine else { return }
+    picture = nil
+    let snapshot = try? await render.snapshot()
+    let image = try? await snapshot?.image().image
+    guard !Task.isCancelled, observation == mine else { return }
+    picture = image
   }
 }
 
@@ -396,7 +479,9 @@ struct SnapshotBox: View {
     .task(id: page.page) {
       guard let render = try? await session.viewer.render(for: session.document) else { return }
       for await _ in session.viewer.observeStateRevisions() {
-        box = try? await render.snapshotBox(on: page.page)
+        let current = try? await render.snapshotBox(on: page.page)
+        guard !Task.isCancelled else { return }
+        box = current
       }
     }
   }
@@ -405,6 +490,10 @@ struct SnapshotBox: View {
 
 Activate [`ToolID/snapshot`](/docs/native/apple/reference/embedpdf#api-bc4826a41a039b78939c3aaa), and [`RenderCapability/snapshotChanges`](/docs/native/apple/reference/embedpdf#api-d7c843262b71081592672d25) delivers a
 [`RenderSnapshot`](/docs/native/apple/reference/embedpdf#api-8076a265459148080d6f6d81) for each box, or `nil` when it's cleared. Picking another tool clears it.
+A box stays on the page where the drag began. If you cross onto another page, the reader
+keeps the last point it received on the first one. Use the snapshot's `page` and `rect` in
+page points to label the capture.
+
 The picture starts rendering when the box is taken, whether you use it or not, and
 [`RenderSnapshot/image()`](/docs/native/apple/reference/embedpdf#api-b218bea63edf9e808a5f6cdb) waits for it. It's turned as the page is shown, at 2 pixels per point unless you
 change the `snapshot.scale` setting, and made smaller when it would pass 16 million pixels. It holds the annotations and
@@ -415,25 +504,30 @@ form fields the user may read, edits made just before included. Get the image be
 them under.
 
 No view draws the box, which is why the sample does. [`RenderCapability/snapshotBox(on:)`](/docs/native/apple/reference/embedpdf#api-a8e1a7ef093ac8d5a237c27d) has it
-in page points while it's dragged and after.
+in page points while it's dragged and after. The sample uses the accent for the dashed edge
+and the accent at 8% opacity for the fill. To follow `snapshot.boxLook`, parse and validate
+the `#rrggbb` strings in your drawing code. A box replaces both colors. Supply both `fill` and
+`stroke` to retain custom colors. An omitted color goes back to its accent default.
 
 ## Change the settings
 
-[`RenderCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-42e8949db9bbd6ac92a930a4) changes how the on-screen views spend memory, for every
-open document. `RenderConfig` takes the same settings when you make the viewer. [`RenderCapability/renderPage(_:options:)`](/docs/native/apple/reference/embedpdf#api-6dd7d603a7239b98152873da) ignores them.
+At startup, `RenderConfig` accepts only `fullPage` and `debug`. Once a document is open, use
+[`RenderCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-42e8949db9bbd6ac92a930a4) for tiles, snapshot scale or any other setting below.
+The change applies to every open document in the viewer. A direct
+[`RenderCapability/renderPage(_:options:)`](/docs/native/apple/reference/embedpdf#api-6dd7d603a7239b98152873da) still uses the size you request.
 
-| Setting                         | Default  | What it does                                                                                                                                                                                                                                 |
-| ------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fullPage.maxWidth`             | 640      | Widest whole-page image under the tiles, in pixels, in `TiledPageImage` and surfaces of your own. Higher is sharper before tiles arrive and needs them later, but the first picture takes longer, and it costs memory for every visible page |
-| `fullPage.quantize`             | `.exact` | `.ladder(widths:)` rounds the width to a few sizes, so that images are reused                                                                                                                                                                |
-| `tiles`                         | on       | Sharp detail over the visible part. `.off` saves memory and leaves zoomed pages soft                                                                                                                                                         |
-| `tiles` `size`                  | 512      | Side of a tile, in pixels                                                                                                                                                                                                                    |
-| `tiles` `maxScale`              | 128      | Sharpest scale a tile is drawn at                                                                                                                                                                                                            |
-| `tiles` `prefetch.margin`       | 0.5      | How far past the visible part to render ahead. Lower saves memory and shows more blank edges in a fast scroll                                                                                                                                |
-| `tiles` `prefetch.velocityBias` | `true`   | Renders further ahead in the direction of the scroll                                                                                                                                                                                         |
-| `tiles` `settleMs`              | 150      | How long a zoom rests before new tiles are drawn                                                                                                                                                                                             |
-| `snapshot.scale`                | 2        | Pixels per point of a snapshot                                                                                                                                                                                                               |
-| `debug`                         | `false`  | Writes what the plugin renders, and why, to standard error, which Xcode's console shows                                                                                                                                                      |
+| Setting                         | Default  | What it does                                                                                                                                                                                                                                               |
+| ------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fullPage.maxWidth`             | 640      | Width budget for the whole-page image under the tiles, in pixels, in `TiledPageImage` and surfaces of your own. Higher is sharper before tiles arrive and needs them later, but the first picture takes longer, and it costs memory for every visible page |
+| `fullPage.quantize`             | `.exact` | `.ladder(widths:)` rounds up to the next available width, stopping at the largest. The budget filters the list. If every width exceeds it, the smallest survives                                                                                           |
+| `tiles`                         | on       | Sharp detail over the visible part. `.off` saves memory and leaves zoomed pages soft                                                                                                                                                                       |
+| `tiles` `size`                  | 512      | Side of a tile, in pixels                                                                                                                                                                                                                                  |
+| `tiles` `maxScale`              | 128      | Sharpest scale a tile is drawn at                                                                                                                                                                                                                          |
+| `tiles` `prefetch.margin`       | 0.5      | How far past the visible part to render ahead. Lower saves memory and shows more blank edges in a fast scroll                                                                                                                                              |
+| `tiles` `prefetch.velocityBias` | `true`   | Renders further ahead in the direction of the scroll                                                                                                                                                                                                       |
+| `tiles` `settleMs`              | 150      | How long a zoom rests before new tiles are drawn                                                                                                                                                                                                           |
+| `snapshot.scale`                | 2        | Pixels per point of a snapshot                                                                                                                                                                                                                             |
+| `debug`                         | `false`  | Writes what the plugin renders, and why, to standard error, which Xcode's console shows                                                                                                                                                                    |
 
 `format`, `quality`, `slowAfterMs` and `snapshot.boxLook` are stored but have no visible effect in
 the package's views.
@@ -452,7 +546,9 @@ neither fits, [`RenderCapability/viewDemand(_:)`](/docs/native/apple/reference/e
 [`RenderViewDemand`](/docs/native/apple/reference/embedpdf#api-0d2bf764c3c19a4b141788ff) what's visible with
 [`RenderViewDemand/setDemand(_:_:includeAnnotations:includeFormFields:)`](/docs/native/apple/reference/embedpdf#api-2abd6e13f138efa44e674c47), ask
 [`RenderViewDemand/plan(_:)`](/docs/native/apple/reference/embedpdf#api-881baf6a980cc644895a65b7) which tiles to paint, and fetch each with
-[`RenderViewDemand/tileImage(_:key:)`](/docs/native/apple/reference/embedpdf#api-3fc1d2d5cd6e70454af4c44a). Call [`RenderViewDemand/markPainted(_:key:)`](/docs/native/apple/reference/embedpdf#api-3e60a4b1958ec4804dc883b2) once a tile
+[`RenderViewDemand/tileImage(_:key:)`](/docs/native/apple/reference/embedpdf#api-3fc1d2d5cd6e70454af4c44a). Each tile's `rect` is in unturned page points.
+Apply the same turn and scale to the page image, tiles and overlay.
+Call [`RenderViewDemand/markPainted(_:key:)`](/docs/native/apple/reference/embedpdf#api-3e60a4b1958ec4804dc883b2) once a tile
 is on screen, so that the plan can retire what it replaces, and [`RenderViewDemand/dispose()`](/docs/native/apple/reference/embedpdf#api-704d547e162c62994df32a97) when
 the surface goes away. The memory stays held if you don't.
 

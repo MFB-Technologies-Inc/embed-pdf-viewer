@@ -41,106 +41,88 @@ In JSON, and wherever a tool is a string, write its id with hyphens: `ink-highli
 and defaults, and [`AnnotationToolsCapability/tool(_:)`](/docs/native/apple/reference/embedpdf#api-c431d182d7626d83a8a7d8ca) gives one, or `nil`. `.pointer`, `.pan` and `.zoom` come from
 the interaction plugin and make nothing.
 
-A toolbar can come from that list. This one also has a color and a width for the active tool:
+Read [`InteractionCapability/activeTool()`](/docs/native/apple/reference/embedpdf#api-90e279ec40e670d0dfb9ee0b) for the current tool's `id`, `cursor` and `enables`.
+
+The eraser requires `doc.annotate.modify` even over your own ink. If people can edit only their
+own drawings, offer Delete for those that pass `canDelete(_:)`.
+
+For the complete reader and controls, use `MenuAboveTheSelection.swift`, `FinishAShape.swift`,
+`ToolbarFromTools.swift` and `StylePanel.swift` in `Snippets/AnnotationTools`. The examples below
+show parts of those files. Keep one `ReaderEdits` with each open file and pass its `perform`
+and `report` methods to the controls.
+
+Build your toolbar from `tools()`. Give the toolbar `.id(ObjectIdentifier(session.reader))`
+and increment `registrationRevision` after registering or removing a tool to reload the list.
+The toolbar shows a color and width for the active tool. It captures the tool when it builds
+the controls and uses the reader's `perform` below for activation and changes to defaults.
 
 ```swift
-import EmbedPDF
-import SwiftUI
-
-struct ToolBar: View {
-  let interaction: InteractionCapability
-  let annotations: AnnotationCapability
-  @State private var tools: [AnnotationTool] = []
-  @State private var active: ToolID = .pointer
-  @State private var style = ToolStyle()
-
-  var body: some View {
-    HStack {
-      ForEach(tools, id: \.id) { tool in
-        Toggle(label(of: tool), isOn: Binding(
-          get: { active.rawValue == tool.id },
-          set: { isOn in Task { await activate(isOn ? ToolID(tool.id) : nil) } }))
-          .toggleStyle(.button)
-      }
-      if let color = style.color {
-        ColorPicker("Color", selection: Binding(
-          get: { Color(cgColor: AnnotationColor(hex: color)?.cgColor ?? .black) },
-          set: { if let hex = $0.hex { write(["color": .string(hex)]) } }), supportsOpacity: false)
-      }
-      if let width = style.strokeWidth {
-        Stepper("\(width.formatted()) pt", value: Binding(
-          get: { width }, set: { write(["strokeWidth": .number($0)]) }), in: 1...20)
-      }
-    }
-    .task {
-      let events = interaction.events
-      tools = (try? await annotations.tools.tools()) ?? []
-      await read()
-      for await event in events {
-        if case .toolChanged = event { await read() }
-      }
-    }
+let toolID = active
+return HStack {
+  ForEach(tools, id: \.id) { tool in
+    Toggle(label(of: tool), isOn: Binding(
+      get: { active.rawValue == tool.id },
+      set: { isOn in activate(isOn ? ToolID(tool.id) : nil) }))
+      .toggleStyle(.button)
   }
-
-  /// `meta` is yours, so a built-in tool has none and shows its id.
-  private func label(of tool: AnnotationTool) -> String {
-    struct Definition: Decodable {
-      struct Meta: Decodable { var label: String? }
-      var meta: Meta?
-    }
-    let definition = try? JSONDecoder().decode(Definition.self, from: Data(tool.toolJson.utf8))
-    return definition?.meta?.label ?? tool.id
+  if let color = style.color {
+    ColorPicker("Color", selection: Binding(
+      get: { AnnotationColor(hex: color).map { Color(cgColor: $0.cgColor) } ?? .black },
+      set: {
+        guard let hex = $0.hex else {
+          report("Choose a color that converts to sRGB.")
+          return
+        }
+        write(toolID, ["color": .string(hex)])
+      }), supportsOpacity: false)
   }
+  if let width = style.strokeWidth {
+    Stepper("\(width.formatted()) pt", value: Binding(
+      get: { width }, set: { write(toolID, ["strokeWidth": .number($0)]) }), in: 1...20)
+  }
+}
+```
 
-  private func activate(_ id: ToolID?) async {
+Read the defaults on each tool change and after each write. Ignore an older read if another
+has started or the active tool has changed.
+
+```swift
+private func read() async {
+  guard !Task.isCancelled else { return }
+  revision += 1
+  let ticket = revision
+  guard let tool = try? await interaction.activeToolID() else { return }
+  let defaults = try? await annotations.tools.defaults(for: tool)
+  guard (try? await interaction.activeToolID()) == tool,
+    !Task.isCancelled, ticket == revision else { return }
+  active = tool
+  // The pointer and a tool without a color or a width leave these `nil`.
+  style = defaults.flatMap { try? JSONDecoder().decode(ToolStyle.self, from: Data($0.utf8)) } ?? ToolStyle()
+}
+
+private func write(_ tool: ToolID, _ changes: [String: JSONValue]) {
+  perform { submit in
     do {
-      if let id { try await interaction.activateTool(id) } else { try await interaction.activateDefaultTool() }
-    } catch {
-      print("Couldn't switch tools:", error)
-    }
-  }
-
-  private func read() async {
-    active = (try? await interaction.activeToolID()) ?? .pointer
-    let defaults = try? await annotations.tools.defaults(for: active)
-    // The pointer and a tool without a color or a width leave these `nil`.
-    style = defaults.flatMap { try? JSONDecoder().decode(ToolStyle.self, from: Data($0.utf8)) } ?? ToolStyle()
-  }
-
-  private func write(_ changes: [String: JSONValue]) {
-    Task {
-      do {
-        let json = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
-        try await annotations.tools.updateDefaults(json, for: active)
-      } catch {
-        print("The tool didn't take it:", error)
+      let json = String(decoding: try JSONEncoder().encode(changes), as: UTF8.self)
+      if try await interaction.activeToolID() == tool {
+        try submit()
+        try await annotations.tools.updateDefaults(json, for: tool)
+      } else if !Task.isCancelled {
+        report("The active tool changed. Try the edit again.")
       }
-      // No event reports a change of defaults.
-      await read()
+    } catch {
+      if !Task.isCancelled { report(error.localizedDescription) }
     }
-  }
-}
-
-private struct ToolStyle: Decodable {
-  var color: String?
-  var strokeWidth: Double?
-}
-
-extension Color {
-  fileprivate var hex: String? {
-    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-      let parts = resolve(in: EnvironmentValues()).cgColor
-        .converted(to: space, intent: .defaultIntent, options: nil)?.components, parts.count >= 3
-    else { return nil }
-    let bytes = parts.prefix(3).map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
-    return AnnotationColor(red: bytes[0], green: bytes[1], blue: bytes[2]).hex
+    // No event reports a change of defaults.
+    await read()
   }
 }
 ```
 
 ## Make your own tool
 
-Write a tool as JSON, in the `tools` list of the annotation settings or later through
+Put a tool in the `tools` list of the annotation settings for every document. For one document,
+register it after each open through
 [`AnnotationToolsCapability/register(toolJSON:)`](/docs/native/apple/reference/embedpdf#api-5fcff118244ac7dbcc9cccf6):
 
 ```swift
@@ -180,16 +162,17 @@ print("Active:", try await interaction.activeToolID().rawValue)
 let redPen = try await annotations.tools.register(
   toolJSON: ##"{"id":"red-pen","extends":"ink","defaults":{"color":"#ff0000","strokeWidth":2}}"##)
 print("Has the pen:", try await interaction.hasTool("red-pen"))
-try await redPen.unregister()
+redPen.unregister()
 print("Has the pen:", try await interaction.hasTool("red-pen"))
 
 try await viewer.destroy()
 ```
 
-`extends` copies a tool defined earlier, all but its `meta` and `preset`. The copy is of the tool as the entries above left
-it, and a later change to the original doesn't reach it. Without `extends`, an id that's taken
-changes that tool, and it keeps every member you leave out, those two included. With `extends`, the new tool replaces
-it. Unregistering takes either back.
+`extends` copies the definition as registered so far, except for `meta` and `preset`. It leaves
+out changes made with `updateDefaults`. Later changes to the base don't reach the copy.
+
+If you reuse an id, `extends` replaces the tool. Without `extends`, the tool keeps every member
+you omit, including `meta` and `preset`. Unregistering undoes either change.
 
 | Member        | What it sets                                                                                                                                                                                                        | When a new tool leaves it out                       |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
@@ -211,7 +194,10 @@ it. Unregistering takes either back.
 | `enables`     | a list of behavior tags, which replaces the base's                                                                                                                                                                  | the base's, or none, and then the tool does nothing |
 | `meta`        | anything of yours. Read it back from `toolJson`                                                                                                                                                                     | nothing                                             |
 
-Extend a built-in tool rather than start from nothing, and you never need `enables`.
+Extending a built-in tool gives you its `enables`. Starting from scratch, include `annotation-edit`
+to select existing annotations. Pair it with `annotation-draw` to draw, `annotation-place` to place
+on a tap, or `text-select` to mark text. For markup, install the selection plugin and set
+`"selection":{"kind":"markup"}` too. In a custom view, send `clickCount: 2` to mark a word.
 
 `clickCreate` has one of two shapes, with lengths in points:
 
@@ -229,7 +215,9 @@ or an identity: `box`, `vertices` and `author` are refused.
 
 ### A stamp tool with its own picture
 
-Give a tool a `source` of kind `bytes`, and each tap places that picture without asking for a file:
+Check the picture before offering the tool. Registration doesn't decode it. A tap with unreadable
+bytes can place nothing without telling you. Use a PNG, JPEG or one-page PDF as the `source` of
+kind `bytes` to place it without asking for a file.
 
 ```swift
 // `picture` is the bytes of a PNG, a JPEG or a one-page PDF.
@@ -267,6 +255,9 @@ let tools = try await viewer.annotations(for: document).tools
 print(try await tools.defaults(for: .square))
 ```
 
+For colors you write as `AnnotationColor` literals, use `#rrggbb`. An invalid literal stops the app.
+For text the user enters, `AnnotationColor(hex:)` returns `nil` if it can't read the color.
+
 A field the kind doesn't have, such as `fontSize` on a square, makes every open throw `operation-failed`, with the
 tool and the field in its detail.
 
@@ -283,6 +274,13 @@ try await tools.updateDefaults(InkAnnotationPatch(color: "#1f6feb", strokeWidth:
 let defaults = try await tools.defaults(for: .ink, as: InkAnnotationPatch.self)
 print(defaults.color as Any, defaults.strokeWidth as Any)
 ```
+
+A JSON patch can store keys that drawing ignores. For the `link` tool set `target`, and leave
+`link` and `textFormat` out of tool defaults. For bold or italic text, set `fontFamily` to a
+styled face such as `helvetica-bold`. A text box drawn by hand starts empty even with `contents`
+set. For fixed words, place a stamp or call `create` with the text in the draft and the tool in
+`tool:`. For a cloud border use `{"borderStyle":"solid","cloudyIntensity":1}`. Storing `cloudy`
+as the style can succeed but make the next drawing fail with `.writeFailed`.
 
 A change reaches only that tool and the tools that share its `preset`. It belongs to the open document: the next
 document starts from the settings again, the change is gone when this one closes, and sync never sends it to other
@@ -322,8 +320,18 @@ print(try await tools.defaults(for: .ink))
 try await viewer.destroy()
 ```
 
-How long pen strokes wait for each other, and whether they straighten, isn't a default. Set it with
+Save other preferences, including the language, in your app too. The viewer doesn't keep them
+between launches. Register tools before restoring defaults. Replacing a tool, undoing that
+registration or changing ink behavior can put registered values back over the user's choices.
+Reapply their color and width afterwards.
+
+Save stroke grouping and straightening separately from drawing defaults. Read them with
+[`AnnotationToolsCapability/inkBehavior(for:)`](/docs/native/apple/reference/embedpdf#api-a7b8732215e8e258b7b8fc7f) and set them with
 [`AnnotationToolsCapability/setInkBehavior(_:for:)`](/docs/native/apple/reference/embedpdf#api-ebba322b686de1a24d6b6f9c).
+The ink highlighter uses `"ink":{"straighten":{"deviationThreshold":0.15,"axisSnapDegrees":15}}`.
+With at least three points and endpoints at least 3 points apart, it snaps to horizontal or vertical
+within 15 degrees if every point lies less than 15% of that distance from the line through the ends.
+Other strokes keep their shape.
 
 ## What happens after drawing
 
@@ -335,9 +343,12 @@ try await annotations.updateSettings(#"{"afterCreate":{"select":false,"tool":"de
 ```
 
 `"tool":"default"` goes back to the default tool after each annotation, and `"editText":false` leaves
-a new text box closed. An annotation your code creates isn't selected.
+a new text box closed. A call to `create` selects only if you pass `select: true`.
 
 ## Shapes with many points
+
+Finish the shape before switching tools. Even a temporary switch to pan drops an unfinished
+polygon, polyline, callout or distance line. A pen stroke waiting to join another finishes instead.
 
 A polygon or a polyline takes a tap per corner. Those taps belong to the shape, even where one lands
 on another annotation. A double-click ends it when your own view sends `clickCount: 2`; `EmbedPDFUI`'s
@@ -345,50 +356,113 @@ reader always sends 1, so there you need a Done button. It calls
 [`AnnotationDraftsCapability/finishCreationDraft()`](/docs/native/apple/reference/embedpdf#api-09d4f95614bc6911c520e8a7). `.draftChanged` says when to show it: it comes with each corner, and
 with `nil` once the shape is finished or dropped.
 
+Finish the current gesture before using Done or Cancel. Disable drawing, tool changes and both
+buttons while either operation runs. Keep the same document open. Two different shapes can have the
+same bounds and point count.
+
+Keep one `ReaderEdits` in the parent for each open file. It runs one control action at a time and
+blocks new reader touches. A touch the reader already accepted can still reach the tool later. Use
+these controls only when earlier input has finished. If you forward gestures yourself, finish
+processing them before checking the draft.
+
+Each control calls `submit()` just before its write. When the reader disappears, `cancelPending()`
+cancels work that hasn't reached that point. Submitted work continues.
+
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
+@MainActor @Observable
+final class ReaderEdits {
+  let url: URL
+  let model = PDFReaderModel()
+  init(url: URL) { self.url = url }
 
-struct ShapeButtons: View {
-  let session: PDFReaderModel.Session
-  @State private var isDrawing = false
+  private(set) var busy = false
+  private(set) var refreshRevision = 0
+  private(set) var problems: [String] = []
+  private var pending: Task<Void, Never>?
+  private var submitted = false
+  var visible = false
 
-  var body: some View {
-    HStack {
-      if isDrawing {
-        Button("Cancel") { run { try await $0.cancel() } }
-        Button("Done") { run { _ = try await $0.finishCreationDraft() } }
+  func report(_ message: String) {
+    problems.append(message)
+  }
+
+  func dismissProblems() {
+    problems.removeAll()
+  }
+
+  func perform(
+    _ edit: @escaping @MainActor (
+      _ submit: @MainActor () throws -> Void
+    ) async -> Void
+  ) {
+    guard visible, !busy, case let .ready(owner) = model.phase else {
+      report("The reader was unavailable. Try the edit again.")
+      refreshRevision += 1
+      return
+    }
+    busy = true
+    pending = Task {
+      defer {
+        if Task.isCancelled && !submitted { report("The edit was cancelled before submission.") }
+        pending = nil
+        submitted = false
+        refreshRevision += 1
+        busy = false
+      }
+      await edit {
+        try Task.checkCancellation()
+        guard case let .ready(now) = self.model.phase, now.reader === owner.reader else {
+          throw PDFError(.invalidState, detail: "The reader changed.")
+        }
+        self.submitted = true
       }
     }
-    .task(id: session.document.id) { await follow() }
   }
 
-  private func follow() async {
-    guard let annotations = try? await session.viewer.annotations(for: session.document) else { return }
-    for await event in annotations.events {
-      guard case .draftChanged = event else { continue }
-      isDrawing = (try? await annotations.drafts.hasCreationAwaitingClick()) ?? false
-    }
+  func cancelPending() {
+    visible = false
+    if !submitted { pending?.cancel() }
   }
+}
+```
 
-  private func run(_ action: @escaping (AnnotationDraftsCapability) async throws -> Void) {
-    Task {
-      do {
-        try await action(session.viewer.annotations(for: session.document).drafts)
-      } catch {
-        print("The shape wasn't finished:", error)
+The parent keeps errors until the user dismisses them. Each completed action also changes
+`refreshRevision`, so returning controls read the current state. Check the affected annotations
+before reporting that every requested change succeeded. A skipped change can have no failure entry.
+
+Pass `edits.perform` and `edits.report` to the controls in `EditingReaderScreen`. The screen
+disables the reader and its controls together. Give the screen `.id(edits.url)` and key each
+control by `ObjectIdentifier(session.reader)`.
+
+```swift
+EditingReaderScreen(edits: edits) { session in
+  ShapeButtons(session: session, perform: edits.perform, report: edits.report)
+}
+```
+
+The buttons follow draft changes. Their `run` method checks the draft again under the lock
+and reads it back even if the edit fails.
+
+```swift
+HStack {
+  if let draft {
+    Button("Cancel") { run(draft) { try await $0.cancel() } }
+    if let details = try? JSONDecoder().decode(Details.self, from: Data(draft.draftJson.utf8)), details.canFinish {
+      Button("Done") {
+        run(draft) { drafts in
+          if try await drafts.finishCreationDraft() == nil { report("No shape was created.") }
+        }
       }
     }
   }
 }
 ```
 
-A callout and a distance line are made in several taps too, but Done can't finish those early. Their last tap does, so
-only Cancel helps there.
+[`AnnotationDraftsCapability/creationDraft()`](/docs/native/apple/reference/embedpdf#api-975da54b44e32c1ea79db952) describes polygons and polylines.
+For a callout or a distance line, check
+`hasCreationAwaitingClick()` to decide whether to offer Cancel. Their last tap finishes them.
 
-[`AnnotationDraftsCapability/creationDraft()`](/docs/native/apple/reference/embedpdf#api-975da54b44e32c1ea79db952) describes the unfinished shape. Its `draftJson` has
-`bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
+The draft's `draftJson` has `bounds`, `pointCount`, `minPoints` and `canFinish`, which is `true` from the third corner of a polygon
 and the second of a polyline. Finishing earlier drops the shape. `finishCreationDraft()` returns the ref of
 the annotation it made, or `nil` when the shape was dropped. To put the buttons beside the shape, decode `bounds`, a
 rectangle in page points, mark that place in the page overlay with `StageVisiblePage`'s `localRect(_:info:)`, and put the
@@ -396,10 +470,61 @@ buttons over the reader, as the menu below does.
 
 ## Pick a file for a tap
 
-The `.stamp` and `.attachment` tools ask for a file when nothing is armed. The viewer has no file
-picker of its own: without yours, the tap does nothing. Install one for a document with
-[`AnnotationCapability/setFilePicker(_:)`](/docs/native/apple/reference/embedpdf#api-1c5e38494eaedc6e01e990ce), or one for every document with a [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7)
-([Links and actions](/docs/native/apple/links-and-actions)). A document's own goes first:
+Without a picker, a tap that needs a file places nothing. Install one [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7) for
+all documents with [`PDFViewer/setPlatform(_:)`](/docs/native/apple/reference/embedpdf#api-750d1321f054d07c296f9637). If you already have a platform for links or
+saving, add the conformance to that object. Setting another platform replaces it.
+
+Pass two choices from your UI. Each receives a `PickFileRequest` and returns a `ViewerFile` or
+`nil` on cancellation. Only `.stamp` and `.attachment` requests arrive here. The `kind` is required.
+The `documentId` and `tool` can be absent. A prompt without `accept` gives you `nil` for any file.
+Bind both choices to the viewer on which you install the picker. If several viewers share a
+picker service, identify the destination by viewer and document together. Decline a request
+if you need a document and the request has no `documentId`.
+
+```swift
+import EmbedPDF
+
+struct ViewerPicker: ViewerFilePicker {
+  typealias Choice = @MainActor @Sendable (PickFileRequest) async throws -> ViewerFile?
+  let picture: Choice
+  let attachment: Choice
+
+  func pickFile(_ request: PickFileRequest) async throws -> ViewerFile? {
+    try Task.checkCancellation()
+    if let tool = request.tool {
+      print(request.documentId ?? "No document", tool.id, tool.page, tool.point)
+    }
+    print("Accepted types", request.accept ?? "any")
+    let file: ViewerFile?
+    switch request.kind {
+    case .stamp: file = try await picture(request)
+    case .attachment: file = try await attachment(request)
+    default: return nil
+    }
+    return Task.isCancelled ? nil : file
+  }
+}
+
+func installPicker(
+  on viewer: PDFViewer, picture: @escaping ViewerPicker.Choice, attachment: @escaping ViewerPicker.Choice
+) throws {
+  try viewer.setPlatform(ViewerPicker(picture: picture, attachment: attachment))
+}
+```
+
+For a document that needs its own picker, [`AnnotationCapability/setFilePicker(_:)`](/docs/native/apple/reference/embedpdf#api-1c5e38494eaedc6e01e990ce) takes
+precedence. Keep the reader model alive in the parent while the document has unsaved edits.
+Open the file once. Before opening another file or discarding the model, finish pending edits
+and save the document or ask the user whether to discard their changes.
+
+Give each file its own `PlacingDocument` and present the screen with `.id(document.url)`. The screen
+opens only an idle model and installs a fresh picker when the document appears.
+On dismissal, cancellation or disappearance, `finish` checks the request id before reading
+a file, clears the request and resumes the waiting task once.
+
+The screen installs the picker. Give the session's `tools` to a `ToolPicker` with `.stamp` and
+`.attachment` so the user can choose which file to place. A prompt belongs to one request. The
+importer captures that request's id when it appears.
 
 ```swift
 import EmbedPDF
@@ -409,66 +534,153 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class PlacedFilePicker: AnnotationFilePicker {
+  private(set) var requestID: UUID?
+  private var active = true
   var isPresented = false
+  var problem: String?
   private(set) var types: [UTType] = [.item]
   private var answer: CheckedContinuation<AnnotationPickedFile?, Never>?
 
   func pick(request: AnnotationFilePromptRequest) async -> AnnotationPickedFile? {
-    finish(nil)
+    guard active, answer == nil, !Task.isCancelled else { return nil }
     // The stamp tool accepts `image/png,image/jpeg,application/pdf`; an attachment takes any file.
     types = request.accept?.split(separator: ",").compactMap { UTType(mimeType: String($0)) } ?? [.item]
-    return await withCheckedContinuation {
-      answer = $0
-      isPresented = true
+    let id = UUID()
+    let file: AnnotationPickedFile? = await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        guard !Task.isCancelled else {
+          continuation.resume(returning: nil)
+          return
+        }
+        requestID = id
+        answer = continuation
+        isPresented = true
+      }
+    } onCancel: {
+      Task { @MainActor in self.finish(nil, for: id) }
     }
+    return Task.isCancelled ? nil : file
   }
 
-  func finish(_ url: URL?) {
+  func stop() {
+    active = false
+    if let requestID { finish(nil, for: requestID) }
+  }
+
+  func finish(_ url: URL?, for id: UUID, error: Error? = nil) {
+    guard requestID == id, let answer else { return }
+    self.answer = nil
+    requestID = nil
+    isPresented = false
+    if let error { problem = error.localizedDescription }
     var file: AnnotationPickedFile?
     if let url {
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-      file = (try? Data(contentsOf: url)).map {
-        AnnotationPickedFile(bytes: $0, name: url.lastPathComponent, mimeType: type)
+      do {
+        file = AnnotationPickedFile(bytes: try Data(contentsOf: url), name: url.lastPathComponent, mimeType: type)
+      } catch {
+        problem = error.localizedDescription
       }
     }
-    answer?.resume(returning: file)
-    answer = nil
+    answer.resume(returning: file)
   }
 }
 
-struct PlacingReaderScreen: View {
+@MainActor
+final class PlacingDocument {
   let url: URL
-  @State private var model = PDFReaderModel()
-  @State private var picker = PlacedFilePicker()
+  let model = PDFReaderModel()
+  init(url: URL) { self.url = url }
+}
+
+struct PlacingReaderScreen: View {
+  let document: PlacingDocument
+  private var model: PDFReaderModel { document.model }
 
   var body: some View {
     PDFReaderView(model: model)
       .task {
-        await model.open(url)
-        guard case let .ready(session) = model.phase else { return }
-        do {
-          try await session.viewer.annotations(for: session.document).setFilePicker(picker)
-        } catch {
-          print("No file picker:", error)
+        guard case .idle = model.phase else { return }
+        await model.open(document.url)
+      }
+      .background {
+        if case let .ready(session) = model.phase {
+          DocumentImporter(session: session).id(ObjectIdentifier(session.reader))
         }
       }
-      .fileImporter(isPresented: $picker.isPresented, allowedContentTypes: picker.types, allowsMultipleSelection: false) {
-        picker.finish(try? $0.get().first)
-      } onCancellation: {
-        picker.finish(nil)
+      .id(ObjectIdentifier(model))
+  }
+}
+
+private struct DocumentImporter: View {
+  let session: PDFReaderModel.Session
+  @State private var picker = PlacedFilePicker()
+
+  var body: some View {
+    Color.clear
+      .task {
+        guard !Task.isCancelled else { return }
+        picker.stop()
+        let current = PlacedFilePicker()
+        picker = current
+        do {
+          let annotations = try await session.viewer.annotations(for: session.document)
+          try Task.checkCancellation()
+          try await annotations.setFilePicker(current)
+        } catch {
+          if !Task.isCancelled { current.problem = error.localizedDescription }
+        }
       }
+      .background {
+        if let id = picker.requestID {
+          FilePrompt(picker: picker, id: id).id(id)
+        }
+      }
+      .onDisappear { picker.stop() }
+      .alert("Couldn't pick a file", isPresented: Binding(
+        get: { picker.problem != nil }, set: { if !$0 { picker.problem = nil } })
+      ) { Button("OK") {} } message: { Text(picker.problem ?? "") }
+  }
+}
+
+private struct FilePrompt: View {
+  let picker: PlacedFilePicker
+  let id: UUID
+
+  var body: some View {
+    Color.clear.fileImporter(
+      isPresented: Binding(
+        get: { picker.requestID == id && picker.isPresented },
+        set: { if picker.requestID == id { picker.isPresented = $0 } }),
+      allowedContentTypes: picker.types, allowsMultipleSelection: false
+    ) {
+      switch $0 {
+      case .success(let urls): picker.finish(urls.first, for: id)
+      case .failure(let error): picker.finish(nil, for: id, error: error)
+      }
+    } onCancellation: {
+      picker.finish(nil, for: id)
+    }
   }
 }
 ```
 
-A `nil` answer places nothing, and so does a file that arrives after the user switched tools. The
-[`AnnotationFilePromptRequest`](/docs/native/apple/reference/embedpdf#api-c2cf387f0d174d00e8877a5a) holds the `toolId`, the `subtype`, the types to `accept`, and the `page` and `point` of the
-tap, so you can answer each tool in its own way, such as with a picture library of yours for `stamp`.
+Report picker errors in your UI. Throwing from `pickFile(_:)`, cancelling or returning `nil` places
+nothing. If the picker stays open across a tab switch, the file still goes to the original
+document at the original tap. Closing that document or switching tools discards the answer,
+even if you switch tools back.
+
+The document picker receives an [`AnnotationFilePromptRequest`](/docs/native/apple/reference/embedpdf#api-c2cf387f0d174d00e8877a5a) with `toolId`, `subtype`, `accept`
+and the `page` and `point` of the tap. You can offer a picture library for `stamp`.
 `setFilePicker(nil)` takes the document's picker away again, and the [`ViewerFilePicker`](/docs/native/apple/reference/embedpdf#api-cd42a8813a5561360baf32f7) is asked from then on, if you set one.
 
 ## Preview before placing
+
+Use a cursor to identify the tool, a preview to show where it will place something, or both.
+Set `ghost` opacity per tool. There's no global opacity setting. The preview disappears when a
+press becomes a drag.
 
 With a pointer that hovers, the `.note` and `.attachment` tools can show what a tap will place, at half
 opacity. [`AnnotationDraftsCapability/hoverGhost(tool:at:on:displayRotation:zoom:)`](/docs/native/apple/reference/embedpdf#api-d4167abc62ce647c9dd117a3) puts it at a point, and it comes back from [`AnnotationDraftsCapability/overlayItems(on:view:)`](/docs/native/apple/reference/embedpdf#api-197d93b8e50b0b8174c8e112) with the
@@ -493,17 +705,32 @@ try await interaction.setToolCursor(.ink, cursors: ["crosshair": "pen"])
 `cursors` replaces the `text` cursor over a page's text too, and `nil` brings the tool's own back.
 
 Turning a name into an `NSCursor` or a pointer style is yours to do. `EmbedPDFUI`'s reader doesn't
-change the pointer.
+change the pointer, even over working links. Send hover moves with no button down to track what's
+under the pointer. With the link plugin, show a hand for a link only when `link(at:on:)` finds it
+and `isNavigationEngaged()` returns `true`. Discard stale answers if the pointer moves meanwhile.
 
-| Name                                                   | When                                                               |
-| ------------------------------------------------------ | ------------------------------------------------------------------ |
-| the tool's own, such as `default` or `crosshair`       | over the page, and everywhere while a shape waits for its next tap |
-| `text`                                                 | over text, with a tool that selects or marks it                    |
-| `pointer`                                              | over an annotation                                                 |
-| `move`                                                 | over one that's selected and can be moved                          |
-| `ns-resize`, `ew-resize`, `nwse-resize`, `nesw-resize` | over a resize handle                                               |
-| `crosshair`                                            | over a point of a line or a shape                                  |
-| `grab`                                                 | over the rotation handle                                           |
+If the pen cursor shows the ink color, rebuild its image and call `setToolCursor(_:cursors:)`
+again when you change the color. Swift sends no defaults event. If the cursor name stays the
+same, replace the cursor image in your view too. A change of image alone sends no
+`.cursorChanged` event.
+
+| Name                                                   | When                                                                                                                  |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| the tool's own, such as `default` or `crosshair`       | over the page, and everywhere while a shape waits for its next tap                                                    |
+| `text`                                                 | over text, with a tool that selects or marks it                                                                       |
+| `pointer`                                              | over an annotation                                                                                                    |
+| `move`                                                 | over one that's selected and can be moved                                                                             |
+| `ns-resize`, `ew-resize`, `nwse-resize`, `nesw-resize` | over a resize handle                                                                                                  |
+| `crosshair`                                            | over a point of a line or a shape                                                                                     |
+| `grab`, `grabbing`                                     | `grab` over the rotation handle or with the pan tool. The stage scroll handler claims `grabbing` during a pan         |
+| `copy`                                                 | stamp tool                                                                                                            |
+| `zoom-in`                                              | the zoom tool. In your own zoom handler, claim `zoom-out` while Option is down and release the claim when it comes up |
+| `not-allowed`                                          | over a signature or image field that can't take the armed mark                                                        |
+
+The reader registers the stage scroll handler when tools are enabled. In a custom view,
+call `registerScrollHandler(panFallback:)` on the stage.
+
+Run `follow` in `.task(id: ObjectIdentifier(session.reader))` on the reader under the pointer.
 
 ```swift
 #if os(macOS)
@@ -521,8 +748,11 @@ change the pointer.
     func follow(_ interaction: InteractionCapability) async throws {
       let events = interaction.events
       try await interaction.setToolCursor(.ink, cursors: ["crosshair": "pen"])
-      cursor(named: try await interaction.cursor()).set()
+      let initial = try await interaction.cursor()
+      try Task.checkCancellation()
+      cursor(named: initial).set()
       for await event in events {
+        try Task.checkCancellation()
         if case let .cursorChanged(event) = event { cursor(named: event.cursor).set() }
       }
     }
@@ -547,7 +777,8 @@ change the pointer.
 
 ## Select by hand
 
-What a hand can do depends on which view sends the pointer samples:
+In your own view, pass the keys held at the press in `sample.modifiers`. Use `shift`, `alt`
+(Option), `ctrl` and `meta` (Command). The gestures depend on the samples your view sends.
 
 | Gesture                    | `EmbedPDFUI`'s reader                           | A view of yours that sends modifiers and click counts                                                                                         |
 | -------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -558,12 +789,21 @@ What a hand can do depends on which view sends the pointer samples:
 | Drag a selected annotation | moves it under `.pan`, but not under `.pointer` | moves it                                                                                                                                      |
 | Double-tap a text box      | no typing                                       | starts typing                                                                                                                                 |
 
-An annotation in a group brings the whole group. Markup on text, such as a highlight, can be selected
-but not moved; [`AnnotationCapability/isMovable(_:)`](/docs/native/apple/reference/embedpdf#api-19650683074d3d93f3bc7a7c) tells you.
+Selecting a group member brings the whole group. A highlight, caret or either part of a suggested
+replacement can be selected but keeps the entire group from moving. [`AnnotationCapability/isMovable(_:)`](/docs/native/apple/reference/embedpdf#api-19650683074d3d93f3bc7a7c)
+checks the kind and its tie to text. Even a locked shape can pass. Before showing handles, also
+check `canUpdate` and your `editable` setting for each member.
 
 ## Select in code
 
-[`AnnotationCapability/selection`](/docs/native/apple/reference/embedpdf#api-af3b279536befd9248424313) selects, and edits what's selected:
+> Important: Clear [`AnnotationCapability/selection`](/docs/native/apple/reference/embedpdf#api-af3b279536befd9248424313) with `clear()` before selecting a new set
+> to edit or delete. A box that hits nothing, a page with no selectable annotations or a nonempty
+> list of unselectable references can leave the old selection in place. `select([])` clears it.
+> Check `refs()` against your intended targets, including group members, just before the edit.
+> Keep other selection changes out of that sequence. Each `await` gives the user a chance to
+> change the selection. If you can't prevent that, edit by reference instead.
+
+This example works on a document without concurrent input.
 
 ```swift
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().annotation())
@@ -578,19 +818,42 @@ let square = try await annotations.create(
 let circle = try await annotations.create(
   CircleAnnotationDraft(box: Rect(x: 220, y: 100, width: 80, height: 60)), on: page)
 
+enum EditError: Error { case unavailable, failed }
 let selection = annotations.selection
+try await selection.clear()
 try await selection.select([square])
 try await selection.select([circle], adding: true)
-if try await selection.canGroup() { try await selection.group() }
+let expected = [square, circle]
+guard try await selection.refs() == expected, try await selection.canGroup() else {
+  throw EditError.unavailable
+}
+try await selection.group()
 
-// Ask first: the result counts an annotation the user may not change as applied.
-let changeable = try await annotations.selected().filter(\.canUpdate).count
+let selected = try await annotations.selected()
+guard selected.map(\.annotationRef) == expected, selected.allSatisfy(\.canUpdate) else {
+  throw EditError.unavailable
+}
+try Task.checkCancellation()
 let result = try await selection.update(##"{"color":"#1f6feb","strokeWidth":3}"##)
-print("Changeable: \(changeable), failed: \(result.failed.count)")
+guard result.failed.isEmpty else {
+  print("Failed:", result.failed)
+  throw EditError.failed
+}
+
+let edited = try await annotations.selected()
+guard edited.map(\.annotationRef) == expected else { throw EditError.unavailable }
+for info in edited {
+  guard let shape = info.square ?? info.circle, shape.strokeWidth == 3, shape.color == "#1f6feb" else {
+    throw EditError.failed
+  }
+}
 
 let panel = try await selection.props()
 print("Shared controls:", panel.properties.map(\.key), "differing:", panel.mixed)
 
+guard try await selection.canDuplicate(), try await selection.refs() == expected else {
+  throw EditError.unavailable
+}
 let copies = try await selection.duplicate(offset: Point(x: 0, y: 100))
 print("Copied:", copies.annotations.count)
 try await selection.clear()
@@ -616,170 +879,131 @@ for info in try await annotations.selected() where info.canUpdate {
 > Important: An annotation that's locked, that `editable` leaves out or that the user may not change is passed
 > over without an entry in `failed`, and still appears in `applied`. A lock doesn't stop everything: `update` still
 > changes the flags of a `locked` annotation, and its text unless `lockedContents` is set. Check [`AnnotationInfo/canUpdate`](/docs/native/apple/reference/embedpdf#api-5dced00367d0f3679f74ab53) or
-> [`AnnotationInfo/canDelete`](/docs/native/apple/reference/embedpdf#api-e09365c4fb85deaf0e2068a8) before you tell the user it worked.
+> [`AnnotationInfo/canDelete`](/docs/native/apple/reference/embedpdf#api-e09365c4fb85deaf0e2068a8) before the edit. Inspect `failed` and read the annotations back
+> before reporting success, including after cancellation if the edit may have started.
 >
 > `delete` still removes a locked reply or a locked member of a group along with what it belongs to. To keep
 > those, call [`AnnotationCapability/canDelete(_:)`](/docs/native/apple/reference/embedpdf#api-482daca3695e0d200089e6f6) for every selected annotation first: it's `false` then.
 
+Deleting a comment by reference checks delete permission for every reply before removing any.
+If permission is missing, `canDelete(_:)` is `false` and `delete(_:history:)` throws
+`permissionDenied`, leaving the thread intact.
+
+### Delete by reference
+
+Wait for pending edits to finish and load the annotations. From the moment you show the
+selection for confirmation through the last delete, keep the same document open. Pause
+other edits, sync and undo so targets, locks, replies and groups stay the same. Keep
+permissions fixed too. Show which replies and grouped children will go with each parent.
+Apply your app's `editable` rules first. Deleting by reference bypasses them.
+
+Pass the selection the user confirmed together with its original document's annotation capability.
+`canDelete(_:)` checks permission and locks for each target and everything it takes with it. Once
+the references match, changing the selection can't redirect a delete. This example accepts only
+object-number references. Delete form widgets through the form plugin instead.
+
+```swift
+import EmbedPDF
+
+enum DeleteError: Error { case unavailable, stillPresent }
+
+func deleteSelection(_ selected: [AnnotationInfo], in annotations: AnnotationCapability) async throws {
+  let refs = selected.map(\.annotationRef)
+  guard !refs.isEmpty, try await annotations.selection.refs() == refs else {
+    throw DeleteError.unavailable
+  }
+  for ref in refs {
+    guard case .objectNumber = ref, let info = try await annotations.get(ref), info.subtype != .widget,
+      try await annotations.canDelete(ref)
+    else { throw DeleteError.unavailable }
+  }
+
+  for ref in refs {
+    try Task.checkCancellation()
+    // An earlier parent may have taken this reply or group member with it.
+    guard try await annotations.get(ref) != nil else { continue }
+    try await annotations.delete(ref)
+    guard try await annotations.get(ref) == nil else { throw DeleteError.stillPresent }
+  }
+}
+```
+
+Each call is a separate undo step. On error or cancellation, refresh the annotations and
+check which references remain before asking again.
+
 ### Group, turn and duplicate
 
+Ungroup before regrouping members whose drawing order changed. Otherwise you can make them
+refer to one another, so deleting one can delete them all. Check `canUpdate` on each member if
+you honor locks. Both grouping checks can pass and both operations can proceed despite a lock.
+
 [`AnnotationSelectionCapability/group()`](/docs/native/apple/reference/embedpdf#api-3a226b370b05532e31692ca1) needs two or more on one page, and
-[`AnnotationSelectionCapability/canGroup()`](/docs/native/apple/reference/embedpdf#api-b2a1c73d8a2f93baba499f81) says whether it would work.
+[`AnnotationSelectionCapability/canGroup()`](/docs/native/apple/reference/embedpdf#api-b2a1c73d8a2f93baba499f81) checks that and the right to update. Too few members
+or members on different pages make `group()` return without creating a group or throwing.
 [`AnnotationSelectionCapability/ungroup()`](/docs/native/apple/reference/embedpdf#api-b93b979e377dd8afb24c7ceb) breaks up every group the selection touches, and
 [`AnnotationSelectionCapability/canUngroup()`](/docs/native/apple/reference/embedpdf#api-5274a380f5bc1de318e8358f) says whether there's one to break up. The PDF stores a group the way Acrobat
 does, so it's a group there too.
 [`AnnotationSelectionCapability/rotate(by:)`](/docs/native/apple/reference/embedpdf#api-d0a09ce03413c205ce0974df) turns the selection clockwise by the degrees you pass, and
-[`AnnotationSelectionCapability/resetRotation()`](/docs/native/apple/reference/embedpdf#api-cc5f88a775af06255c4e1414) puts it upright. What would stick out of the page after either is moved
-back in by the least that does it. Several move together and keep their spacing.
+[`AnnotationSelectionCapability/resetRotation()`](/docs/native/apple/reference/embedpdf#api-cc5f88a775af06255c4e1414) puts it upright. A turn silently skips kinds that can't take it, including marks on text.
+After either operation, the plugin moves the result just far enough to fit on the page.
+Several annotations move together and keep their spacing.
+
 [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4) copies it 10 points right and down, or the other
 way where the page ends, selects the copies, and undoes in one step, which selects the originals again. In design mode it
-copies the selected form boxes too, as [`FormCapability/duplicateWidgets(_:options:)`](/docs/native/apple/reference/embedpdf#api-7866ff6c9465164f6401842d) does. Enable a Duplicate button with
-[`AnnotationSelectionCapability/canDuplicate()`](/docs/native/apple/reference/embedpdf#api-e66e623a9e8d2f715457ce60): it's `false` with nothing selected, without the right to create, and
-when something selected is locked, because the copy would be locked too. `duplicate` itself still copies that one. Hide
-the button for marks on text, where [`AnnotationCapability/isMovable(_:)`](/docs/native/apple/reference/embedpdf#api-19650683074d3d93f3bc7a7c) is `false`: nobody could drag the copy off
-the original.
+copies the selected form boxes too, as [`FormCapability/duplicateWidgets(_:options:)`](/docs/native/apple/reference/embedpdf#api-7866ff6c9465164f6401842d) does.
+
+`canDuplicate()` requires a nonempty selection with no locked items. You need permission to create
+annotations for selected annotations and `doc.forms.modify` for selected form boxes. See
+[Copying fields](/docs/native/apple/copying-fields) for radio buttons and shared answers.
+
+Enable a Duplicate button with [`AnnotationSelectionCapability/canDuplicate()`](/docs/native/apple/reference/embedpdf#api-e66e623a9e8d2f715457ce60). `duplicate` itself
+still copies a locked annotation, and the copy is locked too. Hide the button for marks on text,
+where [`AnnotationCapability/isMovable(_:)`](/docs/native/apple/reference/embedpdf#api-19650683074d3d93f3bc7a7c) is `false`: nobody could drag the copy off the
+original.
 
 ## Show the selection, and a menu
 
-The reader draws no outline and no handles, so without yours a user can't see what's selected. This
-draws outlines in the page overlay, and a menu over the whole reader:
+The reader draws no selection outline or handles. Draw outlines in the page overlay and put the
+menu over the reader. Capture the document and selection when the user starts an edit.
+
+This example assumes earlier gestures have finished. Disabling hit testing stops new touches. It
+doesn't wait for touches the reader is still processing. A selection operation acts on whatever is
+selected when the engine receives it. If another gesture can still change that selection, use
+explicit references instead. See Delete by reference.
+
+Keep `ReaderEdits` and its model alive while the file has unsaved edits. Block your own shortcuts,
+sync and undo during an edit. Wait for `busy` to clear and save or ask whether to discard the edits
+before switching files or releasing the model.
+
+The page overlay marks the selected bounds. The menu reads the selection and typing state
+on appearance and listens for changes. Put it outside the reader's hit testing lock.
 
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
-
-struct EditingReaderScreen: View {
-  let url: URL
-  @State private var model = PDFReaderModel()
-  @State private var selected: [AnnotationInfo] = []
-  @State private var offersDuplicate = false
-  @State private var canDuplicate = false
-  @State private var isDragging = false
-  @State private var isTyping = false
-
-  var body: some View {
-    PDFReaderView(
-      model: model,
-      pageOverlay: { page, session in
-        ZStack(alignment: .topLeading) {
-          Color.clear
-          if let info = session.pageInfo(for: page) {
-            let boxes = selected.filter { $0.page == page.page }.map { page.localRect($0.rect, info: info) }
-            ForEach(boxes.indices, id: \.self) { index in
-              Rectangle().stroke(.tint, lineWidth: 1)
-                .frame(width: boxes[index].width, height: boxes[index].height)
-                .offset(x: boxes[index].minX, y: boxes[index].minY)
-            }
-            // The outlines are a picture: a drag has to reach the tool under them.
-            .allowsHitTesting(false)
-            if let first = boxes.first, !isDragging {
-              // Marks the box around everything selected on the page. The menu goes over the reader, below.
-              let all = boxes.dropFirst().reduce(first) { $0.union($1) }
-              Color.clear
-                .frame(width: all.width, height: all.height)
-                .anchorPreference(key: SelectedBoxKey.self, value: .bounds) { [$0] }
-                .offset(x: all.minX, y: all.minY)
-                .allowsHitTesting(false)
-            }
-          }
-        }
-      }
-    )
-    // Not in the page overlay: a tap there also reaches the page, which clears the selection.
-    .overlayPreferenceValue(SelectedBoxKey.self) { anchors in
-      GeometryReader { geometry in
-        // Only while the box is in view, so that nobody deletes what they can't see.
-        let visible = anchors.map { geometry[$0] }.first { geometry.frame(in: .local).intersects($0) }
-        if let box = visible, let session {
-          menu(for: session).offset(x: box.minX, y: max(0, box.minY - 48))
-        }
-      }
+.allowsHitTesting(!edits.busy)
+.disabled(edits.busy)
+// Not in the page overlay: a tap there also reaches the page, which clears the selection.
+.overlayPreferenceValue(SelectedBoxKey.self) { anchors in
+  GeometryReader { geometry in
+    // Show the menu only while the box is in view.
+    let visible = anchors.map { geometry[$0] }.first { geometry.frame(in: .local).intersects($0) }
+    if let box = visible, let session {
+      menu(for: session).disabled(edits.busy).offset(x: box.minX, y: max(0, box.minY - 48))
     }
-    .task { await model.open(url) }
-    .task(id: session?.document.id) { await follow() }
-    .task(id: session?.document.id) { await followDrags() }
-  }
-
-  private func menu(for session: PDFReaderModel.Session) -> some View {
-    HStack {
-      // Only text boxes take a text style.
-      if selected.allSatisfy({ $0.subtype == .freeText }) {
-        Button("Bold") { edit(session) { try await $0.toggle(.bold) } }
-      }
-      if offersDuplicate {
-        Button("Duplicate") { edit(session) { _ = try await $0.duplicate() } }
-          .keyboardShortcut("d")
-          // While someone types, the keys belong to the text.
-          .disabled(!canDuplicate || isTyping)
-      }
-      Button("Turn") { edit(session) { try await $0.rotate(by: 90) } }
-        .disabled(!selected.contains(where: \.canUpdate))
-      Button("Delete", role: .destructive) { edit(session) { _ = try await $0.delete() } }
-        .disabled(!selected.contains(where: \.canDelete))
-    }
-    .buttonStyle(.bordered)
-    .fixedSize()
-  }
-
-  private func edit(
-    _ session: PDFReaderModel.Session, _ change: @escaping (AnnotationSelectionCapability) async throws -> Void
-  ) {
-    Task {
-      do {
-        try await change(session.viewer.annotations(for: session.document).selection)
-      } catch {
-        print("The edit failed:", error)
-      }
-    }
-  }
-
-  private func follow() async {
-    selected = []
-    guard let session, let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    for await event in annotations.events {
-      switch event {
-      case .selectionChanged, .updated, .deleted: await read(annotations)
-      case let .editingChanged(ref): isTyping = ref != nil
-      default: break
-      }
-    }
-  }
-
-  private func followDrags() async {
-    isDragging = false
-    guard let session, let interaction = try? await session.viewer.interaction(for: session.document)
-    else { return }
-    for await event in interaction.events {
-      switch event {
-      case .gestureStarted: isDragging = true
-      case .gestureEnded, .gestureCancelled: isDragging = false
-      default: break
-      }
-    }
-  }
-
-  private func read(_ annotations: AnnotationCapability) async {
-    selected = (try? await annotations.selected()) ?? []
-    canDuplicate = (try? await annotations.selection.canDuplicate()) ?? false
-    // A copy of a mark on text would lie on the original, and nobody can drag it away.
-    var isMovable = !selected.isEmpty
-    for info in selected where isMovable { isMovable = (try? await annotations.isMovable(info.annotationRef)) ?? false }
-    offersDuplicate = isMovable
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
   }
 }
-
-private struct SelectedBoxKey: PreferenceKey {
-  // One box per page. The first one in view gets the menu.
-  static var defaultValue: [Anchor<CGRect>] { [] }
-  static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
+.safeAreaInset(edge: .bottom) {
+  if let session {
+    controls(session)
+      .id(edits.refreshRevision)
+      .id(ObjectIdentifier(session.reader))
+      .disabled(edits.busy)
+  }
 }
 ```
+
+Compare `previousRefs` with `refs` in `.selectionChanged`. To draw several items in page points,
+apply `StageVisiblePage.pageToLocal(info:)` once to your canvas. Its transform includes zoom and
+rotation within the page's frame.
 
 Listen for `.updated` too: a move changes the box without changing the selection. No call gives the box around several
 annotations, so the sample unites theirs to place one menu.
@@ -796,7 +1020,8 @@ you choose yourself.
 To build a panel from the engine's own list of controls, read
 [`AnnotationToolsCapability/properties(for:)`](/docs/native/apple/reference/embedpdf#api-d86f3b3e239828f2f7d59ff9) for a tool or [`AnnotationSelectionCapability/props()`](/docs/native/apple/reference/embedpdf#api-c20e47a73056c360b291e649)
 for the selection. With several kinds selected you get the controls they share, and `mixed` names the
-keys whose values differ. Each [`AnnotationProperty`](/docs/native/apple/reference/embedpdf#api-85444106827ac5169a10ff87) names a field and its `control`. Its
+keys whose values differ. Check `mixed` first. A mixed key can still show the first member's
+value in `valuesJson`. Each [`AnnotationProperty`](/docs/native/apple/reference/embedpdf#api-85444106827ac5169a10ff87) names a field and its `control`. Its
 `propertyJson` repeats `key`, `control`, `label` and `labelKey`, and adds what the control needs:
 
 | `control`    | Added in `propertyJson`                            | Value in `valuesJson`                                                                                             |
@@ -821,7 +1046,9 @@ it. Writing it changes the kind, as [Annotations](/docs/native/apple/annotations
 To write a value back, pass `{key: value}` as the patch of
 [`AnnotationSelectionCapability/update(_:)-(String)`](/docs/native/apple/reference/embedpdf#api-b01f73f41ed56f6881437eaf), except for these:
 
-* `textFormat`: call [`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4). The patch reports success and changes nothing.
+* `textFormat`: call [`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4). A patch reports success and
+  changes nothing. Bold, italic and underline follow `lockedContents`, so `locked` alone lets
+  you change them.
 * `link`: call [`AnnotationSelectionCapability/updateLink(_:)`](/docs/native/apple/reference/embedpdf#api-4288331a3888ca3c2e23e3cb), for the same reason.
 * The `cloudy` option of `borderStyle`: write `{"borderStyle":"solid","cloudyIntensity":2}`. A cloudy shape
   reads that way too, so look at `cloudyIntensity` before you show it as solid. Add
@@ -829,191 +1056,48 @@ To write a value back, pass `{key: value}` as the patch of
 * `orientation`, which a form box selected in design mode has: the patch reports success and changes nothing. Turn the box
   with `rotate(by:)`, or only what's inside it with `rotation` and `box` together, as [Building forms](/docs/native/apple/building-forms) shows.
 
-A panel with a control for each, all but `link` and `orientation`:
+This panel leaves out `link` and `orientation`. Use it after the reader has finished processing
+earlier gestures. Pass `edits.perform` as for the shape buttons. Capture the references when you
+build each control, including a color that writes after a delay. Read the selection again after each
+attempt and rebuild the temporary controls. Bind `drafts` to a dictionary you keep with the open
+reader. Return requests a label change. The panel keeps the draft until the selected labels read
+back the same text. Check any remaining drafts before saving or closing the document. Reselect the
+same annotations to resume typing, or copy the text from the dictionary if an annotation is gone.
 
 ```swift
-import EmbedPDF
-import SwiftUI
-
-struct StylePanel: View {
-  let annotations: AnnotationCapability
-  @State private var properties: [StyleProperty] = []
-  @State private var values: [String: JSONValue] = [:]
-  @State private var mixed: Set<String> = []
-
-  var body: some View {
-    Form {
-      ForEach(properties) { property in
-        LabeledContent(mixed.contains(property.key) ? "\(property.label) (mixed)" : property.label) {
-          control(for: property)
-        }
-      }
-    }
-    .task { await follow() }
+private func write(_ expected: [AnnotationRef], _ patch: [String: JSONValue]) {
+  edit(expected) { selection in
+    let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
+    let result = try await selection.update(json)
+    for failure in result.failed { report(String(describing: failure.error)) }
   }
+}
 
-  @ViewBuilder
-  private func control(for property: StyleProperty) -> some View {
-    let value = values[property.key]
-    switch property.control {
-    case "color":
-      ColorField(hex: value?.text) { write([property.key: .string($0)]) }
-      if property.allowsNone == true {
-        Button("None") { write([property.key: .null]) }
+private func toggle(_ expected: [AnnotationRef], _ format: String?) {
+  let formats: [String: AnnotationTextFormat] = ["bold": .bold, "italic": .italic, "underline": .underline]
+  guard let format = formats[format ?? ""] else { return }
+  edit(expected) { try await $0.toggle(format) }
+}
+
+private func edit(
+  _ expected: [AnnotationRef],
+  _ change: @escaping @MainActor (AnnotationSelectionCapability) async throws -> Void
+) {
+  perform { submit in
+    do {
+      let selection = annotations.selection
+      if !expected.isEmpty, try await selection.refs() == expected {
+        try submit()
+        try await change(selection)
+      } else if !Task.isCancelled {
+        report("The selection changed. Try the edit again.")
       }
-    case "number":
-      NumberField(value: value?.number ?? property.min ?? 0, range: (property.min ?? 0)...(property.max ?? 100), step: property.step ?? 1) {
-        write([property.key: .number($0)])
-      }
-    case "choice" where property.key == "orientation":
-      EmptyView()  // Form boxes only, and `update` ignores it.
-    case "choice":
-      Picker(property.label, selection: choice(of: property)) {
-        ForEach(property.options ?? []) { Text($0.label).tag($0.value) }
-      }
-      .labelsHidden()
-    case "flag":
-      Toggle(property.label, isOn: Binding(get: { value == .bool(true) }, set: { write([property.key: .bool($0)]) }))
-        .labelsHidden()
-    case "text":
-      TextField(property.label, text: Binding(get: { value?.text ?? "" }, set: { values[property.key] = .string($0) }))
-        .onSubmit { write([property.key: values[property.key] ?? .null]) }
-    case "textFormat":
-      Button(value == .bool(true) ? "On" : "Off") { toggle(property.format) }
-    default:
-      EmptyView()  // `link` needs a form of your own; a newer engine may add others.
+    } catch {
+      if !Task.isCancelled { report(error.localizedDescription) }
     }
-  }
-
-  /// Two choices don't hold one option's value: the border is three fields, and a line has two ends.
-  private func choice(of property: StyleProperty) -> Binding<String> {
-    Binding {
-      switch property.key {
-      case "borderStyle" where (values["cloudyIntensity"]?.number ?? 0) > 0: "cloudy"
-      case "lineEndings": values["lineEndings"]?.fields["end"]?.text ?? "none"
-      default: values[property.key]?.text ?? ""
-      }
-    } set: { option in
-      switch property.key {
-      case "borderStyle":
-        write([
-          "borderStyle": .string(option == "dashed" ? "dashed" : "solid"),
-          "dashArray": option == "dashed" ? .array([.number(3), .number(3)]) : .null,
-          "cloudyIntensity": option == "cloudy" ? .number(2) : .null,
-        ])
-      case "lineEndings":
-        // With several lines selected, this gives them all the first one's start.
-        let start = values["lineEndings"]?.fields["start"] ?? .string("none")
-        write(["lineEndings": .object(["start": start, "end": .string(option)])])
-      case "subtype" where option == "highlight":
-        write(["subtype": .string(option), "blendMode": .string("multiply")])
-      default:
-        write([property.key: .string(option)])
-      }
-    }
-  }
-
-  private func write(_ patch: [String: JSONValue]) {
-    Task {
-      do {
-        let json = String(decoding: try JSONEncoder().encode(patch), as: UTF8.self)
-        let result = try await annotations.selection.update(json)
-        for failure in result.failed { print("Not changed:", failure.error) }
-      } catch {
-        print("The change failed:", error)
-      }
-      await read()
-    }
-  }
-
-  private func toggle(_ format: String?) {
-    let formats: [String: AnnotationTextFormat] = ["bold": .bold, "italic": .italic, "underline": .underline]
-    guard let format = formats[format ?? ""] else { return }
-    Task {
-      do { try await annotations.selection.toggle(format) } catch { print("The change failed:", error) }
-      await read()
-    }
-  }
-
-  private func follow() async {
-    let events = annotations.events
     await read()
-    for await event in events {
-      switch event {
-      case .selectionChanged, .updated, .deleted, .resynced: await read()
-      default: break
-      }
-    }
+    controlRevision += 1
   }
-
-  private func read() async {
-    guard let props = try? await annotations.selection.props() else { return }
-    let decoder = JSONDecoder()
-    properties = props.properties.compactMap { try? decoder.decode(StyleProperty.self, from: Data($0.propertyJson.utf8)) }
-    values = (try? decoder.decode([String: JSONValue].self, from: Data(props.valuesJson.utf8))) ?? [:]
-    mixed = Set(props.mixed)
-  }
-}
-
-struct StyleProperty: Decodable, Identifiable {
-  struct Option: Decodable, Identifiable {
-    let value: String
-    let label: String
-    var id: String { value }
-  }
-
-  let key: String
-  let control: String
-  let label: String
-  let min, max, step: Double?
-  let options: [Option]?
-  let allowsNone: Bool?
-  let format: String?
-  var id: String { key }
-}
-
-/// A color well that writes once the user stops, not at every step of a drag.
-private struct ColorField: View {
-  let hex: String?
-  let write: (String) -> Void
-  @Environment(\.self) private var environment
-  @State private var picked: Color?
-
-  var body: some View {
-    let shown = hex.flatMap(AnnotationColor.init(hex:)).map { Color(cgColor: $0.cgColor) } ?? .white
-    ColorPicker("Color", selection: Binding(get: { picked ?? shown }, set: { picked = $0 }), supportsOpacity: false)
-      .labelsHidden()
-      .task(id: picked) {
-        guard let picked, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-        let color = picked.resolve(in: environment)
-        let bytes = [color.red, color.green, color.blue].map { UInt8((min(max($0, 0), 1) * 255).rounded()) }
-        write(AnnotationColor(red: bytes[0], green: bytes[1], blue: bytes[2]).hex)
-      }
-      .onChange(of: hex) { picked = nil }
-  }
-}
-
-/// A slider that writes when it's let go, so one drag is one undo step.
-private struct NumberField: View {
-  let value: Double
-  let range: ClosedRange<Double>
-  let step: Double
-  let write: (Double) -> Void
-  @State private var dragged: Double?
-
-  var body: some View {
-    Slider(value: Binding(get: { dragged ?? value }, set: { dragged = $0 }), in: range, step: step) { isDragging in
-      guard !isDragging, let dragged else { return }
-      write(dragged)
-    }
-    .onChange(of: value) { dragged = nil }
-  }
-}
-
-extension JSONValue {
-  fileprivate var text: String? { if case let .string(text) = self { text } else { nil } }
-  fileprivate var number: Double? { if case let .number(number) = self { number } else { nil } }
-  fileprivate var fields: [String: JSONValue] { if case let .object(fields) = self { fields } else { [:] } }
 }
 ```
 
@@ -1029,7 +1113,18 @@ let title = try await i18n.t(property.labelKey ?? "", fallback: property.label)
 
 A `labelKey` stands for the wording, not the field. `color` is `annotation.style.stroke` on a shape,
 `annotation.style.border` on a text box, `annotation.style.outline` on a redaction mark and `annotation.style.color` on a
-text mark, a note or ink. Translate each one.
+text mark, a note or ink. Translate each one. Line ending choices have their own keys, such as
+`annotation.lineEndings.openArrow` for `open-arrow`.
+
+### Link the selection
+
+Pass a `PdfLinkTarget` to `updateLink(_:)`. Use `.uri(uri: "https://example.com")` for a website
+or `.goto(destination: .fit(page: page))` for a whole page. Avoid positional destinations here.
+Coordinates can be lost and a rectangle can be refused. Check `failed` and read the targets back.
+
+Pass `nil` to remove links throughout the selection. On a link annotation that clears only its
+target. To remove the area too, delete that annotation. The link edit skips locked annotations,
+kinds outside `editable` and kinds that take no link.
 
 ## Handles and snapping
 
@@ -1048,8 +1143,10 @@ draw, so only the sizes and switches below change how the plugin behaves. The co
 Sizes and distances are in points on screen, so handles and snapping feel the same at every zoom. Keep `hitSize` at 24 or
 more, or the handles get hard to hit.
 
-These keys change nothing by themselves. The package draws none of it, and keeps them so that your drawing and your
-settings have one place:
+Your renderer interprets these styles. The plugin doesn't validate the labels. Use `solid` or
+`dashed` for `outline.style` and `guides.style`, and `square` or `circle` for `handles.shape`.
+When `accent` is `null`, use the viewer's accent. Use that resolved accent for an unset marquee
+stroke, rotation guide or text outline, and at 8% opacity for an unset marquee fill.
 
 | Key under `chrome`                                    | Members and defaults                                                                            |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -1061,6 +1158,9 @@ settings have one place:
 | `marquee`, the box of a drag that selects             | `fill` `null`, `stroke` `null`                                                                  |
 | `textOutline`, around a text box being typed in       | `null`                                                                                          |
 | `readout`, the angle beside the pointer during a turn | `enabled` `true`, `background` `"rgb(0 0 0 / 0.8)"`, `color` `"#ffffff"`                        |
+
+A handle moves by the distance the pointer travels. If the press starts beside it, keep that
+offset during the drag. Resizing and moving fixed-size icons don't snap to alignment guides.
 
 Where the plugin takes a drag depends on the kind:
 
@@ -1168,12 +1268,31 @@ guide lines or the angle while something snaps, so the user feels the snap but s
 
 ## The keyboard
 
-With the commands plugin, `annotation:delete` answers Delete and Backspace; [Commands](/docs/native/apple/commands) shows how to run
-it from a key press. Nothing else here has a command. Call these from key handlers of your own:
+With the standard annotation commands, `annotation:delete` handles Delete and Backspace when
+you forward the key.
+
+With the interaction commands, `tool:highlight` activates the highlighter. If text is already
+selected and the selection gesture has ended, activating the tool can highlight that text and
+clear the selection immediately. Clear the text selection first if you want the tool only for
+the next gesture.
+
+To mark selected text without switching tools, install the selection plugin.
+For each page you select in code, call `ensureLoaded(_:)` and check `isLoaded(_:)`.
+Pages without loaded text are skipped. Call `drafts.createFromSelection(tool: .highlight)`.
+Check the returned references and the marks on the pages before retrying.
+
+Group and Duplicate have no standard commands. Call `selection.group()` and
+`selection.duplicate(offset:)`.
+
+For a menu or palette, use `CommandsCapability.register(_:replace:)` with a `CommandDefinition`.
+Call the edit in its `CommandHandler` after checking the target document and selection.
+See the registration example in [Commands](/docs/native/apple/commands).
+
+You can also call the capabilities directly from key handlers.
 
 | Key people expect                 | Call                                                                                                                                                                                                                                                    |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command-D                         | [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4), as the menu above binds it with `keyboardShortcut`                                                                            |
+| Command-D                         | [`AnnotationSelectionCapability/duplicate(offset:)`](/docs/native/apple/reference/embedpdf#api-1a98b8eae782dc67fada03e4)                                                                                                                                |
 | Escape, while drawing or dragging | [`AnnotationDraftsCapability/cancel()`](/docs/native/apple/reference/embedpdf#api-70a64d27fe08742aa7800bad), then [`InteractionCapability/activateDefaultTool()`](/docs/native/apple/reference/embedpdf#api-2fd5ea4162e0d82be21f8332) to leave the tool |
 | Escape, with a stamp armed        | [`AnnotationDraftsCapability/disarmStamp()`](/docs/native/apple/reference/embedpdf#api-d2ab1e94655cf468e20cec4b)                                                                                                                                        |
 
@@ -1191,8 +1310,9 @@ try await annotations.updateSettings(#"{"editable":["highlight","ink"]}"#)
 ```
 
 What's left out can still be selected and commented on, but it doesn't move or take typing, and a style
-panel gets no properties for it. A measurement goes by its intent, such as `line-dimension`, not `line`. To turn one kind
-into another by hand, both have to be in the list. `editable` is a setting of your app and changes nothing in the file, so
+panel gets no properties for it. List measurements by intent. Use `line-dimension` for distance,
+`polyline-dimension` for perimeter and `polygon-dimension` for area. To turn one kind into
+another by hand, both have to be in the list. `editable` is a setting of your app and changes nothing in the file, so
 another app still lets people edit everything.
 Swift has no call that answers whether one annotation is editable: keep the list you set.
 
@@ -1217,7 +1337,8 @@ A lock isn't protection. [`AnnotationInfo/canUpdate`](/docs/native/apple/referen
 
 On a page shown turned, a text box, a note, an attachment or a stamp is placed so it reads level for the
 person placing it. So is what a tap with the square, circle or line tool makes. Pass `displayRotation` to the `drafts`
-calls that take a point. Everything else, a drag with those three included, draws along the page.
+calls that accept it. For stamps placed by code, pass `rotation` as in [Stamps](/docs/native/apple/stamps).
+Everything else, including a drag with the square, circle or line tool, draws along the page.
 
 A pointer sample from a view of your own carries the turn in the `rotation` of its `PointerPageHit`, which
 [`StageCapability/page(at:)`](/docs/native/apple/reference/embedpdf#api-10511695a31683c82b5180c0) gives you. Without it, the page counts as unturned.

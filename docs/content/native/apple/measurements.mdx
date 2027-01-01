@@ -10,51 +10,86 @@ A measurement is an annotation: a line, a polyline or a polygon that carries a s
 `intent`, with its value as its text. [`MeasurementCapability`](/docs/native/apple/reference/embedpdf#api-f46788986feeb9e6cc0be6c7) keeps each page's scale and works out the values. Its plugin needs
 interaction and annotation.
 
+Try this on a copy of a drawing at 1:100. Setting the scale can change existing labels.
+The example stops if a measurement couldn't be recalculated.
+
 ```swift
 let viewer = try PDFViewer(
   ViewerConfigBuilder().interaction().annotation().measurement(MeasurementConfig()))
 try await viewer.start()
 let document = try await viewer.open(data)
-let page = try await viewer.pages(of: document)[0].page
+guard let page = try await viewer.pages(of: document).first?.page else {
+  throw CocoaError(.fileReadCorruptFile)
+}
 let measurement = try await viewer.measurement(for: document)
 
-try await measurement.setPreset(.page(page: page), presetId: "metric-100")
+enum ScaleProblem: Error { case checkMeasurements }
+let reports = try await measurement.setPreset(.page(page: page), presetId: "metric-100")
+guard case let .recalibrated(report)? = reports.first,
+  report.error == nil, report.skipped.isEmpty, report.failed.isEmpty
+else { throw ScaleProblem.checkMeasurements }
+try Task.checkCancellation()
 
 let start = Point(x: 72, y: 72)
 let end = Point(x: 216, y: 72)
 switch try await measurement.measureDistance(on: page, from: start, to: end) {
 case let .value(readout): print("Would be:", readout.label)
-case let .unavailable(reason): print("No value:", reason)
+case let .unavailable(reason):
+  print("No value:", reason)
+  throw ScaleProblem.checkMeasurements
 }
 
-try await measurement.createMeasurement(
+let corners = [
+  Point(x: 72, y: 300), Point(x: 216, y: 300), Point(x: 216, y: 400), Point(x: 72, y: 400),
+]
+guard case .value = try await measurement.measureArea(on: page, vertices: corners) else {
+  throw ScaleProblem.checkMeasurements
+}
+try Task.checkCancellation()
+let distance = try await measurement.createMeasurement(
   CreateMeasurementInput(kind: .distance, page: page, points: [start, end]))
-try await measurement.createMeasurement(
-  CreateMeasurementInput(
-    kind: .area, page: page,
-    points: [
-      Point(x: 72, y: 300), Point(x: 216, y: 300), Point(x: 216, y: 400), Point(x: 72, y: 400),
-    ]))
+try Task.checkCancellation()
+let area = try await measurement.createMeasurement(
+  CreateMeasurementInput(kind: .area, page: page, points: corners))
+
+for reference in [distance, area] {
+  switch try await measurement.readout(annotationJSON: reference) {
+  case let .value(readout): print(readout.kind, readout.label, readout.perimeter ?? "")
+  case let .unavailable(reason): print("No value:", reason)
+  }
+}
 
 let annotations = try await viewer.annotations(for: document)
 for info in try await annotations.list() {
   if case let .value(readout) = try await measurement.readout(info) {
-    print(readout.kind, readout.label, readout.perimeter ?? "")
+    print(info.annotationRef, readout.kind)
   }
 }
 
 try await viewer.destroy()
 ```
 
-People measure by hand with the tools `.distance`, `.perimeter` and `.area`, which
-[Annotation tools and editing](/docs/native/apple/annotation-tools) lists. A distance takes a drag and then a tap that places its line. A perimeter
-and an area take a tap per corner, and in `EmbedPDFUI`'s reader they need a Done button. For the reader,
-install the plugin with `PDFReaderModel(configure: { $0.measurement(MeasurementConfig()) })`.
+For the reader, install the plugin with
+`PDFReaderModel(configure: { $0.measurement(MeasurementConfig()) })`. Without it, hide
+`.distance`, `.perimeter`, `.area` and `.calibrate`. The tools in [Annotation tools and editing](/docs/native/apple/annotation-tools)
+can still pass `canUseTool(_:)`, but drawing won't create a measurement or request a length.
+
+For a distance, drag between the two points, then tap to place the dimension line and set the
+leader length. For a perimeter or area, tap each corner. Provide a Done button in `EmbedPDFUI`.
 
 A measurement is selected, moved and restyled like any other annotation, and other PDF apps show it with its label.
 [`MeasurementCapability/createMeasurement(_:)`](/docs/native/apple/reference/embedpdf#api-0efb9d76791ec7d4cb03163c) uses the page's scale and the defaults of the measuring tool of that kind,
 such as its line, endings and leader, or of the `tool` you name. A perimeter measures the path you give and doesn't close
 it. Repeat the first point to count the last side.
+
+Check an area's vertices with `measureArea(on:vertices:)` before you create it. A path that crosses
+itself or doubles back along an edge, say from (0, 0) to (80, 0) and back to (40, 0) before
+turning, has no valid area. The tool leaves the draft for you to correct or dismiss. From code you
+can still save the polygon without a value.
+
+Creation returns the new annotation's reference as JSON text. Pass it straight to
+`readout(annotationJSON:)`. To edit or delete the annotation, get its typed `annotationRef`
+from the annotation's `.created` event or find it in `annotations.list()`.
 
 ## Set the scale
 
@@ -70,25 +105,39 @@ on paper. `defaultScale` in [`MeasurementConfig`](/docs/native/apple/reference/e
 | [`MeasurementCapability/setScale(_:measure:options:)`](/docs/native/apple/reference/embedpdf#api-1990fdb1e741a4caa2310535)   | you need formats of your own, such as feet and inches   |
 | [`MeasurementCapability/clearScale(_:options:)`](/docs/native/apple/reference/embedpdf#api-a9c85b58a01d7a07931037b9)         | the page should go back to its own or the default scale |
 
-The first argument is `.page(page:)`, `.pages(pages:)` or `.all`. [`MeasurementCapability/presets()`](/docs/native/apple/reference/embedpdf#api-6b227e24036a2dde0fa5aec5) lists
+Target `.page(page:)`, `.pages(pages:)` or `.all`. For calibration, pass that target in `applyTo`.
+For the other calls, it's the first argument. [`MeasurementCapability/presets()`](/docs/native/apple/reference/embedpdf#api-6b227e24036a2dde0fa5aec5) lists
 `metric-1`, `metric-10`, `metric-20`, `metric-50`, `metric-100`, `metric-200`, `imperial-quarter`
-(1/4 in = 1 ft) and `imperial-eighth`. Your own list replaces those:
+(1/4 in = 1 ft) and `imperial-eighth`. Your own list replaces those.
+Express `paper` and `real` in the same unit. For a quarter inch to a foot, use 1 and 48.
+The `unit` sets what you read on the label, such as `ft`.
 
 ```swift
 try await measurement.updateSettings(
   MeasurementConfig(presets: [ScalePreset(id: "site", label: "1:500", paper: 1, real: 500, unit: "m")]))
 ```
 
-A calibration sets the scale of the page it was measured on. Pass `MeasurementCalibrateOptions(applyTo: .all)` for every
-page. A length or a ratio that isn't above 0 throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). A PDF can make a page's points larger
-than usual (its user unit), and presets and calibrations allow for that.
+Calibration uses the page where you measured the line. Use `MeasurementCalibrateOptions(applyTo: .all)`
+only if every sheet has the same scale per page point. Presets account for each page's user unit
+(the size of a point). Calibration divides the known length by the distance in page coordinates
+and copies that conversion to every target. Coincident endpoints, a nonpositive
+known length or a nonpositive side of a ratio give [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
 
-A new scale recalculates the measurements already on those pages, and undoes together with them as one
-step. Pass `recalculate: false` to keep their values, at the cost of a page that mixes two scales. The
-call returns a [`ScaleChangeReport`](/docs/native/apple/reference/embedpdf#api-7fb8eb7b0d644998471c6e84) per page, with the measurements it recalculated. Read `skipped` in it: a measurement
-keeps its old value when it's `.locked`, when the user may not change it (`.noAuthority`), when its scale is of another
-kind (`.foreignMeasure`), or when no value can be worked out (`.unavailable`). When you name one page a failure throws. With several, or
-`.all`, it comes back as `.scaleFailed`.
+A scale change and the measurements it recalculates undo together. Pass `recalculate: false` to
+keep the old values, at the cost of mixing scales. To catch up, set the same scale again with
+recalculation on.
+
+Read each [`ScaleChangeReport`](/docs/native/apple/reference/embedpdf#api-7fb8eb7b0d644998471c6e84) before you show the new values. Reports follow the order
+of the pages you supplied, or document order for `.all`. A missing page throws `.notFound`
+before any write. A scale error on a single page throws too. With multiple pages or `.all`
+(even in a one-page document), check each result even when the call returns normally.
+
+| Result                  | What to check                                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.scaleFailed`          | The page didn't get the scale. An invalid scale can rule out one page. The engine writes the remaining pages together, so a refused write fails that whole group.     |
+| `.recalibrated`         | The page got the scale. Check `ScaleRecalibration.error` first. If present, annotations didn't load and all the old labels remain. Load them and set the scale again. |
+| `failed` in the report  | Check each annotation's error before you show its value as recalculated.                                                                                              |
+| `skipped` in the report | These keep their values. Check for locks (`.locked`), permissions (`.noAuthority`), another scale type (`.foreignMeasure`) or no usable value (`.unavailable`).       |
 
 > Warning: `clearScale` doesn't bring back the values another app's scale gave. That scale returns, but the
 > measurements on the page are recalculated with your `defaultScale`, or with `recalculate: false` keep the
@@ -98,65 +147,202 @@ kind (`.foreignMeasure`), or when no value can be worked out (`.unavailable`). W
 
 ## Calibrate from a known length
 
-[`MeasurementCapability/startCalibration()`](/docs/native/apple/reference/embedpdf#api-fad1e80f09e23434f9cfe0b7) lets the user draw the line. Ask for its length when
-`.calibrationRequested` arrives:
+[`MeasurementCapability/startCalibration()`](/docs/native/apple/reference/embedpdf#api-fad1e80f09e23434f9cfe0b7) lets the user draw a temporary line. When they finish,
+the line disappears and the pointer becomes active again. Ask for the length on
+`.calibrationRequested`. If `calibrate` rejects the length, the request stays open. Ask again
+without starting a new line. Keep one `Calibration(model: model, session: session)` as `work`
+per ready session. Reuse it until the user finishes or cancels calibration so closing the panel
+keeps the length and unit. Key the button by reader so a different document gets its own prompt.
+
+```swift
+CalibrateButton(work: work)
+  .id(ObjectIdentifier(session.reader))
+```
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
+import Foundation
 import SwiftUI
 
-struct CalibrateButton: View {
+@MainActor @Observable
+final class Calibration {
+  let model: PDFReaderModel
   let session: PDFReaderModel.Session
-  @State private var request: MeasurementCalibrationRequest?
-  @State private var isAsking = false
-  @State private var length = 1.0
-  @State private var unit = "m"
+  var operation: Task<Void, Never>?
+  var message = ""
+  var lengthText = ""
+  var unit = "m"
 
-  var body: some View {
-    Button("Set scale") { Task { await start() } }
-      .task(id: session.document.id) { await follow() }
-      .alert("How long is this line?", isPresented: $isAsking) {
-        TextField("Length", value: $length, format: .number)
-        TextField("Unit", text: $unit)
-        Button("Set scale") { Task { await calibrate() } }
-        Button("Cancel", role: .cancel) { Task { await dismiss() } }
-      }
+  init(model: PDFReaderModel, session: PDFReaderModel.Session) {
+    self.model = model
+    self.session = session
   }
 
-  private func start() async {
-    do {
-      try await session.viewer.measurement(for: session.document).startCalibration()
-    } catch {
-      print("Can't calibrate:", error)
+  var current: Bool {
+    guard case let .ready(now) = model.phase else { return false }
+    return now.reader === session.reader
+  }
+}
+
+struct CalibrateButton: View {
+  @Bindable var work: Calibration
+  private var session: PDFReaderModel.Session { work.session }
+  @State private var request: MeasurementCalibrationRequest?
+  @State private var isAsking = false
+
+  var body: some View {
+    Button("Set scale") {
+      run { measurement in
+        let pending = try await measurement.calibrationRequest()
+        guard work.current else { throw CancellationError() }
+        if let pending {
+          request = pending
+          isAsking = true
+          return
+        }
+        try await measurement.startCalibration()
+        work.message = "Draw a line of known length."
+      }
     }
+      .disabled(work.operation != nil || !work.current)
+      .onDisappear { isAsking = false }
+      .task(id: ObjectIdentifier(session.reader)) {
+        while let previous = work.operation {
+          await previous.value
+          guard !Task.isCancelled else { return }
+        }
+        guard !Task.isCancelled, work.current else { return }
+        await follow()
+      }
+      .alert("How long is this line?", isPresented: $isAsking, presenting: request) { drawn in
+        TextField("Length", text: $work.lengthText)
+          .disabled(work.operation != nil)
+        TextField("Unit", text: $work.unit)
+          .disabled(work.operation != nil)
+        Button("Set scale") {
+          let enteredLength = work.lengthText
+          let enteredUnit = work.unit
+          run {
+            try await calibrate(
+              drawn, lengthText: enteredLength, unit: enteredUnit, with: $0)
+          }
+        }
+        .disabled(validLength(work.lengthText) == nil || work.operation != nil || !work.current)
+        Button("Cancel", role: .cancel) {
+          run { measurement in
+            guard try await measurement.calibrationRequest() == drawn else { return }
+            guard work.current else { throw CancellationError() }
+            try await measurement.dismissCalibration()
+            clearInput()
+            work.message = "Calibration dismissed."
+          }
+        }
+      }
+    if !work.message.isEmpty { Text(work.message) }
+  }
+
+  private func clearInput() {
+    work.lengthText = ""
+    work.unit = "m"
+  }
+
+  private func run(
+    _ action: @escaping @MainActor (MeasurementCapability) async throws -> Void
+  ) {
+    guard work.current, work.operation == nil else { return }
+    work.message = ""
+    work.operation = Task { @MainActor in
+      defer { work.operation = nil }
+      do {
+        guard work.current else { throw CancellationError() }
+        let measurement = try await session.viewer.measurement(for: session.document)
+        guard work.current else { throw CancellationError() }
+        try await action(measurement)
+      } catch {
+        guard !Task.isCancelled else { return }
+        work.message = "Check the scale: \(error.localizedDescription)"
+        if let measurement = try? await session.viewer.measurement(for: session.document) {
+          try? await showRequest(from: measurement)
+        }
+      }
+    }
+  }
+
+  private func showRequest(from measurement: MeasurementCapability) async throws {
+    let pending = try await measurement.calibrationRequest()
+    try Task.checkCancellation()
+    guard work.current else { return }
+    request = pending
+    isAsking = pending != nil
   }
 
   private func follow() async {
-    guard let measurement = try? await session.viewer.measurement(for: session.document) else { return }
-    for await event in measurement.events {
-      if case let .calibrationRequested(drawn) = event {
-        request = drawn
-        isAsking = true
-      }
-    }
-  }
-
-  private func calibrate() async {
-    guard let request else { return }
     do {
       let measurement = try await session.viewer.measurement(for: session.document)
-      try await measurement.calibrate(
-        MeasurementCalibrateInput(
-          page: request.page, from: request.from, to: request.to, value: length, unit: unit),
-        options: MeasurementCalibrateOptions(applyTo: .page(page: request.page)))
+      let events = measurement.events
+      try await showRequest(from: measurement)
+      for await event in events {
+        switch event {
+        case .calibrationRequested, .calibrationDismissed, .calibrationCompleted:
+          try await showRequest(from: measurement)
+        default: break
+        }
+      }
     } catch {
-      print("The scale wasn't set:", error)
+      if !Task.isCancelled { work.message = error.localizedDescription }
     }
   }
 
-  private func dismiss() async {
-    try? await session.viewer.measurement(for: session.document).dismissCalibration()
+  private func validLength(_ text: String) -> Double? {
+    guard let value = text.wholeMatch(of: FloatingPointFormatStyle<Double>.number)?.output,
+      value.isFinite, value > 0
+    else { return nil }
+    return value
+  }
+
+  private func calibrate(
+    _ request: MeasurementCalibrationRequest,
+    lengthText: String,
+    unit: String,
+    with measurement: MeasurementCapability
+  ) async throws {
+    guard let length = validLength(lengthText) else {
+      try await showRequest(from: measurement)
+      return
+    }
+
+    let availableUnits = try await measurement.units()
+    try Task.checkCancellation()
+    guard availableUnits.contains(unit) else {
+      work.message = "Choose a supported unit."
+      try await showRequest(from: measurement)
+      return
+    }
+
+    guard try await measurement.calibrationRequest() == request else { return }
+    guard work.current else { throw CancellationError() }
+    let reports = try await measurement.calibrate(
+      MeasurementCalibrateInput(
+        page: request.page, from: request.from, to: request.to,
+        value: length, unit: unit),
+      options: MeasurementCalibrateOptions(
+        applyTo: .page(page: request.page)))
+    try Task.checkCancellation()
+    guard case let .recalibrated(report)? = reports.first else {
+      work.message = "Check the page scale and existing labels: \(reports)"
+      return
+    }
+    let unchanged = work.lengthText == lengthText && work.unit == unit
+    if unchanged { clearInput() }
+
+    guard report.error == nil, report.skipped.isEmpty, report.failed.isEmpty else {
+      work.message = "Check the page scale and existing labels: \(reports)"
+      return
+    }
+    work.message = unchanged
+      ? "Scale set."
+      : "Scale set. Your later input hasn't been applied."
   }
 }
 ```
@@ -166,16 +352,30 @@ The unit has to be one of [`MeasurementCapability/units()`](/docs/native/apple/r
 [`MeasurementCapability/dismissCalibration()`](/docs/native/apple/reference/embedpdf#api-576e73e9496762dd6fb63fcc). A view that appears later finds the line still waiting for its length in
 [`MeasurementCapability/calibrationRequest()`](/docs/native/apple/reference/embedpdf#api-b76e01e280bdfcfc19b081ca).
 
+Starting calibration again drops the pending line. Read `calibrationRequest()` before
+starting another one. A scale change already underway can finish after you cancel its task.
+Check the page's scale before asking the person to repeat it.
+
 ## Units, precision, feet and inches
 
+Set the preset or calibrate first. Both reset the display to two decimals in the unit of the
+preset or known length, with its square for area.
 [`MeasurementCapability/setUnit(_:unit:options:)`](/docs/native/apple/reference/embedpdf#api-e6fd734f4859bb9d33b798ee) changes the length unit and
 [`MeasurementCapability/setAreaUnit(_:unit:options:)`](/docs/native/apple/reference/embedpdf#api-ded8c0a69eb408858e6f285d) the area unit, one of
 [`MeasurementCapability/areaUnits()`](/docs/native/apple/reference/embedpdf#api-857dd1ac2a91d6c906b268ea): a length unit with a `2`, such as `m2`, or `ha` or
 `acre`. Set the length unit first: it sets the area unit to match.
-[`MeasurementCapability/setPrecision(_:precision:options:)`](/docs/native/apple/reference/embedpdf#api-af788c49ced4b3dcc6ab69d9) takes a power of ten: `100` writes two decimals. An
-area in `acre` needs more decimals than one in `ft2`, or a room reads `0.00 acre`.
+[`MeasurementCapability/setPrecision(_:precision:options:)`](/docs/native/apple/reference/embedpdf#api-af788c49ced4b3dcc6ab69d9) takes a power of ten
+from 1 through 1,000,000,000. For example, `100` writes two decimals. Other values give
+`.operationFailed`. An area in `acre` needs more decimals than one in `ft2`, or a room reads `0.00 acre`.
 
-Feet and inches need a [`PdfMeasurement`](/docs/native/apple/reference/embedpdf#api-169b20c2caefd63125e4d7d3) of your own, with two distance formats:
+All three calls need a rectilinear scale or give `.notReady`. If the first `x` format uses a
+base unit outside `units()`, changing either unit gives `.operationFailed`. Calibrate or set a
+scale with a known base unit first.
+
+There's no separate scale builder. Read `measure` from `pageScale(_:)` after setting a scale,
+or build a [`PdfMeasurement`](/docs/native/apple/reference/embedpdf#api-169b20c2caefd63125e4d7d3) directly. Set a custom feet-and-inches format last. `setUnit`
+replaces both distance formats with one, and `setPrecision` turns fractional inches into decimals.
+This example assumes 72 page points per inch.
 
 ```swift
 let quarterInch = PdfMeasurement(
@@ -189,17 +389,33 @@ let quarterInch = PdfMeasurement(
     PdfNumberFormat(unit: "in", conversion: 12, fraction: .fraction, precision: 16),
   ],
   area: [PdfNumberFormat(unit: "ft²", conversion: 1, precision: 100)])
-try await measurement.setScale(.page(page: page), measure: quarterInch)
+enum ScaleProblem: Error { case checkMeasurements }
+let reports = try await measurement.setScale(.page(page: page), measure: quarterInch)
+guard case let .recalibrated(report)? = reports.first,
+  report.error == nil, report.skipped.isEmpty, report.failed.isEmpty
+else { throw ScaleProblem.checkMeasurements }
+try Task.checkCancellation()
 
 let reading = try await measurement.measureDistance(
   on: page, from: Point(x: 0, y: 0), to: Point(x: 100, y: 0))
-if case let .value(readout) = reading { print(readout.label) }
+switch reading {
+case let .value(readout): print(readout.label)
+case let .unavailable(reason): print("No value:", reason)
+}
 ```
 
 In each list the first `conversion` starts from the unit of `x`, and each next one from the format before
 it. `fraction` and `precision` say how the last one is written. `precision` is a power of ten for decimals, 100 if you leave
 it out, and the denominator for a fraction: 16 is sixteenths. The factors in `x` and `distance` do the work. `ratio` is only
-the text people see for the scale, as in this badge:
+the text people see for the scale.
+
+Give the badge a new identity when you open another document. Two PDFs can use the same page
+reference.
+
+```swift
+ScaleBadge(measurement: measurement, history: history, page: page)
+  .id(ObjectIdentifier(session.reader))
+```
 
 ```swift
 import EmbedPDF
@@ -233,7 +449,12 @@ struct ScaleBadge: View {
   }
 
   private func read() async {
-    guard let scale = try? await measurement.pageScale(page) else { return }
+    let scale = try? await measurement.pageScale(page)
+    guard !Task.isCancelled else { return }
+    guard let scale else {
+      text = "Unknown scale"
+      return
+    }
     let ratio = scale.measure?.ratio ?? "Unknown scale"
     text = scale.source == .default ? "\(ratio) (not set)" : ratio
   }
@@ -245,8 +466,17 @@ struct ScaleBadge: View {
 [`MeasurementCapability/measureDistance(on:from:to:)`](/docs/native/apple/reference/embedpdf#api-6dd5ebde3d45c753893c9600) and [`MeasurementCapability/measureArea(on:vertices:)`](/docs/native/apple/reference/embedpdf#api-2c710b91d5a912595cb3b857)
 give a value without creating anything, for a label that follows a drag. The label is the one that's saved when you create
 the measurement. There's none for a perimeter: measure each segment and add up the values. For an existing annotation, call
-[`MeasurementCapability/readout(_:)-(AnnotationInfo)`](/docs/native/apple/reference/embedpdf#api-6bb9032450245a54ca544d6a). A [`MeasurementReadout`](/docs/native/apple/reference/embedpdf#api-5e37e0714a731ce58cebfc40) has the `value`, the written
-`label`, and for an area the label of its `perimeter`. This panel shows the selected one:
+[`MeasurementCapability/readout(_:)-(AnnotationInfo)`](/docs/native/apple/reference/embedpdf#api-6bb9032450245a54ca544d6a). A [`MeasurementReadout`](/docs/native/apple/reference/embedpdf#api-5e37e0714a731ce58cebfc40) has a `kind` (`.distance`, `.perimeter`
+or `.area`), a numeric `value` and a formatted `label`. For an area, `perimeter` gives the
+perimeter label when the scale can format distances.
+
+Give the panel a separate identity for each document so it subscribes to the new document's
+annotations and scale.
+
+```swift
+SelectedMeasurement(annotations: annotations, measurement: measurement)
+  .id(ObjectIdentifier(session.reader))
+```
 
 ```swift
 import EmbedPDF
@@ -286,7 +516,7 @@ struct SelectedMeasurement: View {
   private func read() async {
     readout = nil
     guard let selected = try? await annotations.selected(), selected.count == 1,
-      case let .value(value)? = try? await measurement.readout(selected[0])
+      case let .value(value)? = try? await measurement.readout(selected[0]), !Task.isCancelled
     else { return }
     readout = value
   }
@@ -301,51 +531,63 @@ measurement's own scale, not the page's, and one page can mix them. The unit is 
 
 A [`MeasurementReading`](/docs/native/apple/reference/embedpdf#api-fb57ba3007797064af10f8fb) with no value says why:
 
-| Reason                               | What it means                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------------ |
-| `.notDimension`                      | not a measurement, such as a plain line, or not there                          |
-| `.noMeasure`                         | it carries no scale                                                            |
-| `.foreignMeasure`                    | its scale isn't a plain ratio, such as a map's geographic one                  |
-| `.noScale`                           | the scale has no usable conversion                                             |
-| `.noDistanceFormat`, `.noAreaFormat` | the scale can't write this kind of value                                       |
-| `.invalidFormat`                     | a number format is broken                                                      |
-| `.invalidGeometry`                   | too few points, or an outline that encloses nothing, as when it crosses itself |
+| Reason                               | What it means                                                 |
+| ------------------------------------ | ------------------------------------------------------------- |
+| `.notDimension`                      | not a measurement, such as a plain line, or not there         |
+| `.noMeasure`                         | it carries no scale                                           |
+| `.foreignMeasure`                    | its scale isn't a plain ratio, such as a map's geographic one |
+| `.noScale`                           | the scale has no usable conversion                            |
+| `.noDistanceFormat`, `.noAreaFormat` | the scale can't write this kind of value                      |
+| `.invalidFormat`                     | a number format is broken                                     |
+| `.invalidGeometry`                   | too few points, zero area, crossing or overlapping edges      |
 
 ## Labels
 
-The value is the annotation's `contents`, and the engine writes it. A `contents` you set is ignored, and
-[`AnnotationThreadsCapability/setText(_:of:)`](/docs/native/apple/reference/embedpdf#api-60c39decebcf97d2d429a1ac) throws `invalid-input`. Reply in the thread to add a remark.
+The engine writes the value into the annotation's `contents` and ignores a value you supply.
+For a measurement, `canEditText` is false and [`AnnotationThreadsCapability/setText(_:of:)`](/docs/native/apple/reference/embedpdf#api-60c39decebcf97d2d429a1ac)
+throws `.invalidInput`. Reply in the thread to add a remark. In a comments list, leave out
+text box roots or hide Edit for them too. Editing that text changes what appears on the page.
 
-A label shows every decimal of its precision, as Acrobat's do: `2.00 ft`. Feet and inches stop at a whole foot, `2 ft`, but
+A label shows every decimal of its precision, as in `2.00 ft`. Feet and inches stop at a whole foot, `2 ft`, but
 only when the value is exactly that. One a little over reads `2 ft 0 in`, and one a little under
 `1 ft 12 in`. The engine writes a label again when the
 points, the scale or the `intent` change. A new style leaves it alone, so a label from another app stays as it was written.
+If the scale is missing, geographic or unknown, even changing the points leaves the old label in place.
 
 A caption draws the value on the page. The measuring tools turn it on. Change it with a patch:
 
-| Field             | On                     | What it does                                          |
-| ----------------- | ---------------------- | ----------------------------------------------------- |
-| `captionEnabled`  | all                    | draws the value. `false` hides it and keeps its place |
-| `captionPosition` | a distance             | `.inline`, in the line, or `.top`, above it           |
-| `captionOffset`   | a distance             | moves it along the line and away from it              |
-| `captionCenter`   | a perimeter or an area | the middle of the label on the page                   |
-| `leader`          | a distance             | the lines from the measured points to the drawn line  |
+| Field             | On                     | What it does                                                                                    |
+| ----------------- | ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `captionEnabled`  | all                    | draws the value. `false` hides it and keeps its place                                           |
+| `captionPosition` | a distance             | `.inline` in the line or `.top` beside it, normally to the left as you travel from start to end |
+| `captionOffset`   | a distance             | positive `along` moves toward the end, negative toward the start                                |
+| `captionCenter`   | a perimeter or an area | the label's centre in page coordinates before the shape's rotation, like its vertices           |
+| `leader`          | a distance             | the lines from the measured points to the drawn line                                            |
 
 A distance without a caption reads `false`. A perimeter or an area that never had one reads `nil`, and `.null` in a patch
 removes its caption along with the place it had. A distance is `.inline`, with no offset and no leader, unless a tool or a
 patch says otherwise. `.null` for `captionOffset` or `captionCenter` puts the label back in its automatic place. One you
 placed moves and turns with the whole shape, and stays where it is when single points change.
+A `captionCenter` in the same patch as new vertices takes precedence. An imported perimeter or
+area with no caption keeps its drawing until you change its appearance, for example by enabling
+the caption.
+
+The distance tool starts with a 12-point leader, a 5-point extension and zero offset.
 
 A leader's `extension` is how far its lines run past the drawn line, and its `offset` the gap between the measured points and
-where they start.
+where they start. A negative extension or offset throws `.invalidInput`.
 
-A positive `length` of the `leader`, and a positive `perpendicular` of the `captionOffset`, go to the left of the line as you
-travel from its start to its end. For a line drawn from left to right, that's above it.
+A positive `length` of the `leader` and a positive `perpendicular` of the `captionOffset` go to the
+left as you travel from start to end. That's above a line drawn from left to right and below one
+drawn from right to left. `.top` normally puts the caption on that side too.
+
+If the label won't fit, it sits outside the line even with `.inline`. With a negative leader
+length, a label that won't fit goes on the opposite side.
 
 ## Where the scale is kept
 
-The scale is saved in the PDF as a viewport on the page, the standard form, so other apps can read it and you
-read theirs. [`MeasurementCapability/pageScale(_:)`](/docs/native/apple/reference/embedpdf#api-60020024cb134872c0257275) says whose it is:
+When `persistent` is true, the PDF stores the scale in a page viewport so other apps can read it
+and you can read theirs. Otherwise the change lasts only for this session. [`MeasurementCapability/pageScale(_:)`](/docs/native/apple/reference/embedpdf#api-60020024cb134872c0257275) says whose it is:
 
 | `source`   | Whose scale                                                                        |
 | ---------- | ---------------------------------------------------------------------------------- |
@@ -353,13 +595,17 @@ read theirs. [`MeasurementCapability/pageScale(_:)`](/docs/native/apple/referenc
 | `.foreign` | one another app wrote, whose viewport covers the middle of the page                |
 | `.default` | none of these, so your `defaultScale`. The page can still have viewports elsewhere |
 
-[`MeasurementCapability/pageScale(_:)`](/docs/native/apple/reference/embedpdf#api-60020024cb134872c0257275) answers for every page as soon as the document is open.
-[`MeasurementCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-adbd2f7af36bdfd36056fcce) loads nothing, and only throws for a page that doesn't exist.
+[`MeasurementCapability/pageScale(_:)`](/docs/native/apple/reference/embedpdf#api-60020024cb134872c0257275) answers as soon as the document opens. Its `ready`
+is `true` for a page in the document and `false` for a missing page.
+[`MeasurementCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-adbd2f7af36bdfd36056fcce) loads nothing. It returns immediately for an
+existing page and throws `.notFound` for a missing one.
 
 Each measurement also carries a copy of its scale, so it keeps its value in another file.
 
-A map's geographic scale, or one of an unknown kind, stays in the file untouched and gives no value. You can send back the
-`measure` you read, but not write a new one of that kind. Set a scale for the page and new measurements work.
+Check `PdfMeasurement.subtype`. Only `rectilinear` gives a value. A map's `geospatial` scale
+and an `unknown` one stay in the file. You can send back the unchanged `measure` on its
+annotation. Writing a new one of either kind gives `.invalidInput`. Set a rectilinear page
+scale for new measurements.
 
 For readers who know PDF: the intents of the three kinds are `/LineDimension`, `/PolyLineDimension` and
 `/PolygonDimension`.
@@ -374,23 +620,28 @@ and nothing says when that's the wrong one. No call lists the viewports.
 
 > Important: Don't set a scale on a page whose viewports are right. Yours covers the whole page, for the tools
 > too, and recalculates the measurements already there. `setUnit`, `setAreaUnit` and `setPrecision` do the same
-> with the scale at the middle of the page. When you have to, because the sheet has no viewports
+> with the scale from `pageScale(_:)`. When you have to, because the sheet has no viewports
 > or you measure from code, set the scale of one detail at a time and pass `recalculate: false`.
+
+If another app adds a viewport after yours, its scale wins there when drawing by hand.
+Updating your scale keeps its place in the list. To put it last, clear it with
+`recalculate: false` and set it again, also with recalculation off to preserve existing values.
 
 ## Follow changes
 
 [`MeasurementCapability/events`](/docs/native/apple/reference/embedpdf#api-f657b3d0f7f2085206c86dfd) delivers `.scaleChanged` for each page rewritten, with its [`ScaleChangeReport`](/docs/native/apple/reference/embedpdf#api-7fb8eb7b0d644998471c6e84).
-`.calibrationRequested` comes when the user has drawn a length, `.calibrationCompleted` when its scale is written, and
-`.calibrationDismissed` when the request is dropped.
-An undo or redo of a scale doesn't send it, so read the scale again on history's `.undone` too.
-[`MeasurementCapability/isBusy()`](/docs/native/apple/reference/embedpdf#api-738770fff871eae788249f2c) is `true` while a change runs, and
-[`MeasurementCapability/lastReports()`](/docs/native/apple/reference/embedpdf#api-00ef2bc3cc2964e99dbfd332) has the latest reports.
+`.calibrationRequested` carries the drawn line and `.calibrationDismissed` signals a dropped request.
+`.calibrationCompleted` identifies only the page where you drew the line. It can arrive even when
+the engine refused some or all pages. Use the returned reports for that call, or check
+[`MeasurementCapability/lastReports()`](/docs/native/apple/reference/embedpdf#api-00ef2bc3cc2964e99dbfd332) before another change replaces them.
+Undo and redo don't send `.scaleChanged`. Read the scale again on history's `.undone` too.
+[`MeasurementCapability/isBusy()`](/docs/native/apple/reference/embedpdf#api-738770fff871eae788249f2c) is `true` while a change runs.
 
 ## Permissions
 
 | Ask                                                                                                          | Needs                                                             |
 | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| [`MeasurementCapability/canMeasure(_:)`](/docs/native/apple/reference/embedpdf#api-a9ff1760562223c62b239754) | `annotations:create`                                              |
+| [`MeasurementCapability/canMeasure(_:)`](/docs/native/apple/reference/embedpdf#api-a9ff1760562223c62b239754) | `annotations:create` and an existing page                         |
 | [`MeasurementCapability/canCalibrate()`](/docs/native/apple/reference/embedpdf#api-e18042896d8fab65a886607a) | `doc.annotate.modify`, for every call that sets or clears a scale |
 
 See [Permissions](/docs/native/apple/permissions).

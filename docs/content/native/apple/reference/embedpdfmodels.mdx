@@ -2878,7 +2878,7 @@ Writes `item`’s draft, if it has one, in any [mode](/docs/native/apple/referen
 @MainActor func commitDrafts() async
 ```
 
-Writes every draft typed on a loaded page, in any [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675), and returns once those writes have landed, along with any an [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee) started. Call it before saving or exporting the document, so text still in an open editor is in the file, and before signing; [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e) and [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-cc352705ca9dfb5ff7edaeb0) call it themselves.
+Attempts to commit drafts on loaded pages in any [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) and waits for outstanding commits, including those started by [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-83d8934bff02de4e753428ee). Call before saving or exporting. Check the answers afterwards because a write can fail or be refused. [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-50e03ffa43020fde6193a54e) and [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-cc352705ca9dfb5ff7edaeb0) check the results before signing.
 
 <a id="api-86e658d46fc729162291c4b8" />
 
@@ -2888,7 +2888,7 @@ Writes every draft typed on a loaded page, in any [mode](/docs/native/apple/refe
 @MainActor func commitDrafts() async
 ```
 
-Writes every draft typed on a loaded page, in any [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8), and returns once those writes have landed, along with any an [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd) started. Call it before saving or exporting the document, so text still in an open editor is in the file, and before signing; [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b) and [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-530aaf63d182a8fd6db93523) call it themselves.
+Attempts to commit drafts on loaded pages in any [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) and waits for outstanding commits, including those started by [unload(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9e4adbc00c54e07be9ffdbdd). Call before saving or exporting. Check the answers afterwards because a write can fail or be refused. [sign(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-856a239c3784ad320a6d6e9b) and [finish(\_:with:)](/docs/native/apple/reference/embedpdfmodels#api-530aaf63d182a8fd6db93523) check the results before signing.
 
 <a id="api-957a0aba69390ea3d8b835e6" />
 
@@ -3466,7 +3466,7 @@ How the form plugin wants fields drawn: border, background, text and tint colour
 @discardableResult @MainActor func focusNext(backward: Bool) async -> Bool
 ```
 
-Moves the cursor to the next field in Tab’s order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follows on the main actor, unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) leaves `.fill` on the way. `false`, without moving, while [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
+Moves the cursor to the next field in Tab’s order, or the previous one. `false` doesn’t move focus out of the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2c6beb130fb35d67e44e63d0) follows on the main actor unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) leaves `.fill` on the way. `false`, without moving, while [mode](/docs/native/apple/reference/embedpdfmodels#api-90e99789e3c3ce352129e675) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-3acc00fd25e0ccc6bfae0bf8). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
 
 ### Discussion
 
@@ -3480,7 +3480,7 @@ It first waits until the form knows where the cursor is, and so until the text t
 @discardableResult @MainActor func focusNext(backward: Bool) async -> Bool
 ```
 
-Moves the cursor to the next field in Tab’s order, or the previous one. Whether a control took it; `false` when the cursor leaves the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follows on the main actor, unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) leaves `.fill` on the way. `false`, without moving, while [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
+Moves the cursor to the next field in Tab’s order, or the previous one. `false` doesn’t move focus out of the form. [focusedWidget](/docs/native/apple/reference/embedpdfmodels#api-2f020a970438314fe46a5d2e) follows on the main actor unless the page unloads or [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) leaves `.fill` on the way. `false`, without moving, while [mode](/docs/native/apple/reference/embedpdfmodels#api-d87bd2c0e97743f01a0552a8) isn’t `.fill`. A failed move gives `false` too, and lands in [error](/docs/native/apple/reference/embedpdfmodels#api-f2eff500a6fc1abc91d9b73e). With a stage, `true` can also mean the form waits for the box’s page to come in, and that wait can run out with no cursor moved and no error.
 
 ### Discussion
 
@@ -3507,9 +3507,9 @@ let model = PDFReaderModel()
 await model.open(data, name: "report.pdf")
 ```
 
-[open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-ec714ea9c98228fe81c09455), [open(\_:name:)](/docs/native/apple/reference/embedpdfmodels#api-5c2f5ed939aea4882b15502f), [unlock(password:)](/docs/native/apple/reference/embedpdfmodels#api-a70e4d92fee850bfe488e327) and [close()](/docs/native/apple/reference/embedpdfmodels#api-8ed8b5b90add122345dbcd6a) run one at a time, in the order they are called, and none of them throws: a failure is [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322). A call made while an earlier `open` is still loading supersedes it. The earlier `open` then returns without touching [phase](/docs/native/apple/reference/embedpdfmodels#api-e6688cd230ac46b3eb93ffe0), and [phase](/docs/native/apple/reference/embedpdfmodels#api-e6688cd230ac46b3eb93ffe0) follows the later call.
+[open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-ec714ea9c98228fe81c09455), [open(\_:name:)](/docs/native/apple/reference/embedpdfmodels#api-5c2f5ed939aea4882b15502f), [unlock(password:)](/docs/native/apple/reference/embedpdfmodels#api-a70e4d92fee850bfe488e327) and [close()](/docs/native/apple/reference/embedpdfmodels#api-8ed8b5b90add122345dbcd6a) run one at a time, in the order they are called, and none of them throws. An open or unlock can end in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322). A later open or close supersedes an open still loading and takes over [phase](/docs/native/apple/reference/embedpdfmodels#api-e6688cd230ac46b3eb93ffe0).
 
-The model owns its viewer. [close()](/docs/native/apple/reference/embedpdfmodels#api-8ed8b5b90add122345dbcd6a) destroys it and returns when the engine has shut down, unless an open made while it waited superseded it. A model released without [close()](/docs/native/apple/reference/embedpdfmodels#api-8ed8b5b90add122345dbcd6a) releases the viewer, which shuts the engine down once nothing else holds it: a [PDFReaderModel.Session](/docs/native/apple/reference/embedpdfmodels#api-868064366f89c2565be1eaa3) the app kept, or a capability taken from one, keeps the viewer alive until it is released too.
+The model owns its viewer. See [close()](/docs/native/apple/reference/embedpdfmodels#api-8ed8b5b90add122345dbcd6a) for when it shuts down. A model released without [close()](/docs/native/apple/reference/embedpdfmodels#api-8ed8b5b90add122345dbcd6a) releases the viewer, which shuts the engine down once nothing else holds it: a [PDFReaderModel.Session](/docs/native/apple/reference/embedpdfmodels#api-868064366f89c2565be1eaa3) the app kept, or a capability taken from one, keeps the viewer alive until it is released too.
 
 ### Structures
 
@@ -3582,9 +3582,9 @@ let model = PDFReaderModel()
 await model.open(data, name: "report.pdf")
 ```
 
-[open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98), [open(\_:name:)](/docs/native/apple/reference/embedpdfmodels#api-767de0a1bd72b887507bb93f), [unlock(password:)](/docs/native/apple/reference/embedpdfmodels#api-93b86944ff8dbcacff3d1be3) and [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) run one at a time, in the order they are called, and none of them throws: a failure is [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984). A call made while an earlier `open` is still loading supersedes it. The earlier `open` then returns without touching [phase](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997), and [phase](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997) follows the later call.
+[open(\_:name:password:)](/docs/native/apple/reference/embedpdfmodels#api-a2236d27dc1667be24ab8e98), [open(\_:name:)](/docs/native/apple/reference/embedpdfmodels#api-767de0a1bd72b887507bb93f), [unlock(password:)](/docs/native/apple/reference/embedpdfmodels#api-93b86944ff8dbcacff3d1be3) and [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) run one at a time, in the order they are called, and none of them throws. An open or unlock can end in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984). A later open or close supersedes an open still loading and takes over [phase](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997).
 
-The model owns its viewer. [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) destroys it and returns when the engine has shut down, unless an open made while it waited superseded it. A model released without [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) releases the viewer, which shuts the engine down once nothing else holds it: a [PDFReaderModel.Session](/docs/native/apple/reference/embedpdfmodels#api-8008ab7c9fd1081708814a44) the app kept, or a capability taken from one, keeps the viewer alive until it is released too.
+The model owns its viewer. See [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) for when it shuts down. A model released without [close()](/docs/native/apple/reference/embedpdfmodels#api-7efb4f9d0e32835a50b7137d) releases the viewer, which shuts the engine down once nothing else holds it: a [PDFReaderModel.Session](/docs/native/apple/reference/embedpdfmodels#api-8008ab7c9fd1081708814a44) the app kept, or a capability taken from one, keeps the viewer alive until it is released too.
 
 ### Structures
 
@@ -3664,7 +3664,7 @@ Why the last [unlock(password:)](/docs/native/apple/reference/embedpdfmodels#api
 @MainActor func open(_ data: Data, name: String? = nil, password: String? = nil) async
 ```
 
-Opens PDF bytes, closing the document that was open once the text typed into its form fields is written. Ends in [PDFReaderModel.Phase.ready(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3834bd98ad9e48985608f526), in [PDFReaderModel.Phase.locked(\_:)](/docs/native/apple/reference/embedpdfmodels#api-53463cb838444abea551b225) for a protected document opened with no password or a wrong one, or in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322), as for bytes that are not a PDF.
+Opens PDF bytes after attempting to commit the previous document’s form drafts and closing it. Ends in [PDFReaderModel.Phase.ready(\_:)](/docs/native/apple/reference/embedpdfmodels#api-3834bd98ad9e48985608f526), in [PDFReaderModel.Phase.locked(\_:)](/docs/native/apple/reference/embedpdfmodels#api-53463cb838444abea551b225) for a protected document opened with no password or a wrong one, or in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-879d840e09e8e2f68f441322), as for bytes that are not a PDF.
 
 ### Mentioned in
 
@@ -3678,7 +3678,7 @@ Opens PDF bytes, closing the document that was open once the text typed into its
 @MainActor func open(_ data: Data, name: String? = nil, password: String? = nil) async
 ```
 
-Opens PDF bytes, closing the document that was open once the text typed into its form fields is written. Ends in [PDFReaderModel.Phase.ready(\_:)](/docs/native/apple/reference/embedpdfmodels#api-7bb9303618157db8e487142f), in [PDFReaderModel.Phase.locked(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9f63673c8e1f174fcd5b4be5) for a protected document opened with no password or a wrong one, or in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984), as for bytes that are not a PDF.
+Opens PDF bytes after attempting to commit the previous document’s form drafts and closing it. Ends in [PDFReaderModel.Phase.ready(\_:)](/docs/native/apple/reference/embedpdfmodels#api-7bb9303618157db8e487142f), in [PDFReaderModel.Phase.locked(\_:)](/docs/native/apple/reference/embedpdfmodels#api-9f63673c8e1f174fcd5b4be5) for a protected document opened with no password or a wrong one, or in [PDFReaderModel.Phase.failed(\_:)](/docs/native/apple/reference/embedpdfmodels#api-e97cf66cf2c0d5af3b5ed984), as for bytes that are not a PDF.
 
 ### Mentioned in
 
@@ -3872,7 +3872,7 @@ An open is under way.
 @MainActor func close() async
 ```
 
-Closes the document and destroys the viewer, after writing the text typed into its form fields ([commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07)). [phase](/docs/native/apple/reference/embedpdfmodels#api-e6688cd230ac46b3eb93ffe0) is [PDFReaderModel.Phase.idle](/docs/native/apple/reference/embedpdfmodels#api-db304891b63591f6e107f8c3) at once, and the engine has shut down when this returns unless an open made before the close ran superseded it: the close then returns with the viewer still running, and that open uses it. An open made after the close has run starts a new viewer.
+Sets [phase](/docs/native/apple/reference/embedpdfmodels#api-e6688cd230ac46b3eb93ffe0) to [PDFReaderModel.Phase.idle](/docs/native/apple/reference/embedpdfmodels#api-db304891b63591f6e107f8c3) at once and waits for [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-37b85d03c1ab8562c3ef5b07). An open that supersedes the close before teardown reuses the viewer. Otherwise the model drops its reference and calls `destroy()`, ignoring errors. A later open starts a new viewer.
 
 ### Mentioned in
 
@@ -3886,7 +3886,7 @@ Closes the document and destroys the viewer, after writing the text typed into i
 @MainActor func close() async
 ```
 
-Closes the document and destroys the viewer, after writing the text typed into its form fields ([commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8)). [phase](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997) is [PDFReaderModel.Phase.idle](/docs/native/apple/reference/embedpdfmodels#api-9b27608c690b43cca8c5808c) at once, and the engine has shut down when this returns unless an open made before the close ran superseded it: the close then returns with the viewer still running, and that open uses it. An open made after the close has run starts a new viewer.
+Sets [phase](/docs/native/apple/reference/embedpdfmodels#api-65c43b2453b550a28a170997) to [PDFReaderModel.Phase.idle](/docs/native/apple/reference/embedpdfmodels#api-9b27608c690b43cca8c5808c) at once and waits for [commitDrafts()](/docs/native/apple/reference/embedpdfmodels#api-86e658d46fc729162291c4b8). An open that supersedes the close before teardown reuses the viewer. Otherwise the model drops its reference and calls `destroy()`, ignoring errors. A later open starts a new viewer.
 
 ### Mentioned in
 
@@ -4152,7 +4152,7 @@ The model’s running viewer. Use it to reach capabilities the features don’t 
 let overlay: AnnotationOverlayModel?
 ```
 
-What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation is being made; `nil` without [tools](/docs/native/apple/reference/embedpdfmodels#api-50f68579d333c2afa7abc11f). `PDFReaderView` runs its [start()](/docs/native/apple/reference/embedpdfmodels#api-a4a03261ced696a70a0fc6d1) while the document shows. A committed drawing stays until the page’s image shows it: until [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-579302b92ee27affc39f65b1) moves.
+What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation is being made; `nil` without [tools](/docs/native/apple/reference/embedpdfmodels#api-50f68579d333c2afa7abc11f). `PDFReaderView` runs its [start()](/docs/native/apple/reference/embedpdfmodels#api-a4a03261ced696a70a0fc6d1) while the document shows. A committed drawing can stay until the page’s [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-579302b92ee27affc39f65b1) changes or two seconds pass since the last hold on that page.
 
 <a id="api-3634d9cca2dd26e8b02f2703" />
 
@@ -4162,7 +4162,7 @@ What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation i
 let overlay: AnnotationOverlayModel?
 ```
 
-What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation is being made; `nil` without [tools](/docs/native/apple/reference/embedpdfmodels#api-8e804e9bb827d60a2868ffd2). `PDFReaderView` runs its [start()](/docs/native/apple/reference/embedpdfmodels#api-d532c12c45afa7e251818350) while the document shows. A committed drawing stays until the page’s image shows it: until [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-2b9609d825a824922bd53737) moves.
+What `AnnotationOverlay` (EmbedPDFUI) draws over each page while an annotation is being made; `nil` without [tools](/docs/native/apple/reference/embedpdfmodels#api-8e804e9bb827d60a2868ffd2). `PDFReaderView` runs its [start()](/docs/native/apple/reference/embedpdfmodels#api-d532c12c45afa7e251818350) while the document shows. A committed drawing can stay until the page’s [presentedRevision(for:)](/docs/native/apple/reference/embedpdfmodels#api-2b9609d825a824922bd53737) changes or two seconds pass since the last hold on that page.
 
 <a id="api-2181e864a5bdb744c910bef8" />
 

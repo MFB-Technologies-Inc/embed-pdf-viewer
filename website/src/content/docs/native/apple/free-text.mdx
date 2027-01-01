@@ -41,16 +41,28 @@ let callout = try await annotations.create(
         to: Point(x: 300, y: 162))),  // where the line meets the box
     lineEnding: .value(.openArrow)),
   on: page)
-print(try await annotations.get(callout)?.freeText?.intent.rawValue ?? "gone")
+guard let original = try await annotations.get(callout)?.freeText else {
+  throw PDFError(.notReady, detail: "Callout unavailable.")
+}
+print(original.intent.rawValue)
 
 // A plain box again. The intent and the line go together.
 try await annotations.update(
   callout,
   FreeTextAnnotationPatch(intent: .value(.freeText), calloutLine: .null, lineEnding: .null))
-print(try await annotations.get(callout)?.freeText?.calloutLine == nil ? "box" : "callout")
+guard let box = try await annotations.get(callout)?.freeText,
+  box.intent == .freeText, box.calloutLine == nil
+else { throw PDFError(.notReady, detail: "Conversion unconfirmed.") }
+print("box")
 
 try await viewer.destroy()
 ```
+
+> Important: Keep a copy of the original PDF before editing a text box from another app.
+> Changing even `opacity`, `strokeWidth` or `interiorColor` can redraw it with a different
+> font. If the original font resource is missing, the engine can write Helvetica in its
+> place. Don't rely on undo to recover the original appearance.
+> Save the edited PDF under a different name until you've checked how the box looks.
 
 ## Fields
 
@@ -72,7 +84,8 @@ try await viewer.destroy()
 | `rotation`                                    | Degrees clockwise about the middle of the box                                                                          | none        |
 | `calloutLine`, `lineEnding`                   | A callout's line, and what's drawn at the end that points                                                              | none        |
 
-The three colors are easy to mix up: `color` is the border here, and a callout's line and its ending, not the text.
+When you read a box from another app, keep the three colors separate. Use `fontColor` for
+the letters, `interiorColor` for the fill and `color` for the border, callout line and ending.
 `opacity` fades the border, the fill and the text together.
 
 ### Where the text sits
@@ -88,6 +101,7 @@ the box again.
 
 ### Turned boxes
 
+A box added on a turned page can already have a `rotation` of 90, 180 or 270 degrees.
 Give `box` as it is before the turn, with `rotation`. To move or resize a turned box, change `box`.
 On a callout only the text box turns. The line's `from` end and its knee stay. When you turn or move a callout
 that exists, `to` follows the box. In a draft, give `to` where the turned box is.
@@ -96,8 +110,8 @@ Acrobat shows a box at any angle, but straightens it when someone edits its text
 
 ## Fonts
 
-`fontFamily` takes the 14 standard PDF fonts, by these exact names. Every PDF app has them, so
-nothing is embedded in the file. The engine draws them with faces of its own, so a box looks the same on every device.
+For new boxes, `fontFamily` takes the 14 standard PDF fonts by these exact names. The engine
+uses built-in faces without embedding their font programs.
 Form fields take the same names; [Building forms](/docs/native/apple/building-forms) shows where.
 
 | Family    | Names                                                                        |
@@ -110,41 +124,57 @@ Form fields take the same names; [Building forms](/docs/native/apple/building-fo
 Any other name, `Helvetica` with a capital included, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc): "is not a
 standard font and this host has no font registry". There's no call that lists the names. For a font
 menu, take them from the table, or read the `options` of the `fontFamily` property as
-[Annotation tools and editing](/docs/native/apple/annotation-tools) shows for a style panel. A box from another app can have a font that isn't one of them. It keeps that
-font until you change `fontFamily`, so show the name as the current choice and don't offer it for other boxes.
+[Annotation tools and editing](/docs/native/apple/annotation-tools) shows for a style panel. Show an imported font as the current choice
+if it has a name. Leave `fontFamily` out of updates unless you want to switch to a standard font.
 
-> Important: You can't add a font. The standard ones draw Western European text only: English, French,
-> German, Spanish and their neighbors, with `€` and curly quotes. Hebrew, Arabic, Greek, Cyrillic,
-> Chinese, Japanese, Thai, emoji, and letters such as `ł`, `ő` and `ế` draw as empty boxes. The write
-> succeeds and nothing reports it. `contents` keeps the right characters, so check the text before
-> you create the box if your users write in those scripts.
+> Important: You can't set how much of a font to embed. The standard Latin fonts
+> cover Western European text, including `€` and curly quotes. Hebrew, Arabic, Greek, Cyrillic,
+> Chinese, Japanese, Thai, emoji and letters such as `ł`, `ő` and `ế` can appear as empty boxes.
+> A successful write can still have missing characters. Swift gets no list of them, and
+> `contents` keeps the original text. Check the rendered result before you save.
 
 If you need such text on the page, draw it yourself and place the picture as a stamp, which
 [Stamps](/docs/native/apple/stamps) covers. The cost is that nobody can edit it as text afterward.
 
-These follow from the same limit:
+### Use a font in the PDF
 
-* The viewer has no call for the fonts a document uses, or whether their license allows new text.
-* `fontFamily` can't name a font the document embeds, but the `family` of a rich text run can, when it's a TrueType
-  or OpenType font. It's used only if its license flags allow editing, it still has its Unicode character table, which many PDFs
-  leave out, and it has every character of the text that asks for it. Otherwise that text is drawn in
-  Helvetica, and no call tells you. Give the font's family name, such as `Roboto`, not `Roboto-Regular`. Type 1, CFF and
-  Type 3 fonts, and fonts the PDF only names, never work.
-* Most PDFs embed only the characters they use. A box in such a font keeps it while it has every character of the new
-  text. One it lacks sends the whole text to Helvetica, though `fontFamily` still reads the old name.
-* A bold or italic run in an embedded font needs the bold or italic face in the PDF too. When only the regular one is
-  there, the run draws regular.
-* A run whose `family` the engine doesn't know throws no error. It keeps the name and draws in
-  Helvetica, with its weight and slant.
+For a face such as `Roboto-Regular`, set the rich text run's `family` to `Roboto`.
+The viewer can't list the document's fonts, check their licenses for you or give you font
+bytes, character coverage, ascent or descent.
+
+The engine first looks for a matching face available for editing. Swift has no font
+registration API, so the engine looks in the PDF for a TrueType or OpenType program.
+It can use that program if the license allows editing, its Unicode mapping survives and it
+covers the requested text. Type 1, bare CFF, Type 3 and a font name alone don't supply
+such a program. If only the regular face is available, a bold or italic request can still
+draw regular.
+
+Many PDFs embed just the characters they use. If the text needs another character, the
+engine can substitute a standard face even though the stored family name hasn't changed.
+For a standard substitute, Times New Roman maps to Times, Courier New to Courier and Arial
+to Helvetica. An unrecognized family falls back to Helvetica without an error. The engine
+requests the corresponding bold and italic variant where available. If no face covers a
+character, check for a missing glyph in the result.
+
 * New text is drawn without kerning or ligatures, as Acrobat draws annotation text, and you can't turn them on.
 * A typed name can become a signature's mark, but only in one of the 14 fonts: store it as a `.text` mark, as
   [Signatures](/docs/native/apple/signatures) does for initials. For a handwriting font, draw the name in your app and pass the image to
   [`SignatureCapability`](/docs/native/apple/reference/embedpdf#api-a0822e943fa4d9e1e4990214) as a [`SignatureMark`](/docs/native/apple/reference/embedpdf#api-4d50bea63d5a687bb7d4cdeb).
 
-The pages of a PDF are a separate matter. Text in an embedded font of any script renders. When a PDF
-only names a font, the engine substitutes one the system has: on macOS, a page naming `STSong-Light`
-drew its Chinese text. iOS ships other fonts, so try your own documents on a device. When such text stays blank, the fix is
-in the PDF: embed the fonts where it's made, because your app can't add one.
+### Check existing page text
+
+An embedded font supplies its own glyphs. For ordinary Western page text in Helvetica,
+Times or Courier without an embedded font, the engine uses built-in faces on every device. No installed copy
+is needed. For other names and for Chinese, Japanese or Korean text, the engine can ask
+the system. The available fonts differ between macOS and iOS. Test on a device.
+
+If the PDF doesn't identify the character set, even an installed font may not help. A
+built-in substitute can cover Western text when no installed face matches. Other characters
+can be blank. Have the PDF producer embed the fonts if text is missing.
+
+For horizontal text with widths in the PDF, the engine can center narrow substitute glyphs
+or squeeze wide ones to keep the line in place. It skips that adjustment for standard font
+names, the generic built-in substitute and an exact match.
 
 ## Callouts
 
@@ -152,6 +182,7 @@ in the PDF: embed the fonts where it's made, because your app can't add one.
 points at, and `to` is where the line meets the box. `lineEnding` draws an arrow or another mark at
 `from`; [Annotations](/docs/native/apple/annotations) lists the endings.
 
+In the PDF, `/Rect` encloses the callout and `/RD` locates the text box inside it.
 `box` stays the text box. [`AnnotationInfo/rect`](/docs/native/apple/reference/embedpdf#api-fc8d6982e82e57d65b334a64) takes in the line and its arrow as well. When you
 move `box`, the line's `to` end follows it and `from` keeps pointing at the same spot.
 
@@ -192,22 +223,24 @@ let box = try await annotations.create(
   on: page)
 
 guard let info = try await annotations.get(box), let richText = info.freeText?.richText else {
-  fatalError("the box is gone")
+  throw PDFError(.notReady, detail: "Styled text unavailable.")
 }
-print(info.contents ?? "")
+print("Paragraphs:", richText.paragraphs.count)
 for paragraph in richText.paragraphs {
   for run in paragraph.runs {
     // Only what the run changes from the body style.
-    print(run.text, run.style?.keys.sorted() ?? [])
+    print(run.style?.keys.sorted() ?? [])
   }
 }
 
 try await viewer.destroy()
 ```
 
-`contents` always reads back as the plain text, with a `\n` between paragraphs. Every text box you
-read has rich text: one written plain has one unstyled run per line. `fontFamily` and `fontSize` read the body's, so a run
-with a font of its own shows it only here.
+Use `\n` in `contents` to start a new line. The engine also accepts `\r` and `\r\n` and reads them
+back as `\n`. Normalize line breaks before comparing a draft with the saved text. The PDF stores
+`\r` in `/Contents`. Every box reads back with rich text. A plain box has one
+unstyled run per line. `fontFamily` and `fontSize` describe the body. Read the runs to find
+individual font changes.
 
 A style is a `[String: JSONValue]` with these keys:
 
@@ -223,11 +256,19 @@ A style is a `[String: JSONValue]` with these keys:
 | `letterSpacing`   | Extra points after each character                                                                                                                                                         |
 | `horizontalScale` | The width of the characters, 1 for normal                                                                                                                                                 |
 
-A key that isn't in the table, such as `bold`, is dropped without an error.
+Use `weight` for bold. A `bold` key in a run has no effect.
 
-The body, and a paragraph's `properties`, also take `align` (`left`, `center`, `right`, `justify`) and
-`dir` (`ltr`, `rtl`). You rarely write a `body`, because `fontFamily`, `fontSize`, `fontColor` and
-`textAlign` set the same style. When a draft gives both, the member wins over the body.
+The `body` sets paragraph defaults. Override them for one paragraph in its `properties`. Both accept `align` (`left`, `center`, `right`, `justify`) and `dir` (`ltr`, `rtl`).
+For spacing, use these keys in points.
+
+| Key          | What to pass                                       |
+| ------------ | -------------------------------------------------- |
+| `lineHeight` | A positive line height                             |
+| `textIndent` | The first line's indent                            |
+| `margins`    | An object with `top`, `right`, `bottom` and `left` |
+
+You rarely need to write a `body`. In a draft, `fontFamily`, `fontSize`, `fontColor` and
+`textAlign` take precedence over the corresponding body values.
 
 ### Change the text
 
@@ -247,126 +288,20 @@ What an update does to the styles depends on what you send:
 
 ## Edit text on the page
 
-The engine keeps the state of a text edit, and your app supplies the editor. No view in `EmbedPDFUI`
-draws one, `PDFReaderView` included. Listen for `.editingChanged` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324):
-show an editor over the annotation it names, and take the editor down when it names none.
+To replace a plain box's text in one step, pass `FreeTextAnnotationPatch(contents: "New text")`
+to `update`. To let someone type on the page, put a SwiftUI `TextEditor` over the box.
+The engine tracks the edit. No view in `EmbedPDFUI` supplies an editor, even `PDFReaderView`.
 
-```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
-
-struct FreeTextReaderScreen: View {
-  let data: Data
-  @State private var model = PDFReaderModel()
-  @State private var annotations: AnnotationCapability?
-  @State private var edited: AnnotationInfo?
-  @State private var text = ""
-  /// The latest text on its way to the viewer.
-  @State private var sending: Task<Void, Never>?
-  @FocusState private var isTyping: Bool
-
-  var body: some View {
-    NavigationStack {
-      PDFReaderView(model: model) { page, session in
-        // Marks where the box is. The editor itself goes over the reader, below.
-        if let edited, edited.page == page.page, let info = session.pageInfo(for: page) {
-          let box = page.localRect(edited.rect, info: info)
-          Color.clear
-            .frame(width: box.width, height: box.height)
-            .anchorPreference(key: EditedBoxKey.self, value: .bounds) { $0 }
-            .offset(x: box.minX, y: box.minY)
-            .allowsHitTesting(false)
-        }
-      }
-      // Not in the page overlay: a tap there also reaches the page, which ends the edit.
-      .overlayPreferenceValue(EditedBoxKey.self) { anchor in
-        GeometryReader { geometry in
-          if let edited, let anchor {
-            let box = geometry[anchor]
-            editor(for: edited)
-              .frame(width: box.width, height: box.height)
-              .offset(x: box.minX, y: box.minY)
-          }
-        }
-      }
-      .toolbar {
-        if edited == nil {
-          Button("Edit Text") { Task { await editSelected() } }
-        } else {
-          Button("Done") {
-            Task {
-              await sending?.value
-              try? await annotations?.drafts.endTextEdit()
-            }
-          }
-        }
-      }
-    }
-    .task { await model.open(data) }
-    .task(id: session?.document.id) {
-      edited = nil
-      annotations = nil
-      guard let session else { return }
-      guard let capability = try? await session.viewer.annotations(for: session.document) else { return }
-      annotations = capability
-      // The freeText tool, beginTextEdit(_:) and a tap outside the box all report here.
-      for await event in capability.events {
-        guard case let .editingChanged(ref) = event else { continue }
-        if let ref, let info = try? await capability.get(ref) {
-          text = info.contents ?? ""
-          edited = info
-        } else {
-          edited = nil
-        }
-      }
-    }
-  }
-
-  private func editor(for edited: AnnotationInfo) -> some View {
-    TextEditor(text: $text)
-      .focused($isTyping)
-      // Opaque: the page image under the editor still shows the text.
-      .scrollContentBackground(.hidden)
-      .foregroundStyle(.black)
-      .background(.white)
-      .onAppear { isTyping = true }
-      .onChange(of: text) {
-        // One after the other, so an older text can't land on a newer one.
-        sending = Task { [previous = sending, text] in
-          await previous?.value
-          try? await annotations?.drafts.draftContents(text, of: edited.annotationRef)
-        }
-      }
-      .id(edited.annotationRef)
-  }
-
-  private func editSelected() async {
-    guard let annotations, let selected = try? await annotations.selected().first,
-      selected.subtype == .freeText
-    else { return }
-    try? await annotations.drafts.beginTextEdit(selected.annotationRef)
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
-  }
-}
-
-private struct EditedBoxKey: PreferenceKey {
-  static var defaultValue: Anchor<CGRect>? { nil }
-  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-    value = value ?? nextValue()
-  }
-}
-```
+> Important: Use the plain editor below only when you can discard individual word styles.
+> Each `draftContents` replaces the text in the body style. For styled typing, keep the
+> attributed text in your app and use the styled example below instead.
 
 An edit starts in one of two ways:
 
-* The user places a box with the `freeText` tool. The engine begins the edit itself, so a reader
+* With the default settings, the user places a box with the `freeText` tool. The engine begins the edit itself, so a reader
   that offers this tool needs an editor, or the user gets an empty box and nowhere to type.
 * Your app calls [`AnnotationDraftsCapability/beginTextEdit(_:)`](/docs/native/apple/reference/embedpdf#api-a40512a1ca730590565af8d4), from a button for the selected
-  annotation, say. A double tap in the reader zooms and never starts an edit.
+  annotation, say. Check `editingRef()` before assuming the edit started. A double tap in the reader zooms and never starts an edit.
 
 > Important: Placing a box in an `EmbedPDFUI` reader with a quick tap can end the edit as soon as it
 > starts, because the reader can pass such a tap to the engine twice. The empty box stays, selected.
@@ -374,29 +309,240 @@ An edit starts in one of two ways:
 > annotation, as the snippet does. Dragging out the box, or a slightly longer press, keeps the edit
 > open.
 
-Send the whole text to [`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915) on each keystroke. The
-annotation takes it at once, and the engine writes it after a 250 ms pause in typing or when the edit
-ends. A format on selected letters waits with it. A save, an export or any other change writes it first, so you never have
-to wait for the pause. [`AnnotationDraftsCapability/endTextEdit()`](/docs/native/apple/reference/embedpdf#api-7391c2063dd71773c2274c32) ends it, and so does any tap that reaches the page,
-inside the box or outside it.
+Import `EmbedPDF`, `EmbedPDFUI` and `SwiftUI`. The next three excerpts come from
+`Snippets/Annotations/EditFreeText.swift`. Use the complete file for the reader screen, editor,
+submission and recovery methods. The excerpts show how they fit together.
+
+Create one store with `try await TextDrafts(session: session)` for each ready reader session. Keep
+it in your document model while the document is open, including when you switch tabs.
+
+The store records each revision before sending it to
+[`AnnotationDraftsCapability/draftContents(_:of:)`](/docs/native/apple/reference/embedpdf#api-75676a9575be136e27309915). While one call runs, it keeps only
+the newest waiting text for each box. `drain()` sends one revision at a time and checks
+that the same box is still being edited before each call. The document owns the task so
+closing the view can't cancel a submission.
+
+```swift
+@MainActor @Observable
+final class TextDrafts {
+  struct Draft: Identifiable {
+    let revision = UUID()
+    let ref: AnnotationRef
+    let text: String
+    var id: UUID { revision }
+  }
+
+  let session: PDFReaderModel.Session
+  let annotations: AnnotationCapability
+
+  private(set) var drafts: [AnnotationRef: Draft] = [:]
+  private(set) var setAside: [Draft] = []
+
+  func keepSeparately(_ draft: Draft) {
+    guard !busy,
+      drafts[draft.ref]?.revision == draft.revision
+    else { return }
+
+    setAside.append(draft)
+    waiting[draft.ref] = nil
+    drafts[draft.ref] = nil
+    reload += 1
+  }
+
+  private(set) var busy = false
+  private(set) var locked = false
+  private(set) var failure: String?
+  private(set) var writeFailure: String?
+  private(set) var formatResult: String?
+
+  private(set) var reload = 0
+  private var waiting: [AnnotationRef: Draft] = [:]
+
+  init(session: PDFReaderModel.Session) async throws {
+    self.session = session
+    annotations = try await session.viewer.annotations(for: session.document)
+  }
+
+  func binding(for box: AnnotationInfo) -> Binding<String> {
+    let ref = box.annotationRef
+    return Binding {
+      self.drafts[ref]?.text ?? box.contents ?? ""
+    } set: { text in
+      self.formatResult = nil
+      let normalized = text
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+      let draft = Draft(ref: ref, text: normalized)
+      self.drafts[ref] = draft
+      self.waiting[ref] = draft
+      self.drain()
+    }
+  }
+
+  private func drain() {
+    guard !busy, !waiting.isEmpty else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      while let (ref, draft) = waiting.first {
+        waiting[ref] = nil
+        do {
+          guard try await annotations.drafts.editingRef() == ref else {
+            failure = "Editing ended. Review your unsaved draft."
+            continue
+          }
+          guard drafts[ref]?.revision == draft.revision else { continue }
+          try await annotations.drafts.draftContents(draft.text, of: ref)
+        } catch {
+          reload += 1
+          failure = "Draft kept: \(error)"
+        }
+      }
+    }
+  }
+}
+```
+
+The editor uses that binding to show what you type immediately. Put `FreeTextReaderScreen`
+at the document root with the store and the same reader model. Its view task follows
+`.editingChanged` on [`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). Retry refreshes the annotations
+and reads the active box again.
+
+```swift
+private func editor(for box: AnnotationInfo) -> some View {
+  return TextEditor(text: store.binding(for: box))
+    .focused($isTyping)
+    .scrollContentBackground(.hidden)
+    .foregroundStyle(.black)
+    .background(.white)
+    .onAppear { isTyping = true }
+    .disabled(store.locked)
+    .id(box.annotationRef)
+}
+```
+
+The recovery area stays visible outside the editor. Keep the root mounted to receive
+`.writeFailed` even after the editor closes.
+
+Reopen a box to compare its text with the draft. Use My Draft checks the current box, its
+formatting, permission to edit and the draft revision before submitting. Confirm Text checks a
+match without sending plain text again. A changed box requires another comparison.
+
+`submit` blocks a second operation, locks the reader and releases the lock in `defer`. The check
+and write are separate calls. Keep other writers from changing the box during submission.
+
+```swift
+@ViewBuilder private var recovery: some View {
+  if edited != nil && !reviewing {
+    Text("Typing removes individual word styles. Format words after typing.")
+      .font(.caption)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+  if !store.drafts.isEmpty {
+    DisclosureGroup("\(store.drafts.count) unconfirmed drafts") {
+      ScrollView {
+        ForEach(Array(store.drafts.values)) { draft in
+          VStack(alignment: .leading) {
+            Text(String(describing: draft.ref))
+            Text(draft.text).textSelection(.enabled)
+            Text("Reopen the box to submit this text.")
+            Button("Keep Separately From the PDF") {
+              store.keepSeparately(draft)
+            }
+            .disabled(store.busy || edited?.annotationRef == draft.ref)
+          }
+        }
+      }
+      .frame(maxHeight: 160)
+    }
+  }
+
+  if !store.setAside.isEmpty {
+    DisclosureGroup("\(store.setAside.count) drafts kept outside the PDF") {
+      ScrollView {
+        ForEach(store.setAside) { draft in
+          Text(String(describing: draft.ref))
+          Text(draft.text).textSelection(.enabled)
+        }
+      }
+      .frame(maxHeight: 160)
+    }
+  }
+  if let error = store.writeFailure ?? store.failure {
+    Text(error)
+  } else if let result = store.formatResult {
+    Text(result)
+  }
+  if let readError {
+    Text(readError)
+    Button("Retry") { retry += 1 }.disabled(store.busy)
+  }
+  if reviewing, let box = edited, let draft = store.drafts[box.annotationRef] {
+    ScrollView {
+      Text("Text when opened: \(box.contents ?? "")")
+      Text("Your draft: \(draft.text)").textSelection(.enabled)
+    }.frame(maxHeight: 120)
+    if box.contents != draft.text {
+      Text("Use My Draft replaces the text and removes individual word styles.")
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    Button(box.contents == draft.text ? "Confirm Text" : "Use My Draft") {
+      store.submit { try await store.retry(box, draft: draft) }
+    }
+    .disabled(store.busy)
+  }
+}
+```
+
+The engine writes submitted text after a 250 ms pause or when the edit ends. A format on
+selected letters waits with it. Saving, exporting or making another change flushes submitted
+text first. A page tap can end editing before your app sends the last revision.
+
+Before saving, finish editing and require `!store.busy && store.drafts.isEmpty`. Done calls
+[`AnnotationDraftsCapability/endTextEdit()`](/docs/native/apple/reference/embedpdf#api-7391c2063dd71773c2274c32) and checks that the box still exists, has no pending
+change and contains the submitted text. It removes only the revision it checked.
+
+If a box has gone away, open the draft list. You can copy the text, but copying leaves the draft
+unconfirmed. To save without submitting a draft, end the edit, wait for typing to finish and
+choose Keep Separately From the PDF for that draft. This doesn't undo text already sent to the
+engine. Tell the user which drafts the PDF leaves out. Save both `drafts` and `setAside` in your
+app before closing the document. Read the target again when you reopen the file.
+
+Any tap that reaches the page ends the edit, inside the box or outside it.
 
 That's why the snippet lays its editor over the whole reader and not in the page overlay, whose taps
 go on to the page too: there, tapping to move the cursor would close the editor. In a
 `StageReaderView` of your own you can keep the editor in the overlay and claim its taps with
 `overlayTakesTap`.
 
-> Important: `draftContents` replaces the text as plain text. The next keystroke you send drops the
-> styling of single words, including styling the box had before the edit. A format on the whole box
-> stays. Style a range once the typing is done, or write styled text with
-> [`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129) and the `richText`
-> of a [`FreeTextAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30).
+A whole-box format stays when you type. A format applied to selected letters is lost the
+next time you send plain text, so apply it after the last keystroke.
 
 > Note: The page image still draws the annotation while it's edited, so give the editor an opaque
 > background. The editor in the snippet uses the system font at its own size, not the annotation's.
 
 A view that appears during an edit asks [`AnnotationDraftsCapability/editingRef()`](/docs/native/apple/reference/embedpdf#api-a20fd233d6f0b0efcab2096c) which box it is.
 
-This gives a text view the box's font, size and color, and turns what the user styled in it into rich text:
+### Save styled typing
+
+> Important: Keep the user's attributed text outside the editor view. Ending the edit can
+> dismiss the view before the write succeeds. Keep that draft on failure or cancellation.
+> Read the box again before retrying so you can reconcile changes that arrived meanwhile.
+> If typing continued during the write, keep the newer draft too.
+
+Start with a plain box. Create `StyledBox` with a ref from the same document as its
+annotation capability. Keep both with that reader session and read the box again if the
+session changes. Run `save(_:)` from your document model and show its result or error.
+
+Use a `StyledBox` for one editing session. After a successful save, create another `StyledBox`
+from the same ref before starting the next edit. If the save fails, keep the attributed draft and
+compare it with a fresh read before trying again.
+
+The sample matches the box's alignment, size, color and approximate font.
+It writes bold, italic, underline and color changes with the `richText` of a
+[`FreeTextAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-32c9559022ae35c62dbb9a30) through [`AnnotationCapability/update(_:_:history:)-(AnnotationRef,AnnotationPatch,Bool)`](/docs/native/apple/reference/embedpdf#api-c8c1d305877d76e69bc4c129).
+Preserve any other run styles yourself before using this on already styled text.
 
 ```swift
 import EmbedPDF
@@ -424,13 +570,37 @@ extension AnnotationInfo.FreeText {
     if fontFamily.contains("oblique") || fontFamily.contains("italic") { traits.insert(.traitItalic) }
     let regular = CTFontCreateWithName(family as CFString, fontSize * scale, nil)
     let font = CTFontCreateCopyWithSymbolicTraits(regular, 0, nil, traits, [.traitBold, .traitItalic]) ?? regular
-    return [.font: font as EditorFont, .foregroundColor: EditorColor(cgColor: fontColor.cgColor) as Any]
+    let paragraph = NSMutableParagraphStyle()
+    switch textAlign {
+    case .left: paragraph.alignment = .left
+    case .center: paragraph.alignment = .center
+    case .right: paragraph.alignment = .right
+    case .justify: paragraph.alignment = .justified
+    @unknown default: paragraph.alignment = .natural
+    }
+    return [
+      .font: font as EditorFont, .foregroundColor: EditorColor(cgColor: fontColor.cgColor) as Any,
+      .paragraphStyle: paragraph,
+    ]
   }
 }
 
 extension AnnotationRichText {
   /// One paragraph for each line, with the styles that differ from the box's own.
   init(_ text: NSAttributedString, in box: AnnotationInfo.FreeText) {
+    let original = text.string as NSString
+    let normalized = NSMutableAttributedString(attributedString: text)
+
+    for index in (0..<original.length).reversed() {
+      guard original.character(at: index) == 13 else { continue }
+      let hasLF = index + 1 < original.length
+        && original.character(at: index + 1) == 10
+      let range = NSRange(location: index, length: hasLF ? 2 : 1)
+      normalized.replaceCharacters(in: range, with: "\n")
+    }
+
+    let text = NSAttributedString(attributedString: normalized)
+
     let whole = text.string as NSString
     var paragraphs: [Paragraph] = []
     var start = 0
@@ -473,77 +643,217 @@ extension AnnotationRichText {
   }
 }
 
-/// Call it when the typing ends, in place of the last `draftContents`.
-func save(_ text: NSAttributedString, to box: AnnotationInfo, in annotations: AnnotationCapability) async throws {
-  guard let freeText = box.freeText else { return }
-  try await annotations.drafts.endTextEdit()
-  try await annotations.update(
-    box.annotationRef, FreeTextAnnotationPatch(richText: AnnotationRichText(text, in: freeText)))
+enum StyledEditError: Error {
+  case boxChanged, unconfirmedWrite, saveInProgress
+}
+
+/// Read the box through the same document capability that will save it.
+@MainActor
+final class StyledBox {
+  let box: AnnotationInfo
+  private let annotations: AnnotationCapability
+  private(set) var busy = false
+
+  init(_ ref: AnnotationRef, in annotations: AnnotationCapability) async throws {
+    guard let box = try await annotations.get(ref), box.freeText != nil else {
+      throw StyledEditError.boxChanged
+    }
+    self.box = box
+    self.annotations = annotations
+  }
+
+  /// Keep the attributed draft in the caller until you've checked the returned styles.
+  func save(_ text: NSAttributedString) async throws -> AnnotationRichText {
+    guard !busy else { throw StyledEditError.saveInProgress }
+    busy = true
+    defer { busy = false }
+    guard let original = box.freeText else { throw StyledEditError.boxChanged }
+    let draft = AnnotationRichText(text, in: original)
+    let ref = box.annotationRef
+    try Task.checkCancellation()
+    if let editing = try await annotations.drafts.editingRef() {
+      guard editing == ref else { throw StyledEditError.boxChanged }
+      try await annotations.drafts.endTextEdit()
+    }
+    try Task.checkCancellation()
+    guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
+      let current = try await annotations.get(ref), current.canUpdate, current.freeText == original,
+      try JSONDecoder().decode(AnnotationCommonFields.self, from: Data(current.fieldsJSON.utf8)).lockedContents != true
+    else { throw StyledEditError.boxChanged }
+
+    try Task.checkCancellation()
+    try await annotations.update(ref, FreeTextAnnotationPatch(richText: draft))
+    try Task.checkCancellation()
+    guard try await annotations.status() == .ready, try await annotations.isPending(ref) == false,
+      let saved = try await annotations.get(ref)?.freeText?.richText,
+      saved.plainText == draft.plainText
+    else { throw StyledEditError.unconfirmedWrite }
+    try Task.checkCancellation()
+    return saved
+  }
 }
 ```
 
-The text looks close to the page, not the same. The system's fonts are other faces than the engine's, and no call tells
-where the engine breaks lines, so widths and breaks can change when the page draws again. And without `draftContents`,
-nothing is in the document until `save` has run: a save of the PDF before that misses the typing.
+Check `lockedContents` separately. `canUpdate` alone doesn't tell you whether the user
+can edit the text. The example requires both update rights and unlocked contents.
+Serialize saves for a box. Compare the returned runs with what you intended before releasing
+the matching draft. The check before `update` can't prevent another writer changing the box
+during the call. Without `draftContents` the PDF misses this typing until the update succeeds.
+System fonts can differ from the page fonts, and no call gives you the engine's line breaks.
 
 ## Build a formatting toolbar
 
-[`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4) turns bold, italic or underline on and off, and
-[`AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`](/docs/native/apple/reference/embedpdf#api-9cc5323a172df03a5a8ede68) sets the size, color or font. Both act
-on whatever is selected. [`AnnotationSelectionCapability/props()`](/docs/native/apple/reference/embedpdf#api-c20e47a73056c360b291e649) tells the buttons what to show:
+[`AnnotationSelectionCapability/toggle(_:)`](/docs/native/apple/reference/embedpdf#api-2592c804c41e8fed792a32c4) changes bold, italic or underline and throws
+on a refused change. [`AnnotationSelectionCapability/update(_:)-(AnnotationPatch)`](/docs/native/apple/reference/embedpdf#api-9cc5323a172df03a5a8ede68) sets
+the size, color or font and returns a batch result. Show each entry in `failed` with its
+annotation ref and error.
+
+Both calls act on the current selection. Keep it fixed while submitting a change. Retain
+one `FormatSubmission` per session in the document model so closing the toolbar doesn't
+cancel the write. This toolbar formats whole boxes and disables itself during typing and
+submission. It reads [`AnnotationSelectionCapability/props()`](/docs/native/apple/reference/embedpdf#api-c20e47a73056c360b291e649) again after success or
+failure. Check the current style before retrying a toggle.
 
 ```swift
 import EmbedPDF
+import EmbedPDFUI
 import SwiftUI
 
+@MainActor @Observable
+final class FormatSubmission {
+  let session: PDFReaderModel.Session
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  private(set) var completed = 0
+  private(set) var busy = false
+  private(set) var failure: String?
+
+  func submit(
+    _ operation: @escaping @MainActor () async throws -> Void
+  ) {
+    guard !busy else { return }
+    busy = true
+    failure = nil
+
+    Task {
+      defer {
+        busy = false
+        completed += 1
+      }
+      do {
+        try await operation()
+      } catch {
+        failure = "Formatting wasn't confirmed: \(error)"
+      }
+    }
+  }
+}
+
 struct TextFormatBar: View {
-  let annotations: AnnotationCapability
-  @State private var style: TextStyle?
+  let submission: FormatSubmission
 
   var body: some View {
-    HStack {
-      ForEach([AnnotationTextFormat.bold, .italic, .underline], id: \.self) { format in
-        Button(label(format)) {
-          Task { await change { try await annotations.selection.toggle(format) } }
+    FormatControls(submission: submission).id(ObjectIdentifier(submission.session.reader))
+  }
+}
+
+private struct FormatControls: View {
+  let submission: FormatSubmission
+  private var session: PDFReaderModel.Session { submission.session }
+  @State private var style: TextStyle?
+  @State private var readError: String?
+
+  private enum Action: Equatable {
+    case toggle(AnnotationTextFormat), size
+  }
+
+  var body: some View {
+    VStack {
+      HStack {
+        ForEach([AnnotationTextFormat.bold, .italic, .underline], id: \.self) { format in
+          Button(label(format)) { submit(.toggle(format)) }
+            .fontWeight(style?.isOn(format) == true ? .bold : .regular)
         }
-        .fontWeight(style?.isOn(format) == true ? .bold : .regular)
+        Button("14 pt") { submit(.size) }
+        Text(style?.mixed.contains("fontSize") == true ? "Mixed" : size)
       }
-      Button("14 pt") {
-        Task {
-          await change {
-            _ = try await annotations.selection.update(FreeTextAnnotationPatch(fontSize: 14))
+      .disabled(style == nil || submission.busy)
+      if let failure = submission.failure { Text(failure) }
+      if let readError { Text(readError) }
+    }
+    .task(id: submission.completed) {
+      do {
+        let annotations = try await session.viewer.annotations(for: session.document)
+        let events = annotations.events
+        await read(annotations)
+        for await event in events {
+          guard !Task.isCancelled else { return }
+          switch event {
+          case .writeFailed, .selectionChanged, .updated, .editingChanged, .resynced, .deleted:
+            await read(annotations)
+          default: break
           }
         }
+      } catch {
+        if !Task.isCancelled { readError = String(describing: error) }
       }
-      // The boxes, or the letters in one, don't agree on a size.
-      Text(style?.mixed.contains("fontSize") == true ? "Mixed" : size)
     }
-    .disabled(style == nil)
-    .task {
-      let events = annotations.events
-      await read()
-      for await event in events {
-        switch event {
-        case .selectionChanged, .updated, .editingChanged: await read()
-        default: break
+  }
+
+  private func submit(_ action: Action) {
+    guard let style, !submission.busy else { return }
+    let refs = style.refs
+    let session = session
+    self.style = nil
+
+    submission.submit {
+      let annotations = try await session.viewer.annotations(
+        for: session.document)
+
+      guard try await annotations.status() == .ready,
+        try await annotations.drafts.editingRef() == nil,
+        try await annotations.selection.refs() == refs
+      else {
+        throw PDFError(.notReady, detail: "Selection changed.")
+      }
+
+      switch action {
+      case let .toggle(format):
+        try await annotations.selection.toggle(format)
+
+      case .size:
+        let result = try await annotations.selection.update(
+          FreeTextAnnotationPatch(fontSize: 14))
+
+        guard result.failed.isEmpty else {
+          let message = result.failed.map {
+            "\($0.annotationRef): \($0.error.message)"
+          }.joined(separator: "\n")
+          throw PDFError(.notReady, detail: message)
         }
       }
     }
   }
 
-  private func change(_ edit: () async throws -> Void) async {
-    do { try await edit() } catch { print("The change was refused: \(error)") }
-    await read()
-  }
-
-  private func read() async {
-    guard let props = try? await annotations.selection.props(),
-      props.properties.contains(where: { $0.control == "textFormat" })
-    else {
-      style = nil
-      return
+  private func read(_ annotations: AnnotationCapability) async {
+    guard !Task.isCancelled else { return }
+    style = nil
+    readError = nil
+    do {
+      try await annotations.whenSynced()
+      guard try await annotations.status() == .ready else {
+        throw PDFError(.notReady, detail: "Annotations unavailable.")
+      }
+      guard try await annotations.drafts.editingRef() == nil else { return }
+      let refs = try await annotations.selection.refs()
+      let props = try await annotations.selection.props()
+      try Task.checkCancellation()
+      if !submission.busy, props.properties.contains(where: { $0.control == "textFormat" }) {
+        style = try TextStyle(props, refs: refs)
+      }
+    } catch {
+      if !Task.isCancelled { readError = "Cannot read style: \(error)" }
     }
-    style = try? TextStyle(props)
   }
 
   private var size: String { style?.values.fontSize.map { "\($0) pt" } ?? "" }
@@ -568,16 +878,19 @@ struct TextStyle {
   var values: Values
   var mixed: [String]
 
-  init(_ props: AnnotationSelectionProps) throws {
+  let refs: [AnnotationRef]
+
+  init(_ props: AnnotationSelectionProps, refs: [AnnotationRef]) throws {
+    self.refs = refs
     values = try JSONDecoder().decode(Values.self, from: Data(props.valuesJson.utf8))
     mixed = props.mixed
   }
 
   func isOn(_ format: AnnotationTextFormat) -> Bool {
     switch format {
-    case .bold: values.bold == true
-    case .italic: values.italic == true
-    case .underline: values.underline == true
+    case .bold: !mixed.contains("bold") && values.bold == true
+    case .italic: !mixed.contains("italic") && values.italic == true
+    case .underline: !mixed.contains("underline") && values.underline == true
     }
   }
 }
@@ -590,70 +903,86 @@ struct TextStyle {
 | A bare cursor in the box being edited      | Nothing you type next: `draftContents` sends plain text                          |
 
 A property that isn't about letters, such as `opacity` or the border, changes the whole box, even with a range of letters
-selected. At a bare cursor, `props()` reports the style of the letter before it, or of the first letter at the start.
+selected. At a bare cursor, `props()` can show an active format even though typing will be plain.
+It normally reads the preceding letter or the first at the start. Disable range formatting buttons
+when the selection is empty.
 
 For the second row, report your editor's selection with
 [`AnnotationDraftsCapability/setTextSelection(_:in:)`](/docs/native/apple/reference/embedpdf#api-f7f5a0f6f1b58f73021eb4ee), in UTF-16 units as `NSRange` counts them. A
 `UITextView` or `NSTextView` gives you the range directly. SwiftUI's `TextEditor` reports its
 selection only from iOS 18 and macOS 15.
 
-This editor does so before each format. Command-B, I and U aren't bound for you, so it binds them to its buttons:
+Use this example when the user finishes typing before formatting words. Keep the warning visible
+while the editor is open. Each subsequent keystroke sends plain text and removes individual word
+styles. For an editor that preserves those styles as the user types, use Save styled typing above.
+
+On iOS 18 or macOS 15 and later, replace the return expression in `editor(for:)` with the
+following. Keep the editor inside the view keyed by `ObjectIdentifier(store)` so a box
+with the same reference in another document starts with a fresh selection.
+
+```swift
+return FormattingEditor(
+  annotations: store.annotations, box: box, text: store.binding(for: box),
+  busy: store.busy, submit: store.format)
+  .disabled(store.locked)
+  .id(box.annotationRef)
+```
+
+The reader blocks page taps and the Done button during formatting. Keep other controls
+from changing the box or selection too. The editor rechecks the box, selection and text
+before toggling. These calls aren't atomic. A change between calls can apply a format to
+whole boxes. The buttons also bind Command-B, Command-I and Command-U.
 
 ```swift
 import EmbedPDF
 import SwiftUI
 
-/// Show it over the box `.editingChanged` names, as the editor above. Give it `.id(box.annotationRef)`.
+/// Use the document's draft binding and the store's serial submit function.
 @available(iOS 18, macOS 15, *)
 struct FormattingEditor: View {
   let annotations: AnnotationCapability
   let box: AnnotationInfo
-  @State private var text: String
+  @Binding var text: String
+  let busy: Bool
+  let submit: (@escaping @MainActor () async throws -> Void) -> Void
   @State private var selection: TextSelection?
-  /// The latest text on its way to the viewer.
-  @State private var sending: Task<Void, Never>?
-
-  init(annotations: AnnotationCapability, box: AnnotationInfo) {
-    self.annotations = annotations
-    self.box = box
-    _text = State(initialValue: box.contents ?? "")
-  }
 
   var body: some View {
     VStack(spacing: 0) {
+      Text("Typing removes word formatting. Finish typing before you format words.")
+        .font(.caption)
+        .fixedSize(horizontal: false, vertical: true)
       HStack {
         Button("Bold") { toggle(.bold) }.keyboardShortcut("b")
         Button("Italic") { toggle(.italic) }.keyboardShortcut("i")
         Button("Underline") { toggle(.underline) }.keyboardShortcut("u")
       }
+      .disabled(busy || selectedLetters == nil)
       TextEditor(text: $text, selection: $selection)
         .scrollContentBackground(.hidden)
         .foregroundStyle(.black)
         .background(.white)
     }
-    .onChange(of: text) {
-      sending = Task { [previous = sending, text] in
-        await previous?.value
-        try? await annotations.drafts.draftContents(text, of: box.annotationRef)
-      }
-    }
   }
 
   private func toggle(_ format: AnnotationTextFormat) {
-    guard let letters = selectedLetters else { return }
-    Task {
-      do {
-        // The engine has to have the text before it can format a part of it.
-        await sending?.value
-        try await annotations.drafts.setTextSelection(letters, in: box.annotationRef)
-        try await annotations.selection.toggle(format)
-      } catch {
-        print("The change was refused:", error)
-      }
+    guard !busy, let letters = selectedLetters else { return }
+    let ref = box.annotationRef
+    submit { [text] in
+      guard try await annotations.status() == .ready, try await annotations.drafts.editingRef() == ref,
+        let current = try await annotations.get(ref), current.contents == text
+      else { throw PDFError(.notReady, detail: "Check the draft before formatting.") }
+      try await annotations.drafts.setTextSelection(letters, in: ref)
+      guard try await annotations.drafts.editingRef() == ref,
+        try await annotations.selection.refs() == [ref],
+        try await annotations.get(ref)?.contents == text,
+        text == self.text, letters == selectedLetters
+      else { throw PDFError(.notReady, detail: "Text or selection changed.") }
+      try await annotations.selection.toggle(format)
     }
   }
 
-  /// In UTF-16 units. `nil` for a bare cursor, where a format does nothing.
+  /// In UTF-16 units. `nil` for a bare cursor, where typing stays plain.
   private var selectedLetters: Range<Int>? {
     guard case let .selection(range)? = selection?.indices, !range.isEmpty, range.upperBound <= text.endIndex
     else { return nil }
@@ -662,13 +991,11 @@ struct FormattingEditor: View {
 }
 ```
 
-The next letter typed drops the format again, as under Edit text on the page, above.
-
 `mixed` in [`AnnotationSelectionProps`](/docs/native/apple/reference/embedpdf#api-91afe8e4ab189d84d560c8ca) names the properties the selection doesn't agree on, such as
 `bold` for a box with one bold word. `valuesJson` still holds a value for them, so check `mixed` first
 and show a neutral state. Toggling a mixed format turns it on everywhere.
 
-A bold box reads back `helvetica-bold` as its `fontFamily`, because the standard fonts keep their bold
+A bold Helvetica box reads back `helvetica-bold` as its `fontFamily`, because the standard fonts keep their bold
 and italic as fonts of their own.
 
 ## How it's stored
@@ -677,5 +1004,5 @@ Acrobat keeps styled text the same way, so it shows the same formatting.
 
 For readers who know PDF: `contents` is `/Contents`, `richText` is `/RC` and `/DS`, the border color
 is in `/DA`, the fill is `/C`, `calloutLine` is `/CL` and `intent` is `/IT`. `fontColor` is the color of
-the rich text's body. `rotation` and the box before the turn are in `/EMBD_Metadata`, and a quarter turn is in
-`/Rotate` too.
+the rich text's body. `/EMBD_Metadata` stores `verticalAlign` as `/VerticalAlignment`, along with
+`rotation` and the box before the turn. A quarter turn is in `/Rotate` too.

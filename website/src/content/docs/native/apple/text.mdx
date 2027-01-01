@@ -19,12 +19,17 @@ let document = try await viewer.open(data)
 
 let search = try await viewer.search(for: document)
 let result = try await search.search(SearchQuery(text: "total", matchCase: false))
-print("\(result.hitCount) hits")
+if result.status == .complete {
+  print("\(result.hitCount) hits")
+} else {
+  print(result.status)
+}
 
 let selection = try await viewer.selection(for: document)
 if let hit = try await search.activeHit() {
   try await selection.select(hit)
-  print(try await selection.readText())
+  let selectedText = try await selection.readText()
+  print("Characters:", selectedText.count)
 }
 
 try await viewer.destroy()
@@ -38,12 +43,15 @@ it and reads it back. Install interaction beside selection.
 A [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5) holds one search session per document.
 [`SearchCapability/search(_:from:)`](/docs/native/apple/reference/embedpdf#api-fc814eae0717a410bb6f2757) starts a search, superseding one that's running, and
 returns when the scan completes, is superseded or is cancelled. Cancelling keeps the hits found
-so far. An empty query text clears the session.
+so far. Check the returned `SearchResult.status` before displaying a total. Only `.complete`
+means `hitCount` covers the whole document. A newer search gives `.superseded`, and stopping
+the scan gives `.cancelled`. Empty query text clears the session.
 
 Step through the hits the way a find bar does, with [`SearchCapability/nextHit(reveal:)`](/docs/native/apple/reference/embedpdf#api-d2eb21876880b07502a0a4d1),
 [`SearchCapability/previousHit(reveal:)`](/docs/native/apple/reference/embedpdf#api-6c61f9145d0300bacf4b55b7) and [`SearchCapability/goToHit(_:reveal:)`](/docs/native/apple/reference/embedpdf#api-be7a3d3805daa2fd72db0a2c).
 [`SearchCapability/activeHit()`](/docs/native/apple/reference/embedpdf#api-fda580693ad863c321f9f763) is the hit the session is on. The first two wrap around at the ends and return the new
-active hit, or `nil` when there are none. The third takes a place in [`SearchCapability/hits(on:)`](/docs/native/apple/reference/embedpdf#api-fa9da7abbde53819316f37df), counted from 0. With the stage plugin installed
+active hit, or `nil` when there are none. The third takes a zero-based index
+in the full list from `hits()`, even when you display only one page's matches. With the stage plugin installed
 too, search reveals each hit it moves to, and the scan starts from the stage's current page.
 
 Pass `from` to start at another page. The first hit from there becomes the active one, and the
@@ -56,7 +64,13 @@ A long scan works through a few pages at a time, so the reader and your other ca
 the end: you can't step it yourself, and no option limits the matches or pages. Cancel once you have enough.
 
 When you want every match without touching the session, for an index or an export, use
-[`SearchCapability/findAll(_:snippets:)`](/docs/native/apple/reference/embedpdf#api-daa896d04e43e2dc2889ec84).
+[`SearchCapability/findAll(_:snippets:)`](/docs/native/apple/reference/embedpdf#api-daa896d04e43e2dc2889ec84). Its array is a snapshot. Run it again after an edit.
+For positions alone, pass `snippets: .never` to the document's [`SearchCapability`](/docs/native/apple/reference/embedpdf#api-6bf77992ef51f41e652f71f5), here called `search`.
+
+```swift
+let positions = try await search.findAll(SearchQuery(text: "total"), snippets: .never)
+for hit in positions { print(hit.pageIndex, hit.start, hit.count) }
+```
 
 Search needs the `doc.text.search` permission, which [`SearchCapability/canSearch(snippets:)`](/docs/native/apple/reference/embedpdf#api-b81f232a94b2667c699469f7)
 checks.
@@ -69,7 +83,12 @@ checks.
 ### Options
 
 A `SearchQuery` is forgiving by default. It ignores case and accents, and it matches across line
-breaks, soft hyphens and other characters nobody sees, such as zero-width spaces and text-direction marks. Every option is off until you turn it on:
+breaks, soft hyphens and other characters nobody sees, such as zero-width spaces and text-direction marks.
+A run of spaces or line breaks counts as one space. Punctuation still matters. Straight quotes
+differ from curly ones, and a hyphen differs from a dash. When the engine joins a word split
+at a line-end hyphen, it drops that hyphen too. Try "wellknown" for "well-known" split there.
+
+All five options default to `false`.
 
 | Option             | What it does                                                                                                                                  |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,22 +110,31 @@ let progress = Task {
   }
 }
 
+defer { progress.cancel() }
+
 do {
   // A four-digit year, starting from the first page.
   let years = SearchQuery(text: #"\b(19|20)\d{2}\b"#, regex: true)
   let result = try await search.search(years, from: viewer.pages(of: document).first?.page)
-  print("\(result.hitCount) years on \(try await search.pagesWithHits().count) pages")
+  if result.status == .complete {
+    print("\(result.hitCount) years on \(try await search.pagesWithHits().count) pages")
+  } else {
+    print(result.status)
+  }
 } catch where error.code == .invalidInput {
   print("Not a pattern search can run: \(error.detail)")
 }
-progress.cancel()
 ```
 
-A regular expression uses JavaScript's syntax in Unicode mode, without lookaround and
-backreferences, in at most 512 characters. `\d`, `\w` and `\b` know only ASCII. `matchCase` and `wholeWord` work with it;
-`matchDiacritics` and `ignoreWhitespace` don't. Any of these that search can't run, and a pattern
-with a mistake in it, throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) with the reason in `detail`. There's
-no call that checks a pattern first, so run the search and show the error.
+Regular expressions use JavaScript's Unicode syntax without lookaround or backreferences.
+Check `pattern.utf16.count` against the limit of 512 UTF-16 code units. `^` and `$` match
+line boundaries. A zero-length match gives no hit. Use `due\s+date` to find "due date"
+across a line break.
+
+`\d`, `\w` and `\b` recognize only ASCII. You can use `matchCase` and `wholeWord` with a
+pattern. Using `matchDiacritics` or `ignoreWhitespace`, or giving an invalid pattern,
+throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc). There's no separate check. Run the search and
+show the reason in `detail`.
 
 ### Progress and results
 
@@ -156,7 +184,193 @@ Where copying isn't allowed the hits have no snippet, and the list shows only pa
 count and the arrows suits such a document better. `SearchBar` is one. Return in it searches again, and only its arrows step.
 
 `SearchModel` searches with the default options. For the others, call
-[`SearchCapability/search(_:from:)`](/docs/native/apple/reference/embedpdf#api-fc814eae0717a410bb6f2757) on the same document, and the model follows the session.
+[`SearchCapability/search(_:from:)`](/docs/native/apple/reference/embedpdf#api-fc814eae0717a410bb6f2757) on the same document.
+
+Use `StageReaderView` for this example. `PDFReaderView` already includes a `SearchBar`
+when search is enabled. Give `FindBar` sole control of the document's search session
+from the start. A second bar can change the query without updating `FindOptions`.
+
+Give the find bar and selection controls below a parent with `.id(ObjectIdentifier(session.reader))`.
+Page references and selection boxes can match across documents. Keep one
+`@State private var options = FindOptions()` in that parent so it survives closing the bar.
+
+Enable search and unwrap `session.search` as `model`. Pass it to `FindBar` with
+`search` from `try await session.viewer.search(for: session.document)`.
+Run `.task(id: ObjectIdentifier(model)) { await model.task() }` on the enclosing
+screen so the model follows the session even while the bar is closed.
+
+Cancelling a scan keeps its hits. The bar cancels its work when it disappears and
+requests a clear when the input changes. Show the results, `SearchHighlightOverlay`
+and any controls over matches only while `options.pendingClear == nil`. Keep the
+find bar available. It retries a failed clear when it reopens or you submit again.
+
+In the `pageOverlay` of `StageReaderView(model: session.reader)`, unwrap
+`session.pageInfo(for: page)` as `info` for
+`SearchHighlightOverlay(model: model, visiblePage: page, info: info)`.
+
+Submit a changed query with its options. Compare all the options, treating omitted flags as
+`false`.
+Retry a cancelled or failed scan. Otherwise, for the same query, use Find or Return to advance
+and Shift-Return to go back.
+
+```swift
+@MainActor @Observable
+final class FindOptions {
+  var text = ""
+  var matchCase = false
+  var wholeWord = false
+  var submitted: (String, Bool, Bool)?
+  var work: Task<Void, Never>?
+  var pendingClear: UUID?
+}
+
+struct FindBar: View {
+  let search: SearchCapability
+  let model: SearchModel
+  @Bindable var options: FindOptions
+  @State private var failure = ""
+
+  var body: some View {
+    VStack {
+      TextField("Find", text: $options.text)
+        .onKeyPress(keys: [.return]) { press in
+          let backwards = press.modifiers.contains(.shift)
+          find(backwards: backwards)
+          return .handled
+        }
+      Button("Find") { find(backwards: false) }
+      Toggle("Match case", isOn: $options.matchCase)
+      Toggle("Whole words", isOn: $options.wholeWord)
+      Text(failure)
+    }
+    .onAppear {
+      if options.pendingClear != nil { enqueueClear() }
+    }
+    .onChange(of: options.text) { invalidateSearch() }
+    .onChange(of: options.matchCase) { invalidateSearch() }
+    .onChange(of: options.wholeWord) { invalidateSearch() }
+    .onDisappear {
+      invalidateSearch()
+      options.work?.cancel()
+    }
+  }
+
+  private func invalidateSearch() {
+    guard let submitted = options.submitted,
+      submitted != (options.text, options.matchCase, options.wholeWord)
+    else { return }
+
+    options.submitted = nil
+    options.pendingClear = UUID()
+    failure = ""
+    options.work?.cancel()
+    enqueueClear()
+  }
+
+  private func enqueueClear() {
+    let previous = options.work
+    options.work = Task {
+      await previous?.value
+      await clearIfNeeded()
+    }
+  }
+
+  private func clearIfNeeded() async {
+    guard let request = options.pendingClear else { return }
+    await model.clearButtonTapped()
+    guard options.pendingClear == request else { return }
+    guard let error = model.error else {
+      options.pendingClear = nil
+      return
+    }
+
+    do {
+      let current = try await search.query()
+      guard options.pendingClear == request else { return }
+      if current == nil && model.hits.isEmpty {
+        options.pendingClear = nil
+      }
+    } catch {
+      // Keep the request pending until clearance can be confirmed.
+    }
+
+    if options.pendingClear == request && !Task.isCancelled {
+      failure = error.localizedDescription
+    }
+  }
+
+  private func find(backwards: Bool) {
+    let text = options.text
+    let matchCase = options.matchCase
+    let wholeWord = options.wholeWord
+    invalidateSearch()
+    let previous = options.work
+    previous?.cancel()
+    failure = ""
+    options.submitted = (text, matchCase, wholeWord)
+
+    options.work = Task {
+      await previous?.value
+      guard !Task.isCancelled else { return }
+      await submit(
+        text: text, matchCase: matchCase,
+        wholeWord: wholeWord, backwards: backwards)
+    }
+  }
+
+  private func submit(
+    text: String, matchCase: Bool,
+    wholeWord: Bool, backwards: Bool
+  ) async {
+    func currentInput() -> Bool {
+      !Task.isCancelled && options.text == text
+        && options.matchCase == matchCase
+        && options.wholeWord == wholeWord
+    }
+
+    guard currentInput() else { return }
+    failure = ""
+    await clearIfNeeded()
+    guard currentInput(), options.pendingClear == nil else { return }
+    do {
+      let current = try await search.query()
+      guard currentInput() else { return }
+      let sameQuery = current?.text == text
+        && (current?.matchCase ?? false) == matchCase
+        && (current?.wholeWord ?? false) == wholeWord
+        && !(current?.regex ?? false)
+        && !(current?.matchDiacritics ?? false)
+        && !(current?.ignoreWhitespace ?? false)
+
+      let status = try await search.status()
+      guard currentInput() else { return }
+
+      if !sameQuery || text.isEmpty || status == .cancelled || status == .error {
+        if !sameQuery, current != nil {
+          options.pendingClear = UUID()
+          await clearIfNeeded()
+          guard currentInput(), options.pendingClear == nil else { return }
+        }
+        let query = SearchQuery(
+          text: text, matchCase: matchCase, wholeWord: wholeWord)
+        let result = try await search.search(query)
+        guard currentInput() else { return }
+        if result.status == .cancelled { failure = "Search stopped." }
+        if result.status == .complete && result.hitCount == 0 && !text.isEmpty {
+          failure = "No matches."
+        }
+      } else {
+        let hit = backwards
+          ? try await search.previousHit()
+          : try await search.nextHit()
+        if currentInput(), hit == nil { failure = "No match available." }
+      }
+    } catch {
+      if currentInput() { failure = error.localizedDescription }
+    }
+  }
+}
+```
 
 [`SearchCapability/events`](/docs/native/apple/reference/embedpdf#api-e0b373663fecf99d64f58442) tells you when something changes:
 
@@ -170,7 +384,8 @@ count and the arrows suits such a document better. `SearchBar` is one. Return in
 | `.activeHitChanged` | Another hit became the active one, or none is                               | `index` and `hit`, both `nil` for none              |
 | `.cleared`          | The query and the hits were dropped                                         | Nothing                                             |
 
-The plugin searches again by itself after an edit made through the package. Call
+After edits the session schedules a new search with a 250 ms delay from the last change.
+The old hits can still show while it waits. Call
 [`SearchCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-4ee275a19dca256740922963) only for a change it can't see.
 
 ### What a hit holds
@@ -247,10 +462,15 @@ put the button over the reader, as the menu over selected text below does.
 
 ### Where a match lands
 
-Moving to a hit scrolls it to 35% from the top of the view, animated, and leaves the zoom alone.
+By default, moving to a hit with a stage scrolls it to 35% from the top of the view, animated, and leaves the zoom alone.
 `SearchConfig(reveal:)` changes that for every move, and the `reveal` argument for one: `SearchRevealOptions(behavior: .instant)` jumps. The `reveal`
 and `highlight` settings can also change later, with [`SearchCapability/updateSettings(_:)`](/docs/native/apple/reference/embedpdf#api-1e1a59ffcd43a16f58321a30). The
-highlight's colors are `#ffd500`, and `#ff9632` for the active hit.
+default highlight colors are `#ffd500`, and `#ff9632` for the active hit.
+
+To keep the horizontal position and center the hit vertically, pass
+`SearchRevealOptions(anchor: SearchRevealAnchor(x: .keep, y: .center))`. An anchor replaces
+both axes. For each, choose `.start` (left or top), `.center`, `.end`, `.keep` or a fraction
+from 0 to 1 such as `.fraction(value: 0.35)`. The reveal settings take the same anchor.
 
 ## Read text
 
@@ -329,15 +549,16 @@ page first. [`SelectionCapability/readText()`](/docs/native/apple/reference/embe
 a newline. Reading text needs `doc.text.copy`; selecting needs `doc.text.select`. Without the second, a drag selects
 nothing and the select calls throw [`PDFError/Code/permissionDenied`](/docs/native/apple/reference/embedpdf#api-a5df2646f917e64f6d8d0991).
 
-A page's text stays loaded, so calling [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) again costs nothing. It's read again when
-the page's content changes. [`SelectionCapability/isLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-ba7207dc0f017f3db4fc1f5c) tells.
+[`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) reuses loaded text until the page content changes.
+Check [`SelectionCapability/isLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-ba7207dc0f017f3db4fc1f5c) before relying on the geometry.
 
 A selection, a search hit and a text mark have the same segments for the same characters, so a highlight made from a
 hit covers exactly what selecting it covers.
 
 Indices are PDFium character indices, the space search hits use, not offsets into a Swift
-`String`. The two drift apart at emoji, at line breaks, at a character the font gives no text for, which has a
-number and adds nothing to the string, and at a hyphen that splits a word: the text has the whole word, while the range
+`String`. An emoji such as 😀 can take one PDF index and two UTF-16 units. A
+`\r\n` break takes two indices but reads as one `\n`. A glyph without text still takes an
+index. A line-end hyphen can also disappear: the text has the whole word, while the range
 and the segments cover the hyphen too. To get part of
 a page's text, pass the indices to [`SelectionCapability/readText(in:)`](/docs/native/apple/reference/embedpdf#api-966c882d012c25a6247850bb) instead of slicing a string
 you read earlier. No call turns an offset in such a string back into indices, so don't run your own
@@ -348,12 +569,15 @@ A page's characters are numbered from 0, and a range leaves out its end. The fir
 run from index 0 to index 100, and a range whose ends are equal is empty:
 
 ```swift
-let first = pages[0].page
+guard let first = pages.first?.page else {
+  throw PDFError(.notReady, detail: "No page available.")
+}
 // Characters 0 to 99: the one at index 100 isn't included.
 let opening = SelectionTextRange(
   start: SelectionTextPosition(page: first, index: 0),
   end: SelectionTextPosition(page: first, index: 100))
-print(try await selection.readText(in: opening))
+let openingText = try await selection.readText(in: opening)
+print("Characters:", openingText.count)
 ```
 
 ### Select from code
@@ -370,7 +594,8 @@ if pages.count > 1 {
     start: SelectionTextPosition(page: pages[0].page, index: 250),
     end: SelectionTextPosition(page: pages[1].page, index: 40))
   try await selection.select(.range(range: range))
-  print(try await selection.readText())
+  let selectedText = try await selection.readText()
+  print("Characters:", selectedText.count)
 }
 ```
 
@@ -386,6 +611,9 @@ func selectWord(
   at point: Point, on page: PageRef, with selection: SelectionCapability
 ) async throws -> [Rect] {
   try await selection.ensureLoaded(page)
+  guard try await selection.isLoaded(page) else {
+    throw PDFError(.operationFailed, detail: "Page text unavailable.")
+  }
   guard try await selection.selectWord(at: point, on: page) else { return [] }
   return try await selection.rects(on: page)
 }
@@ -395,8 +623,8 @@ A point just beside a letter still counts, up to about three quarters of the hei
 [`SelectionCapability/isOverText(_:on:)`](/docs/native/apple/reference/embedpdf#api-fbef090ca8f5f8fd3b57f02a) makes the same check, for a text cursor under the pointer. It's `false` until the
 page's text is loaded.
 
-No call gives the character's index at a point: select the word there and read [`SelectionCapability/range()`](/docs/native/apple/reference/embedpdf#api-f573fe4cbafb9ca1976e629e). No
-call counts a page's characters either, but an end past the last one stops at the end of the page.
+No call gives the character's index at a point: select the word there and read [`SelectionCapability/range()`](/docs/native/apple/reference/embedpdf#api-f573fe4cbafb9ca1976e629e). There's no
+word or line lookup by index either. No call counts a page's characters either, but an end past the last one stops at the end of the page.
 
 ### Read, keep and clear the selection
 
@@ -404,7 +632,7 @@ call counts a page's characters either, but an end past the last one stops at th
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [`SelectionCapability/hasSelection()`](/docs/native/apple/reference/embedpdf#api-9b6a67928e1315297cddc119)  | Whether to enable a Copy or Highlight button                                              |
 | [`SelectionCapability/range()`](/docs/native/apple/reference/embedpdf#api-f573fe4cbafb9ca1976e629e)         | Both ends. Keep it, and pass it to `select(.range(range:))` to select the same text again |
-| [`SelectionCapability/selectedPages()`](/docs/native/apple/reference/embedpdf#api-82e656264b207532e0cc6756) | The pages it's on                                                                         |
+| [`SelectionCapability/selectedPages()`](/docs/native/apple/reference/embedpdf#api-82e656264b207532e0cc6756) | Pages with loaded selection segments. After `selectAll()` the list can grow as text loads |
 | [`SelectionCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-bbfeebaa894e23e61d0ed570)      | The range, the ends with their direction, and the segments on each page                   |
 
 [`SelectionCapability/clear()`](/docs/native/apple/reference/embedpdf#api-929f81f0fdc22ce0f73c4d4c) drops the selection and needs no permission. Selecting an empty range clears it too.
@@ -450,16 +678,51 @@ follow [`SelectionCapability/setHighlightVisible(_:)`](/docs/native/apple/refere
 
 ### Show a menu at the selection
 
-[`SelectionCapability/anchor()`](/docs/native/apple/reference/embedpdf#api-0a28e6184daed9452366c236) has the page and the bounds to place a menu by:
+[`SelectionCapability/anchor()`](/docs/native/apple/reference/embedpdf#api-0a28e6184daed9452366c236) gives the bounds of the selected text on the range's end page.
+If that page has no segments yet, it uses the last page with segments in document order.
+With none it returns `nil`.
+
+Keep one `Highlights(session: session)` per ready session. Give `ReaderWithSelectionMenu`
+that reader's identity and keep the document and selection still until the highlight finishes.
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
+@MainActor @Observable
+final class Highlights {
+  let session: PDFReaderModel.Session
+  private(set) var busy = false
+  private(set) var message = ""
+
+  init(session: PDFReaderModel.Session) { self.session = session }
+
+  func highlight(in model: PDFReaderModel) {
+    guard !busy else { return }
+    busy = true
+    message = ""
+    Task {
+      defer { busy = false }
+      do {
+        let annotations = try await session.viewer.annotations(for: session.document)
+        guard try await annotations.canCreate() else { message = "Highlighting isn't allowed."; return }
+        guard case let .ready(now) = model.phase, now.reader === session.reader else {
+          message = "The document changed."
+          return
+        }
+        let marks = try await annotations.drafts.createFromSelection(tool: .highlight)
+        message = marks.isEmpty ? "Check the page for a highlight." : "Highlighted."
+      } catch { message = error.localizedDescription }
+    }
+  }
+}
+
 struct ReaderWithSelectionMenu: View {
+  let highlights: Highlights
   let model: PDFReaderModel
   let copy: (String) -> Void
+  @State private var failure = ""
   @State private var anchor: SelectionAnchor?
 
   var body: some View {
@@ -482,32 +745,48 @@ struct ReaderWithSelectionMenu: View {
         // Only while the selection is in view: otherwise the menu would leave the reader with it.
         if let bounds, let session, geometry.frame(in: .local).intersects(geometry[bounds]) {
           let frame = geometry[bounds]
-          SelectionMenu(session: session, copy: copy)
+          SelectionMenu(session: session, copy: copy, failure: $failure) {
+            failure = ""
+            highlights.highlight(in: model)
+          }
             .position(x: frame.midX, y: max(24, frame.minY - 28))
         }
       }
     }
+    .disabled(highlights.busy)
+    .safeAreaInset(edge: .bottom) {
+      if !failure.isEmpty { Text(failure) } else { Text(highlights.message) }
+    }
     .task(id: session?.selection?.rects) {
       guard let session else { return anchor = nil }
-      let selection = try? await session.viewer.selection(for: session.document)
-      anchor = try? await selection?.anchor()
+      do {
+        let next = try await session.viewer.selection(for: session.document).anchor()
+        if !Task.isCancelled { anchor = next }
+      } catch {
+        if !Task.isCancelled { anchor = nil; failure = error.localizedDescription }
+      }
     }
   }
 
   private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
+    if case let .ready(session) = model.phase, session.reader === highlights.session.reader { session } else { nil }
   }
 }
 
 struct SelectionMenu: View {
   let session: PDFReaderModel.Session
   let copy: (String) -> Void
+  @Binding var failure: String
+  let highlight: () -> Void
+  @State private var work: Task<Void, Never>?
 
   var body: some View {
     HStack {
-      Button("Copy") { Task { await copyText() } }
-      Button("Highlight") { Task { await highlight() } }
+      Button("Copy") { work = Task { await copyText() } }
+      Button("Highlight", action: highlight)
     }
+    .disabled(work != nil)
+    .onDisappear { work?.cancel(); work = nil }
     .buttonStyle(.bordered)
     .padding(6)
     .background(.regularMaterial, in: .capsule)
@@ -515,17 +794,16 @@ struct SelectionMenu: View {
   }
 
   private func copyText() async {
+    defer { if !Task.isCancelled { work = nil } }
     // Throws `permission-denied` when the document forbids copying.
-    guard let selection = try? await session.viewer.selection(for: session.document),
-      let text = try? await selection.readText()
-    else { return }
-    copy(text)
-  }
-
-  private func highlight() async {
-    let annotations = try? await session.viewer.annotations(for: session.document)
-    // One highlight per page the selection covers. It clears the selection afterwards.
-    _ = try? await annotations?.drafts.createFromSelection(tool: .highlight)
+    failure = ""
+    do {
+      let selection = try await session.viewer.selection(for: session.document)
+      let text = try await selection.readText()
+      guard !Task.isCancelled else { return }
+      guard !text.isEmpty else { failure = "Select text to copy."; return }
+      copy(text)
+    } catch { if !Task.isCancelled { failure = error.localizedDescription } }
   }
 }
 
@@ -539,12 +817,48 @@ private struct SelectionBoundsKey: PreferenceKey {
 
 ## Highlight text for good
 
+Load text as each page appears, before you accept a drag with a text tool. Until it loads,
+a highlight drag can make no mark and the redaction tool can draw a rectangle over text.
+Pointer movement can start loading for a later drag, but some tools take the gesture first.
+In a custom reader, wrap just the text tool so scrolling still works. Enable it only when
+[`SelectionCapability/isLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-ba7207dc0f017f3db4fc1f5c) returns `true`. [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986)
+can return without loading text if selection is forbidden or the read fails.
+
+```swift
+struct TextReadyTool<Content: View>: View {
+  let page: PageRef
+  let selection: SelectionCapability
+  let content: Content
+  @State private var ready: PageRef?
+  @State private var failure = ""
+
+  var body: some View {
+    content
+      .allowsHitTesting(ready == page)
+      .overlay { if !failure.isEmpty { Text(failure).allowsHitTesting(false) } }
+      .task(id: page) {
+        ready = nil
+        failure = ""
+        do {
+          try await selection.ensureLoaded(page)
+          try Task.checkCancellation()
+          let loaded = try await selection.isLoaded(page)
+          try Task.checkCancellation()
+          if loaded { ready = page } else { failure = "Page text unavailable." }
+        } catch {
+          if !Task.isCancelled { failure = error.localizedDescription }
+        }
+      }
+  }
+}
+```
+
 A selection or a search match is only drawn on screen. To write it into the PDF, make it an
 annotation, with the annotation plugin installed.
 [`AnnotationDraftsCapability/createFromSelection(tool:clear:)`](/docs/native/apple/reference/embedpdf#api-450c257aa71bcaff09aa4e56) marks the selection, as the menu
 above does, with one annotation per page. It skips pages whose text isn't loaded, so after `selectAll()` or another
-select in code, call [`SelectionCapability/ensureLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-cfd2835343a439512173a986) for each page first. On a long document, the list it
-returns can miss some of the new annotations ([Annotations](/docs/native/apple/annotations)). It takes the other text markup tools too, such as
+select in code, load each page and check [`SelectionCapability/isLoaded(_:)`](/docs/native/apple/reference/embedpdf#api-ba7207dc0f017f3db4fc1f5c) first.
+On a long document, the list `createFromSelection` returns can miss some new annotations ([Annotations](/docs/native/apple/annotations)). It takes the other text markup tools too, such as
 [`ToolID/underline`](/docs/native/apple/reference/embedpdf#api-df59fde99da8ccfe94376344). For search matches, build the highlight from the segments:
 
 ```swift
@@ -576,14 +890,59 @@ For a find bar or a drag-to-select overlay in your own interface, `EmbedPDFModel
 `SearchModel` and `TextSelectionModel`, and `EmbedPDFUI` has `SearchBar`,
 `SearchHighlightOverlay` and `TextSelectionOverlay` built on them.
 
-The overlay draws no handles at the ends of a selection. To add them, take the ends from
+The overlay draws no handles. To add them, take the ends from
 [`SelectionCapability/snapshot()`](/docs/native/apple/reference/embedpdf#api-bbfeebaa894e23e61d0ed570), whose `start` and `end` each have a `rect`, and call
 [`SelectionCapability/extend(to:on:)`](/docs/native/apple/reference/embedpdf#api-5ce85985e5f9777c83be1fb0) as the end handle is dragged. That moves the end the selecting
 finished at, which is the `start` after a drag backward. When the snapshot's `direction` isn't
 `.forward`, select its range again with [`SelectionCapability/select(_:)-(SelectionInput)`](/docs/native/apple/reference/embedpdf#api-af25d52048c03b521d01489e) first.
 
+Extending to a point away from text leaves the selection unchanged. This overlay for horizontal,
+left-to-right text draws both handles and moves the end when you release it. Pass the
+latest snapshot and refresh it after each change.
+
+```swift
+struct SelectionHandles: View {
+  let selection: SelectionCapability
+  let snapshot: SelectionSnapshot
+  let page: StageVisiblePage
+  let info: PageInfo
+  @State private var failure = ""
+
+  var body: some View {
+    ZStack {
+      Color.clear.allowsHitTesting(false)
+      if let start = snapshot.start, start.page == page.page {
+        let box = page.localRect(start.rect, info: info)
+        Circle().fill(.blue).frame(width: 12, height: 12)
+          .position(x: box.minX, y: box.minY).allowsHitTesting(false)
+      }
+      if let end = snapshot.end, end.page == page.page {
+        let box = page.localRect(end.rect, info: info)
+        Circle().fill(.blue).frame(width: 16, height: 16)
+          .gesture(DragGesture(coordinateSpace: .named("selectionPage")).onEnded { drag in
+            let point = page.pagePoint(drag.location, info: info)
+            Task {
+              do {
+                failure = ""
+                if snapshot.direction == .backward, let range = snapshot.range {
+                  try await selection.select(.range(range: range))
+                }
+                try await selection.extend(to: point, on: page.page)
+              } catch { failure = error.localizedDescription }
+            }
+          })
+          .position(x: box.maxX, y: box.maxY)
+      }
+      if !failure.isEmpty { Text(failure) }
+    }
+    .coordinateSpace(name: "selectionPage")
+  }
+}
+```
+
 The overlay also takes its color as `tint`, and ignores the `color` and `handles` in
 `SelectionSettings`; those are for a view of your own. `color` is a CSS color, and `nil` means the accent at 35%.
-`handles.color` is for the grips at the ends, `nil` for the accent, and `handles.shadow` is a CSS `box-shadow`. The third setting, `dragThresholdPx`, is how
+`handles.color` is for the grips at the ends, `nil` for the accent, and `handles.shadow` is a CSS `box-shadow`
+that defaults to `0 1px 4px rgb(0 0 0 / 0.35)`. The third setting, `dragThresholdPx`, is how
 far a press moves before it starts to select, 4 by default. It counts only for pointer samples you
 send through [`InteractionCapability/dispatchPointer(_:)`](/docs/native/apple/reference/embedpdf#api-da9bd9dea9c0c5e012a462d6), not for the overlay's gestures.

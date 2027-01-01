@@ -35,11 +35,9 @@ try await threads.setStatus(.accepted, of: note)
 try await threads.setMarked(true, note)
 
 if let thread = try await threads.thread(note) {
-  print(thread.root.author ?? "unknown", thread.root.contents ?? "")
-  for reply in thread.replies {
-    print("  ", reply.author ?? "unknown", reply.contents ?? "")
-  }
-  print(thread.status ?? "no status", thread.markedBy)
+  let discussion = [thread.root.contents] + thread.replies.map(\.contents)
+  let verdict = thread.status
+  print("Comments:", discussion.count, "has verdict:", verdict != nil && verdict != "none")
 }
 
 try await viewer.destroy()
@@ -61,6 +59,13 @@ A note is the sticky-note icon. Its draft is a [`NoteAnnotationDraft`](/docs/nat
 | `color`, `opacity`     | The icon's look                                                                                   | yellow, 1 |
 | `open`                 | Whether a PDF app shows the comment's window open                                                 | `false`   |
 
+The `.note` tool leaves an empty note. To ask for text, listen for `.created` before you activate
+the tool. While you're expecting a note, check the event's `annotationInfo` for subtype `.text`,
+empty or absent `contents`, no `inReplyTo` and your user's `userId` in `fieldsJSON`. Imports and
+sync send the same event, so let the user confirm the note. Before writing, fetch it again and
+check that it's still empty and editable. Call `threads.setText(_:of:)` or offer to delete it
+if the user may do so and nobody has replied.
+
 A note with an icon the engine doesn't know, from another app, reads as `.note`. The icon fills `rect`, so a bigger one
 draws it bigger and one that isn't square stretches it. Its outline is black or white, whichever stands out from the
 `color`.
@@ -79,6 +84,8 @@ _ = try await annotations.create(
 `nil` for a comment that never had styles. A patch of `contents` alone
 replaces the text and drops its styles, and `richText: .null` keeps the text and drops only the styles. Leave the font and
 size out: most PDF apps show a comment in their own, with just the bold, italic, underline, strikethrough and color.
+Replacing styled text with `contents` can leave plain runs in `richText`. Check the runs' styles
+before you show a formatting button as selected.
 
 A short label such as "Question" goes in the `subject` of `common`. To move a note, set `rect` in a
 [`NoteAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-d183b5864b59e9b0ae04312f).
@@ -109,8 +116,10 @@ Two shapes grouped as one are parts of one annotation, not replies. They make a 
 `groupedParts`, so read those too when no comment may be missed. Other PDF apps show only the comment, author and date
 of the annotation the others in the group point at. To group a part with another
 annotation as you create it, set `reply` in its `common` to `AnnotationReply(to: main, type: .group)`. For what the
-user has selected, call [`AnnotationSelectionCapability/group()`](/docs/native/apple/reference/embedpdf#api-3a226b370b05532e31692ca1), but leave replies out of the selection: they would
-become parts too, and drop out of their thread.
+user has selected, call [`AnnotationSelectionCapability/group()`](/docs/native/apple/reference/embedpdf#api-3a226b370b05532e31692ca1), but check the selection first.
+`selectAll(on:)` can select replies too. Exclude them before grouping or they become parts and
+drop out of their threads. Use `inReplyTo` to find linked annotations and the thread's `replies`
+to distinguish replies from existing group members.
 
 ### Reply, edit and delete
 
@@ -118,6 +127,9 @@ become parts too, and drop out of their thread.
 a thread is one level deep. The reply's note sits at the root's top left corner and stays there when
 the root moves. For a styled reply, send plain text first and then a [`NoteAnnotationPatch`](/docs/native/apple/reference/embedpdf#api-d183b5864b59e9b0ae04312f) with
 `richText`.
+
+To clear the words on a highlight, pass an empty string to
+[`AnnotationThreadsCapability/setText(_:of:)`](/docs/native/apple/reference/embedpdf#api-60c39decebcf97d2d429a1ac). The highlight and its replies stay in place.
 
 A reply is a note, so you can also create one with a place and style of your own. In a patch, `reply = .null` takes
 it out of the thread, and it becomes an annotation of its own:
@@ -137,8 +149,11 @@ try await annotations.update(styled, NoteAnnotationPatch(common: onItsOwn))
 [`AnnotationThreadsCapability/delete(_:)`](/docs/native/apple/reference/embedpdf#api-b9a1fc41548a244218b86097) removes one comment, with any replies another app nested under it. On a root it
 takes the whole thread, as
 Acrobat does. [`AnnotationThreadsCapability/deleteThread(_:)`](/docs/native/apple/reference/embedpdf#api-02b2b70312568ae993a928aa) does that from any comment in the
-thread, all or nothing: when one reply may not be deleted, nothing goes, and `failed` in the
-[`AnnotationThreadDeleteResult`](/docs/native/apple/reference/embedpdf#api-043eef773f9e9741a98b50ac) names what stopped it.
+thread. Check `deleted` in the [`AnnotationThreadDeleteResult`](/docs/native/apple/reference/embedpdf#api-043eef773f9e9741a98b50ac). It lists the thread members removed.
+If even one reply blocks deletion, nothing goes and `deleted` is empty. Use each failure's
+`annotationRef` in `failed` to show which comment blocked you, or the root for an engine refusal.
+Supply your own message. These entries report `operation-failed` with an empty message. The call
+itself can throw, for example when the comment no longer has a thread.
 
 ### Verdicts and check marks
 
@@ -149,22 +164,37 @@ personal check mark beside it, one per person.
 `status` is the latest verdict from anyone. It's `nil` before the first one and `"none"` after one was
 taken back, so check for both. Swift has no list of who said what: two reviewers who disagree read as
 the later one. Each verdict is a hidden note in [`AnnotationCapability/list(_:)`](/docs/native/apple/reference/embedpdf#api-fa38b8b0c00555736ac01157) with an author and
-a `state` in [`AnnotationInfo/note`](/docs/native/apple/reference/embedpdf#api-24b98ab49964f36247c07538), if you need them all. This finds the latest of each reviewer:
+a `state` in [`AnnotationInfo/note`](/docs/native/apple/reference/embedpdf#api-24b98ab49964f36247c07538), if you need them all.
+Use the reviewer's `userId` in `fieldsJSON` to find their latest verdict. Fall back to `author`
+only for a verdict without an ID. Two reviewers without IDs who share a name then count as one.
+Dates have whole-second precision, so a tie doesn't tell you which came last.
 
 ```swift
 extension AnnotationCapability {
-  /// The state by the name of the reviewer.
+  /// Use separate keys for user IDs and names, even when their text matches.
   func latestVerdicts(on comment: AnnotationRef) async throws -> [String: String] {
+    try await whenSynced()
+    guard try await status() == .ready else {
+      throw PDFError(.notReady, detail: "Verdicts didn't load.")
+    }
     // Each verdict is a hidden note, and `replies` leaves them out. The first answers the comment,
     // and the next can answer the one before it, so ask which thread each is in.
     let verdicts = try await list()
       .filter { $0.note?.stateModel == "review" }
-      .sorted { ($0.modifiedAt ?? .distantPast) < ($1.modifiedAt ?? .distantPast) }
-    let root = try await threads.thread(comment)?.root.annotationRef
+      .sorted {
+        ($0.modifiedAt ?? $0.createdAt ?? .distantPast)
+          < ($1.modifiedAt ?? $1.createdAt ?? .distantPast)
+      }
+    struct Fields: Decodable { let userId: String? }
+    guard let root = try await threads.thread(comment)?.root.annotationRef else { return [:] }
     var latest: [String: String] = [:]
     for verdict in verdicts
     where try await threads.thread(verdict.annotationRef)?.root.annotationRef == root {
-      latest[verdict.author ?? "unknown"] = verdict.note?.state
+      try Task.checkCancellation()
+      let fields = try JSONDecoder().decode(Fields.self, from: Data(verdict.fieldsJSON.utf8))
+      let key = fields.userId.flatMap { $0.isEmpty ? nil : "id:" + $0 }
+        ?? "name:" + (verdict.author ?? "unknown")
+      latest[key] = verdict.note?.state
     }
     // `none` is a verdict taken back.
     return latest.filter { $0.value != "none" }
@@ -176,13 +206,16 @@ Verdicts and check marks are saved as the PDF's own review states, so Acrobat sh
 reads as it wrote it. To write one, create the hidden note yourself with both `state` and `stateModel`: a state that isn't
 standard throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc) without its model.
 
-`markedBy` holds user ids, or display names for marks made without a user id. A viewer with no
-[`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) writes its verdict with no name, and its check mark never appears in `markedBy`. Set
+For dated check marks, read each annotation's `modifiedAt` where `stateModel` is `"marked"`.
+Its `state` is `"marked"` or `"unmarked"`. `markedBy` holds user ids, or display names for marks made without a user id.
+A viewer with no [`SyncIdentity`](/docs/native/apple/reference/embedpdf#api-90433a4e3a0c419a36009d92) writes its verdict with no name, and its check mark never appears in `markedBy`. Set
 the identity before you offer reviews; [Annotations](/docs/native/apple/annotations) shows how.
 
 ### Popups
 
-A popup is the window Acrobat opens for a comment. The engine reads and keeps the popups in a file,
+A popup is the window Acrobat opens to show its parent's comment. It has no text of its own. Create it on the parent's page.
+`open` tells a PDF app whether to show it open at first. Omit it to use the note's setting or,
+for other parents, `false`. The engine reads and keeps the popups in a file,
 and deletes one with its annotation. There's no typed draft for one, and you don't need it: PDF apps
 show the comment of a note without it. To write one anyway, pass
 [`AnnotationCapability/create(_:on:tool:select:history:)-(String,_,_,_,_)`](/docs/native/apple/reference/embedpdf#api-8d49d5915e3c3fed37f978af) a `popup` with a `rect` and
@@ -202,8 +235,9 @@ let popup = try await annotations.create(json, on: info.page)
 try await annotations.update(popup, #"{"open":false}"#)
 ```
 
-Its `rect` and `open` change like that. To give it to another annotation, patch its `parent`, then call [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360). A note and its
-popup share one `open`, so setting either changes both. Other kinds have it only on the popup. The `popup` key of an
+To move the window, patch `rect`. To replace it, delete the old popup before creating another.
+To give it to another annotation, patch its `parent`, then call [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360).
+A note and its popup share one `open`, so setting either changes both. Other kinds have it only on the popup. The `popup` key of an
 annotation's `fieldsJSON` is the popup's ref, or `null`. The annotation at the other end of the link reads as before until
 [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360).
 
@@ -212,6 +246,18 @@ verdict is `/State` with `/StateModel`, and a styled comment is `/RC`.
 
 ## Build a comments list
 
+Editing a text box's root comment changes the text on the page. Leave those roots out of your
+list or hide Edit for them. A measurement's text is its calculated value. Its `canEditText` is
+`false`, and `setText(_:of:)` throws [`PDFError/Code/invalidInput`](/docs/native/apple/reference/embedpdf#api-f7c682ba80445ab9f12c2fbc).
+
+Give each open review its own reader model and view identity. Keep the model alive while the review
+has unsaved edits. Before leaving or opening another file, finish outstanding writes, confirm them
+and store the PDF. A new `open` closes the previous document. If saving fails, keep the current
+review open.
+
+Keep one `ReviewActions(data: data)` per open review and use its identity for `ReviewScreen`.
+Keep unsent replies with the review. Before closing it, ask whether to discard any replies
+that haven't been sent.
 This screen puts the list beside the reader. It loads once, reads again when any annotation changes,
 and offers each action only when the user may do it:
 
@@ -220,69 +266,137 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct ReviewScreen: View {
+@MainActor @Observable
+final class ReviewActions {
   let data: Data
-  @State private var model = PDFReaderModel(configure: {
+  var replies: [AnnotationRef: String] = [:]
+  var busy = false
+  var message = ""
+  init(data: Data) { self.data = data }
+  let model = PDFReaderModel(configure: {
     $0.identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
   })
+}
+
+struct ReviewScreen: View {
+  let actions: ReviewActions
+  private var model: PDFReaderModel { actions.model }
   @State private var comments: [ReviewComment] = []
+  @State private var loadFailed = false
   @State private var isLoading = true
 
   var body: some View {
     HStack(spacing: 0) {
       PDFReaderView(model: model)
-      List(comments) { comment in
-        CommentRow(comment: comment) { await run($0, on: comment) }
+      List {
+        if let session {
+          ForEach(comments) { comment in
+            let ref = comment.info.annotationRef
+            CommentRow(
+              comment: comment,
+              answer: Binding(
+                get: { actions.replies[ref] ?? "" },
+                set: { actions.replies[ref] = $0.isEmpty ? nil : $0 }
+              )
+            ) { start($0, on: comment, in: session) }
+          }
+        }
+        if !isLoading {
+          ForEach(Array(actions.replies.keys), id: \.self) { ref in
+            if !comments.contains(where: { $0.id == ref }), let text = actions.replies[ref] {
+              Text("Thread unavailable. Unsent reply: \(text)").textSelection(.enabled)
+            }
+          }
+        }
       }
       .frame(width: 320)
-      .overlay {
-        // An empty list says nothing until every annotation is in.
+      .safeAreaInset(edge: .top) {
         if isLoading {
           ProgressView()
+        } else if loadFailed {
+          Text("Couldn't load comments.")
         } else if comments.isEmpty {
           Text("No comments")
         }
       }
     }
-    .task { await model.open(data) }
-    .task(id: session?.document.id) {
+    .disabled(actions.busy)
+    .safeAreaInset(edge: .bottom) { Text(actions.message) }
+    .task {
+      guard case .idle = model.phase else { return }
+      await model.open(actions.data)
+    }
+    .task(id: session.map { ObjectIdentifier($0.reader) }) {
       comments = []
       isLoading = true
-      guard let session,
-        let annotations = try? await session.viewer.annotations(for: session.document)
-      else { return }
-      let events = annotations.events
-      try? await annotations.refresh()
-      await reload(annotations)
-      isLoading = false
-      for await event in events {
-        switch event {
-        case .created, .updated, .deleted, .reordered, .resynced: await reload(annotations)
-        default: break
+      loadFailed = false
+      guard let session else { return }
+      do {
+        let annotations = try await session.viewer.annotations(for: session.document)
+        let events = annotations.events
+        try await annotations.refresh()
+        try await reload(annotations)
+        isLoading = false
+        for await event in events {
+          switch event {
+          case .created, .updated, .deleted, .reordered, .resynced: try await reload(annotations)
+          default: break
+          }
         }
+      } catch {
+        guard !Task.isCancelled else { return }
+        comments = []
+        loadFailed = true
+        isLoading = false
       }
     }
   }
 
-  private func reload(_ annotations: AnnotationCapability) async {
-    guard let threads = try? await annotations.threads.threads() else { return }
+  private func reload(_ annotations: AnnotationCapability) async throws {
+    guard try await annotations.status() == .ready else {
+      throw PDFError(.notReady, detail: "Annotations didn't load.")
+    }
+    let threads = try await annotations.threads.threads()
     var loaded: [ReviewComment] = []
     for thread in threads {
       // Every annotation starts a thread, so leave out the ones nobody wrote on.
       guard ([thread.root] + thread.groupedParts).contains(where: { $0.contents?.isEmpty == false })
-          || !thread.replies.isEmpty,
-        let info = try? await annotations.get(thread.root.annotationRef),
-        let permissions = try? await annotations.threads.permissions(thread.root.annotationRef)
-      else { continue }
+          || !thread.replies.isEmpty else { continue }
+      guard let info = try await annotations.get(thread.root.annotationRef) else { continue }
+      let permissions = try await annotations.threads.permissions(thread.root.annotationRef)
       loaded.append(ReviewComment(thread: thread, info: info, permissions: permissions))
     }
+    try Task.checkCancellation()
     comments = loaded
   }
 
-  /// Whether it worked.
-  private func run(_ action: CommentAction, on comment: ReviewComment) async -> Bool {
-    guard let session,
-      let annotations = try? await session.viewer.annotations(for: session.document)
+  private func start(
+    _ action: CommentAction, on comment: ReviewComment, in owner: PDFReaderModel.Session
+  ) -> Task<Bool, Never>? {
+    guard !actions.busy, owner.reader === session?.reader else { return nil }
+    if case .delete = action, actions.replies[comment.id] != nil {
+      actions.message = "Send or clear your reply before deleting the thread."
+      return nil
+    }
+    actions.busy = true
+    actions.message = ""
+    return Task {
+      defer { actions.busy = false }
+      let ok = await run(action, on: comment, in: owner)
+      if ok, case let .reply(text) = action,
+        actions.replies[comment.info.annotationRef] == text {
+        actions.replies[comment.info.annotationRef] = nil
+      }
+      actions.message = ok ? "Done." : "Check the comment before retrying."
+      return ok
+    }
+  }
+
+  private func run(
+    _ action: CommentAction, on comment: ReviewComment, in session: PDFReaderModel.Session
+  ) async -> Bool {
+    guard let annotations = try? await session.viewer.annotations(for: session.document),
+      self.session?.reader === session.reader
     else { return false }
     let root = comment.info.annotationRef
     do {
@@ -301,7 +415,7 @@ struct ReviewScreen: View {
       }
       return true
     } catch {
-      print("The change was refused: \(error)")
+      print("The change was refused.")
       return false
     }
   }
@@ -325,9 +439,8 @@ enum CommentAction {
 
 struct CommentRow: View {
   let comment: ReviewComment
-  let run: (CommentAction) async -> Bool
-  @State private var answer = ""
-  @State private var isSending = false
+  @Binding var answer: String
+  let run: (CommentAction) -> Task<Bool, Never>?
 
   var body: some View {
     VStack(alignment: .leading) {
@@ -343,21 +456,22 @@ struct CommentRow: View {
         Text("\(reply.author ?? "Unknown"): \(reply.contents ?? "")").font(.callout)
       }
       if let status = comment.thread.status, status != "none" { Text(status).font(.caption) }
-      TextField("Reply", text: $answer)
-        .disabled(!comment.permissions.canReply || isSending)
-        .onSubmit {
-          guard !answer.isEmpty else { return }
-          isSending = true
-          Task {
-            // A refused reply stays in the box.
-            if await run(.reply(answer)) { answer = "" }
-            isSending = false
+      if !comment.permissions.canReply, !answer.isEmpty {
+        Text("Can't send this reply: \(answer)").textSelection(.enabled)
+        Button("Discard reply", role: .destructive) { answer = "" }
+          .buttonStyle(.borderless)
+      } else {
+        TextField("Reply", text: $answer)
+          .disabled(!comment.permissions.canReply)
+          .onSubmit {
+            guard !answer.isEmpty else { return }
+            _ = run(.reply(answer))
           }
-        }
+      }
       HStack {
-        Button("Show") { Task { await run(.show) } }
-        Button("Accept") { Task { await run(.accept) } }.disabled(!comment.permissions.canSetStatus)
-        Button("Delete", role: .destructive) { Task { await run(.delete) } }
+        Button("Show") { _ = run(.show) }
+        Button("Accept") { _ = run(.accept) }.disabled(!comment.permissions.canSetStatus)
+        Button("Delete", role: .destructive) { _ = run(.delete) }
           .disabled(!comment.permissions.canDeleteThread)
       }
       .buttonStyle(.borderless)
@@ -371,17 +485,22 @@ On an iPhone, show the same list in a sheet.
 To jump to a comment, [`StageCapability/reveal(_:options:)`](/docs/native/apple/reference/embedpdf#api-56a182222adead2df8c5ddf5) scrolls to the root's page and rect, and
 [`AnnotationSelectionCapability/select(_:adding:)`](/docs/native/apple/reference/embedpdf#api-fbfeadbbdca83c554aa516bd) selects it. For a card beside the annotation the user
 taps, listen for `.selectionChanged` instead and pass the ref to
-[`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652). This one also shows a notice when someone answers in this viewer:
+[`AnnotationThreadsCapability/thread(_:)`](/docs/native/apple/reference/embedpdf#api-e2ff57c18d58c05cd3077652). This card also shows replies to your comments, including
+those that sync brings in. On `.created` it follows `inReplyTo` and checks membership in `replies`
+so a verdict doesn't trigger a notice. It skips authors without IDs. A replay can show a notice
+again, so use the comment list for replies that arrived before you subscribed or before their root:
 
 ```swift
 import EmbedPDF
 import EmbedPDFUI
+import Foundation
 import SwiftUI
 
 struct ReaderWithThreadCard: View {
   let data: Data
+  private static let userID = "user-17"
   @State private var model = PDFReaderModel(configure: {
-    $0.identity(SyncIdentity(userId: "user-17", displayName: "Alex"))
+    $0.identity(SyncIdentity(userId: ReaderWithThreadCard.userID, displayName: "Alex"))
   })
   @State private var thread: AnnotationCommentThread?
   @State private var notice: String?
@@ -394,8 +513,11 @@ struct ReaderWithThreadCard: View {
       .overlay(alignment: .top) {
         if let notice { Text(notice).padding().background(.regularMaterial) }
       }
-      .task { await model.open(data) }
-      .task(id: session?.document.id) { await follow() }
+      .task {
+        guard case .idle = model.phase else { return }
+        await model.open(data)
+      }
+      .task(id: session.map { ObjectIdentifier($0.reader) }) { await follow() }
   }
 
   private var session: PDFReaderModel.Session? {
@@ -404,23 +526,44 @@ struct ReaderWithThreadCard: View {
 
   private func follow() async {
     thread = nil
+    notice = nil
     guard let session,
       let annotations = try? await session.viewer.annotations(for: session.document)
     else { return }
-    for await event in annotations.events {
+    let events = annotations.events
+    let initial = await selectedThread(annotations)
+    guard !Task.isCancelled else { return }
+    thread = initial
+    for await event in events {
       switch event {
       case .selectionChanged, .updated, .created, .deleted, .resynced:
-        thread = await selectedThread(annotations)
-      case let .threadChanged(root, change) where change == .reply:
-        // Sent for answers given in this viewer, not for those that sync brings in.
-        if let thread = try? await annotations.threads.thread(root),
-          let answer = thread.replies.last, answer.author != thread.root.author
-        {
-          notice = "\(answer.author ?? "Someone") answered \(thread.root.author ?? "a comment")"
+        let selected = await selectedThread(annotations)
+        guard !Task.isCancelled else { return }
+        thread = selected
+        guard case .created(let change) = event else { continue }
+        let answer = change.annotationInfo
+        do {
+          guard let parent = answer.inReplyTo,
+            let sender = try userID(of: answer), sender != Self.userID,
+            let conversation = try await annotations.threads.thread(parent),
+            conversation.replies.contains(where: { $0.annotationRef == answer.annotationRef }),
+            let root = try await annotations.get(conversation.root.annotationRef),
+            try userID(of: root) == Self.userID, !Task.isCancelled
+          else { continue }
+          notice = "\(answer.author ?? "Someone") answered your comment"
+        } catch {
+          if Task.isCancelled { return }
+          notice = "Couldn't check for replies."
         }
       default: break
       }
     }
+  }
+
+  private func userID(of info: AnnotationInfo) throws -> String? {
+    struct Fields: Decodable { let userId: String? }
+    let fields = try JSONDecoder().decode(Fields.self, from: Data(info.fieldsJSON.utf8))
+    return fields.userId.flatMap { $0.isEmpty ? nil : $0 }
   }
 
   private func selectedThread(_ annotations: AnnotationCapability) async -> AnnotationCommentThread? {
@@ -452,19 +595,23 @@ private struct ThreadCard: View {
 
 ### Loading
 
-[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) returns when every annotation is in. Until then an empty list
-doesn't mean there are no comments, so show that you're loading. [`AnnotationCapability/status()`](/docs/native/apple/reference/embedpdf#api-dc0d0984f36a311b1e54b79a)
-answers the same question without waiting.
+Await [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) to read the annotations again. Show a loading
+indicator while the read runs. Check that [`AnnotationCapability/status()`](/docs/native/apple/reference/embedpdf#api-dc0d0984f36a311b1e54b79a) is `.ready` before
+treating an empty list as a document without comments. If the read fails or access is refused,
+keep approval disabled.
 
 ### Events
 
 Reload on `.created`, `.updated`, `.deleted`, `.reordered` and `.resynced` from
-[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). They cover every change but a deleted page, including the ones sync brings in from other
-people. So also call [`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) on `.pagesChanged` from [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6): it sends
-`.resynced`. The list above leaves this out, because its reader can't edit pages. `.threadChanged` names the thread's root and what happened to it: `.reply`, `.text`, `.status`, `.marked` or
-`.deleted`, an [`AnnotationThreadChange`](/docs/native/apple/reference/embedpdf#api-3f5b21eb8834236a238fe622),
-but only for changes made through this viewer's `threads`. It's right for a sound or a badge, and too
-little for a shared list.
+[`AnnotationCapability/events`](/docs/native/apple/reference/embedpdf#api-01927b1f257117e632780324). They include changes that sync brings in.
+Moving or deleting a page can change the list without an annotation event. Also call
+[`AnnotationCapability/refresh()`](/docs/native/apple/reference/embedpdf#api-baeb5f1fe4de71ee3ab29360) on `.pagesChanged` from [`PDFViewer/documentEvents`](/docs/native/apple/reference/embedpdf#api-1d98601b36cfce1ca578bda6). It sends
+`.resynced`. The list above leaves this out, because its reader can't edit pages.
+
+`.threadChanged` names the root and the requested thread action, an [`AnnotationThreadChange`](/docs/native/apple/reference/embedpdf#api-3f5b21eb8834236a238fe622). Its
+cases are `.reply`, `.text`, `.status`, `.marked` and `.deleted`. It covers calls through this
+viewer's `threads`. A refused thread deletion can still send `.deleted` here. Check the result
+before announcing success. Use the annotation events above to keep a shared list current.
 
 ### Permissions
 
@@ -478,9 +625,10 @@ little for a shared list.
 | `canDelete`       | Deleting this comment                                                                                              | `annotations:delete`             |
 | `canDeleteThread` | Deleting everything in the thread                                                                                  | `annotations:delete` on each one |
 
-The answers count the flags of the annotation too. `lockedContents` turns `canEditText` off, and `locked` turns
-`canDelete` off. In a viewer that may only read, the list still shows every thread and all five are `false`, so hide the
-reply field and the buttons.
+The flags `readOnly`, `hidden` and `noView` turn off both `canEditText` and `canDelete`.
+`lockedContents` turns off `canEditText`, and `locked` turns off `canDelete`.
+In a viewer with read access alone, all five are `false`. Show the threads and hide the reply
+field and buttons.
 
 A user who may change only their own annotations can still reply to anyone's. `canReply` is about the
 session, so it's `true` for a link too, where a reply throws [`PDFError/Code/operationFailed`](/docs/native/apple/reference/embedpdf#api-f7d25e74a74d770ebd672d15).
@@ -500,6 +648,9 @@ func openForReview(_ data: Data, as reviewer: SyncIdentity) async throws -> (
   let document = try await viewer.open(data)
   let annotations = try await viewer.annotations(for: document)
   try await annotations.refresh()
+  guard try await annotations.status() == .ready else {
+    throw PDFError(.notReady, detail: "Annotations didn't load.")
+  }
   return (viewer, document, annotations)
 }
 
@@ -514,16 +665,18 @@ _ = try await samsAnnotations.create(
 let sent = try await first.save(draft)
 try await first.destroy()
 
-/// Whether someone wrote on the annotation, or on one that's grouped with it.
+/// A comment can survive after someone clears the root's text.
 func hasText(_ thread: AnnotationCommentThread) -> Bool {
-  ([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false }
+  ([thread.root] + thread.groupedParts).contains {
+    $0.contents?.isEmpty == false
+  } || !thread.replies.isEmpty
 }
 
 // Alex opens the saved file, answers every open comment and accepts it.
 let (second, received, annotations) = try await openForReview(
   sent, as: SyncIdentity(userId: "user-2", displayName: "Alex"))
 for thread in try await annotations.threads.threads() {
-  // Every annotation starts a thread. Only the ones with text are comments.
+  // Include replies even when the root has no text.
   guard hasText(thread) else { continue }
   guard thread.status == nil || thread.status == "none" else { continue }
   let root = thread.root.annotationRef
@@ -532,6 +685,9 @@ for thread in try await annotations.threads.threads() {
 }
 
 // The review is finished when no comment waits for an answer.
+guard try await annotations.status() == .ready else {
+  throw PDFError(.notReady, detail: "Annotations didn't load.")
+}
 let comments = try await annotations.threads.threads().filter(hasText)
 let open = comments.filter { $0.status == nil || $0.status == "none" }
 print("\(comments.count) comments, \(open.count) open")
@@ -540,107 +696,95 @@ print("saved \(reviewed.count) bytes")
 try await second.destroy()
 ```
 
-A document has no verdict of its own. Whether a review is finished is your app's rule, such as the one
-above: no comment without a status. Keep the final Approve button disabled until it holds, as this screen does. It
-puts a verdict and a checklist of your own around the reader and the list from the first screen:
+Request Changes activates the note tool. Supply the signed-in user's ID. Run this review one
+person at a time. Checking the note again before writing can't prevent a simultaneous edit.
+Cancelling the prompt leaves an empty note. It doesn't count as an open comment.
+
+A document has no verdict of its own. This app requires every checklist item and a status on every
+comment. The displayed count helps the reviewer see what's left. Before recording approval, pause
+editing, confirm outstanding writes and read the comments again. Keep approval disabled if that read
+fails. Supply `prepareApproval` to hold the review still through that final check.
+
+Keep one `ReviewDecision` per session until its operations finish and any draft is resolved.
+Reuse it when you reopen the review to keep the checklist and drafts. Let only this screen
+switch tools. If Cancel Request fails and the note tool stays active, tap Cancel Request again.
+If the reader can't identify the tool, choose Check tool.
+
+On cancellation, dismiss the prompt and return any confirmed text. Keep unconfirmed typing
+with the review until the user resumes or discards it. If a write fails, copy the draft
+before discarding it.
+Bind `verdict` to this review's permanent ID. Create a fresh `ReviewDecision` for each new session
+so its checklist starts empty. Give the screen `.id(ObjectIdentifier(session.reader))` to reset
+its displayed count and request controls. When returning to the same open session, reuse its
+decision.
+
+Use the complete `Snippets/Comments/ContractReview.swift` for the screen, tool changes and
+note prompt. The review keeps this state while the screen is closed:
 
 ```swift
-import EmbedPDF
-import EmbedPDFUI
-import SwiftUI
-
-/// Your app's verdict on the document. Store it yourself: a PDF has no place for one.
-enum Verdict: String {
-  case inReview = "In review"
-  case approved = "Approved"
-  case changesRequested = "Changes requested"
+@MainActor @Observable
+final class ReviewDecision {
+  var toolChange: Task<Void, Never>?
+  var changingTool: Bool { toolChange != nil }
+  var toolFailure: String?
+  var done: Set<String> = []
+  var approving = false
+  var prompting = false
+  var writing = false
+  var pendingNote: (ref: AnnotationRef, text: String)?
+  var failure: String?
 }
+```
 
-struct ContractReview<Comments: View>: View {
-  let title: String
-  let model: PDFReaderModel
-  let checks: [String]
-  @Binding var verdict: Verdict
-  /// The list of comments, such as the one in the sample above.
-  @ViewBuilder let comments: Comments
-  @State private var done: Set<String> = []
-  @State private var openComments = 0
+The Approve button checks the saved comments again before changing the verdict:
 
-  var body: some View {
-    VStack(spacing: 0) {
-      bar
-      Divider()
-      HStack(spacing: 0) {
-        PDFReaderView(model: model)
-        VStack(alignment: .leading, spacing: 0) {
-          checklist.padding()
-          Divider()
-          comments
-        }
-        .frame(width: 320)
+```swift
+Button("Approve") {
+  guard let session, !approving, !requesting, toolReady,
+    !decision.writing, !decision.prompting,
+    decision.pendingNote == nil else { return }
+  decision.failure = nil
+  decision.approving = true
+  message = ""
+  let reader = session.reader
+  Task { @MainActor in
+    defer { decision.approving = false }
+    do {
+      try await prepareApproval()
+      let annotations = try await session.viewer.annotations(for: session.document)
+      try await annotations.refresh()
+      try await annotations.whenSynced()
+      try Task.checkCancellation()
+      guard self.session?.reader === reader,
+        try await annotations.status() == .ready
+      else {
+        throw PDFError(.notReady, detail: "Check the current review.")
       }
-    }
-    .task(id: session?.document.id) { await countOpenComments() }
-  }
-
-  private var bar: some View {
-    HStack {
-      Text(title).font(.headline)
-      Text(verdict.rawValue).font(.caption).padding(6).background(.quaternary, in: .capsule)
-      Spacer()
-      if openComments > 0 { Text("\(openComments) open").font(.caption) }
-      Button("Request Changes") {
-        verdict = .changesRequested
-        // The next tap on the page leaves a note.
-        Task { await session?.tools?.activate(.note) }
+      let threads = try await annotations.threads.threads()
+      try Task.checkCancellation()
+      guard self.session?.reader === reader,
+        !requesting, checks.allSatisfy({ decision.done.contains($0) })
+      else { return }
+      let remaining = threads.count { thread in
+        (([thread.root] + thread.groupedParts).contains {
+          $0.contents?.isEmpty == false
+        } || !thread.replies.isEmpty)
+          && (thread.status == nil || thread.status == "none")
       }
-      Button("Approve") { verdict = .approved }
-        .buttonStyle(.borderedProminent)
-        .disabled(session == nil || done.count < checks.count || openComments > 0)
+      openComments = remaining
+      guard remaining == 0 else { return }
+      verdict = .approved
+    } catch {
+      guard self.session?.reader === reader else { return }
+      openComments = nil
+      decision.failure = "Check the outstanding comments before approving."
     }
-    .padding()
-  }
-
-  private var checklist: some View {
-    VStack(alignment: .leading) {
-      ForEach(checks, id: \.self) { check in
-        Toggle(check, isOn: Binding(
-          get: { done.contains(check) },
-          set: { if $0 { done.insert(check) } else { done.remove(check) } }))
-      }
-      Text("\(done.count) of \(checks.count) done").font(.caption)
-    }
-  }
-
-  /// Comments nobody has settled with a status yet.
-  private func countOpenComments() async {
-    openComments = 0
-    guard let session,
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
-    let events = annotations.events
-    try? await annotations.whenSynced()
-    await count(annotations)
-    for await event in events {
-      switch event {
-      case .created, .updated, .deleted, .resynced: await count(annotations)
-      default: break
-      }
-    }
-  }
-
-  private func count(_ annotations: AnnotationCapability) async {
-    let threads = (try? await annotations.threads.threads()) ?? []
-    openComments = threads.count { thread in
-      (([thread.root] + thread.groupedParts).contains { $0.contents?.isEmpty == false } || !thread.replies.isEmpty)
-        && (thread.status == nil || thread.status == "none")
-    }
-  }
-
-  private var session: PDFReaderModel.Session? {
-    if case let .ready(session) = model.phase { session } else { nil }
   }
 }
+.buttonStyle(.borderedProminent)
+.disabled(session == nil || requesting || approving || !toolReady
+  || decision.pendingNote != nil
+  || !checks.allSatisfy { decision.done.contains($0) } || openComments != 0)
 ```
 
 Passing a file around means one reviewer at a time. For several at once, [Syncing annotations](/docs/native/apple/syncing-annotations) keeps
