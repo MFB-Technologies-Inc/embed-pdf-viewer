@@ -152,6 +152,8 @@ Report errors inside `put` and `delete` before rethrowing, as `ReportingStore` d
 drops a failed write without notifying your app. Export can fail before either call reaches
 your store. Keep your own record of which versions still need saving.
 
+@Snippet(path: "EmbedPDF/Snippets/Stamps/ShipYourStamps", slice: "reporting")
+
 Persistence listens for future changes and combines pending changes to one library into a
 single write. Keep the registration to stop new requests with `unregister()`.
 It doesn't wait for work already queued. Keep the viewer alive while you need

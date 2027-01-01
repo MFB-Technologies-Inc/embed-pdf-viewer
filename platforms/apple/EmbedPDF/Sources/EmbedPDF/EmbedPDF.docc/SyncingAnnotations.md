@@ -116,14 +116,15 @@ anything whose delivery you can't confirm.
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
 be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
 one that refuses or corrects it does, since the annotation changes. The events don't say where a
-change came from. To find the visible annotations another person's change affected, use what `apply`
-returns. Here `annotations` is the document's ``AnnotationCapability``:
+change came from. To find the annotations that still exist after another person's change, use what
+`apply` returns. These can include hidden notes. Here `annotations` is the document's
+``AnnotationCapability``:
 
 ```swift
 let result = try await sync.apply(change, author: author)
 guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped) }
 for record in result.applied {
-  // A deleted annotation no longer has a visible target.
+  // Skip deletions and annotations you can no longer read.
   guard !record.deleted, let key = record.key, let ref = try await sync.refOf(key),
     try await annotations.get(ref) != nil
   else { continue }

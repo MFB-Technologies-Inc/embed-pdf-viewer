@@ -58,6 +58,7 @@ struct AppStamps {
   }
 }
 
+// snippet.reporting
 final class ReportingStore: StampLibraryStore {
   private let files: FileStampLibraryStore
   init(_ files: FileStampLibraryStore) { self.files = files }
@@ -80,3 +81,4 @@ final class ReportingStore: StampLibraryStore {
     }
   }
 }
+// snippet.end

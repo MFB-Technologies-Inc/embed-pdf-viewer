@@ -110,9 +110,9 @@ when the controls disappear.
 Keep one `FindOptions` per reader so the query and options survive closing the find bar. Pass the
 reader's `SearchModel` as `model` and the same document's `SearchCapability` as `search`.
 Cancelling a scan keeps its hits. Clear them when the input changes, even if the find bar closes.
-Hide the results and highlights while clearing and if clearing fails. `PDFReaderView` has no switch
-for its highlights. Hide the reader during that interval or use your own page overlay in a custom
-reader.
+Hide the results and highlights while `options.pendingClear` is non-`nil`. The example retries a
+failed clear when the bar reopens or you submit again. `PDFReaderView` has no switch for its
+highlights. Hide the reader during that interval or use your own page overlay in a custom reader.
 
 Submit a changed query with its options. Compare all the options, treating omitted flags as
 `false`.

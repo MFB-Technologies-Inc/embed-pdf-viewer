@@ -2,6 +2,7 @@
 
 import EmbedPDF
 import EmbedPDFUI
+import Foundation
 import SwiftUI
 
 // snippet.list
@@ -81,6 +82,7 @@ final class FindOptions {
   var wholeWord = false
   var submitted: (String, Bool, Bool)?
   var work: Task<Void, Never>?
+  var pendingClear: UUID?
 }
 
 struct FindBar: View {
@@ -102,6 +104,9 @@ struct FindBar: View {
       Toggle("Whole words", isOn: $options.wholeWord)
       Text(failure)
     }
+    .onAppear {
+      if options.pendingClear != nil { enqueueClear() }
+    }
     .onChange(of: options.text) { invalidateSearch() }
     .onChange(of: options.matchCase) { invalidateSearch() }
     .onChange(of: options.wholeWord) { invalidateSearch() }
@@ -117,17 +122,30 @@ struct FindBar: View {
     else { return }
 
     options.submitted = nil
+    options.pendingClear = UUID()
     failure = ""
-    let previous = options.work
-    previous?.cancel()
+    options.work?.cancel()
+    enqueueClear()
+  }
 
+  private func enqueueClear() {
+    let previous = options.work
     options.work = Task {
       await previous?.value
-      await model.clearButtonTapped()
-      guard !Task.isCancelled else { return }
-      if let error = model.error {
+      await clearIfNeeded()
+    }
+  }
+
+  private func clearIfNeeded() async {
+    guard let request = options.pendingClear else { return }
+    await model.clearButtonTapped()
+    guard options.pendingClear == request else { return }
+    if let error = model.error {
+      if !Task.isCancelled {
         failure = error.localizedDescription
       }
+    } else {
+      options.pendingClear = nil
     }
   }
 
@@ -162,6 +180,8 @@ struct FindBar: View {
 
     guard currentInput() else { return }
     failure = ""
+    await clearIfNeeded()
+    guard currentInput(), options.pendingClear == nil else { return }
     do {
       let current = try await search.query()
       guard currentInput() else { return }
@@ -177,12 +197,9 @@ struct FindBar: View {
 
       if !sameQuery || text.isEmpty || status == .cancelled || status == .error {
         if !sameQuery, current != nil {
-          await model.clearButtonTapped()
-          guard currentInput() else { return }
-          if let error = model.error {
-            failure = error.localizedDescription
-            return
-          }
+          options.pendingClear = UUID()
+          await clearIfNeeded()
+          guard currentInput(), options.pendingClear == nil else { return }
         }
         let query = SearchQuery(
           text: text, matchCase: matchCase, wholeWord: wholeWord)
