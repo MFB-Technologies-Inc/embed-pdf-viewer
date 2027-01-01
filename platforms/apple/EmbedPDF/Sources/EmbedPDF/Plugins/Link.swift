@@ -57,7 +57,7 @@ public typealias LinkResolution = EmbedPDFBindings.LinkResolution
 /// yours to show. `.named` is yours to carry out. The plugin never opens
 /// a URL itself. For `.uri`, check the scheme, show the destination and ask
 /// before opening it. Handle it once. `.openedUri(address:)` means the viewer
-/// sent the whole address to the ``ViewerURIOpener`` you set with
+/// queued the whole address for the ``ViewerURIOpener`` you set with
 /// `PDFViewer.setPlatform(_:)`. `address` holds what the PDF says. Don't
 /// open it again.
 /// `.dispatched` means the link's action tree went to the actions plugin, and
@@ -82,7 +82,7 @@ public typealias LinkLoadedEvent = EmbedPDFBindings.LinkLoadedEvent
 /// The plugin never opens a URL itself. Handle a `.uri` once, from the
 /// return value or from `events`. Check the scheme, show the destination
 /// and ask before opening it. With a ``ViewerURIOpener`` set, an address
-/// the viewer passes on gives you `.openedUri(address:)`. There's nothing
+/// the viewer queues for it gives you `.openedUri(address:)`. There's nothing
 /// more for you to do. If the viewer rejects the address before it reaches
 /// the opener, you get `.reported`.
 ///

@@ -87,8 +87,8 @@ public struct StageReaderView<PageOverlay: View>: View {
   /// `onLinkActivation` receives each of the model's
   /// ``StageReaderModel/linkActivations`` while the view is shown. For
   /// `.uri`, check the scheme, show the destination and ask before opening
-  /// it. For `.openedUri`, the viewer already sent the address to its
-  /// `ViewerURIOpener`.
+  /// it. For `.openedUri`, the viewer queued the
+  /// address for its `ViewerURIOpener`. Don't open it again.
   public init(
     model: StageReaderModel, @ViewBuilder pageOverlay: @escaping (StageVisiblePage) -> PageOverlay,
     overlayTakesTap: @escaping @MainActor (StageVisiblePage, CGPoint) -> Bool = { _, _ in false },

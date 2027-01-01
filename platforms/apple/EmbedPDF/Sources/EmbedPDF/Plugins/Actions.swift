@@ -531,8 +531,8 @@ public struct ActionsCapability: Sendable {
   /// - Parameters:
   ///   - handler: The handler, called on the kernel thread. `nil` takes out
   ///     every handler and also turns the viewer's own way off, until you
-  ///     unregister what this call returns. A platform set with
-  ///     ``PDFViewer/setPlatform(_:)`` still gets addresses and alerts.
+  ///     unregister what this call returns. The viewer can still queue addresses and alerts for a
+  ///     platform set with ``PDFViewer/setPlatform(_:)``.
   ///   - support: Which of its members the handler implements.
   /// - Returns: A registration that takes this handler out.
   /// - Throws: ``PDFError/Code/instanceClosed`` when the document is closed.

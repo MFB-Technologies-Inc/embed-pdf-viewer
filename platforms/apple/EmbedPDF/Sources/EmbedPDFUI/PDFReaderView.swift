@@ -58,8 +58,8 @@ public struct PDFReaderView<Overlay: View>: View {
   ///
   /// `onLinkActivation` receives each link activation while a document
   /// shows. For `.uri`, check the scheme, show the destination and ask
-  /// before opening it. For `.openedUri`, the viewer already sent the
-  /// address to its `ViewerURIOpener`.
+  /// before opening it. For `.openedUri`, the viewer queued the
+  /// address for its `ViewerURIOpener`. Don't open it again.
   public init(
     model: PDFReaderModel,
     @ViewBuilder pageOverlay: @escaping (StageVisiblePage, PDFReaderModel.Session) -> Overlay,
