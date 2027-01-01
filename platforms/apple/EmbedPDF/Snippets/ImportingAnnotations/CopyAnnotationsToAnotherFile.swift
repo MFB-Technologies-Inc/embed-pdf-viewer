@@ -26,9 +26,8 @@ let bundle = try await source.export()
 let target = try await viewer.annotations(for: final)
 let result = try await target.import(bundle, optionsJSON: #"{"pages": "by-position"}"#)
 print("\(result.annotationInfos.count) imported")
-for drop in try JSONDecoder().decode([Dropped].self, from: Data(result.droppedJson.utf8)) {
-  print("left out \(drop.field ?? "an annotation"): \(drop.reason)")
-}
+let drops = try JSONDecoder().decode([Dropped].self, from: Data(result.droppedJson.utf8))
+print("Left out:", drops.count)
 // snippet.hide
-print(try await target.import(bundle).droppedJson)
+let otherDrops = try await target.import(bundle).droppedJson
 try await viewer.destroy()

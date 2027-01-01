@@ -3,6 +3,16 @@
 import EmbedPDF
 import Foundation
 
+private final class RefuseSubmitRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest
+  ) async -> URLRequest? {
+    nil
+  }
+}
+
 final class SubmitHandler: ActionSubmitHandler {
   struct Refused: Error {}
   typealias Enqueue = @Sendable (@escaping @Sendable () async -> Void) -> Void
@@ -51,7 +61,10 @@ final class SubmitHandler: ActionSubmitHandler {
           return
         }
         try Task.checkCancellation()
-        let (_, response) = try await URLSession.shared.data(for: request)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let (_, response) = try await session.data(
+          for: request, delegate: RefuseSubmitRedirects())
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
         else { throw Refused() }
         print("Server accepted the request.")

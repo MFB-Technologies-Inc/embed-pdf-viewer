@@ -2,6 +2,10 @@
 
 Sign a field, save the signed PDF and check its signatures.
 
+To check a PDF you received, start at <doc:Signatures#Validate-signatures>. To explain the
+result, use <doc:SignatureVerdicts>. To add a handwritten mark without a certificate, start at
+<doc:Signatures#Draw-a-signature-without-a-certificate>.
+
 A mark is the picture in a box. A digital signature lets you check the bytes it covers.
 You can have either without the other. To sign, you need a private key and a certificate
 that ties the matching public key to a name. The viewer reports the result of
@@ -287,7 +291,8 @@ which certificate you're checking. This example requests answers after
 signing. With `validationRevocation`, a lookup can also happen when a
 document opens.
 
-Start the returned viewer before opening the PDF. After signing, pass the
+Supply a `SignatureTransport` that accepts only the two configured HTTPS endpoints and refuses
+redirects. Start the returned viewer before opening the PDF. After signing, pass the
 completion to `reportEvidence` and check the verdicts before describing
 what the file contains.
 
@@ -302,10 +307,10 @@ The authority and the routes are data. Set them on ``SignatureConfig``, or the a
 
 | Member | What it's for |
 |---|---|
-| `timestampAuthority` | Timestamps each signature you make. |
-| `revocation` | Fetches the revocation answers stored in the file right after each signing. |
+| `timestampAuthority` | Requests a timestamp unless you override the setting for that signature. |
+| `revocation` | Requests revocation evidence to store after signing. Check `validationInfo` and `validationInfoError` below. |
 | `documentTimestamp` | Requests a document timestamp when new evidence was stored or a selected signature lacks document timestamp coverage. Needs `timestampAuthority`. |
-| `validationRevocation` | Looks up revocation answers and missing issuer certificates whenever signatures are checked, including when a signed document opens. The answers serve that check only. |
+| `validationRevocation` | Can look up revocation answers and missing issuer certificates during validation, including when a signed document opens. The answers serve that check only. |
 
 You can use the same `SignatureRevocationRoute` for both settings.
 Both need trust anchors. Setting `revocation` alone looks nothing up when
@@ -326,7 +331,8 @@ Keep API keys on your server. Authenticate callers, post the request bytes to th
 as `application/timestamp-query` and return its status and reply unchanged. Return HTTP 504
 on timeout so the viewer can retry.
 
-The RFC 3161 query, retries and what a status means stay in the engine. The transport only posts:
+The RFC 3161 query, retries and what a status means stay in the engine.
+The supplied `URLSessionSignatureTransport` works as follows:
 
 - It makes one attempt per call.
 - It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.
@@ -334,7 +340,7 @@ The RFC 3161 query, retries and what a status means stay in the engine. The tran
 - It answers every status as a reply. A status outside 2xx whose body runs long, breaks off or
   stalls is answered with no body.
 
-An authority is always an address reached this way. For one that isn't, such as a service with an SDK of its own, write a
+For an authority with its own SDK instead of an HTTP endpoint, write a
 transport that answers the RFC 3161 request itself.
 
 > Note: On iOS, a cleartext `http://` authority or route also needs App Transport Security to
@@ -437,8 +443,9 @@ through this capability.
 
 ### Set up a revocation route
 
-Before you expose the route, authenticate callers. The `headers` of
-``SignatureRevocationRoute`` can carry the person's token. Allow only HTTP and HTTPS to
+Before you expose the route, authenticate callers. In the app, check the HTTPS destination
+before sending credentials and refuse redirects. The `headers` of
+``SignatureRevocationRoute`` can carry the person's token. On the server, allow only HTTP and HTTPS to
 public destinations. Use a supported server HTTP client and resolver, connect only to
 checked addresses and repeat the checks on redirects. Isolate the route from private
 networks if your runtime can't enforce those checks.
@@ -743,7 +750,8 @@ of the way down the view. It does nothing for a field without a box, such as a s
 version of the file. Reopening, editing and saving incrementally appends a revision
 and grows the file. Repeated saves of the same open document build on its base.
 Saving a copy doesn't make it the viewer's loaded file. Reopen the saved bytes to
-check exactly what you stored. A rewrite drops revision history and is refused on a signed document.
+check exactly what you stored. A rewrite drops revision history. The viewer refuses it when it
+detects a protected signature.
 ``SignatureCapability/snapshot()`` lists the `revisions`, each with its end and any signature that
 seals it, beside the signature fields and the protection. Its `chainValid` is `false` for a file whose structure was
 broken or rebuilt.
@@ -979,8 +987,9 @@ the page tools once something is signed, or warn. To have the edits refused, cer
 first signature. `certification` then holds the certifying signature's index and its level. It's
 `nil` for a document that isn't certified.
 
-`save(mode: .rewrite)` throws `permission-denied` on a signed document, because it would remove every
-signature. An incremental save preserves earlier revisions but can still record forbidden changes. There's no setting that turns the protection off.
+`save(mode: .rewrite)` throws `permission-denied` when the viewer detects a protected
+signature. A rewrite would invalidate it. An incremental save preserves earlier revisions but can
+still record forbidden changes. There's no setting that turns the protection off.
 
 ## Events
 

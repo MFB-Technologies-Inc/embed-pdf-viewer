@@ -3,8 +3,12 @@
 Show a PDF with search, text selection, tools, links and form input in one SwiftUI view.
 
 For screens that take a file URL, give the screen `.id(url)` where you present it. Save edits
-before switching files. This first screen takes `data`, the PDF's bytes, and uses them as its
-identity. Give it a separate ID if two files can have identical bytes.
+before switching files.
+
+`DataReaderScreen` takes `data`, the PDF's bytes, and uses them as its identity. Give it a
+separate ID if two files can have identical bytes. Supply `askToOpen` to show the full address
+and the ASCII host name before opening an external link. Open it only after the user agrees. The
+article on links and actions shows how to check destinations.
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/ReaderScreen")
 
@@ -82,8 +86,9 @@ On a ready document, a drag pans, a pinch zooms around the point where it starte
 - With `.selection`, a long press and then a drag selects text, and a tap clears the selection under
   the `pointer` tool.
 - With `.links`, a tap on a link activates it, and the outcome reaches `onLinkActivation`. The
-  reader moves to a link inside the document itself; opening a `.uri` is your app's job, once you've
-  checked its scheme: the address is exactly what the PDF says. With a `ViewerURIOpener` set on the viewer, that one
+  reader moves to a link inside the document itself;
+  your app decides whether to open a `.uri`. Check its scheme and ask the user to confirm the
+  destination. The address comes from the PDF. With a `ViewerURIOpener` set on the viewer, that one
   gets the address and you get `.openedUri`, which needs nothing. `.links`
   needs no other feature: the reader loads each page's links when the page first comes into
   view. The reader doesn't mark links, and VoiceOver and the keyboard can't reach them. The `EmbedPDF`
@@ -166,9 +171,14 @@ the values into a type of your own:
 
 @Snippet(path: "EmbedPDF/Snippets/ReaderView/RestoreAPosition")
 
-The position uses a spot on the page, so it works in a window of another size. Restore it once the
-session is ready, including after a password prompt. Wait for restoration to finish before
-replacing the saved position. The snippet keeps one position per file URL.
+The position uses a spot on the page, so it works in a window of another size. Restore it after
+the password prompt and once the reader shows its first page. Wait for restoration to finish
+before replacing the saved position.
+
+This example saves one position per local file URL when the scene leaves the foreground.
+Switching files or closing a screen in the foreground doesn't save it. If you need that too,
+await `savePosition()` before changing the screen's identity. Keep the same reader open until it
+finishes. For private file names, use an opaque document ID as the storage key.
 
 A page index stops matching once pages are
 added, moved or removed before it. If the user can change stage settings, such as the page layout,
@@ -219,7 +229,8 @@ model calls it for each viewer it starts. Reach the added capabilities through t
 viewer, as `session.viewer.history(for: session.document)`.
 
 > Warning: Turning off a plugin a feature needs, as `{ $0.selection(false) }` does with
-> `.selection` on, makes every open end in `.failed` with that capability's `unsupported` error.
+> `.selection` on, can give you `.failed` with `unsupported` when the model builds the session after
+> opening or unlocking.
 > Leave the feature out of `features` instead.
 
 ## Your own page overlay

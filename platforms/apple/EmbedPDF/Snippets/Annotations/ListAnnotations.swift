@@ -50,7 +50,11 @@ private struct DocumentRows: View {
         try Task.checkCancellation()
         try await stage.reveal(info.page, options: StageRevealOptions(rect: info.rect))
         try Task.checkCancellation()
+        try await annotations.selection.clear()
         try await annotations.selection.select([info.annotationRef])
+        guard try await annotations.selection.refs().contains(info.annotationRef) else {
+          throw PDFError(.operationFailed, detail: "Couldn't select this annotation.")
+        }
       } catch {
         if !Task.isCancelled { navigationError = "Couldn't show this annotation: \(error)" }
       }

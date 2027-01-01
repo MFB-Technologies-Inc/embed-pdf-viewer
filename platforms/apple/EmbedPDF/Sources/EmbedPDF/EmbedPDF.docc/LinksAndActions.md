@@ -79,8 +79,8 @@ doesn't stop it.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadLinks", slice: "follow")
 
-Show the address and its ASCII host name before opening it. Link text can say something else, and different
-hosts can use letters that look alike. Inside your app, allow only known paths that display
+Show the address and its ASCII host name and ask before opening it. Link text can say something
+else, and different hosts can use letters that look alike. Inside your app, allow only known paths that display
 information without changing anything.
 
 With the actions plugin installed, the address of a link that carries an action goes to `openUri` on your
@@ -143,14 +143,14 @@ move it or give it another target, and doesn't follow it.
 ### Hear every followed link
 
 ``LinkCapability/events`` delivers `.activated` for each link followed through the plugin, by a tap, by a button of yours
-or from code, so it's the one place to count them:
+or from code, so you can count them here. Use `showTarget` for an on-screen display only:
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/HearFollowedLinks")
 
 `targetJson` is the link's target, such as `{"kind":"uri","uri":"https://example.com"}`, and `activation` is what
 became of it, as in the table above. With the actions plugin that's `.dispatched` for most links, but the target is
-still there. The event only reports the link and can't stop it. An address can hold a name or a token: decide what
-you keep of it.
+still there. The event only reports the link and can't stop it. An address can hold a name or a token.
+Keep the target and activation details out of logs.
 
 ## Show where links are
 
@@ -376,7 +376,8 @@ messages out of logs. Wait for the work to finish before closing the document.
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
 Returning from `submit` accepts the request. Check the server response separately.
-Report delivery failures to the user. The policy runs first. If it allows the submission
+The sample prints “Submission failed.” for a refused redirect. Show the failure in your app.
+The policy runs first. If it allows the submission
 but the form plugin is missing, the Submit node is `.blocked` with `noSubmitResolver`.
 If the form supplies the values but there's no handler or stream listener, the node is
 `.blocked` with `noSubmitSink`.
@@ -456,7 +457,8 @@ The action waits for that answer. Don't wait for another action or save on the s
 | `.scriptFailed`, `.scriptDiagnosticReported` | errors and warnings from a script |
 | `.openSequenceCompleted` | the open actions are done |
 
-This logs what didn't run. An action stopped by `.block` isn't in it, so look for `.blocked` steps in `.executed` as well:
+This logs diagnostic codes. An action stopped by `.block` produces none, so look for `.blocked`
+steps in `.executed` as well:
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/TryARule", slice: "log")
 
@@ -484,7 +486,7 @@ The package ships a script engine on JavaScriptCore. Pass
 `ActionsJavaScriptConfig(enabled: true, engine: JavaScriptCoreEngineFactory())` as `javascript`.
 Without `javascript` every script is skipped, and one attached to an action gives a `noExecutor` diagnostic.
 ``ActionsCapability/isScriptingEnabled()`` is `false`. With `enabled: true` and no `engine` it's `true`,
-and every script fails: writing a form field that has one throws ``PDFError/Code/operationFailed``.
+and every script run fails. A field write that needs the script can throw ``PDFError/Code/operationFailed``.
 
 A script can read and change fields and annotations, go to a page, ask to print, show an alert and submit the form. It
 can't reach your app's objects, files or the network. ``JavaScriptCoreEngineFactory`` runs it inside your app's

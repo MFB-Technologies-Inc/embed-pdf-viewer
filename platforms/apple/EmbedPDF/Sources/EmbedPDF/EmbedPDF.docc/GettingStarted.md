@@ -3,8 +3,8 @@
 Add the package and show a PDF in a SwiftUI reader, then add a tool picker, an outline and form
 input one step at a time.
 
-The engine runs inside your app: documents open on the device, offline, and nothing is uploaded.
-<doc:Security> lists every address the package can contact.
+The engine runs inside your app. This example opens a local PDF offline without uploading it.
+See <doc:Security> for the requests your configuration can make.
 
 Each screen holds one document. Give it `.id(url)` where you present it, as in
 `ReaderScreen(url: url).id(url)`, with the PDF's file URL. Open only while the model is idle.

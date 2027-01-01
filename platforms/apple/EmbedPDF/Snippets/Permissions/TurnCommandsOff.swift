@@ -17,7 +17,7 @@ try await commands.updateSettings(CommandsSettingsPatch(notAllowed: .disable))
 
 for id in ["tool:square", "document:download"] {
   if let refusal = try await commands.refusal(id, document: document) {
-    print("\(id): \(refusal.reason), \(refusal.message)")
+    print("\(id): \(refusal.reason)")
   }
 }
 // snippet.hide

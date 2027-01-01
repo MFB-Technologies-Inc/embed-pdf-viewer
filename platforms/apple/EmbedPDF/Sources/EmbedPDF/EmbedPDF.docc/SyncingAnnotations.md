@@ -429,7 +429,7 @@ The timeouts are in milliseconds. Set each from 1 through 2,147,483,647 or leave
 for the default. An edit past `workerTimeoutMs` throws but can still reach the PDF. Check
 recovery before closing. Reopen and look before repeating the edit.
 
-The [file-backed example](https://github.com/embedpdf/embed-pdf-viewer/blob/965f248faa0d779518a5da8cca9e3930102e6f5f/platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncStorageTests.swift)
+The [file-backed example](https://github.com/MFB-Technologies-Inc/embed-pdf-viewer/blob/965f248faa0d779518a5da8cca9e3930102e6f5f/platforms/apple/EmbedPDF/Tests/EmbedPDFTests/SyncStorageTests.swift)
 is test code. The package doesn't ship a storage implementation. Check that a second `acquire`
 on a busy slot returns `nil`. A commit with an old generation or changes from another owner
 must return `.stale` without writing. The same commit twice should return `.stored` both times.
@@ -525,7 +525,8 @@ newer one than this package reads, ``DocumentSync/parseChange(_:)``, ``DocumentS
 ``DocumentSync/parseSnapshot(_:)`` throw ``PDFError/Code/invalidInput``, with a `detail` such as "sync change: unsupported
 version 2". Nothing was applied, and an edit whose answer you couldn't read goes on waiting.
 
-Don't skip the message. Stop applying, keep your place in the stream, log `detail` and ask the user to update the app.
+Don't skip the message. Stop applying, keep your place in the stream, record the error code
+and ask the user to update the app.
 After the update, read on from there. The cost is that a damaged message stops the stream too: it has the same code, and
 only `detail`, whose wording can change, tells them apart. To spare people the stop, update every app before anything
 sends the newer format.

@@ -1,7 +1,8 @@
 # Annotations
 
-Read, create and change annotations with typed drafts and patches: text markup, shapes, notes, links
-and attached files.
+Read, create and change annotations with typed drafts and patches. To highlight search results,
+go to <doc:Annotations#Mark-text>. To let someone draw on the page, see <doc:AnnotationTools>.
+To answer a note, see <doc:Comments>.
 
 An annotation is a standard PDF mark on top of the page's own content. Acrobat and other PDF apps show it and can
 edit it, and changing or deleting one leaves the page under it alone. ``PDFViewer/save(_:mode:)`` writes annotations,
@@ -48,7 +49,9 @@ Show a permission message for `.forbidden` and offer a retry for `.error`.
 `.idle` or `.loading`, the list can be empty or out of date.
 
 This list reads again when annotations change. Tap a row to jump to it with
-``StageCapability/reveal(_:options:)``. A failed edit has its own message.
+``StageCapability/reveal(_:options:)``. The list clears the old selection before selecting
+the row's annotation and checks `refs()`. If the annotation can't be selected, nothing is selected.
+A failed edit has its own message.
 
 @Snippet(path: "EmbedPDF/Snippets/Annotations/ListAnnotations")
 

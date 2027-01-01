@@ -47,19 +47,21 @@ number of them can observe one viewer without taking each other's updates.
 
 ## Errors are state
 
-Model actions don't throw. A model's `error` holds its latest failure, whether an action you
-called failed or a read the model made by itself did, and it clears when the call that failed
-next succeeds. A success of another kind leaves it, so a scroll's read doesn't wipe a refused
-action.
+Check each method's declaration. Handle errors from throwing methods, including
+`FormLayerModel.sign(_:with:)` and `finish(_:with:)`. Those calls can stop before signing if a
+draft fails.
+
+For actions that don't throw, observe the model's error state. A read the model makes on its own
+can fail too. Each model has its own rules for clearing errors.
 
 - ``StageReaderModel`` records which kind of call failed and clears on the next good call of that
-  kind; ``StageReaderModel/error`` lists the eight kinds.
-- ``ToolModel`` clears an action's error on the next good action, and a read's error on the next
-  good read.
+  kind; ``StageReaderModel/error`` lists the kinds.
+- ``ToolModel`` clears its error on a successful action. A successful read clears only a
+  read error.
 - ``SearchModel`` clears on a good ``SearchModel/searchSubmitted()`` or
   ``SearchModel/clearButtonTapped()``.
-- ``TextSelectionModel`` clears on the next ``TextSelectionModel/dragBegan(at:on:start:)`` or
-  ``TextSelectionModel/clear()``.
+- ``TextSelectionModel`` clears when the next ``TextSelectionModel/dragBegan(at:on:start:)``
+  or ``TextSelectionModel/clear()`` runs.
 
 The cost: code that polls `error` can miss a failure a later success cleared. Observe it to see
 each one.
@@ -96,8 +98,8 @@ A tool's annotation reaches the page image once its gesture commits, and an ink 
 
 Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
 on ``StageReaderModel/linkActivations``. A link to a place in the document moves the stage there
-and reports `.revealed`. A web link reports `.uri`, and the package never opens it or
-checks it: open only the schemes you expect, such as `https`. With a `ViewerURIOpener` set on the viewer, that one gets the
+and reports `.revealed`. For a web link (`.uri`), check the scheme, show the full address and
+ASCII host name and ask before opening it. With a `ViewerURIOpener`, ask there. It gets the
 address, and `.openedUri` arrives here, which you don't open. The model
 loads a page's links when the page first comes into view, so there's nothing for you to load.
 That costs one engine call per page the first time it shows, and a tap that lands before its

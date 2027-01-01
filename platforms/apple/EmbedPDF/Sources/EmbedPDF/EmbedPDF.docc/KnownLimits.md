@@ -13,7 +13,7 @@ Check the limits that affect your app before you choose a reader or editing work
 | No server engine | Run the engine on the device. See <doc:Security>. |
 | No call adds, changes or removes a password | Set passwords outside the package. See <doc:OpeningAndSaving>. |
 | A thumbnail's long side is always 512 pixels | Render the page at the scale you want: <doc:Rendering> |
-| A signed document refuses a `.rewrite` save | Keep the signed original. Extract pages only if a separate copy without the original signature evidence will do. See <doc:Pages>. |
+| The viewer refuses a `.rewrite` save when it detects a protected signature | Keep the signed original. Extract pages only if a separate copy without the original signature evidence will do. See <doc:Pages>. |
 | Redacted words, pictures or drawings can survive a rewrite or extraction | Remove overlapping annotations and replies before applying marks. For sensitive material share only reviewed images of the result. See <doc:Redaction>. |
 | Whole-page marks miss cropped margins | Share reviewed images of the visible pages. See <doc:Redaction>. |
 | Marking search matches can miss some when another search starts meanwhile | Don't let the user search until ``RedactionCapability/markMatches(_:on:)`` returns: <doc:Redaction> |
@@ -74,7 +74,7 @@ Check the limits that affect your app before you choose a reader or editing work
 | Limit | What to do instead |
 |---|---|
 | Scope and identity are fixed per viewer. There's no read-only switch | Create a viewer per access policy. Omit edit permissions for readers. See <doc:Permissions>. |
-| A thrown ``PDFError`` has no missing-permission field | Check permissions before offering an action. Use `detail` only for diagnostics. See <doc:Permissions>. |
+| A thrown ``PDFError`` has no missing-permission field | Check permissions before offering an action. Keep `detail` out of logs. See <doc:Permissions>. |
 | Sync covers annotations and omits form fields and stacking order | Supply transport and a server. Add ``SyncStorage`` for durable server-order submissions. See <doc:SyncingAnnotations>. |
 | A change or snapshot can fail on a text box without a font or a highlight without lines | Check imported files before sharing a base. See <doc:SyncingAnnotations>. |
 

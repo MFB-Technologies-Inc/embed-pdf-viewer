@@ -251,7 +251,7 @@ included. ``SignatureCapability/protection()`` says what applies: `certification
 unrestricted. Call ``SignatureCapability/refresh()`` and check that `status()` is `.ready`.
 ``SignatureEvent`` has `.protectionChanged` for when a signature changes the answer.
 
-| The document has | Refused for everyone |
+| What the viewer detects | Refused for everyone |
 |---|---|
 | An ordinary approval signature | Only a ``PDFViewer/save(_:mode:)`` with `.rewrite`, which would void the signature |
 | A certification, or a field lock with a permission level | Page edits, applying redactions, and changes to attachments, the outline, field designs and field scripts |

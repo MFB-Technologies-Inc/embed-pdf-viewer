@@ -90,8 +90,8 @@ to a reader. Leave its button out when ``OutlineCapability/list()`` is empty, th
 
 ## Follow an item
 
-> Important: The PDF supplies web addresses. Check the scheme before opening one, including
-> in your ``ViewerURIOpener``.
+> Important: The PDF supplies web addresses. Check the scheme and show the destination before
+> opening one, including in your ``ViewerURIOpener``. Supply `askToOpen` to ask for confirmation.
 
 ``OutlineCapability/activate(_:)`` follows an item as a click does, and its ``LinkActivation`` says
 what happened, or what's left for you:

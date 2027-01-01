@@ -23,7 +23,7 @@ _ = try await actions.setUIHandler(Quiet())
 let log = Task { [events = actions.events] in
   for await event in events {
     if case let .diagnosticReported(report) = event {
-      print("Didn't run:", report.action ?? "an action", report.code)
+      print("Didn't run:", report.code)
     }
   }
 }

@@ -22,9 +22,13 @@ struct SearchResults: View {
         }
       }
     }
-    .overlay(alignment: .bottom) {
+    .safeAreaInset(edge: .bottom) {
+      if model.error != nil {
+        Text("A search or navigation step failed. Check the page and try again.")
+      }
       if model.status == .searching, model.progress.pageCount > 0 {
-        ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount).padding()
+        ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount)
+          .padding()
       }
     }
   }

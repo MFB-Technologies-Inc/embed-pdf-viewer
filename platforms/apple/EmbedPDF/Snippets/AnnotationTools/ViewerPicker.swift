@@ -9,10 +9,7 @@ struct ViewerPicker: ViewerFilePicker {
 
   func pickFile(_ request: PickFileRequest) async throws -> ViewerFile? {
     try Task.checkCancellation()
-    if let tool = request.tool {
-      print(request.documentId ?? "No document", tool.id, tool.page, tool.point)
-    }
-    print("Accepted types", request.accept ?? "any")
+    // Each choice can inspect request.documentId, request.tool and request.accept.
     let file: ViewerFile?
     switch request.kind {
     case .stamp: file = try await picture(request)

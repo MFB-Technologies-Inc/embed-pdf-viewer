@@ -4,18 +4,47 @@ import EmbedPDF
 import EmbedPDFUI
 import SwiftUI
 
-struct ReaderScreen: View {
+struct ConfirmingReader: View {
   let data: Data
+  @Environment(\.openURL) private var openURL
+  @State private var destination: URL?
 
   var body: some View {
-    ReaderScreenContent(data: data).id(data)
+    DataReaderScreen(data: data, askToOpen: { destination = $0 })
+      .sheet(isPresented: Binding(
+        get: { destination != nil }, set: { if !$0 { destination = nil } }
+      )) {
+        if let url = destination {
+          VStack {
+            ScrollView {
+              if let host = url.host(percentEncoded: true) { Text(verbatim: host) }
+              Text(verbatim: url.absoluteString)
+            }
+            Button("Cancel", role: .cancel) { destination = nil }
+            Button("Open") {
+              destination = nil
+              openURL(url)
+            }
+          }
+          .padding()
+        }
+      }
+  }
+}
+
+struct DataReaderScreen: View {
+  let data: Data
+  let askToOpen: (URL) -> Void
+
+  var body: some View {
+    ReaderScreenContent(data: data, askToOpen: askToOpen).id(data)
   }
 }
 
 private struct ReaderScreenContent: View {
   let data: Data
+  let askToOpen: (URL) -> Void
   @State private var model = PDFReaderModel()
-  @Environment(\.openURL) private var openURL
 
   var body: some View {
     PDFReaderView(
@@ -26,7 +55,7 @@ private struct ReaderScreenContent: View {
         if case let .uri(uri) = activation, let url = URL(string: uri),
           ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
         {
-          openURL(url)
+          askToOpen(url)
         }
       }
     )

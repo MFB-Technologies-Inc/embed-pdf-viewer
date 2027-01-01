@@ -33,7 +33,7 @@ do {
     print(result.status)
   }
 } catch where error.code == .invalidInput {
-  print("Not a pattern search can run: \(error.detail)")
+  print("Check the search pattern.")
 }
 // snippet.end
 // snippet.positions

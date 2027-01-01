@@ -29,7 +29,7 @@ do {
   print("Opened", try await viewer.pages(of: document).count, "pages")
   print("May save a copy:", try await viewer.canDownload(document))
 } catch {
-  print("Could not finish checking the PDF:", error.code, error.detail)
+  print("Could not finish checking the PDF:", error.code)
 }
 
 try await viewer.destroy()

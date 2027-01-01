@@ -143,7 +143,11 @@ struct ReviewScreen: View {
         let stage = try await session.viewer.stage(for: session.document)
         try await stage.reveal(
           comment.info.page, options: StageRevealOptions(rect: comment.info.rect))
+        try await annotations.selection.clear()
         try await annotations.selection.select([root])
+        guard try await annotations.selection.refs().contains(root) else {
+          return false
+        }
       case let .reply(text): _ = try await annotations.threads.reply(to: root, text)
       case .accept: try await annotations.threads.setStatus(.accepted, of: root)
       case .delete:

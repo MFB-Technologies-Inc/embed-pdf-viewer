@@ -54,7 +54,8 @@ fields and the drawing tools.
 pinch zooms and a double tap zooms. Made with an `InteractionCapability`, the model sends
 touches to the active tool; made with a `LinkCapability` too, a tap activates the link under it,
 and the outcome reaches `onLinkActivation`. A link to a place in the document moves the stage
-there and reports `.revealed`. A web link reports `.uri`, and opening it is up to you. With a
+there and reports `.revealed`. For a web link (`.uri`), check the scheme, show the full address and ASCII
+host name and ask before opening it. Apply the same checks in your opener. With a
 `ViewerURIOpener` set on the viewer it reports `.openedUri` instead, and the opener has the address.
 
 On a Mac, adding Control or Command to a scroll wheel event doesn't make the reader zoom.

@@ -34,9 +34,9 @@ model.text = "invoice"
 await model.searchSubmitted()
 await model.nextButtonTapped()
 
-// Model actions don't throw. A failure lands in error until the next good search or clear.
+// These SearchModel methods report failures in error. A successful hit step doesn't clear it.
 if let error = model.error {
-  print(error.detail)
+  print(error.code)
 }
 
 updates.cancel()

@@ -19,7 +19,7 @@ func restoreDefaults(of tools: AnnotationToolsCapability) async throws {
   let saved = UserDefaults.standard.dictionary(forKey: "tool-defaults") as? [String: String] ?? [:]
   for (id, defaults) in saved {
     // A tool that's gone since, or a default it no longer takes, costs only that tool.
-    do { try await tools.updateDefaults(defaults, for: ToolID(id)) } catch { print("Skipped \(id):", error) }
+    do { try await tools.updateDefaults(defaults, for: ToolID(id)) } catch { print("Skipped a tool:", error.code) }
   }
 }
 
@@ -33,7 +33,7 @@ try await rememberDefaults(of: tools)
 
 try await tools.updateDefaults(InkAnnotationPatch(color: "#000000"), for: .ink)
 try await restoreDefaults(of: tools)
-print(try await tools.defaults(for: .ink))
+let restoredInk = try await tools.defaults(for: .ink)
 
 try await viewer.destroy()
 // snippet.hide

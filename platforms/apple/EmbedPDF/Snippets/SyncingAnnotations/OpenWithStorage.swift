@@ -18,7 +18,7 @@ func openWithStorage(
   } catch {
     let openingError = error
     do { try await viewer.destroy() }
-    catch { print("Viewer cleanup failed:", error) }
+    catch { print("Viewer cleanup failed.") }
     throw openingError
   }
 }

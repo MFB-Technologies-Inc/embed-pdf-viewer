@@ -200,7 +200,10 @@ and offers each action only when the user may do it:
 On an iPhone, show the same list in a sheet.
 
 To jump to a comment, ``StageCapability/reveal(_:options:)`` scrolls to the root's page and rect, and
-``AnnotationSelectionCapability/select(_:adding:)`` selects it. For a card beside the annotation the user
+``AnnotationSelectionCapability/select(_:adding:)`` tries to select it. The list clears the previous
+selection first and checks `refs()` afterwards. If the root can't be selected, nothing is selected.
+
+For a card beside the annotation the user
 taps, listen for `.selectionChanged` instead and pass the ref to
 ``AnnotationThreadsCapability/thread(_:)``. This card also shows replies to your comments, including
 those that sync brings in. On `.created` it follows `inReplyTo` and checks membership in `replies`

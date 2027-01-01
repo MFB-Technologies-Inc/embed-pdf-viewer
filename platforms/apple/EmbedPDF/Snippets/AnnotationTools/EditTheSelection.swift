@@ -37,7 +37,7 @@ guard selected.map(\.annotationRef) == expected, selected.allSatisfy(\.canUpdate
 try Task.checkCancellation()
 let result = try await selection.update(##"{"color":"#1f6feb","strokeWidth":3}"##)
 guard result.failed.isEmpty else {
-  print("Failed:", result.failed)
+  print("Failed:", result.failed.count)
   throw EditError.failed
 }
 

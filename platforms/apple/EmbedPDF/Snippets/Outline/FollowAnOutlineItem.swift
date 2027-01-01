@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 func follow(
   _ item: OutlineItemRef, in outline: OutlineCapability, pages: PageNavigator,
-  openURL: (URL) -> Void
+  askToOpen: (URL) -> Void
 ) async throws {
   switch try await outline.activate(item) {
   case .revealed, .dispatched, .openedUri, .none:
@@ -14,7 +14,7 @@ func follow(
   case let .uri(uri):
     // The PDF wrote this address, so open only the kinds a reader expects.
     if let url = URL(string: uri), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
-      openURL(url)
+      askToOpen(url)
     }
   case .named("NextPage"): try await pages.nextPage()
   case .named("PrevPage"): try await pages.previousPage()

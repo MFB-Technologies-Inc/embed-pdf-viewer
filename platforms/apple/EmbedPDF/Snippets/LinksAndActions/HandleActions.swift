@@ -57,7 +57,7 @@ if let item = try await link.links(on: page).last, case .dispatched = try await 
   // Only a link that ran actions reports them. Any other is done when `activate` returns.
   for await event in events {
     if case let .executed(event) = event {
-      for node in event.result.nodes { print(node.nodeType, node.status) }
+      for node in event.result.nodes { print(node.status) }
       break
     }
   }

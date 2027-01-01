@@ -112,7 +112,10 @@ Give the find bar and selection controls below a parent with `.id(ObjectIdentifi
 Page references and selection boxes can match across documents. Keep one
 `@State private var options = FindOptions()` in that parent so it survives closing the bar.
 
-Enable search and unwrap `session.search` as `model`. Pass it to `FindBar` with
+Import `EmbedPDF`, `EmbedPDFUI`, `Foundation` and `SwiftUI`. Enable search and unwrap
+`session.search` as `model`. Observe `model.error` even when the find bar is closed. A hit can
+become active before scrolling to it fails. A successful search through the capability doesn't
+clear an earlier model error. Pass `model` to `FindBar` with
 `search` from `try await session.viewer.search(for: session.document)`.
 Run `.task(id: ObjectIdentifier(model)) { await model.task() }` on the enclosing
 screen so the model follows the session even while the bar is closed.

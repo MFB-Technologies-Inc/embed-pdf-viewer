@@ -221,9 +221,14 @@ struct ContractReview<Comments: View>: View {
     openComments = nil
     requesting = false
     message = ""
-    guard let session,
-      let annotations = try? await session.viewer.annotations(for: session.document)
-    else { return }
+    guard let session else { return }
+    let annotations: AnnotationCapability
+    do {
+      annotations = try await session.viewer.annotations(for: session.document)
+    } catch {
+      if !Task.isCancelled { message = "Couldn't open the comments for this review." }
+      return
+    }
     let events = annotations.events
     do {
       try await annotations.whenSynced()

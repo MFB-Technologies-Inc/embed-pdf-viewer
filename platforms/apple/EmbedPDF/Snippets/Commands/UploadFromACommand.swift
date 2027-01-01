@@ -5,6 +5,16 @@ import EmbedPDFUI
 import Foundation
 import Observation
 
+private final class RefuseCommandRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest
+  ) async -> URLRequest? {
+    nil
+  }
+}
+
 private struct Uploader: ViewerFileSaver {
   let address: URL
   let documentID: String
@@ -15,10 +25,13 @@ private struct Uploader: ViewerFileSaver {
       throw PDFError(.unsupported, detail: "Only the document goes to the server")
     }
     try Task.checkCancellation()
+    guard address.absoluteString == "https://files.example.com/report.pdf"
+    else { throw URLError(.unsupportedURL) }
     var request = URLRequest(url: address)
     request.httpMethod = "PUT"
     request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
-    let (_, response) = try await URLSession.shared.upload(for: request, from: file.bytes)
+    let (_, response) = try await URLSession.shared.upload(
+      for: request, from: file.bytes, delegate: RefuseCommandRedirects())
     guard let status = (response as? HTTPURLResponse)?.statusCode, [200, 201, 204].contains(status) else {
       throw URLError(.badServerResponse)
     }

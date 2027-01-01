@@ -1,4 +1,4 @@
-// Save where the reader is, and return to it the next time the file opens.
+// Save a local PDF's position when the scene leaves the foreground.
 
 import EmbedPDF
 import EmbedPDFUI

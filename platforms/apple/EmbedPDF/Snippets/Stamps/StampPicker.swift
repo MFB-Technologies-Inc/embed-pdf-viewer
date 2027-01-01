@@ -41,7 +41,7 @@ final class StampActions {
         let current = try await stamps.armedAsset(in: session.document)
         if (current?.id == asset.id) != arm { print("Check the armed stamp") }
       } catch {
-        print("Couldn't change the armed stamp:", error)
+        print("Couldn't change the armed stamp.")
       }
     }
   }

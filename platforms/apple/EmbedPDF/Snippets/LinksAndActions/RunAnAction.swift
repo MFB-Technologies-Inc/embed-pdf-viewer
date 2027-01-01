@@ -22,11 +22,12 @@ func nextPage(using actions: ActionsCapability) async throws {
 }
 
 if let tree = try await actions.actionTree(for: .document(event: .open)) {
-  print("starts with", tree.rootType() ?? "nothing")
+  let firstAction = tree.rootType()
+  print("Has an opening action:", firstAction != nil)
   let context = ActionContext(origin: .lifecycle, source: .document, event: .document(event: .open))
   if try await actions.canExecute(tree, context: context) {
     let result = try await actions.execute(tree, context: context)
-    print(result.status, result.nodes.map { "\($0.nodeType): \($0.status)" })
+    print(result.status, result.nodes.map(\.status))
   }
 }
 // snippet.hide

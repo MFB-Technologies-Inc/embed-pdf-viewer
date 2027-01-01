@@ -1,7 +1,8 @@
 # Building forms
 
-Create form fields from code or let people draw them, then set what each one is for, how it looks
-and what it calculates.
+Create form fields from code or let people draw them. For an interactive designer, start at
+<doc:BuildingForms#Let-people-place-fields>. To change an existing field, go to
+<doc:BuildingForms#Change-a-field>. For repeated fields, see <doc:CopyingFields>.
 
 Enable the form plugin with `interaction()` and `form(FormConfig())`. Add `annotation()` for
 design mode, where you select and edit boxes. You can place fields without it. The package

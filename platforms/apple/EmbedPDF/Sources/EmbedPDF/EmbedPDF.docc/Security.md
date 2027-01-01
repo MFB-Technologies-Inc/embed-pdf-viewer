@@ -1,6 +1,6 @@
 # Security
 
-What stays on the device, every address the SDK can contact, and how to open a PDF you can't trust.
+What stays on the device, which requests the SDK can make, and how to open a PDF you can't trust.
 
 ## Everything runs on the device
 
@@ -64,9 +64,9 @@ actions plugin none of them runs, and a link is only reported to you.
   With `openSequence` alone, showing a page can still reset the form.
 - With `javascript` on, scripts can read the user's name and ID, and a form can send them along. Replace them as
   <doc:LinksAndActions> shows.
-- Check every `.uri` before you open it, and show the user the address. A ``ViewerURIOpener`` gets only `http`, `https`,
-  `mailto` and `tel`, but the address is still the document's.
-- Don't send a Submit to the address in the file. Compare it with your own list.
+- Check every `.uri` before you open it, show the address and ask first. A ``ViewerURIOpener`` gets
+  only `http`, `https`, `mailto` and `tel`, but the address is still the document's.
+- Check a Submit address against your own list of HTTPS endpoints and refuse redirects.
 - Narrow the scope to what the screen does. <doc:Permissions> has the names.
 - Don't write an attachment out and open it by its name. The name comes from the file too.
 

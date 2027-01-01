@@ -160,8 +160,9 @@ strings such as the page number and both search counts, `%lld of %lld` and `%lld
 A computed `String`, such as the password heading that includes the document name, can still appear in English.
 To translate it yourself, supply your own prompt.
 
-The `detail` of a ``PDFError`` is always English. It's for a log; write your own message for the user
-from its `code`.
+A ``PDFError`` can carry a message from the engine, your app or the operating system. Its
+language and wording can vary. Translate your own message from `code` and keep `detail` out of
+logs.
 
 ## Right-to-left languages
 

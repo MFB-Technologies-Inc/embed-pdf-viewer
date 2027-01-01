@@ -38,8 +38,7 @@ try await annotations.whenSynced()
 guard try await annotations.status() == .ready else {
   throw PDFError(.notReady, detail: "Annotations unavailable.")
 }
-for info in try await annotations.list(AnnotationFilter(pages: [page])) {
-  print(info.subtype.rawValue, info.rect)
-}
+let shapes = try await annotations.list(AnnotationFilter(pages: [page]))
+for info in shapes { print(info.rect) }
 
 try await viewer.destroy()

@@ -261,9 +261,11 @@ the way you'd match a `URLError` code: `catch PDFError.Code.operationCancelled`,
 above does.
 
 ``PDFError/Code`` is a struct, so a code the engine adds later needs no new constant and breaks
-no `switch`. A string literal is a code, so `error.code == "not-found"` works too. `detail` is
-the engine's message, for logs. `name` says what raised the error, and is for logging too, not
-matching.
+no `switch`. A string literal is a code, so `error.code == "not-found"` works too.
+
+`detail` can come from the engine, your app or the operating system. It can include private
+information. Match `code` and write your own message for the user. Keep `detail` and the full
+error out of logs. Use `name` only for diagnostics after checking what it contains.
 
 | Code | What happened | What to do |
 |---|---|---|
@@ -275,7 +277,7 @@ matching.
 | ``PDFError/Code/conflict`` | The document changed under the call, or its state doesn't allow it now | Check the current state before retrying. If it still fails, see below |
 | ``PDFError/Code/instanceClosed`` | The document or the viewer is closed | Drop the capability |
 | ``PDFError/Code/operationCancelled`` | Cancellation was requested | Check for changes before retrying an edit |
-| ``PDFError/Code/operationFailed`` | Anything else, and opening bytes that aren't a PDF | Show a message and log `detail` |
+| ``PDFError/Code/operationFailed`` | Anything else, and opening bytes that aren't a PDF | Show a message and record the error code |
 | ``PDFError/Code/invalidState`` | A value didn't survive the trip across the boundary | Report it: it's a bug in the bindings |
 
 Explain a refusal without guessing why it happened. If a target is missing, refresh the
@@ -289,7 +291,7 @@ above the highest one still in use when you reopen. It preserves the numbers sti
 If that's too little room, keep the original and extract all pages to start a new file.
 It has fresh object numbers and leaves out bookmarks and document attachments. See <doc:Pages>.
 
-The package keeps no log. What you don't await arrives on ``PDFViewer/observeReportedErrors()``, timing goes to the
+For errors the viewer reports outside a call, use ``PDFViewer/observeReportedErrors()``. Timing goes to the
 signposts below, and the render plugin writes its warnings to standard error.
 
 A synced document has codes of its own:

@@ -51,7 +51,7 @@ case .undone(_, _, 0):
 case let .undone(_, _, skipped):
   print("Check the page. Undo skipped \(skipped) part(s).")
 case let .undoFailed(_, _, reason, error):
-  print("Check the page before retrying.", reason, error.message)
+  print("Check the page before retrying.", reason, error.code)
 default:
   print("No confirmation. Check the page and history before retrying.")
 }

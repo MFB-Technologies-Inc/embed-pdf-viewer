@@ -3,7 +3,8 @@ import EmbedPDF
 import Foundation
 
 func timestampViewer(
-  signer: any SignatureSigner, rootCertificateDER: Data, timestampRootPEM: String
+  signer: any SignatureSigner, rootCertificateDER: Data, timestampRootPEM: String,
+  transport: any SignatureTransport
 ) throws -> PDFViewer {
   let configuration = SignatureConfig(
     timestampAuthority: SignatureTimestampAuthority(
@@ -22,8 +23,8 @@ func timestampViewer(
       try TrustAnchors(der: [rootCertificateDER], uses: [.signatures]).port(),
       try TrustAnchors(pem: [timestampRootPEM], uses: [.timestamps]).port(),
     ]))
-  // Without a transport, nothing goes out and the signing fails.
-  viewer.setSignatureTransport(URLSessionSignatureTransport())
+  // Accept only the two HTTPS endpoints above and refuse redirects.
+  viewer.setSignatureTransport(transport)
   return viewer
 }
 

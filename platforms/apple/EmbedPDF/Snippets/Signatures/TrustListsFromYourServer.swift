@@ -3,6 +3,16 @@
 import EmbedPDF
 import Foundation
 
+private final class RefuseTrustRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest
+  ) async -> URLRequest? {
+    nil
+  }
+}
+
 final class ServerListTrust: SignatureTrustProvider {
   private let route: URL
 
@@ -13,11 +23,18 @@ final class ServerListTrust: SignatureTrustProvider {
     let route = route
     Task {
       do {
+        guard var endpoint = URLComponents(url: route, resolvingAgainstBaseURL: true),
+          let items = endpoint.queryItems, items.count == 1, items.first?.name == "version",
+          let version = items.first?.value, !version.isEmpty
+        else { throw URLError(.unsupportedURL) }
+        endpoint.query = nil
+        guard endpoint.string == "https://app.example.com/api/trust"
+        else { throw URLError(.unsupportedURL) }
         var post = URLRequest(url: route)
         post.httpMethod = "POST"
         post.setValue("application/json", forHTTPHeaderField: "Content-Type")
         post.httpBody = try JSONEncoder().encode(Question(request))
-        let (data, response) = try await URLSession.shared.data(for: post)
+        let (data, response) = try await URLSession.shared.data(for: post, delegate: RefuseTrustRedirects())
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         completion.finish(answer: try JSONDecoder().decode(Answer.self, from: data).trust)
       } catch {

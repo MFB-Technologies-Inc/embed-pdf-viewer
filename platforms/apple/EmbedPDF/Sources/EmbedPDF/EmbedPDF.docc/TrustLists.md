@@ -75,7 +75,8 @@ decoder together for EU lists only. The provider needs JSON. The package's `trus
 serves raw XML to a browser that reads the list itself.
 
 Have your server give the app the HTTPS POST URL with the exported `version` as a query
-parameter. For example, return it in your app's configuration. Use the same URL throughout a check.
+parameter. The sample accepts only `https://app.example.com/api/trust` with that parameter and
+refuses redirects. Use the same URL throughout a check.
 Install the provider with `viewer.setTrust(foreignTrust(ServerListTrust(route: route)))`.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TrustListsFromYourServer")
@@ -181,7 +182,7 @@ national list before using that source again.
 
 `trustList` checks both deadlines, both publishers' validity and the national publisher's
 authorization before using a national list. A retained record takes precedence over a
-failure in the snapshot. Log the failure even if the copy still counts.
+failure in the snapshot. Record the failure count even if the copy still counts.
 If no acceptable copy remains, report the gap. A refresh that throws makes the route
 return 503 until a refresh succeeds.
 
@@ -285,7 +286,7 @@ async function refresh() {
     const { list } = record;
     const previous = records.get(list);
     if (previous && older(record, previous)) {
-      console.warn('Refused older list', list);
+      console.warn('Refused older list');
       if (list === directory) {
         failed.length = 0;
         break;
@@ -325,7 +326,7 @@ async function refresh() {
       lists.push(record);
     }
   }
-  if (failed.length) console.warn(failed);
+  if (failed.length) console.warn('Trusted-list failures', failed.length);
   const nextSource = trustList({ version: 1, lists, failed });
   const nextVersion = crypto.randomUUID();
   if (save.run(JSON.stringify([...records])).changes !== 1) {
@@ -338,9 +339,9 @@ async function refresh() {
 async function scheduledRefresh() {
   try {
     await refresh();
-  } catch (error) {
+  } catch {
     source = undefined;
-    console.error('Trusted-list refresh failed', error);
+    console.error('Trusted-list refresh failed');
   } finally {
     setTimeout(scheduledRefresh, 24 * 3600 * 1000);
   }

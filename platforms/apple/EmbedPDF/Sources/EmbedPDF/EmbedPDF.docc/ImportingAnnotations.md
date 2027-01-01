@@ -183,7 +183,7 @@ A bundle carries a format version, and this engine reads exactly version 1. Anot
 
 ## Keep annotations in your own database
 
-A snapshot keeps annotations apart from the PDF. Nothing is sent anywhere.
+A snapshot keeps annotations apart from the PDF. This example saves it locally.
 
 Import `EmbedPDF` and `Foundation`. Run this example in an `async throws` function. Start a viewer
 with annotations enabled. Use an unlocked PDF with at least one page as `data` and a new local file

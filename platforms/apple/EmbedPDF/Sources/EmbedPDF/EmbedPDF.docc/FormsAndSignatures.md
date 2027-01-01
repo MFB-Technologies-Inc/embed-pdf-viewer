@@ -82,8 +82,8 @@ Read the creator from `fieldsJson`. When the viewer has a ``SyncIdentity`` with 
 including for fields made elsewhere. `importedBy` identifies an importer who kept the
 original creator. The engine writes these entries on fields, not on individual widgets.
 
-The field doesn't record who filled it in or when. If you need that history, log the user
-and time in your app when you confirm a write.
+The field doesn't record who filled it in or when. If you need that history, store an opaque user ID
+and time in a protected record when you confirm a write.
 
 A widget is one box of a field. ``FormCapability/widgets(of:)`` and ``FormCapability/widget(_:)`` give
 its page, `bounds` in page points, optional `layout` and style in `fieldsJson`.
@@ -190,7 +190,8 @@ so send from one place only. A listener can make the action count as executed ev
 you send nothing. See <doc:LinksAndActions>.
 
 The `entries` are a copy taken for that submission. Later edits don't update them.
-Check the names and values before sending. A checkbox can submit its stored state name
+Check the names, values and exact HTTPS destination before sending. Refuse redirects.
+A checkbox can submit its stored state name
 instead of the export value you wrote. If the server expects export values, check the
 answer against the widget selected at submission time. A submission omits `noExport` fields,
 push buttons and signatures.

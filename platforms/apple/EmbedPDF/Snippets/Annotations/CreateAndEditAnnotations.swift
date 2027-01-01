@@ -30,8 +30,7 @@ try await annotations.whenSynced()
 guard try await annotations.status() == .ready else {
   throw PDFError(.notReady, detail: "Annotations unavailable.")
 }
-for info in try await annotations.list() {
-  print(info.subtype)
-}
+let subtypes = try await annotations.list().map(\.subtype)
+print("Annotations:", subtypes.count)
 
 try await viewer.destroy()

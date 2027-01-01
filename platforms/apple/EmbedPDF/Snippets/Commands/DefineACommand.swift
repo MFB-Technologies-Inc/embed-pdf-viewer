@@ -43,7 +43,7 @@ do {
   // snippet.off
   try await commands.disableCategory("review")
   if let refusal = try await commands.refusal("review:approve", document: document) {
-    print(refusal.message)  // "Approve isn't available"
+    print(refusal.reason)  // Show refusal.message in your interface.
   }
   try await commands.enableCategory("review")
   // snippet.end

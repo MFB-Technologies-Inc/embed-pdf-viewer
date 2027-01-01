@@ -77,7 +77,8 @@ struct ReaderWithHistory: View {
 // snippet.outlinePanel
 struct BookmarksSheet: View {
   let model: OutlineModel
-  @Environment(\.openURL) private var openURL
+  /// Show the destination and ask before opening it.
+  let askToOpen: (URL) -> Void
 
   var body: some View {
     OutlinePanel(model: model) { activation in
@@ -85,7 +86,7 @@ struct BookmarksSheet: View {
       if case let .uri(uri) = activation, let url = URL(string: uri),
         ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
       {
-        openURL(url)
+        askToOpen(url)
       }
     }
   }
@@ -123,7 +124,8 @@ struct SearchResultsReader: View {
 // snippet.links
 struct ReaderWithLinks: View {
   let session: PDFReaderModel.Session
-  @Environment(\.openURL) private var openURL
+  /// Show the destination and ask before opening it.
+  let askToOpen: (URL) -> Void
 
   var body: some View {
     StageReaderView(model: session.reader, onLinkActivation: { activation in
@@ -131,7 +133,7 @@ struct ReaderWithLinks: View {
       if case let .uri(uri) = activation, let url = URL(string: uri),
         ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
       {
-        openURL(url)
+        askToOpen(url)
       }
     })
   }

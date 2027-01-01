@@ -17,7 +17,7 @@ yours, so keep a table from your own key to the `id` if you need one. Take the `
 while a tab loads, ``PDFViewer/documents()`` can list it under a temporary one. ``PDFViewer/documentEvents`` then has
 `.idChanged(documentId:previousDocumentId:)` before `.opened`, for what you kept under the old one. Its `pageCount` is 0 until it's ready.
 
-> Important: Before opening a URL someone else supplies, check its scheme and host against
+> Important: Before opening a URL someone else supplies, check its scheme, host and port against
 > those you allow. Accept file URLs only for files the user chose or your app controls.
 > The viewer reads them with your app's access. For signed-in users, isolate each user's
 > cookies before the first download, as shown in “Fetch documents yourself” below.
@@ -52,8 +52,8 @@ Give the picker screen `.id(ObjectIdentifier(model))` so a file choice stays wit
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenAPickedFile")
 
-This drop target accepts local PDF files. For a dropped web address, check the scheme and
-host before opening it.
+This drop target accepts local PDF files. For a dropped web address, check the scheme, host
+and port before opening it and on each redirect.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/OpenADroppedFile")
 
@@ -132,7 +132,7 @@ throws ``PDFError/Code/invalidInput``.
 | Mode | What the file contains | Signed PDF |
 | --- | --- | --- |
 | `.incremental` (default) | Original bytes with edits appended | Retains signed revisions |
-| `.rewrite` | Fresh PDF without revision history. No guarantee of a smaller file | Throws ``PDFError/Code/permissionDenied`` |
+| `.rewrite` | Fresh PDF without revision history. No guarantee of a smaller file | Throws ``PDFError/Code/permissionDenied`` when the viewer detects a protected signature |
 
 Check what remains in the file before you share it.
 
@@ -162,7 +162,7 @@ Saving needs the ``DocumentPermission/download`` permission, which
 
 ``PDFViewer/saveLayer(_:)`` stores just your edits. Keep the exact base PDF with the layer.
 This can save storage if you already keep the base. The size depends on your edits.
-You can save a layer for any ready document, even before the first edit. Two documents
+With download permission you can save a layer before the first edit. Two documents
 over the same base each keep a copy in memory.
 
 Saving leaves the document and its undo history open. Each incremental save appends all
@@ -312,8 +312,8 @@ tracker and call `noteChange()` so the recovered work still counts as unsaved.
 
 ### Send the bytes back
 
-Saving is always your call. Nothing saves on its own, and the viewer never writes back to the file
-or URL a document came from: edits you don't save are gone when the tab closes.
+The viewer doesn't write edits back to the original file or URL. Save the PDF before closing
+the tab. Annotation sync and local checkpoints are separate (see <doc:SyncingAnnotations>).
 ``PDFViewer/save(_:mode:)`` and ``PDFViewer/saveLayer(_:)`` both return `Data`, and your app sends
 it to wherever the document lives, on disk or on your server.
 
@@ -322,9 +322,10 @@ leave the original PDF where it is, store the ``PDFViewer/saveLayer(_:)`` artifa
 reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:annotationNamePrefix:)`.
 
 An upload can time out or be cancelled after the server stores it. Use the same address
-for each `PUT` and a server that checks `If-Match`. Pass the signed-in user's session and
-the strong `ETag` of the copy you edited, including its quotes. After an uncertain result
-or a version conflict, check the server's copy before trying again.
+for each `PUT` and a server that checks `If-Match`. Replace the example URL with the exact HTTPS
+address for this file. The sample refuses redirects. Pass the signed-in user's default or ephemeral
+session and the strong `ETag` of the copy you edited, including its quotes. After an uncertain
+result or a version conflict, check the server's copy before trying again.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
 
@@ -424,26 +425,28 @@ Closing a tab that's already closed does nothing. ``PDFViewer/closeAll()`` close
 > isolated cookie storage, such as `URLSession(configuration: .ephemeral)`. Pass it to
 > `URLSessionDocumentFetcher(session:)` when you create the viewer.
 
-For custom headers, cookies or authentication, use
+Before sending credentials, check the scheme, host and port on the first request and each
+redirect. For custom headers, cookies or authentication, use
 `PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
 The session's headers are fixed at creation. The viewer keeps its fetcher for life.
 Create another viewer to change fetchers or switch to another user's session.
-For a token that expires, ask for one on each request. One fetcher serves every URL, so check
-the HTTPS host before adding credentials. Make the token provider respond to task
-cancellation too.
+For a token that expires, ask for one on each request. This fetcher accepts only your HTTPS host
+on port 443 and refuses redirects. Use a separate viewer for other sources. If your service
+needs redirects, check each destination before sending credentials. Make the token provider
+respond to cancellation too.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SendABearerToken")
 
-Check the failed tab's `error`. HTTP 401 and 403 give `permission-denied`, 404 gives `not-found`,
-and other unsuccessful statuses such as 500 give `operation-failed`. Even a successful response
-can give `invalid-input` if it contains a sign-in page instead of a PDF. In that case ask the user
+Check the failed tab's `error` and show a message. HTTP 401 and 403 give `permission-denied`,
+404 gives `not-found`, and a refused redirect or HTTP 500 gives `operation-failed`. Even a successful
+response can give `invalid-input` if it contains a sign-in page instead of a PDF. In that case ask the user
 to sign in again and call ``PDFViewer/retry(_:)``. It calls your fetcher for a fresh token.
 
 To fetch some other way, conform to ``DocumentFetcher``. Your `fetch(url:completion:)` answers
 its ``DocumentFetchCompletion`` once, with `finish(status:bytes:)` for any HTTP status or
 `failWith(failure:)` with a ``HostFailure``, and returns a ``DocumentFetchCancellation`` the
-viewer calls when the loading tab closes. The viewer decides what each status means, so your
-fetcher never checks it.
+viewer calls when the loading tab closes. The viewer decides what each status means, so pass it
+through unchanged.
 
 > Note: ``DocumentFetcher``, ``DocumentFetchCompletion`` and ``DocumentFetchCancellation`` come
 > from the engine's generated interface, so a conformer imports only `EmbedPDF`, unless your target
