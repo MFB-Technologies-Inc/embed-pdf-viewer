@@ -254,7 +254,7 @@ PDF locks keep the locked fields read-only.
 
 > Warning: Use `.include` for a custom lock, even on the last signature. A lock covering other
 > signature fields can invalidate earlier signatures or prevent later signatures and document
-> timestamps. Check `.all` and `.exclude` carefully. See <doc:Signatures>.
+> timestamps. Check `.all` and `.exclude` carefully. See <doc:Signatures#Lock-fields>.
 
 ### Review and consent
 
@@ -346,9 +346,17 @@ seal. If the field is signed, recover the signed bytes. Never retry signing on a
 
 ## Hand it to the next signer
 
+> Warning: Valid signatures from the expected people don't tell you whether they saw the
+> same contract. Pages can change before the buyer signs. Between signatures, a permitted
+> comment or a field's new appearance can cover text. Compare the returned PDF with the
+> copy you sent. Use <doc:SignatureVerdicts#See-what-changed-since-a-signature> to open
+> each signed revision.
+
 Keep the previous file until your server accepts the new bytes. Reopen them, check the actual
 answers, expected signature, certificate and locks, and confirm the seller's fields are still
-open. On a failed check or an uncertain upload, resolve that version before sending another.
+open after the buyer signs. Require `coverage.complete` on the document verdict for each
+returned copy. Even a permitted comment after the last signature fails this check.
+On a failed check or an uncertain upload, resolve that version before sending another.
 
 Keep one `ContractRun` alive outside the screen. Have `key` supply each person's signer.
 Have `present` show `screen(for:pad:)` and wait until the turn finishes saving and checking
@@ -416,10 +424,14 @@ viewer and checks the template, answers and locks. After the buyer signs, the se
 must still be empty and available for their turn. After the seller signs, their signature
 must cover a later revision than the buyer's.
 
-This example accepts approval signatures only. For a workflow where the buyer certifies the
-document, change the buyer's signing and verification code together. Require certification
-level `2` and include `.certification` in the trust anchor's `uses`. Level `1` prevents
-another signature.
+This example accepts approval signatures only. To protect the pages before the buyer sees
+them, add a field for your own certification and certify at level `2` before sending the PDF.
+Check that certification against your own certificate on each return. Unlocked fields can
+still change in value and appearance. See <doc:Signatures#Certify-a-document>.
+
+If the buyer certifies instead, change their signing call and require level `2` when
+checking their copy. Level `1` prevents another signature. For either variation, adapt
+the template and signer checks and include `.certification` in the trust anchor's `uses`.
 
 @Snippet(path: "EmbedPDF/Snippets/SigningFlow/SignAsTheSeller", slice: "checker")
 

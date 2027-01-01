@@ -95,7 +95,8 @@ private func checkSigners(
   let verdicts = try await signing.validate()
   try Task.checkCancellation()
   guard verdicts.count == names.count, try await !signing.hasPendingVerdicts(),
-    try await !signing.hasValidationFailed() else { throw CheckError.unconfirmed }
+    try await !signing.hasValidationFailed(),
+    try await signing.documentVerdict()?.coverage.complete == true else { throw CheckError.unconfirmed }
   for name in names {
     guard let certificate = expected[name], !certificate.isEmpty,
       let row = verdicts.first(where: { $0.signature.fieldName == name }),

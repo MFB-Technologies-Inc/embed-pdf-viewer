@@ -108,6 +108,11 @@ with the same `check` number. Return everything you have, or filter by the reque
 `at` and `certificate`. The viewer checks each anchor's limits again. Keep expired anchors
 because a signature can be judged at its timestamp.
 
+For a signature, the viewer asks for `.certification` when the signed revision's catalog
+names it as the certification and the signature carries a DocMDP reference. Otherwise it
+asks for `.signatures`. A later catalog edit doesn't change that choice. If the viewer
+can't recover the original restrictions, it uses the signature's own DocMDP reference.
+
 The request's `candidates` are the other certificates from the signature, the file and any
 fetches. With `validationRevocation` set, the viewer can fetch a missing issuer and include
 it in a later request. A provider that fetches the whole directory needn't send the signer's

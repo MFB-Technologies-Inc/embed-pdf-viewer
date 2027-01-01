@@ -117,13 +117,14 @@ to your server, and have your organization's authority issue it. Or build a self
 such as Apple's [swift-certificates](https://github.com/apple/swift-certificates). Give it a key usage of digital
 signature. Store the certificate, and return the same one next time.
 
-> Important: A self-signed certificate proves nothing by itself. Its signatures read as `.validUntrusted` for everyone,
-> the signer included, until an app has that very certificate among its trust anchors. For signatures anyone
+> Important: For a self-signed certificate, verify the owner's identity before you trust
+> that certificate as an anchor. Without that trust an otherwise valid signature can read
+> as `.validUntrusted`. See <doc:SignatureVerdicts#Read-a-verdict>. For signatures others
 > can check, use a certificate from an issuer they trust.
 >
 > This key stays on the device, also when the person moves to a new one. There they need a new key and
 > certificate. Signatures already made stay as they are. Keep a self-signed old certificate among your trust anchors, or
-> those signatures read as `.validUntrusted` again.
+> those signatures can read as `.validUntrusted` again.
 
 > Note: ``KeychainSigner`` runs no Keychain query of its own and sets no access control. Any
 > prompt at signing time comes from the access control the item already has.
@@ -210,11 +211,14 @@ deciding what to do. Don't sign again to repeat a check.
 | `2` | Filling in the form, signing, and the title and other metadata. |
 | `3` | Filling in the form, signing, comments, and the title and other metadata. |
 
-Every level refuses page changes, new or changed fields and attachments. They refuse applying redactions
-too. Choose `2` over
-`1` for a document that has to stay checkable for years: `1` also refuses the validation data and
-document timestamps that need. The PDF standard would allow both, but Acrobat reports such a certification as invalid once
-anything is added. The cost is that fields stay open, so lock the ones that matter.
+Certification blocks page edits, form design, attachments and applying redactions.
+Choose `2` if you need to add validation data or document timestamps later. Level `1`
+blocks both. If another app adds either, the viewer reports the certification as invalid.
+For these additions it follows Acrobat's verdict, although ISO 32000-2 allows them.
+
+Lock the answers that matter. Leave buttons that hide or show fields out of a form you
+certify at level `2`. A Hide action can run with fill permission, but saving a change to
+the field's visibility flags breaks that certification.
 
 Certifying after someone has signed throws `operation-failed`.
 ``SignatureCapability/canCertify()`` checks `allowCertify` in ``SignatureConfig`` and the
@@ -254,16 +258,16 @@ Signing can succeed even if a subsequent read fails. Refresh both the form and
 signature capabilities and require `.ready` before relying on the checks or a new
 `FormField.lockedBy` value.
 
-> Warning: `.all` covers signature fields too, and so does `.exclude` for each one you don't name. On a
-> document someone has already signed, such a lock makes their signature `.invalid`, although `sign`
-> succeeds. Nobody can sign after it either: a signature field it covers throws `permission-denied`, and
-> so does one added later. A document timestamp needs a field of its own, so that's refused as well.
-> Validation data needs no field and can still be stored. Adding a signature field after such a lock is enough to make the signatures already there `.invalid`.
+> Warning: Before signing, check whether the proposed lock covers another signature
+> field. That can break an earlier signature without an `.invalidationPredicted` warning.
+> The event covers unsaved edits. Signing installs the signed bytes immediately.
 
-When several people sign, use `.include` with the fields that matter, for the last signer too. `.exclude` that names every
-other signature field keeps those working, but still covers any field added later. A lock the PDF brings
-does the same harm, so look at `SignatureInfo.lock` before you sign. Use `.all` only
-for a document's one and only signature, with no document timestamp to follow.
+Use `.include` for the answers that matter, even for the last signer. Check a lock
+supplied by the PDF too. `.all` covers signature fields, and `.exclude` covers those
+you leave off its list. Signing a covered field throws `permission-denied`. A lock can
+also cover a new field's name and prevent a seal or document timestamp. Reserve `.all`
+for a single signature with no document timestamp to follow. Validation data alone
+needs no field. See <doc:SignatureVerdicts#See-what-changed-since-a-signature>.
 
 ## Timestamp a signature
 
@@ -354,7 +358,11 @@ An issuer may stop answering after a certificate expires. Set `revocation` to co
 answers while they're available. Set `documentTimestamp` to cover the stored evidence
 with a separate timestamp. It uses the viewer's configured `timestampAuthority`.
 
-The signature lands first. Check `validationInfoError` even when `sign` returns a result.
+The signature lands first. An incremental save appends new answers after the signed
+revision, leaving the signed bytes intact. Check the verdict again after reopening the
+file. See <doc:Signatures#Certify-a-document> for the level `1` restriction.
+
+Check `validationInfoError` even when `sign` returns a result.
 With an error and `validationInfo` together, the answers step completed but the document
 timestamp failed. Two `nil` values can mean the step was skipped, for example without
 `doc.sign`. `completeSignature` and a `place` that signs follow the same sequence.
@@ -644,6 +652,11 @@ mode, and is one step to undo too. Any other push button throws `invalid-input`.
 > field still counts as unsigned: it stays in ``SignatureCapability/unsignedFields()`` and
 > ``SignatureCapability/validate(_:)-(SignatureValidateRequest)`` has no verdict for it.
 
+Changing only the appearance of an unsigned, unlocked signature field can preserve
+earlier approvals and level `2` or `3` certifications. Signing that field later with
+the same mark or a new one is a separate change. Check the earlier signatures again
+as described in <doc:SignatureVerdicts#See-what-changed-since-a-signature>.
+
 To add a signature field to a document that has none, create one of family `.signature`, as
 <doc:BuildingForms> shows.
 
@@ -714,9 +727,11 @@ signature reads that take a `FormFieldRef`. Stop if the field is missing.
 
 `signer` holds the name, reason, location and time the file states.
 `kind` distinguishes a signature from a document timestamp. `docMdp` is the permission
-the signature carries. Check `catalogCertification` or `protection()?.certification`
-to find the document's certification. The widget, its page and its annotation can each
-be absent. Match a signature to its verdict by
+the signature carries. `catalogCertification` and `protection()?.certification` describe
+the current file. See <doc:TrustLists#Answer-requests-from-the-viewer> for how the
+viewer chooses between approval and certification when checking trust.
+
+The widget, its page and its annotation can each be absent. Match a signature to its verdict by
 `verdict.signature.field`, or ask ``SignatureCapability/verdict(_:)``. ``SignatureCapability/signature(_:)`` returns
 the facts of one signature field, signed or not. ``SignatureCapability/reveal(_:)`` moves the stage to a field's box, a third
 of the way down the view. It does nothing for a field without a box, such as a seal's.

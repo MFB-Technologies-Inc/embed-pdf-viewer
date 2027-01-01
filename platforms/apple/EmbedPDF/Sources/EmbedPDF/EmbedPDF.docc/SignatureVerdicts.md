@@ -95,6 +95,9 @@ establish either result. Even intact bytes can have forbidden changes after them
 | `.invalid` | There's proof: changed bytes, a signature that doesn't match, a forbidden change, or a withdrawn certificate. |
 | `.indeterminate` | Something couldn't be established. |
 
+A self-signed certificate alone doesn't establish who signed. You can still check the
+signed bytes with `integrity` and look for later changes in `modifications`.
+
 For `.validUntrusted`, look at `trust`. `.untrusted` means the signer didn't meet your terms.
 `.unknown` means nobody could say, so don't show it as a refusal. The other members answer one
 question each:
@@ -408,18 +411,35 @@ example stops there.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/ReviewSignedChanges")
 
-``SignatureCapability/analyzeChanges(since:until:)`` takes the signature's index:
+Pass the signature's index to ``SignatureCapability/analyzeChanges(since:until:)``.
+It throws if the signature has no `revisionIndex` to start from. With a starting index
+but a broken or rebuilt cross-reference chain (`chainValid` is false), the comparison
+returns `.indeterminate` because the viewer can't tell the revisions apart.
+
+By default the comparison includes unsaved edits. Pass `until: .persisted` to stop at the
+loaded file. You get the verdict and the main finding, if any, without a list of changes.
+You can't compare two arbitrary revisions or try a different certification level.
 
 | `verdict` | What it means |
 |---|---|
-| `.unchanged` | Nothing changed. |
-| `.permitted` | The signature allows what changed, such as a filled field or another signature. |
-| `.forbidden` | It doesn't, such as a rotated page. `primary` is the change that decided it. |
-| `.indeterminate` | Part of the file can't be read. |
+| `.unchanged` | The comparison found no effective change. Later revisions can still exist. |
+| `.permitted` | The signature allows the changes. |
+| `.forbidden` | A change breaks the signature, such as a rotated page. See `primary` for the reason. |
+| `.indeterminate` | The viewer lacks evidence to decide. |
 
-It always compares from a signature: to the document with your unsaved edits, or to the saved file with
-`until: .persisted`. It can't compare two versions of the file with each other. You get the verdict and the one change that decided it,
-not a list of everything that changed, and you can't ask how another certification level would judge the same changes.
+For an approval, the viewer compares the document as it stands with the signed revision.
+An edit you undo exactly drops out of that comparison. Where filling is allowed, rewriting
+an object with the identical value and unchanged stream data doesn't count as an edit.
+A level `1` certification forbids even that rewrite.
+
+A certification also checks the revisions in between. Saving a forbidden change and
+undoing it in a later revision leaves the certification invalid.
+
+| Change | How the viewer judges it |
+|---|---|
+| Fill in an unlocked field | Where filling is allowed, the answer can come from someone other than the signer. Your app still controls who can write it. See <doc:Permissions>. |
+| Add a field for a new signature or document timestamp | A signature that allows filling can stay valid when you add and sign a new field. A lock covering its name forbids the addition. Check the earlier verdicts again after signing. |
+| Replace a signed field's appearance | The signature sealed that drawing too. Replacing it in another app breaks the signature. For an unsigned box, see <doc:Signatures#Draw-a-signature-without-a-certificate>. |
 
 ``SignatureCapability/readRevision(_:)`` returns the file as that signature sealed it, a complete PDF
 you can open next to the current one. It needs `doc.download`. It takes a signed field, so a revision
