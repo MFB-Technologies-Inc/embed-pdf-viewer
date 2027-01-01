@@ -148,7 +148,7 @@ can be underway before you see a result. Use the first matching row below.
 | What you read | What to show |
 |---|---|
 | A read failed, `status()` is `.error` or `.forbidden`, or `hasValidationFailed()` is true | “Check failed” or “Access denied”. Hide old results. |
-| `status()` is `.loading`, `hasPendingVerdicts()` is true, or a `validate()` call your app started is still running and the document verdict is `nil` | “Checking” while you wait. |
+| `status()` is `.loading`, `hasPendingVerdicts()` is true, a `validate()` call your app started is still running and the document verdict is `nil`, or the document or trust settings changed during the read | “Checking”. Read again. |
 | No snapshot or status other than `.ready` | “Unknown”. Retry the read. |
 | `chainValid` is false | “Unknown”. The revision chain is broken or rebuilt. Each signature's `summary` is `.indeterminate`. |
 | A complete, current snapshot has no signed fields, no verdict rows and no document verdict | “No signatures”. |

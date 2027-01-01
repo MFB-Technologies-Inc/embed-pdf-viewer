@@ -769,8 +769,10 @@ root certificate you trust, such as your organization's:
 
 ``SignatureCapability/validate(_:)-(SignatureValidateRequest)`` judges every signature and answers a
 ``SignatureVerdict`` for each. You rarely have to call it: a signed document is checked when it
-opens, after each edit and when the trust changes, and a current check publishes a `.validated` event when it succeeds. Edits in quick
-succession share a check scheduled 300 ms after the last edit, while a new trust or `validationRevocation` starts one at once.
+opens and after each edit. A successful current check publishes a `.validated` event.
+Edits in quick succession share a check scheduled 300 ms after the last edit.
+Changing trust or `validationRevocation` starts a check immediately if a check is
+running, pending or failed, or the viewer already has verdicts.
 ``SignatureCapability/validate(_:_:)`` runs the same check over all signatures and returns
 one verdict. An unsigned or unknown field gives `not-found`.
 ``SignatureCapability/verdict(_:)`` returns a field's last
