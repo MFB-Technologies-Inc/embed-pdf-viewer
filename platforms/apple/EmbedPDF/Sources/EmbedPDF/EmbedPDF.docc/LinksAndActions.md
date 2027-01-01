@@ -371,7 +371,8 @@ check finishes. For a known form, pass the entries you expect in submission orde
 Use the answers the user confirmed, including the selected checkbox's state name. The sample
 refuses any difference, including a change in order.
 The sample uses a fresh ephemeral session without signing in. If the server requires
-authentication, sign in with the document's account in that session before sending.
+authentication, sign in with the document's account through that session before calling
+`session.data(for:delegate:)`. See <doc:OpeningAndSaving#Fetch-documents-yourself>.
 Supply `enqueue` from your app to schedule work for that document and return immediately.
 Show missing and invalid answers in the form. Keep answers, addresses and validation
 messages out of logs. Wait for the work to finish before closing the document.

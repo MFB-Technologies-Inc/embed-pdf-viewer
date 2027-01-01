@@ -58,7 +58,10 @@ there and reports `.revealed`. For a web link (`.uri`), check the scheme, show t
 host name and ask before opening it. Apply the same checks in your opener. When the viewer
 queues the address for a `ViewerURIOpener`, it reports `.openedUri` instead. Don't open it again.
 In the `ReaderWithLinks` and `BookmarksSheet` reference examples, pass the confirmation
-callback as `askToOpen`.
+callback as `askToOpen`. When you use both views for the same document, handle each
+address once. With the link plugin installed and the stage reader listening, a bookmark
+can also reach `onLinkActivation`. In that case let the reader ask and leave the
+outline panel's `.uri` result alone. When the reader isn't listening, ask in the panel.
 
 On a Mac, adding Control or Command to a scroll wheel event doesn't make the reader zoom.
 Offer a pinch, a double tap or zoom buttons.

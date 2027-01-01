@@ -93,8 +93,11 @@ pages are scanned: ``SearchCapability/hits(on:)`` lists them, for one page or al
 | ``SearchCapability/activeHitIndex()`` | The active hit's place, counted from 0, for a "3 of 17" label |
 | ``SearchCapability/error()`` | Why the last search failed, when the status is `.error` |
 
-In SwiftUI, `SearchModel` in `EmbedPDFModels`
-mirrors all of it:
+In SwiftUI, `SearchModel` in `EmbedPDFModels` follows the hits, active index,
+progress and status. Read the query and its options from ``SearchCapability/query()``.
+Check `model.status` as well as `model.error`. A search the viewer starts after
+an edit can fail and leave partial results. For the reason, call
+``SearchCapability/error()`` while the session's status is `.error`.
 
 @Snippet(path: "EmbedPDF/Snippets/Text/SearchResults", slice: "list")
 
@@ -124,6 +127,8 @@ Cancelling a scan keeps its hits. The bar cancels its work when it disappears an
 requests a clear when the input changes. Show the results, `SearchHighlightOverlay`
 and any controls over matches only while `options.pendingClear == nil`. Keep the
 find bar available. It retries a failed clear when it reopens or you submit again.
+While a clear is pending and the bar is closed, show “Clear unconfirmed. Reopen Find to retry.”
+in place of the results.
 
 In the `pageOverlay` of `StageReaderView(model: session.reader)`, unwrap
 `session.pageInfo(for: page)` as `info` for

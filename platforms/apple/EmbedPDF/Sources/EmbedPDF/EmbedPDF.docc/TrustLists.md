@@ -79,8 +79,9 @@ parameter. For example, return it in your app's configuration. The sample accept
 `https://app.example.com/api/trust` with that parameter and
 refuses redirects. Use the same URL throughout a check. Replace the example endpoint in the
 sample with your own. Pass a dedicated session with isolated cookie storage, such as
-`URLSession(configuration: .ephemeral)`. If your route requires authentication, authenticate that
-session for the account making the check.
+`URLSession(configuration: .ephemeral)`. If your route requires authentication, sign in through
+that session for the account making the check. See
+<doc:OpeningAndSaving#Fetch-documents-yourself>.
 
 ```swift
 let provider = try ServerListTrust(route: route, network: network)

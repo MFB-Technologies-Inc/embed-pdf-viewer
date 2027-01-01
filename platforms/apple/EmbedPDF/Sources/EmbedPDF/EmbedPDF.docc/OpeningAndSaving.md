@@ -325,7 +325,8 @@ reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:an
 An upload can time out or be cancelled after the server stores it. Use the same address
 for each `PUT` and a server that checks `If-Match`. Replace the example URL with the exact HTTPS
 address for this file. The sample refuses redirects. Create a dedicated session with
-`URLSession(configuration: .ephemeral)` and authenticate it for the document's owner.
+`URLSession(configuration: .ephemeral)` and authenticate it for the document's owner as shown in
+<doc:OpeningAndSaving#Fetch-documents-yourself>.
 Pass that session and the strong `ETag` of the copy you edited, including its quotes.
 After an uncertain result or a version conflict, check the server's copy before trying again.
 Call `session.finishTasksAndInvalidate()` after the last upload.
@@ -425,15 +426,31 @@ Closing a tab that's already closed does nothing. ``PDFViewer/closeAll()`` close
 
 > Important: The default ``URLSessionDocumentFetcher`` uses `URLSession.shared`. It shares cookies
 > with other viewers and the rest of the app. Give each signed-in user a separate session with
-> isolated cookie storage, such as `URLSession(configuration: .ephemeral)`. Pass it to
-> `URLSessionDocumentFetcher(session:)` when you create the viewer.
+> isolated cookie storage.
 
 Before sending credentials, check the scheme, host and port on the first request and each
-redirect. For custom headers, cookies or authentication, use
-`PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
+redirect. For a server that signs people in with a cookie, start with
+`let network = URLSession(configuration: .ephemeral, delegate: RefuseDownloadRedirects(), delegateQueue: nil)`.
+Use the `RefuseDownloadRedirects` delegate from the sample below in the same file.
+Send your app's sign-in request through `network` to your approved HTTPS endpoint.
+Refuse redirects and check that the server signed in the expected account before sending
+private data. The session keeps the server's cookies in memory. Signing in through another
+session doesn't sign this one in.
+
+Pass `network` to `URLSessionDocumentFetcher(session:)` when you create the viewer.
+For custom headers, cookies or authentication, use
+`try PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: network))`.
 The session's headers are fixed at creation. The viewer keeps its fetcher for life.
 Create another viewer to change fetchers or switch to another user's session.
 One fetcher serves every remote URL in the viewer.
+
+`PDFReaderModel` creates its own viewer with the default fetcher. For a private PDF,
+download the bytes through your account's session and call `await model.open(data, name: name)`,
+or build the reader from components around a viewer with your own fetcher.
+
+Keep `network` for that account's requests. After the last request finishes, call
+`network.finishTasksAndInvalidate()`. Start a fresh session for another account.
+For a bearer token instead, see the fetcher below.
 
 For a token that expires, ask for one on each request. Bind `token` to the account that
 opened the document. This fetcher accepts only your HTTPS host

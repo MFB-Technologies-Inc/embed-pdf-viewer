@@ -21,9 +21,15 @@ let updates = Task { await model.task() }
 @MainActor func observe() {
   withObservationTracking {
     _ = model.hitCount
+    _ = model.status
   } onChange: {
     Task { @MainActor in
-      print("\(model.hitCount) hits")
+      // An automatic search after an edit can fail without setting model.error.
+      if model.status == .error {
+        print("Search failed. The results may be incomplete.")
+      } else {
+        print("\(model.hitCount) hits")
+      }
       observe()
     }
   }

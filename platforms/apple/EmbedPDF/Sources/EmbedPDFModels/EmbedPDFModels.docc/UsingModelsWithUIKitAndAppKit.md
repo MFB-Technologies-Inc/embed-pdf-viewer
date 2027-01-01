@@ -59,7 +59,8 @@ can fail too. Each model has its own rules for clearing errors.
 - ``ToolModel`` clears its error on a successful action. A successful read clears only a
   read error.
 - ``SearchModel`` clears on a good ``SearchModel/searchSubmitted()`` or
-  ``SearchModel/clearButtonTapped()``.
+  ``SearchModel/clearButtonTapped()``. Observe ``SearchModel/status`` too. An automatic search
+  after an edit can fail without setting `error`. Its hits may be incomplete.
 - ``TextSelectionModel`` clears when the next ``TextSelectionModel/dragBegan(at:on:start:)``
   or ``TextSelectionModel/clear()`` runs.
 
@@ -145,8 +146,9 @@ includes the stage's view rotation as well as the page's own.
 
 ## Costs to know
 
-- ``ToolModel`` asks `canUseTool` once per registered tool after each state revision it receives:
-  20 calls with the annotation plugin's tools, and a scroll is a revision.
+- ``ToolModel`` reads the registered tools and the active tool ID, then asks `canUseTool`
+  once per registered tool after each state revision it receives. A scroll is a revision.
+  The number of calls depends on the plugins and tools you install.
 - ``ThumbnailModel`` renders each page with the engine's thumbnail call, 512 pixels on the long
   side, and turns it to the page as shown. Its page list is a snapshot, so after a page edit make
   a new model from the new list.

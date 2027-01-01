@@ -23,8 +23,15 @@ struct SearchResults: View {
       }
     }
     .safeAreaInset(edge: .bottom) {
-      if model.error != nil {
-        Text("A search or navigation step failed. Check the page and try again.")
+      if model.status == .error {
+        Text("Search failed. The results may be incomplete. Try again.")
+      } else if model.status == .cancelled {
+        Text("Search stopped. The results may be incomplete.")
+      } else if model.status == .complete && model.hitCount == 0 && model.hits.isEmpty {
+        Text("No matches.")
+      }
+      if let error = model.error {
+        Text("Last model error: \(error.code.rawValue)")
       }
       if model.status == .searching, model.progress.pageCount > 0 {
         ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount)
@@ -109,7 +116,13 @@ struct FindBar: View {
       Text(failure)
     }
     .onAppear {
-      if options.pendingClear != nil { enqueueClear() }
+      if options.pendingClear != nil {
+        failure = ""
+        enqueueClear()
+      }
+    }
+    .onChange(of: model.status) {
+      if model.status == .searching && options.pendingClear == nil { failure = "" }
     }
     .onChange(of: options.text) { invalidateSearch() }
     .onChange(of: options.matchCase) { invalidateSearch() }
@@ -218,17 +231,20 @@ struct FindBar: View {
         }
         let query = SearchQuery(
           text: text, matchCase: matchCase, wholeWord: wholeWord)
-        let result = try await search.search(query)
-        guard currentInput() else { return }
-        if result.status == .cancelled { failure = "Search stopped." }
-        if result.status == .complete && result.hitCount == 0 && !text.isEmpty {
-          failure = "No matches."
+        do {
+          _ = try await search.search(query)
+        } catch {
+          // The list already reports a failed scan. A refusal can leave the session idle.
+          if (try? await search.status()) == .error { return }
+          throw error
         }
+        guard currentInput() else { return }
       } else {
-        let hit = backwards
-          ? try await search.previousHit()
-          : try await search.nextHit()
-        if currentInput(), hit == nil { failure = "No match available." }
+        if backwards {
+          _ = try await search.previousHit()
+        } else {
+          _ = try await search.nextHit()
+        }
       }
     } catch {
       if currentInput() { failure = error.localizedDescription }
