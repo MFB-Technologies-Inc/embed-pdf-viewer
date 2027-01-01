@@ -24,7 +24,8 @@ if result.status == .complete {
 let selection = try await viewer.selection(for: document)
 if let hit = try await search.activeHit() {
   try await selection.select(hit)
-  print("Characters:", try await selection.readText().count)
+  let selectedText = try await selection.readText()
+  print("Characters:", selectedText.count)
 }
 
 try await viewer.destroy()

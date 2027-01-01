@@ -15,13 +15,15 @@ for page in try await viewer.pages(of: document) {
   // A page's links aren't there until it's loaded.
   try await link.ensureLoaded(page.page)
   for item in try await link.links(on: page.page) {
-    print("Page", page.index + 1, "label length:", try await link.label(for: item).count, item.bounds)
+    let tooltip = try await link.label(for: item)
+    print("Page", page.index + 1, "label length:", tooltip.count, item.bounds)
   }
 }
 
 // snippet.follow
 if let item = try await link.allLinks().last {
-  switch try await link.activate(item) {
+  let activation = try await link.activate(item)
+  switch activation {
   case let .uri(uri):
     // The PDF wrote the address, so open only the kinds you expect.
     if let url = URL(string: uri),

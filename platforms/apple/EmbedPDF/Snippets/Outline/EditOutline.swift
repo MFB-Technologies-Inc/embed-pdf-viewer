@@ -33,9 +33,10 @@ if let page = try await viewer.page(at: 0, in: document)?.page, try await outlin
 }
 
 try await outline.expandAll()
-for row in try await outline.rows() {
-  print("Bookmark depth:", row.depth)
+let bookmarks = try await outline.rows().map {
+  (title: $0.item.title, depth: $0.depth)
 }
+print("Bookmarks:", bookmarks.count)
 if try await outline.isIncomplete() {
   print("Part of this outline couldn't be read")
 }

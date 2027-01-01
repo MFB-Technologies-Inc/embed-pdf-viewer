@@ -32,10 +32,16 @@ let square = try await annotations.create(
   SquareAnnotationDraft(box: Rect(x: 72, y: 400, width: 200, height: 40), color: "#1f6feb"),
   on: page)
 try await annotations.threads.setLink(.uri("https://example.com/help"), on: square)
-if try await annotations.threads.linkTarget(square) != nil { print("Link set.") }
+let target = try await annotations.threads.linkTarget(square)
+if case let .uri(address)? = target {
+  print("Expected link:", address == "https://example.com/help")
+}
 
 let links = try await viewer.link(for: document)
 try await links.ensureLoaded(page)
-for item in try await links.links(on: page) { print("Label length:", try await links.label(for: item).count) }
+for item in try await links.links(on: page) {
+  let tooltip = try await links.label(for: item)
+  print("Label length:", tooltip.count)
+}
 
 try await viewer.destroy()

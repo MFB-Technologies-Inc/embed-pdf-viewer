@@ -15,13 +15,15 @@ let document = try await viewer.open(data)
 // The outline and the metadata are empty until you load them.
 let outline = try await viewer.outline(for: document)
 try await outline.ensureLoaded()
-for row in try await outline.rows() {
-  print("Bookmark depth:", row.depth)
+let bookmarks = try await outline.rows().map {
+  (title: $0.item.title, depth: $0.depth)
 }
+print("Bookmarks:", bookmarks.count)
 
 let metadata = try await viewer.metadata(for: document)
 try await metadata.ensureLoaded()
-print("Has title:", try await metadata.snapshot()?.title != nil)
+let documentTitle = try await metadata.snapshot()?.title
+print("Has title:", documentTitle != nil)
 
 let pageEdit = try await viewer.pageEdit(for: document)
 let first = try await viewer.pages(of: document)[0].page

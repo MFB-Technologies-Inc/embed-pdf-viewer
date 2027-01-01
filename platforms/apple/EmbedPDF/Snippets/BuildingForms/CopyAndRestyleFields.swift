@@ -34,7 +34,8 @@ let restyled = try await form.updateWidget(
 guard restyled.bounds == Rect(x: 72, y: 72, width: 240, height: 28) else {
   throw PDFError(.operationFailed, detail: "Check the box's size and position.")
 }
-print("Updated box:", restyled.bounds)
+let updatedStyle = restyled.fieldsJson
+print("Style available:", !updatedStyle.isEmpty)
 // snippet.end
 
 // snippet.repeat

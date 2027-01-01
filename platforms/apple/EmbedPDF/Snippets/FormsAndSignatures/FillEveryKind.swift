@@ -15,22 +15,30 @@ func example(_ form: FormCapability) async throws {
   // snippet.show
 
   // snippet.read
-  for field in try await form.fields() {
+  let answers = try await form.fields().map { field -> (name: String, values: [String]) in
+    let values: [String]
     switch field.detail {
-    case .text: print("Text field")
+    case let .text(value, _, _, _, password, _):
+      values = password ? [] : [value]
     case .checkbox:
-      // A field can have several boxes, such as "Yes" and "No".
-      let boxes = field.widgets.compactMap(\.toggle)
-      // Show boxes.filter(\.checked).map(\.exportValue) in the form.
-      print("Checkboxes:", boxes.count)
-    case .radio: print("Radio group")
-    case let .combobox(_, _, _, options): print("Dropdown options:", options.count)
-    case let .listbox(_, _, options): print("List options:", options.count)
-    case .signature: print("Signature field")
-    case .pushbutton: print("Push button")
-    case .unknown: print("Unsupported field")
+      values = field.widgets.compactMap(\.toggle)
+        .filter(\.checked).map(\.exportValue)
+    case let .radio(value, _, _, _):
+      values = value == "Off" ? [] : [value]
+    case let .combobox(value, _, _, _):
+      values = [value]
+    case let .listbox(selected, _, _):
+      values = selected
+    case let .signature(signed):
+      values = [signed ? "Signed" : "Unsigned"]
+    case let .pushbutton(hasImage, _):
+      values = [hasImage ? "Has picture" : "No picture"]
+    case .unknown:
+      values = []
     }
+    return (field.name, values)
   }
+  print("Fields read:", answers.count)
   // snippet.end
 
   // snippet.write

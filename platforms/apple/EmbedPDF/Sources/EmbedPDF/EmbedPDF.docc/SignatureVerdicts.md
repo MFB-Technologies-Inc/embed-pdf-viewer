@@ -177,7 +177,7 @@ verdicts in place and both flags false, so handle the thrown error too.
 ## Identify the signer
 
 Import `EmbedPDF`, `Foundation` and `Security` for the examples below. Here `verdict`
-is one current signature verdict. The examples print only what they can read. If a
+is one current signature verdict. Keep certificate names and email addresses out of logs. If a
 certificate can't be decoded or an email lookup fails, show that detail as unknown.
 
 ### Who signed, and when
@@ -199,9 +199,16 @@ The first entry of `path` is the signer's certificate. Security reads its name a
 
 ```swift
 if let der = verdict.path?.first, let certificate = SecCertificateCreateWithData(nil, der as CFData) {
+  let certificateName = SecCertificateCopySubjectSummary(certificate) as String?
   var emails: CFArray?
-  SecCertificateCopyEmailAddresses(certificate, &emails)
-  print(SecCertificateCopySubjectSummary(certificate) as Any, emails as Any)
+  let status = SecCertificateCopyEmailAddresses(certificate, &emails)
+  let emailAddresses = status == errSecSuccess ? emails : nil
+  print("Has certificate name:", certificateName != nil)
+  if let emailAddresses {
+    print("Email count:", CFArrayGetCount(emailAddresses))
+  } else {
+    print("Email addresses unknown.")
+  }
 }
 ```
 
@@ -210,10 +217,15 @@ trust is in it twice:
 
 ```swift
 var shown: Set<Data> = []
+var certificateNames: [String?] = []
 for der in verdict.path ?? [] where shown.insert(der).inserted {
-  guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else { continue }
-  print(SecCertificateCopySubjectSummary(certificate) as String? ?? "A certificate without a name")
+  guard let certificate = SecCertificateCreateWithData(nil, der as CFData) else {
+    certificateNames.append(nil)
+    continue
+  }
+  certificateNames.append(SecCertificateCopySubjectSummary(certificate) as String?)
 }
+print("Certificates:", certificateNames.count)
 ```
 
 On iOS, use a DER certificate parser to read the organization and country.
@@ -388,7 +400,7 @@ again:
 
 ```swift
 for gap in verdict.trustGaps {
-  print("couldn't ask \(gap.source): \(gap.reason), \(gap.detail ?? "")")
+  print("Couldn't ask a trust source:", gap.reason)
 }
 ```
 

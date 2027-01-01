@@ -105,7 +105,10 @@ struct FindBar: View {
     .onChange(of: options.text) { invalidateSearch() }
     .onChange(of: options.matchCase) { invalidateSearch() }
     .onChange(of: options.wholeWord) { invalidateSearch() }
-    .onDisappear { options.work?.cancel() }
+    .onDisappear {
+      invalidateSearch()
+      options.work?.cancel()
+    }
   }
 
   private func invalidateSearch() {
@@ -132,6 +135,7 @@ struct FindBar: View {
     let text = options.text
     let matchCase = options.matchCase
     let wholeWord = options.wholeWord
+    invalidateSearch()
     let previous = options.work
     previous?.cancel()
     failure = ""

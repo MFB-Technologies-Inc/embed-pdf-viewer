@@ -33,6 +33,7 @@ if opened.count > 1 {
   // Closing frees the document's memory. Save first to keep its edits.
   try await viewer.close(opened[0])
 }
-print("Active:", try await viewer.activeDocument()?.id ?? "none")
+let activeDocument = try await viewer.activeDocument()
+print("Active:", activeDocument?.id ?? "none")
 
 try await viewer.destroy()

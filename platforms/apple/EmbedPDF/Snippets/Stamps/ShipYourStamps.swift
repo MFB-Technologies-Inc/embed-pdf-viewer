@@ -67,7 +67,7 @@ final class ReportingStore: StampLibraryStore {
   func put(id: String, bytes: Data) throws {
     do { try files.put(id: id, bytes: bytes) }
     catch {
-      print("Couldn't save library", id)
+      print("Couldn't save the stamp library.")
       throw error
     }
   }
@@ -75,7 +75,7 @@ final class ReportingStore: StampLibraryStore {
   func delete(id: String) throws {
     do { try files.delete(id: id) }
     catch {
-      print("Couldn't remove library", id)
+      print("Couldn't remove the stamp library.")
       throw error
     }
   }

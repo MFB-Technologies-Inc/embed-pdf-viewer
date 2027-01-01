@@ -35,8 +35,9 @@ guard try await annotations.status() == .ready else {
 }
 for info in try await annotations.list(AnnotationFilter(subtype: "link")) {
   do {
-    switch try await annotations.threads.linkTarget(info.annotationRef) {
-    case let .goto(destination): print("page", destination)
+    let target = try await annotations.threads.linkTarget(info.annotationRef)
+    switch target {
+    case .goto: print("Page destination")
     case .uri: print("Web address")
     case .named: print("Command")
     case nil: print("does nothing")

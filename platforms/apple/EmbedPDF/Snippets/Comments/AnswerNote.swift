@@ -31,7 +31,9 @@ try await threads.setStatus(.accepted, of: note)
 try await threads.setMarked(true, note)
 
 if let thread = try await threads.thread(note) {
-  print("Replies:", thread.replies.count, "marked by:", thread.markedBy.count)
+  let discussion = [thread.root.contents] + thread.replies.map(\.contents)
+  let verdict = thread.status
+  print("Comments:", discussion.count, "has verdict:", verdict != nil && verdict != "none")
 }
 
 try await viewer.destroy()

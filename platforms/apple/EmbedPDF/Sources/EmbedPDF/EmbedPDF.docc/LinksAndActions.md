@@ -118,7 +118,8 @@ The PDF supplied the address, so ask before you open it.
 Exactly one side opens an address. With an opener, `activate` returns `.openedUri` and
 ``LinkCapability/events`` reports the same, so a handler you have for `.uri` stays quiet. The `address` in it is the
 text of the PDF, to show or to count, never to open. It also doesn't say that the address opened: when your opener throws,
-``PDFViewer/observeReportedErrors()`` has an `openUri failed` without your error's text, so log that yourself.
+``PDFViewer/observeReportedErrors()`` reports `openUri failed` without your error's text. Show a
+useful failure message in your app and keep the address and error text out of logs.
 
 Use the optional `documentID` in `openURI` to choose the window for your dialog. Provide a
 fallback when it's `nil`. Requests arrive one at a time. The next address waits for your
@@ -461,7 +462,8 @@ This logs what didn't run. An action stopped by `.block` isn't in it, so look fo
 
 ### Read the submits as a stream
 
-``FormCapability/submissions`` gives the same submits as an `AsyncStream`:
+``FormCapability/submissions`` gives the same submits as an `AsyncStream`. Pass a `show` closure
+that displays each entry's `name` and `value` in your form:
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadSubmissions")
 

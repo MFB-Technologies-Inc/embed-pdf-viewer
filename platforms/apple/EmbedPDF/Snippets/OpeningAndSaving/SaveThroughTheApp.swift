@@ -60,7 +60,7 @@ func save(_ document: DocumentInfo, in viewer: PDFViewer) async -> String {
     case .cancelled: return "Not saved"
     }
   } catch {
-    return "Not saved: \(error.detail)"
+    return "Save failed"
   }
 }
 // snippet.hide
@@ -75,5 +75,6 @@ try await viewer.start()
 let document = try await viewer.open(Data(contentsOf: copy))
 await files.remember(copy, for: document)
 _ = try await viewer.metadata(for: document).update(MetadataPatch(title: "Changed"))
-_ = await save(document, in: viewer)
+let outcome = await save(document, in: viewer)
+print(outcome)
 try await viewer.destroy()

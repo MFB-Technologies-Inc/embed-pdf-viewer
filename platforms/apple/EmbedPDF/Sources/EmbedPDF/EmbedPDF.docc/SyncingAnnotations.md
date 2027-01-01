@@ -115,8 +115,9 @@ anything whose delivery you can't confirm.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
 be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
-one that refuses or corrects it does, since the annotation changes. The events don't say where a change came from. To tell people that someone else changed a comment, use
-what `apply` returns, where `annotations` is the document's ``AnnotationCapability``:
+one that refuses or corrects it does, since the annotation changes. The events don't say where a
+change came from. To find the visible annotations another person's change affected, use what `apply`
+returns. Here `annotations` is the document's ``AnnotationCapability``:
 
 ```swift
 let result = try await sync.apply(change, author: author)
@@ -126,7 +127,7 @@ for record in result.applied {
   guard !record.deleted, let key = record.key, let ref = try await sync.refOf(key),
     try await annotations.get(ref) != nil
   else { continue }
-  print("A comment changed.")
+  print("An annotation changed.")
 }
 ```
 
