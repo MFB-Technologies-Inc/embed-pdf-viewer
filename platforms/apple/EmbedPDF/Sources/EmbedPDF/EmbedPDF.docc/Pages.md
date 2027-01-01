@@ -65,7 +65,7 @@ document by ref. Each edit is one undo step (<doc:UndoAndRedo>).
 Ask with ``PageEditCapability/canEdit()`` and ``PageEditCapability/canExtract()`` before you show a
 button. A refused call throws ``PDFError/Code/permissionDenied``. A certified document can forbid
 page edits whatever scope you gave. For an insert from another open document, also check
-``PDFViewer/canDownload(_:)`` on the source.
+``PDFViewer/canDownload(_:)`` on the source. Open both documents in the same ``PDFViewer``.
 
 These rotations are written into the file. To turn only what's on screen, turn the stage's view
 instead (<doc:ViewingPages>), and keep the two on different buttons. A relative turn is
@@ -121,8 +121,10 @@ a `placement`. The call returns the new pages' refs as `inserted`, so you can se
 to them.
 
 If opening the PDF requires a password, inserting its bytes throws
-``PDFError/Code/permissionDenied``. Open it with its password as a document of its own, then pass
-the ready ``DocumentInfo`` and its own page refs to ``PageEditCapability/insert(_:from:at:)``.
+``PDFError/Code/permissionDenied``. Open the source with its password in the same
+``PDFViewer`` as the destination. Two viewers can use the same document ID for different
+PDFs. Pass the source's ready ``DocumentInfo`` and its own page refs to
+``PageEditCapability/insert(_:from:at:)``.
 
 ## Split a PDF
 

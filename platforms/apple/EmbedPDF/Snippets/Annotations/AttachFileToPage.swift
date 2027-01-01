@@ -33,12 +33,12 @@ for info in try await annotations.list() {
   guard let attachment = info.fileAttachment else {
     throw PDFError(.notReady, detail: "Unreadable attachment: \(info.annotationRef)")
   }
-  guard let file = attachment.file else {
+  guard attachment.file != nil else {
     print("Missing file:", info.annotationRef)
     continue
   }
   let bytes = try await annotations.drafts.readAttachment(info.annotationRef)
-  print(file.name, bytes.count, "bytes")
+  print(bytes.count, "bytes")
 }
 
 try await viewer.destroy()

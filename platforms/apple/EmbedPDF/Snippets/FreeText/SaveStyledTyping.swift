@@ -43,14 +43,15 @@ extension AnnotationInfo.FreeText {
 extension AnnotationRichText {
   /// One paragraph for each line, with the styles that differ from the box's own.
   init(_ text: NSAttributedString, in box: AnnotationInfo.FreeText) {
+    let original = text.string as NSString
     let normalized = NSMutableAttributedString(attributedString: text)
 
-    for separator in ["\r\n", "\r"] {
-      while true {
-        let range = (normalized.string as NSString).range(of: separator)
-        guard range.location != NSNotFound else { break }
-        normalized.replaceCharacters(in: range, with: "\n")
-      }
+    for index in (0..<original.length).reversed() {
+      guard original.character(at: index) == 13 else { continue }
+      let hasLF = index + 1 < original.length
+        && original.character(at: index + 1) == 10
+      let range = NSRange(location: index, length: hasLF ? 2 : 1)
+      normalized.replaceCharacters(in: range, with: "\n")
     }
 
     let text = NSAttributedString(attributedString: normalized)
@@ -166,6 +167,6 @@ for family in ["times-bold", "helvetica-oblique", "courier-bold-oblique", "helve
   text.addAttribute(.foregroundColor, value: EditorColor.red, range: NSRange(location: 4, length: 5))
   text.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 5))
   let saved = try await target.save(text)
-  print(saved.plainText.debugDescription, saved.paragraphs)
+  print("Saved paragraphs:", saved.paragraphs.count)
 }
 try await viewer.destroy()

@@ -34,7 +34,7 @@ let restyled = try await form.updateWidget(
 guard restyled.bounds == Rect(x: 72, y: 72, width: 240, height: 28) else {
   throw PDFError(.operationFailed, detail: "Check the box's size and position.")
 }
-print(restyled.fieldsJson)
+print("Updated box:", restyled.bounds)
 // snippet.end
 
 // snippet.repeat
@@ -49,7 +49,7 @@ guard try await form.canRepeat(initials.fieldRef) else {
 let destinations = try await viewer.pages(of: document).count - 1
 let copies = try await form.repeat(
   initials.fieldRef, options: FormRepeatOptions(pages: .all))
-print("Fields made:", copies.fields.map(\.name))
+print("Fields made:", copies.fields.count)
 print("Boxes made:", copies.widgets.count)
 guard copies.droppedJson == "[]", copies.fields.count == destinations,
   copies.widgets.count == destinations
@@ -59,7 +59,7 @@ else { throw PDFError(.operationFailed, detail: "Check the repeats. Left out: \(
 // snippet.duplicate
 let copy = try await form.duplicate(
   [field.fieldRef], options: FormDuplicateOptions(offset: Point(x: 0, y: 36)))
-print("Fields made:", copy.fields.map(\.name))
+print("Fields made:", copy.fields.count)
 print("Boxes made:", copy.widgets.count)
 guard copy.droppedJson == "[]", copy.fields.count == 1, copy.widgets.count == 1 else {
   throw PDFError(.operationFailed, detail: "Check the copy. Left out: \(copy.droppedJson)")

@@ -45,6 +45,6 @@ func text(of hit: SearchHit) async throws -> String {
 // snippet.end
 // snippet.hide
 
-for hit in try await search.findAll(SearchQuery(text: "page")).prefix(1) { print(try await text(of: hit)) }
+for hit in try await search.findAll(SearchQuery(text: "page")).prefix(1) { print("Characters:", try await text(of: hit).count) }
 print("Annotations: \(try await annotations.list().count)")
 try await viewer.destroy()

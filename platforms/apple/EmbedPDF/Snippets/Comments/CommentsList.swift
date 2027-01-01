@@ -153,7 +153,7 @@ struct ReviewScreen: View {
       }
       return true
     } catch {
-      print("The change was refused: \(error)")
+      print("The change was refused.")
       return false
     }
   }

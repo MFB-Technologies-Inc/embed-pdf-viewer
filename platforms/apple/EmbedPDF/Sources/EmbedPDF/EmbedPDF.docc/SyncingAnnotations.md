@@ -95,21 +95,23 @@ These steps use manual client order. For a connector, use “Connect every docum
 > Warning: The viewer won't retry a failed send, and you may have missed other people's edits too.
 > Subscribe in both directions before requesting the remote snapshot or a new edit can be missed.
 
-1. Pause editing. Stop delivery to the old receiver, finish its stream and await it. If it failed,
-   establish which writes completed. Stop the old sender and await it too. Keep any changes whose
-   delivery is uncertain.
+1. Let the user finish drawing and pause editing. Stop delivery to the old receiver, finish its
+   stream and await it. If it failed, establish which writes completed. Use `snapshotParts` below
+   to finish waiting ink and typing, confirm outstanding writes and take a snapshot. Store every
+   part together. If any step fails, keep the document open and resolve the failure before
+   continuing. Stop the old sender and await it. Keep any changes whose delivery is uncertain.
 2. Subscribe to outgoing changes and start buffering incoming changes. Keep the buffer separate from
    the stream that `exchange` reads. Don't start a second receiver on the document yet.
-3. Send your preserved snapshot or make a current one. Get a trusted snapshot from another copy.
+3. Send the snapshot you preserved in step 1. Get a trusted snapshot from another copy.
    Check its part count and order, apply every part and inspect every `dropped` entry. If a part
    fails, keep the buffer and reconcile before continuing.
 4. Apply the buffered changes in order, checking each result. Switch to live delivery without
    leaving a gap between the buffer and the live stream. Resume editing once both directions are
    working. Client order ignores records it already has.
 
-A manual sender normally waits for document close. During a reconnect, cancel it only after
-preserving the local ``ClientDocumentSync/snapshot()`` and arrange to resend anything whose delivery
-you can't confirm. Await the cancelled task before starting its replacement.
+A manual sender normally waits for document close. During a reconnect, cancel it after storing the
+snapshot in step 1. Await the cancelled task before starting its replacement. Arrange to resend
+anything whose delivery you can't confirm.
 
 Changes you apply arrive on ``AnnotationCapability/events`` like local ones, aren't sent on, and can't
 be undone here. An edit made here raises its event once. In server order an answer that accepts it as sent raises none, and
@@ -122,9 +124,9 @@ guard result.dropped.isEmpty else { throw IncompleteChange(drops: result.dropped
 for record in result.applied {
   // A deleted annotation no longer has a visible target.
   guard !record.deleted, let key = record.key, let ref = try await sync.refOf(key),
-    let info = try await annotations.get(ref)
+    try await annotations.get(ref) != nil
   else { continue }
-  print("\(author.identity.displayName ?? "Someone") changed a comment by \(info.author ?? "someone")")
+  print("A comment changed.")
 }
 ```
 
@@ -223,7 +225,7 @@ for a log. The record of a deletion has a key too:
 for drop in result.dropped {
   let id =
     switch drop.record.key {
-    case .named(let page, let name): "\(page.pageObjectNumber)/\(name)"
+    case .named(let page, _): "named annotation on page object \(page.pageObjectNumber)"
     case .base(let ref): "from the file: \(ref)"
     case nil: "no key"
     }

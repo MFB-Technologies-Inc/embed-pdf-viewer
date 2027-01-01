@@ -31,7 +31,7 @@ guard try await annotations.status() == .ready else {
   throw PDFError(.notReady, detail: "Annotations unavailable.")
 }
 for info in try await annotations.list() {
-  print(info)
+  print(info.subtype)
 }
 
 try await viewer.destroy()

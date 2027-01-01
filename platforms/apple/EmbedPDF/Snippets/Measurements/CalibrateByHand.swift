@@ -169,17 +169,19 @@ struct CalibrateButton: View {
       options: MeasurementCalibrateOptions(
         applyTo: .page(page: request.page)))
     try Task.checkCancellation()
-    guard case let .recalibrated(report)? = reports.first,
-      report.error == nil, report.skipped.isEmpty, report.failed.isEmpty
-    else {
+    guard case let .recalibrated(report)? = reports.first else {
       work.message = "Check the page scale and existing labels: \(reports)"
       return
     }
-    if work.lengthText == lengthText, work.unit == unit {
-      clearInput()
-      work.message = "Scale set."
-    } else {
-      work.message = "Scale set. Your later input hasn't been applied."
+    let unchanged = work.lengthText == lengthText && work.unit == unit
+    if unchanged { clearInput() }
+
+    guard report.error == nil, report.skipped.isEmpty, report.failed.isEmpty else {
+      work.message = "Check the page scale and existing labels: \(reports)"
+      return
     }
+    work.message = unchanged
+      ? "Scale set."
+      : "Scale set. Your later input hasn't been applied."
   }
 }

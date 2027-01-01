@@ -17,7 +17,7 @@ try await metadata.ensureLoaded()
 guard try await metadata.status() == .ready, try await metadata.customStatus() == .ready,
   let current = try await metadata.snapshot()
 else { throw MetadataError.unavailable }
-print(current.title ?? "no title", current.author ?? "no author")
+print("Has title:", current.title != nil, "has author:", current.author != nil)
 
 if try await metadata.canUpdate() {
   let old = current.keywords ?? ""
@@ -28,11 +28,11 @@ if try await metadata.canUpdate() {
       // Nothing sets the modified date for you.
       modifiedAt: Date.now.formatted(.iso8601),
       clear: [.subject]))
-  print(updated.title ?? "no title", updated.modifiedAt ?? "no date")
+  print("Title updated:", updated.title == "Q2 proposal")
 
   // A value sets a key, `nil` removes it, and the others stay.
   let custom = try await metadata.updateCustom(["reviewedBy": "Lee", "draftOwner": nil])
-  print(custom["reviewedBy"] ?? "not reviewed")
+  print("Has reviewer:", custom["reviewedBy"] != nil)
 }
 
 try await viewer.destroy()

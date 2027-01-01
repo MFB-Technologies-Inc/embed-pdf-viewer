@@ -85,6 +85,7 @@ final class FindOptions {
 
 struct FindBar: View {
   let search: SearchCapability
+  let model: SearchModel
   @Bindable var options: FindOptions
   @State private var failure = ""
 
@@ -108,10 +109,23 @@ struct FindBar: View {
   }
 
   private func invalidateSearch() {
-    if let submitted = options.submitted,
-      submitted == (options.text, options.matchCase, options.wholeWord) { return }
-    options.work?.cancel()
+    guard let submitted = options.submitted,
+      submitted != (options.text, options.matchCase, options.wholeWord)
+    else { return }
+
+    options.submitted = nil
     failure = ""
+    let previous = options.work
+    previous?.cancel()
+
+    options.work = Task {
+      await previous?.value
+      await model.clearButtonTapped()
+      guard !Task.isCancelled else { return }
+      if let error = model.error {
+        failure = error.localizedDescription
+      }
+    }
   }
 
   private func find(backwards: Bool) {
@@ -120,6 +134,7 @@ struct FindBar: View {
     let wholeWord = options.wholeWord
     let previous = options.work
     previous?.cancel()
+    failure = ""
     options.submitted = (text, matchCase, wholeWord)
 
     options.work = Task {
@@ -157,6 +172,14 @@ struct FindBar: View {
       guard currentInput() else { return }
 
       if !sameQuery || text.isEmpty || status == .cancelled || status == .error {
+        if !sameQuery, current != nil {
+          await model.clearButtonTapped()
+          guard currentInput() else { return }
+          if let error = model.error {
+            failure = error.localizedDescription
+            return
+          }
+        }
         let query = SearchQuery(
           text: text, matchCase: matchCase, wholeWord: wholeWord)
         let result = try await search.search(query)

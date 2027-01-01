@@ -19,7 +19,7 @@ let document = try await viewer.open(data)
 
 let signatures = try await viewer.signatures(for: document)
 for verdict in try await signatures.validate() {
-  print(verdict.signature.fieldName, verdict.summary, verdict.trustedThrough as Any)
+  print(verdict.summary)
 }
 if let whole = try await signatures.documentVerdict() {
   print("document:", whole.summary)

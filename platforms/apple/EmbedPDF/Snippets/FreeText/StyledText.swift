@@ -29,11 +29,11 @@ let box = try await annotations.create(
 guard let info = try await annotations.get(box), let richText = info.freeText?.richText else {
   throw PDFError(.notReady, detail: "Styled text unavailable.")
 }
-print(info.contents ?? "")
+print("Paragraphs:", richText.paragraphs.count)
 for paragraph in richText.paragraphs {
   for run in paragraph.runs {
     // Only what the run changes from the body style.
-    print(run.text, run.style?.keys.sorted() ?? [])
+    print(run.style?.keys.sorted() ?? [])
   }
 }
 

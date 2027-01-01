@@ -137,8 +137,11 @@ Make these three edits to pass the tool to the controls.
 2. Replace `.modifier(ReaderKeys(model: model))` with `.modifier(ReaderKeys(model: model, pin: pin))`.
 3. In `ReaderKeys`, add `let pin: PinTool` after `let model: PDFReaderModel`.
 
-This example owns the viewer's command state. If you also publish the toolbar mode, send both
-in one value. Refresh when permissions change independently of a tool switch. When the
+This example owns the viewer's command state. To combine it with the toolbar mode in
+<doc:PanelsAndToolbars>, define one `Codable` type for both. Have both commands decode
+that type and one owner publish the complete value whenever either part changes.
+Make the Review selection optional so you can hide that command during a switch
+without clearing Pin's state. Refresh when permissions change independently of a tool switch. When the
 controls disappear or the document closes, `followPin` unregisters the command before
 the controls remove the tool.
 

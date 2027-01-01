@@ -20,9 +20,9 @@ else { throw PDFError(.notReady, detail: "Signature history unavailable.") }
 for signature in snapshot.signatures where signature.signed {
   try Task.checkCancellation()
   let analysis = try await signatures.analyzeChanges(since: Int(signature.index), until: .persisted)
-  print(signature.fieldName, analysis.verdict, "\(analysis.laterRevisions) later revisions")
+  print(analysis.verdict, "\(analysis.laterRevisions) later revisions")
   if analysis.verdict == .forbidden, let change = analysis.primary {
-    print(change.rule, change.detail ?? "")
+    print(change.rule)
   }
 
   if try await signatures.canReadRevision() {

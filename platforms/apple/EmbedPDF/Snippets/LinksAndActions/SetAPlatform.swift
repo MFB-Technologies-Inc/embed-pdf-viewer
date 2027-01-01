@@ -30,13 +30,13 @@ let data = try Data(contentsOf: URL(fileURLWithPath: "Sample.pdf"))
 // snippet.show
 let viewer = try PDFViewer(ViewerConfigBuilder().interaction().link())
 let platform = AppPlatform(
-  askToOpen: { print("Open \($0)?") },
-  show: { print($0) })
+  askToOpen: { _ in print("Ask before opening the address.") },
+  show: { _ in print("Show the document message.") })
 try viewer.setPlatform(platform)
 try await viewer.start()
 // snippet.hide
 let document = try await viewer.open(data)
 let link = try await viewer.link(for: document)
-for item in try await link.allLinks() { print(try await link.activate(item)) }
+for item in try await link.allLinks() { _ = try await link.activate(item) }
 try await Task.sleep(for: .milliseconds(200))
 try await viewer.destroy()

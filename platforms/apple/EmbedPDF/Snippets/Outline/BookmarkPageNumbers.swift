@@ -50,5 +50,5 @@ else { throw BookmarkReadError.unavailable }
 let outline = try await viewer.outline(for: document)
 _ = try await outline.create(OutlineItemInput(title: "Chapter 1", target: .goto(destination: .fit(page: page))))
 _ = try await outline.create(OutlineItemInput(title: "Heading"))
-print(try await bookmarks(matching: "chapter", in: document, of: viewer))
+print(try await bookmarks(matching: "chapter", in: document, of: viewer).count)
 print(try await bookmarks(matching: "", in: document, of: viewer).count)

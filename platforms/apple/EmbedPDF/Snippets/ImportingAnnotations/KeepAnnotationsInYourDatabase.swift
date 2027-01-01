@@ -69,7 +69,7 @@ struct StoredAnnotations {
             // `close()` cancelled this one, and stores for itself.
             if Task.isCancelled { return }
             // Not lost while the document is open: closing stores everything again.
-            print("not stored yet:", error)
+            print("Not stored yet.")
           }
         default: break
         }
@@ -178,7 +178,7 @@ func session(_ edit: (AnnotationCapability, DocumentInfo, ExpectedText) async th
   guard try await annotations.status() == .ready else {
     throw PDFError(.notReady, detail: "Annotations didn't load.")
   }
-  print(try await annotations.list().map { $0.contents ?? "" })
+  print("Annotations:", try await annotations.list().count)
   print("can undo:", try await viewer.history(for: document).canUndo())
   try await edit(annotations, document, expected)
   try await finish(stored)

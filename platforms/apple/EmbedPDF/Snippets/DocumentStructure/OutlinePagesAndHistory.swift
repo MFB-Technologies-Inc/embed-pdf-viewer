@@ -16,12 +16,12 @@ let document = try await viewer.open(data)
 let outline = try await viewer.outline(for: document)
 try await outline.ensureLoaded()
 for row in try await outline.rows() {
-  print(String(repeating: "  ", count: Int(row.depth)) + row.item.title)
+  print("Bookmark depth:", row.depth)
 }
 
 let metadata = try await viewer.metadata(for: document)
 try await metadata.ensureLoaded()
-print(try await metadata.snapshot()?.title ?? "untitled")
+print("Has title:", try await metadata.snapshot()?.title != nil)
 
 let pageEdit = try await viewer.pageEdit(for: document)
 let first = try await viewer.pages(of: document)[0].page

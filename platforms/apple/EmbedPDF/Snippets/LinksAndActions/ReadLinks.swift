@@ -1,4 +1,4 @@
-// List every link in a document with where it goes, then follow one.
+// List every link in a document, then follow one.
 
 import EmbedPDF
 import Foundation
@@ -15,7 +15,7 @@ for page in try await viewer.pages(of: document) {
   // A page's links aren't there until it's loaded.
   try await link.ensureLoaded(page.page)
   for item in try await link.links(on: page.page) {
-    print("Page", page.index + 1, try await link.label(for: item), item.bounds)
+    print("Page", page.index + 1, "label length:", try await link.label(for: item).count, item.bounds)
   }
 }
 
@@ -27,13 +27,13 @@ if let item = try await link.allLinks().last {
     if let url = URL(string: uri),
       ["http", "https", "mailto", "tel"].contains(url.scheme?.lowercased())
     {
-      print("Open", url)
+      print("Ask before opening the address.")
     }
   case .openedUri: print("The viewer gave the address to your ViewerURIOpener")
   case .revealed: print("The stage moved to it")
-  case let .destination(json): print("A place in this document:", json)
-  case let .named(name): print("A viewer action:", name)
-  case let .reported(json): print("Not followed:", json)
+  case .destination: print("A place in this document")
+  case .named: print("A viewer action")
+  case .reported: print("Not followed")
   case .dispatched: print("The actions plugin has it")
   case .none: print("Nothing to follow")
   }

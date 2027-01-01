@@ -19,7 +19,7 @@ guard let first = pages.first?.page else {
 let opening = SelectionTextRange(
   start: SelectionTextPosition(page: first, index: 0),
   end: SelectionTextPosition(page: first, index: 100))
-print(try await selection.readText(in: opening))
+print("Characters:", try await selection.readText(in: opening).count)
 // snippet.end
 
 // snippet.select
@@ -29,7 +29,7 @@ if pages.count > 1 {
     start: SelectionTextPosition(page: pages[0].page, index: 250),
     end: SelectionTextPosition(page: pages[1].page, index: 40))
   try await selection.select(.range(range: range))
-  print(try await selection.readText())
+  print("Characters:", try await selection.readText().count)
 }
 // snippet.end
 // snippet.hide

@@ -35,13 +35,13 @@ func reportEvidence(_ result: SignatureCompletion) {
   if let info = result.validationInfo {
     print("New certificates", info.added.certificates)
     print("New OCSP responses", info.added.ocspResponses, "new lists", info.added.crls)
-    if let field = info.documentTimestamp {
-      print("New document timestamp", field)
+    if info.documentTimestamp != nil {
+      print("New document timestamp")
     } else {
       print("Check coverage. No new document timestamp reported.")
     }
   } else {
     print("No evidence counts reported. Check permissions and validate again.")
   }
-  if let failure = result.validationInfoError { print(failure.detail) }
+  if result.validationInfoError != nil { print("Check the validation information.") }
 }

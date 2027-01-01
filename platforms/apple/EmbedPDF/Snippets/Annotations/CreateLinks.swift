@@ -37,8 +37,8 @@ for info in try await annotations.list(AnnotationFilter(subtype: "link")) {
   do {
     switch try await annotations.threads.linkTarget(info.annotationRef) {
     case let .goto(destination): print("page", destination)
-    case let .uri(address): print("web", address)
-    case let .named(verb): print("command", verb)
+    case .uri: print("Web address")
+    case .named: print("Command")
     case nil: print("does nothing")
     }
   } catch where error.code == .operationFailed {

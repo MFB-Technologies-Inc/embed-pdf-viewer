@@ -45,6 +45,6 @@ let signatures = try await viewer.signatures(for: document)
 _ = try await signatures.refresh()
 if let field = try await signatures.unsignedFields().first?.field {
   _ = try await sign(field, in: signatures, with: key)
-  for verdict in try await signatures.validate() { print(verdict.summary, statedFacts(in: verdict)) }
+  for verdict in try await signatures.validate() { print(verdict.summary, statedFacts(in: verdict).count) }
 }
 try await viewer.destroy()

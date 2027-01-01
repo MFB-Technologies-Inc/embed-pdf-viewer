@@ -31,11 +31,7 @@ try await threads.setStatus(.accepted, of: note)
 try await threads.setMarked(true, note)
 
 if let thread = try await threads.thread(note) {
-  print(thread.root.author ?? "unknown", thread.root.contents ?? "")
-  for reply in thread.replies {
-    print("  ", reply.author ?? "unknown", reply.contents ?? "")
-  }
-  print(thread.status ?? "no status", thread.markedBy)
+  print("Replies:", thread.replies.count, "marked by:", thread.markedBy.count)
 }
 
 try await viewer.destroy()

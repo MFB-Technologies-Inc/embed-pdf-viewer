@@ -87,7 +87,7 @@ needs `doc.forms.read`, in addition to the rendering permission.
 | `doc.download.flattened` | Nothing yet: no call here makes a flattened copy | |
 | `doc.print`, `doc.print.high` | The package has no printer. Check `doc.print` for 150 DPI and list both for 300 DPI. `doc.print.high` alone omits basic printing | ``PDFViewer/allows(_:in:)`` |
 | `doc.pages.modify` | Changing page content. Applying redactions also needs `doc.redact` and `doc.annotate.modify` | ``RedactionCapability/canApply()`` |
-| `doc.pages.assemble` | Adding, duplicating, moving, rotating and deleting pages. Inserting pages from another open document also needs `doc.download` on that document | ``PageEditCapability/canEdit()`` here and ``PageEditCapability/canExtract()`` on the source document |
+| `doc.pages.assemble` | Adding, duplicating, moving, rotating and deleting pages. Inserting pages from another open document also needs `doc.download` on that document. Open both documents in the same ``PDFViewer``. | ``PageEditCapability/canEdit()`` here and ``PageEditCapability/canExtract()`` on the source document |
 | `doc.forms.read` | Reading fields, their values and signatures | ``FormCapability/canRead()`` |
 | `doc.forms.fill` | Filling fields other than signature fields, subject to `fields:fill` rules. Includes `doc.forms.read` | ``FormCapability/canFill(_:)`` |
 | `doc.forms.modify` | Creating, changing and deleting fields. Includes `doc.forms.fill`. Check assignments, scripts and existing boxes separately | ``FormCapability/canDesign()`` |

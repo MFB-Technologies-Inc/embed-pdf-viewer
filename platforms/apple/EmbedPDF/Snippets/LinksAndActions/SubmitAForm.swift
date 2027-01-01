@@ -47,10 +47,7 @@ final class SubmitHandler: ActionSubmitHandler {
         try Task.checkCancellation()
         let check = try await validate()
         guard check.valid else {
-          for field in check.missing { print(field.name, "is required.") }
-          for issue in check.invalid {
-            print(issue.field.name, issue.message ?? "Check this answer.")
-          }
+          print("Check the required fields and invalid answers.")
           return
         }
         try Task.checkCancellation()
@@ -58,7 +55,7 @@ final class SubmitHandler: ActionSubmitHandler {
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
         else { throw Refused() }
         print("Server accepted the request.")
-      } catch { print("Submission failed:", error) }
+      } catch { print("Submission failed.") }
     }
   }
 }

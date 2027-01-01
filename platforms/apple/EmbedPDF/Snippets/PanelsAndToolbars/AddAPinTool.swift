@@ -154,6 +154,7 @@ struct PinControls: View {
           try Task.checkCancellation()
           try await pin.install(in: session)
           try Task.checkCancellation()
+          failed = false
           try await follow(session) { try await pin.select(true) }
         } catch {
           if !Task.isCancelled { failed = true }

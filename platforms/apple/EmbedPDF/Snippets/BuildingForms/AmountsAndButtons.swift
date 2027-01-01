@@ -50,7 +50,7 @@ _ = try await form.create(
     """)
 // snippet.end
 
-for field in try await form.fields() { print(field.name, field.detail) }
+for field in try await form.fields() { print(field.family) }
 // snippet.hide
 if CommandLine.arguments.count > 2 {
   try await viewer.save(document).write(to: URL(fileURLWithPath: CommandLine.arguments[2]))

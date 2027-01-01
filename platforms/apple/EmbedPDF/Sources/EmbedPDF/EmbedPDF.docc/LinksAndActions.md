@@ -369,14 +369,16 @@ check finishes. For a known form, pass the entries you expect in submission orde
 Use the answers the user confirmed, including the selected checkbox's state name. The sample
 refuses any difference, including a change in order.
 Supply `enqueue` from your app to schedule work for that document and return immediately.
-Wait for the work to finish before closing the document.
+Show missing and invalid answers in the form. Keep answers, addresses and validation
+messages out of logs. Wait for the work to finish before closing the document.
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
 Returning from `submit` accepts the request. Check the server response separately.
-Report delivery failures to the user. Without the form plugin, the action is `.blocked`
-with a `noSubmitResolver` diagnostic. With the plugin but no handler or stream listener,
-it's `.blocked` with `noSubmitSink`.
+Report delivery failures to the user. The policy runs first. If it allows the submission
+but the form plugin is missing, the Submit node is `.blocked` with `noSubmitResolver`.
+If the form supplies the values but there's no handler or stream listener, the node is
+`.blocked` with `noSubmitSink`.
 `url`, `method` (`post` or `get`) and `format` are what the PDF asks for. Your
 request needn't follow them, and turning the entries into that format is part of it.
 
@@ -385,7 +387,7 @@ same submission. Send it from only one of them.
 
 See <doc:FormsAndSignatures> for why a submission arrives outside `form.events`, how a
 checkbox can submit its stored state instead of its export value and how `validateValues()`
-checks the current form separately from the entries captured at the click.
+checks the current form separately from the entries collected for the submission.
 
 The `doc.forms.submit` permission doesn't keep your handler from being called. To turn submissions off, set
 `submitForm` to `.block` in the policy or leave both the handler and the stream unused.
@@ -463,8 +465,9 @@ This logs what didn't run. An action stopped by `.block` isn't in it, so look fo
 
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/ReadSubmissions")
 
-While something reads it, a submit counts as taken: the action is `.executed`, and no `noSubmitSink` tells you that nobody
-sent it.
+With a stream listener alone, the Submit node is `.executed` even if you send nothing.
+If you also install a handler, the stream receives the submission first. A handler that
+throws makes the node `.failed` even though the listener received the values.
 
 ## Scripts
 

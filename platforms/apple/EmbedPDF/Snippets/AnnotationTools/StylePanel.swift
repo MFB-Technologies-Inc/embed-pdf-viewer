@@ -56,13 +56,27 @@ struct StylePanel: View {
     case "text":
       let key = property.key
       let selection = Set(expected)
-      TextField(property.label, text: Binding(
-        get: { drafts[selection]?[key] ?? value?.text ?? "" },
-        set: { drafts[selection, default: [:]][key] = $0 }))
-        .onSubmit {
-          guard let text = drafts[selection]?[key] else { return }
-          write(expected, [key: .string(text)])
+      VStack(alignment: .leading) {
+        TextField(property.label, text: Binding(
+          get: { drafts[selection]?[key] ?? value?.text ?? "" },
+          set: { drafts[selection, default: [:]][key] = $0 }))
+          .onSubmit {
+            guard let text = drafts[selection]?[key] else { return }
+            write(expected, [key: .string(text)])
+          }
+
+        if drafts[selection]?[key] != nil {
+          Text("Draft. Check the label before saving.")
+            .font(.caption)
+          if mixed.contains(key) {
+            Text("The selected labels differ.")
+              .font(.caption)
+          } else {
+            Text("Current label: \(value?.text ?? "")")
+              .font(.caption)
+          }
         }
+      }
     case "textFormat":
       Button(value == .bool(true) ? "On" : "Off") { toggle(expected, property.format) }
     default:

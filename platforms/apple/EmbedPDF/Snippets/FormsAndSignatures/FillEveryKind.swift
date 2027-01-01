@@ -17,17 +17,18 @@ func example(_ form: FormCapability) async throws {
   // snippet.read
   for field in try await form.fields() {
     switch field.detail {
-    case let .text(value, _, _, _, password, _): print(field.name, password ? "hidden" : value)
+    case .text: print("Text field")
     case .checkbox:
       // A field can have several boxes, such as "Yes" and "No".
-      let chosen = field.widgets.compactMap(\.toggle).filter(\.checked).map(\.exportValue)
-      print(field.name, "checked:", chosen)
-    case let .radio(value, _, _, _): print(field.name, "chosen:", value)  // "Off" for none
-    case let .combobox(value, _, _, options): print(field.name, value, "of", options.map(\.value))
-    case let .listbox(selected, _, options): print(field.name, selected, "of", options.map(\.value))
-    case let .signature(signed): print(field.name, "signed:", signed)
-    case let .pushbutton(hasImage, _): print(field.name, "picture:", hasImage)
-    case .unknown: print(field.name, "unsupported")
+      let boxes = field.widgets.compactMap(\.toggle)
+      // Show boxes.filter(\.checked).map(\.exportValue) in the form.
+      print("Checkboxes:", boxes.count)
+    case .radio: print("Radio group")
+    case let .combobox(_, _, _, options): print("Dropdown options:", options.count)
+    case let .listbox(_, _, options): print("List options:", options.count)
+    case .signature: print("Signature field")
+    case .pushbutton: print("Push button")
+    case .unknown: print("Unsupported field")
     }
   }
   // snippet.end
@@ -40,7 +41,7 @@ func example(_ form: FormCapability) async throws {
   ]
   try Task.checkCancellation()
   let batch = try await form.setValues(entries)
-  for failure in batch.failed { print(failure.error.code, failure.error.message) }
+  for failure in batch.failed { print(failure.error.code) }
   guard batch.failed.isEmpty, batch.skipped.isEmpty, batch.applied.count == entries.count
   else { throw ExampleError.reviewAnswers }
   try await form.refresh()
@@ -58,8 +59,7 @@ func example(_ form: FormCapability) async throws {
   print("\(check.required.count - check.missing.count) of \(check.required.count) filled in")
 
   let values = try await form.validateValues()
-  for field in values.missing { print(field.name, "is missing") }
-  for invalid in values.invalid { print(invalid.field.name, invalid.message ?? "isn't valid") }
+  print("Missing:", values.missing.count, "invalid:", values.invalid.count)
   guard values.valid else { throw ExampleError.reviewAnswers }
   // snippet.end
 }

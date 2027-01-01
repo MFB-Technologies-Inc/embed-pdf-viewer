@@ -16,7 +16,7 @@ print("\(document.pageCount) pages")
 // Each plugin you turned on is reached through a capability for one document.
 let search = try await viewer.search(for: document)
 for hit in try await search.findAll(SearchQuery(text: "invoice")) {
-  print("page \(hit.pageIndex + 1): \(hit.snippet?.matched ?? "")")
+  print("page \(hit.pageIndex + 1)")
 }
 
 try await viewer.destroy()

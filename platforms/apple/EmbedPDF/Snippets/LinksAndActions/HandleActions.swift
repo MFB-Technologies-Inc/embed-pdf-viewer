@@ -4,7 +4,7 @@ import EmbedPDF
 import Foundation
 
 /// Your app's own dialog goes here.
-@MainActor func ask(_ message: String) { print(message) }
+@MainActor func ask(_ message: String) { print("Show the dialog.") }
 /// And your app's own printing here.
 @MainActor func printDocument() { print("printing") }
 

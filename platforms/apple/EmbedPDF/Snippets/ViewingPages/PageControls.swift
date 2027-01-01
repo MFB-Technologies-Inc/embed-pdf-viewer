@@ -96,6 +96,7 @@ struct PageNumberField: View {
             failure = nil
           }))
           .frame(width: 48)
+          .disabled(navigating)
           .onSubmit { navigate() }
 
         Text("of \(session.pages.count)")

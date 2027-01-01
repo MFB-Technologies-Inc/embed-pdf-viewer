@@ -7,8 +7,8 @@ import Foundation
 func showSubmissions(of document: DocumentInfo, in viewer: PDFViewer) async throws {
   let form = try await viewer.form(for: document)
   for await submission in form.submissions {
-    // The values by field name. Send them to an address of your own, never to `url` unchecked.
-    print("Submitted as", submission.format, "for", submission.url ?? "no address")
-    for entry in submission.entries { print(entry.name, entry.value) }
+    // Check submission.entries against the answers the user confirmed.
+    // Send them only to a server your app chose.
+    print("Received \(submission.entries.count) form entries.")
   }
 }

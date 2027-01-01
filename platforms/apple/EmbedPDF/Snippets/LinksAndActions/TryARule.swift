@@ -5,7 +5,7 @@ import EmbedPDF
 import Foundation
 
 final class Quiet: ActionUiHandler {
-  func openUri(uri: String, options: ActionUriOptions) { Swift.print("opened", uri, options.origin) }
+  func openUri(uri: String, options: ActionUriOptions) { Swift.print("Address requested", options.origin) }
   func print(context: ActionUiContext?) { Swift.print("printed") }
   func alert(message: String, options: ActionAlertOptions) {}
   func gotoPage(page: Double, context: ActionUiContext) {}
@@ -37,7 +37,7 @@ let link = try PdfActionTree.decode(
 for origin in [ActionOrigin.user, .lifecycle] {
   let context = ActionContext(origin: origin, source: .api, event: .activate)
   let result = try await actions.execute(link, context: context)
-  print(origin, result.status, result.nodes.map(\.status), result.diagnostics.map(\.message))
+  print(origin, result.status, result.nodes.map(\.status), result.diagnostics.map(\.code))
 }
 // snippet.end
 // snippet.hide

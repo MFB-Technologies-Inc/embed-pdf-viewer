@@ -40,7 +40,7 @@ func goToFirstMissing(in session: PDFReaderModel.Session) async throws -> FormFi
   try await stage.reveal(anchor.page, options: StageRevealOptions(rect: anchor.bounds))
   try Task.checkCancellation()
   if try await !form.focus(field.fieldRef, options: FormFocusOptions(widget: widget)) {
-    print("Choose the field on the page:", field.name)
+    print("Choose the field on the page.")
   }
   return field
 }

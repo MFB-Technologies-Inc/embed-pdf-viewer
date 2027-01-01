@@ -273,9 +273,10 @@ If the reader can't identify the tool, choose Check tool.
 On cancellation, dismiss the prompt and return any confirmed text. Keep unconfirmed typing
 with the review until the user resumes or discards it. If a write fails, copy the draft
 before discarding it.
-Bind `verdict` to this review's permanent ID. Give the screen a new SwiftUI identity for each
-session with `.id(ObjectIdentifier(session.reader))`. This starts a fresh checklist and prevents an
-earlier session's count or prompt from carrying over.
+Bind `verdict` to this review's permanent ID. Create a fresh `ReviewDecision` for each new session
+so its checklist starts empty. Give the screen `.id(ObjectIdentifier(session.reader))` to reset
+its displayed count and request controls. When returning to the same open session, reuse its
+decision.
 
 Use the complete `Snippets/Comments/ContractReview.swift` for the screen, tool changes and
 note prompt. The review keeps this state while the screen is closed:

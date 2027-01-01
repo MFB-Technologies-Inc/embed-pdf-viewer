@@ -55,7 +55,7 @@ for reference in [distance, area] {
 let annotations = try await viewer.annotations(for: document)
 for info in try await annotations.list() {
   if case let .value(readout) = try await measurement.readout(info) {
-    print(info.annotationRef, readout.label)
+    print(info.annotationRef, readout.kind)
   }
 }
 

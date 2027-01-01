@@ -952,10 +952,11 @@ public struct FormCapability: Sendable {
     }
   }
 
-  /// Repeats the widgets on the first widget's page. Specify the destination
-  /// pages in `options`. Each eligible page gets one copy, in the same visible
-  /// positions where they fit. The copies form one undo step. No copies means
-  /// no step.
+  /// Repeats the widgets it can find on the first available widget's page.
+  /// Check that every widget is present before you repeat the field.
+  /// Specify the destination pages in `options`. Each eligible page gets
+  /// one copy, in the same visible positions where they fit. The copies
+  /// form one undo step. No copies means no step.
   /// `.boxes` shares the value and skips pages already showing the field.
   /// `.fields` creates independent fields and skips only the source page.
   /// Image fields default to `.fields`, other eligible fields to `.boxes`.

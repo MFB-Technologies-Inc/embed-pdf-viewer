@@ -25,7 +25,7 @@ if let first = try await viewer.page(at: 0, in: document) {
     in: SelectionTextRange(
       start: SelectionTextPosition(page: first.page, index: 0),
       end: SelectionTextPosition(page: first.page, index: .max)))
-  print(text)
+  print("Characters:", text.count)
 }
 
 // Find a word, and highlight the first match in the document itself.
@@ -40,6 +40,6 @@ if let hit = hits.first {
 
 // Save a copy with any edits. The file you opened isn't touched.
 try await viewer.save(document).write(to: output, options: .withoutOverwriting)
-print("Saved", output.path)
+print("Saved")
 try await viewer.close(document)
 try await viewer.destroy()

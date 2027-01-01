@@ -25,7 +25,7 @@ struct AppStamps {
         print("Stored stamps need recovery. Saving is off.")
       }
     } catch {
-      print("Saving is off. Couldn't read the stored stamps:", error)
+      print("Saving is off. Couldn't read the stored stamps.")
       try Task.checkCancellation()
     }
     // snippet.bundled
@@ -67,7 +67,7 @@ final class ReportingStore: StampLibraryStore {
   func put(id: String, bytes: Data) throws {
     do { try files.put(id: id, bytes: bytes) }
     catch {
-      print("Couldn't save library", id, error)
+      print("Couldn't save library", id)
       throw error
     }
   }
@@ -75,7 +75,7 @@ final class ReportingStore: StampLibraryStore {
   func delete(id: String) throws {
     do { try files.delete(id: id) }
     catch {
-      print("Couldn't remove library", id, error)
+      print("Couldn't remove library", id)
       throw error
     }
   }

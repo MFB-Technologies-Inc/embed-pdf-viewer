@@ -18,12 +18,12 @@ for url in urls {
       try await viewer.open(url, name: url.lastPathComponent, activate: opened.isEmpty))
   } catch {
     // The failed tab stays in documents(). One bad file doesn't stop the others.
-    print("\(url.lastPathComponent) didn't open: \(error.detail)")
+    print("Couldn't open a file:", error.code)
   }
 }
 
 for tab in try await viewer.documents() {
-  print(tab.name ?? "untitled", tab.status, tab.pageCount)
+  print(tab.id, tab.status, tab.pageCount)
 }
 
 if opened.count > 1 {
@@ -33,6 +33,6 @@ if opened.count > 1 {
   // Closing frees the document's memory. Save first to keep its edits.
   try await viewer.close(opened[0])
 }
-print("Active:", try await viewer.activeDocument()?.name ?? "none")
+print("Active:", try await viewer.activeDocument()?.id ?? "none")
 
 try await viewer.destroy()

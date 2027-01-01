@@ -34,5 +34,5 @@ try await annotations.whenSynced()
 guard try await annotations.status() == .ready else {
   throw PDFError(.notReady, detail: "Annotations unavailable.")
 }
-print(try await annotations.list(AnnotationFilter(subtype: "highlight")).map { $0.contents?.prefix(20) ?? "" })
+print(try await annotations.list(AnnotationFilter(subtype: "highlight")).count)
 try await viewer.destroy()

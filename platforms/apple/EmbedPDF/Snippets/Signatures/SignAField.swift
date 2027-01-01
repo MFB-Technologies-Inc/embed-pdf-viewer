@@ -56,8 +56,8 @@ func approve(
   // snippet.end
 
   // snippet.saveInvoice
-  if let info = result.validationInfo { print(info.added, info.documentTimestamp as Any) }
-  if let failure = result.validationInfoError { print(failure.detail) }
+  if let info = result.validationInfo { print(info.added, info.documentTimestamp != nil) }
+  if result.validationInfoError != nil { print("Check the validation information.") }
   guard result.status == .completed, result.signature.signed,
     result.signature.field == box.field
   else { throw PDFError(.operationFailed, detail: "Inspect the open invoice.") }

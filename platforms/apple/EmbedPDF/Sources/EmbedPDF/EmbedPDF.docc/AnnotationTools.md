@@ -444,8 +444,8 @@ original.
 
 ## Show the selection, and a menu
 
-Draw outlines in the page overlay and put the menu over the reader. Capture the document and
-selection when the user starts an edit.
+The reader draws no selection outline or handles. Draw outlines in the page overlay and put the
+menu over the reader. Capture the document and selection when the user starts an edit.
 
 This example assumes earlier gestures have finished. Disabling hit testing stops new touches. It
 doesn't wait for touches the reader is still processing. A selection operation acts on whatever is
@@ -520,8 +520,9 @@ This panel leaves out `link` and `orientation`. Use it after the reader has fini
 earlier gestures. Pass `edits.perform` as for the shape buttons. Capture the references when you
 build each control, including a color that writes after a delay. Read the selection again after each
 attempt and rebuild the temporary controls. Bind `drafts` to a dictionary you keep with the open
-reader. Return applies a label. Reselect the same annotations to resume typing, or copy the text
-from the dictionary if an annotation is gone.
+reader. Return requests a label change. The panel keeps the draft until the selected labels read
+back the same text. Check any remaining drafts before saving or closing the document. Reselect the
+same annotations to resume typing, or copy the text from the dictionary if an annotation is gone.
 
 @Snippet(path: "EmbedPDF/Snippets/AnnotationTools/StylePanel", slice: "patch")
 

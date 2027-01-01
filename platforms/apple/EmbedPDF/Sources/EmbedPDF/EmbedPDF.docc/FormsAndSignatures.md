@@ -100,7 +100,7 @@ for every widget image in every state.
 
 What you read and write depends on the family. Run the read, batch and validation examples
 on a test form inside an `async throws` function with the ready `FormCapability` as `form`.
-They print answers and validation messages. Keep those out of production logs.
+Show answers and validation messages in the form. Keep them out of logs.
 
 A checkbox field can have several boxes with different export values, such as "Yes" and "No".
 Check each box's `toggle` before offering a choice. Different answers need distinct export

@@ -95,6 +95,6 @@ guard case .pushbutton(true, true) = pictured.detail else {
 }
 // snippet.end
 
-for field in try await form.fields() { print(field.name, field.family, field.widgets.count) }
+for field in try await form.fields() { print(field.family, field.widgets.count) }
 
 try await viewer.destroy()
