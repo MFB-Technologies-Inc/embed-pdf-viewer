@@ -63,8 +63,9 @@ can fail too. Each model has its own rules for clearing errors.
 - ``TextSelectionModel`` clears when the next ``TextSelectionModel/dragBegan(at:on:start:)``
   or ``TextSelectionModel/clear()`` runs.
 
-The cost: code that polls `error` can miss a failure a later success cleared. Observe it to see
-each one.
+Observe `error` to keep the interface current. A later call can replace or clear a failure before
+you read it. When you need the outcome of each action, check it before starting another one. Use
+the underlying throwing capability when you need a separate result for each call.
 
 ## Redraw only the pages that changed
 
@@ -99,8 +100,8 @@ A tool's annotation reaches the page image once its gesture commits, and an ink 
 Made with a `LinkCapability` too, it activates the link under a tap, and each activation arrives
 on ``StageReaderModel/linkActivations``. A link to a place in the document moves the stage there
 and reports `.revealed`. For a web link (`.uri`), check the scheme, show the full address and
-ASCII host name and ask before opening it. With a `ViewerURIOpener`, ask there. It gets the
-address, and `.openedUri` arrives here, which you don't open. The model
+ASCII host name and ask before opening it. With a `ViewerURIOpener`, ask there. A queued address
+gives you `.openedUri` here. Don't open it again. The model
 loads a page's links when the page first comes into view, so there's nothing for you to load.
 That costs one engine call per page the first time it shows, and a tap that lands before its
 page's load has finished finds no link.
@@ -144,8 +145,8 @@ includes the stage's view rotation as well as the page's own.
 
 ## Costs to know
 
-- ``ToolModel`` asks `canUseTool` once per registered tool after each state revision: 20 calls
-  with the annotation plugin's tools, and a scroll is a revision.
+- ``ToolModel`` asks `canUseTool` once per registered tool after each state revision it receives:
+  20 calls with the annotation plugin's tools, and a scroll is a revision.
 - ``ThumbnailModel`` renders each page with the engine's thumbnail call, 512 pixels on the long
   side, and turns it to the page as shown. Its page list is a snapshot, so after a page edit make
   a new model from the new list.

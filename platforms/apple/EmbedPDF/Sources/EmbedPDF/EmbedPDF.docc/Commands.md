@@ -272,10 +272,18 @@ and can drop queued messages and addresses.
 The suggested `name` ends in `.pdf` for a document (`document.pdf` without a name). A snapshot
 adds the page number, as in `Report p2.png`. This saver uploads only one document. Give it a
 dedicated HTTPS address where a completed PUT confirms storage. Replace the example URL
-with that address. The saver refuses redirects. Serialize uploads to that
-address so an older copy can't arrive last. Create one `DocumentUpload` for the ready session
-and keep it in the document model. Its initializer installs the saver once. Call `download()`
-and show `message`. Route every upload to that address through the same model.
+with that address. The saver refuses redirects. Pass `network` a dedicated session authenticated
+for the document's owner, with isolated cookie storage. You can start with
+`URLSession(configuration: .ephemeral)`. Keep that session with the account that opened the
+document.
+
+Serialize uploads to that address so an older copy can't arrive last. Create one `DocumentUpload`
+for the ready session and keep it in the document model. Its initializer installs the saver once.
+Call `download()` and show `message`. Route every upload to that address through the same model.
+
+A fresh ephemeral configuration keeps cookies in a private, in-memory store.
+Your app calls `network.finishTasksAndInvalidate()` after the last upload finishes, even if
+the document closed earlier.
 
 @Snippet(path: "EmbedPDF/Snippets/Commands/UploadFromACommand")
 

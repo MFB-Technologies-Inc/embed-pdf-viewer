@@ -162,8 +162,8 @@ Saving needs the ``DocumentPermission/download`` permission, which
 
 ``PDFViewer/saveLayer(_:)`` stores just your edits. Keep the exact base PDF with the layer.
 This can save storage if you already keep the base. The size depends on your edits.
-With download permission you can save a layer before the first edit. Two documents
-over the same base each keep a copy in memory.
+With download permission you can save a layer for a ready document before the first edit.
+Two documents over the same base each keep a copy in memory.
 
 Saving leaves the document and its undo history open. Each incremental save appends all
 edits since the base to that base. It doesn't build on the last file you wrote.
@@ -312,8 +312,9 @@ tracker and call `noteChange()` so the recovered work still counts as unsaved.
 
 ### Send the bytes back
 
-The viewer doesn't write edits back to the original file or URL. Save the PDF before closing
-the tab. Annotation sync and local checkpoints are separate (see <doc:SyncingAnnotations>).
+The viewer doesn't write edits back to the original file or URL. Closing the tab discards
+unsaved edits, so save the PDF first. Annotation sync and local checkpoints are separate
+(see <doc:SyncingAnnotations>).
 ``PDFViewer/save(_:mode:)`` and ``PDFViewer/saveLayer(_:)`` both return `Data`, and your app sends
 it to wherever the document lives, on disk or on your server.
 
@@ -323,9 +324,11 @@ reopen the pair with `open(base:layer:name:password:activate:sync:syncStorage:an
 
 An upload can time out or be cancelled after the server stores it. Use the same address
 for each `PUT` and a server that checks `If-Match`. Replace the example URL with the exact HTTPS
-address for this file. The sample refuses redirects. Pass the signed-in user's default or ephemeral
-session and the strong `ETag` of the copy you edited, including its quotes. After an uncertain
-result or a version conflict, check the server's copy before trying again.
+address for this file. The sample refuses redirects. Create a dedicated session with
+`URLSession(configuration: .ephemeral)` and authenticate it for the document's owner.
+Pass that session and the strong `ETag` of the copy you edited, including its quotes.
+After an uncertain result or a version conflict, check the server's copy before trying again.
+Call `session.finishTasksAndInvalidate()` after the last upload.
 
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/UploadASave")
 
@@ -430,7 +433,10 @@ redirect. For custom headers, cookies or authentication, use
 `PDFViewer(config, documentFetcher: URLSessionDocumentFetcher(session: session))`.
 The session's headers are fixed at creation. The viewer keeps its fetcher for life.
 Create another viewer to change fetchers or switch to another user's session.
-For a token that expires, ask for one on each request. This fetcher accepts only your HTTPS host
+One fetcher serves every remote URL in the viewer.
+
+For a token that expires, ask for one on each request. Bind `token` to the account that
+opened the document. This fetcher accepts only your HTTPS host
 on port 443 and refuses redirects. Use a separate viewer for other sources. If your service
 needs redirects, check each destination before sending credentials. Make the token provider
 respond to cancellation too.
@@ -438,8 +444,9 @@ respond to cancellation too.
 @Snippet(path: "EmbedPDF/Snippets/OpeningAndSaving/SendABearerToken")
 
 Check the failed tab's `error` and show a message. HTTP 401 and 403 give `permission-denied`,
-404 gives `not-found`, and a refused redirect or HTTP 500 gives `operation-failed`. Even a successful
-response can give `invalid-input` if it contains a sign-in page instead of a PDF. In that case ask the user
+404 gives `not-found`, and every other status outside 200–299 gives `operation-failed`, including
+a refused redirect. Even a successful response can give `invalid-input` if it contains a
+sign-in page instead of a PDF. In that case ask the user
 to sign in again and call ``PDFViewer/retry(_:)``. It calls your fetcher for a fresh token.
 
 To fetch some other way, conform to ``DocumentFetcher``. Your `fetch(url:completion:)` answers

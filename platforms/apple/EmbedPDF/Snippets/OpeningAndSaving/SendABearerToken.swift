@@ -23,6 +23,8 @@ final class BearerDocumentFetcher: DocumentFetcher {
     self.token = token
   }
 
+  deinit { session.finishTasksAndInvalidate() }
+
   func fetch(url: String, completion: DocumentFetchCompletion) -> any DocumentFetchCancellation {
     FetchTask(
       task: Task { [session, host, token] in

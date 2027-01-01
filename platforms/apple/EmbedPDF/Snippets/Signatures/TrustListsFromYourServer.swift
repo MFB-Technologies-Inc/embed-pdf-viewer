@@ -15,12 +15,19 @@ private final class RefuseTrustRedirects: NSObject, URLSessionTaskDelegate {
 
 final class ServerListTrust: SignatureTrustProvider {
   private let route: URL
+  private let network: URLSession
 
-  init(route: URL) { self.route = route }
+  init(route: URL, network: URLSession) throws {
+    guard network !== URLSession.shared, network.configuration.identifier == nil
+    else { throw URLError(.unsupportedURL) }
+    self.route = route
+    self.network = network
+  }
 
   // Runs on the viewer's thread: return at once, and answer later.
   func trustAnchors(request: SignatureTrustRequest, completion: SignatureTrustCompletion) {
     let route = route
+    let network = network
     Task {
       do {
         guard var endpoint = URLComponents(url: route, resolvingAgainstBaseURL: true),
@@ -34,7 +41,8 @@ final class ServerListTrust: SignatureTrustProvider {
         post.httpMethod = "POST"
         post.setValue("application/json", forHTTPHeaderField: "Content-Type")
         post.httpBody = try JSONEncoder().encode(Question(request))
-        let (data, response) = try await URLSession.shared.data(for: post, delegate: RefuseTrustRedirects())
+        let (data, response) = try await network.data(
+          for: post, delegate: RefuseTrustRedirects())
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         completion.finish(answer: try JSONDecoder().decode(Answer.self, from: data).trust)
       } catch {

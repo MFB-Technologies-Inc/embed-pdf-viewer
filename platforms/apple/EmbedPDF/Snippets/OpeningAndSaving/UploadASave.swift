@@ -16,11 +16,20 @@ func upload(
   _ pdf: Data, to address: URL, matching version: String,
   using session: URLSession
 ) async throws -> String {
-  guard session.configuration.identifier == nil,
+  guard session !== URLSession.shared, session.configuration.identifier == nil,
     address.absoluteString == "https://files.example.com/report.pdf"
   else { throw URLError(.unsupportedURL) }
-  guard version.count >= 2, version.first == "\"", version.last == "\""
-  else { throw URLError(.badServerResponse) }
+  func isStrongTag(_ value: String) -> Bool {
+    let bytes = value.utf8
+    guard bytes.count >= 2, bytes.first == 0x22, bytes.last == 0x22 else {
+      return false
+    }
+    return bytes.dropFirst().dropLast().allSatisfy {
+      $0 == 0x21 || (0x23...0x7E).contains($0) || $0 >= 0x80
+    }
+  }
+
+  guard isStrongTag(version) else { throw URLError(.badServerResponse) }
 
   var request = URLRequest(url: address, timeoutInterval: 30)
   request.httpMethod = "PUT"
@@ -31,7 +40,7 @@ func upload(
   guard let http = response as? HTTPURLResponse,
     http.statusCode == 200 || http.statusCode == 204,
     let next = http.value(forHTTPHeaderField: "ETag"),
-    next.count >= 2, next.first == "\"", next.last == "\""
+    isStrongTag(next)
   else { throw URLError(.badServerResponse) }
   return next
 }

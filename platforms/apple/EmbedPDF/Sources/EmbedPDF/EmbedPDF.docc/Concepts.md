@@ -163,8 +163,8 @@ The viewer pushes changes to you as `AsyncStream`s, in three kinds:
   `.idChanged` before handling `.opened`.
 - A document capability's `events` stream delivers that plugin's events for one document, such as
   ``SearchCapability/events``. It finishes when the document closes.
-- ``PDFViewer/observeStateRevisions()`` delivers a revision number whenever the viewer's state
-  changes.
+- ``PDFViewer/observeStateRevisions()`` delivers the newest revision number when the viewer's
+  state changes.
 
 No stream has every change to a document. For "anything changed", follow the events of each plugin you installed and
 `documentEvents`, or use the state revisions, which also come for a scroll.
@@ -186,8 +186,8 @@ revision for the state as you found it. Treat one as "what you read is stale":
 2. Read the snapshot you need, such as an outline's rows.
 3. For each revision, read it again.
 
-Subscribing first means a change made during the first read still arrives. Every observer takes
-its own subscription. Revisions continue after the document closes. Cancel the task that
+Subscribing first lets you know to read again if the state changes during the first read.
+Every observer takes its own subscription. Revisions continue after the document closes. Cancel the task that
 reads them on close, and end the loop if a capability throws ``PDFError/Code/instanceClosed``.
 
 ``PDFViewer/observeReportedErrors()`` follows the same rules for errors the engine reports rather
@@ -417,6 +417,7 @@ folder, the folder included, is the app's to remove.
 The default ``URLSessionDocumentFetcher`` uses `URLSession.shared`, so a downloaded PDF can land
 in the shared `URLCache` when the server's cache headers allow it. For documents that shouldn't
 reach disk, pass the fetcher a session made from `URLSessionConfiguration.ephemeral`.
+For private downloads, authenticate a separate session with isolated cookies for each account.
 
 The default session times out after 60 seconds without new data. Each arrival restarts
 the timer. To change that idle limit, set `timeoutIntervalForRequest` on a session

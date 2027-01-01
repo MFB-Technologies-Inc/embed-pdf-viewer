@@ -88,8 +88,8 @@ On a ready document, a drag pans, a pinch zooms around the point where it starte
 - With `.links`, a tap on a link activates it, and the outcome reaches `onLinkActivation`. The
   reader moves to a link inside the document itself;
   your app decides whether to open a `.uri`. Check its scheme and ask the user to confirm the
-  destination. The address comes from the PDF. With a `ViewerURIOpener` set on the viewer, that one
-  gets the address and you get `.openedUri`, which needs nothing. `.links`
+  destination. The address comes from the PDF. When the viewer queues the address for a
+  `ViewerURIOpener`, you get `.openedUri`. Don't open it again. `.links`
   needs no other feature: the reader loads each page's links when the page first comes into
   view. The reader doesn't mark links, and VoiceOver and the keyboard can't reach them. The `EmbedPDF`
   article on links and actions lays a button over each one.

@@ -31,7 +31,7 @@ if let item = try await link.allLinks().last {
     {
       print("Ask before opening the address.")
     }
-  case .openedUri: print("The viewer gave the address to your ViewerURIOpener")
+  case .openedUri: print("The viewer queued the address for your ViewerURIOpener")
   case .revealed: print("The stage moved to it")
   case .destination: print("A place in this document")
   case .named: print("A viewer action")

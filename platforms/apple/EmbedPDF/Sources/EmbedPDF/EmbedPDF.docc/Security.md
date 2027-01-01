@@ -19,13 +19,14 @@ and authentication. ``URLSessionDocumentFetcher`` starts a GET and forwards the 
 and body to the viewer. It doesn't set an `Authorization` header or decide whether to forward
 one. A protected destination can answer 401 if it receives no acceptable credentials.
 
-For private downloads, supply a dedicated session or your own ``DocumentFetcher``. Check
+For private downloads, give the document's account its own session with isolated cookies,
+whether you use the standard fetcher or your own ``DocumentFetcher``. Check
 the scheme, host and port before sending credentials, including on each redirect. Reject
 unapproved destinations. Test redirects both within and outside the original host before
 using real credentials.
 
-``URLSessionSignatureTransport`` sends timestamp and revocation requests by POST. Check
-redirect destinations for that session too.
+For timestamp and revocation requests, use only approved HTTPS endpoints and refuse
+redirects. Keep credentials and cookies separate for each account.
 
 | Request | When | Turned on by |
 |---|---|---|

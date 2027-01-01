@@ -106,8 +106,8 @@ Otherwise the viewer follows the target. A target that names a missing page retu
 and the view stays put. A bookmark whose destination can no longer be read can have no target
 at all. Activating it returns `.none`. A missing bookmark itself throws ``PDFError/Code/notFound``.
 A valid page target moves the view with the stage plugin (`.revealed`). Without it you get
-`.destination` and move the view yourself. Handle names such as `NextPage` in your app. If your `ViewerURIOpener`
-accepts a web address, you get `.openedUri`. Don't open it again.
+`.destination` and move the view yourself. Handle names such as `NextPage` in your app. If the viewer
+queues a web address for your `ViewerURIOpener`, you get `.openedUri`. Don't open it again.
 
 ## Edit the outline
 

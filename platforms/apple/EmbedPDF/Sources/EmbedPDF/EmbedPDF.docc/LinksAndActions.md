@@ -66,8 +66,8 @@ doesn't stop it.
 |---|---|---|
 | `.revealed` | the stage moved to a place in the document | nothing |
 | `.destination` | a place in the document, with no stage to move | go there yourself |
-| `.uri` | an address | check it, then open it |
-| `.openedUri` | your ``ViewerURIOpener`` was given the address | nothing, or it opens twice |
+| `.uri` | an address | check the scheme, show the destination and ask before opening it |
+| `.openedUri` | the viewer queued the address for your ``ViewerURIOpener`` | don't open it again |
 | `.named` | a viewer action such as `NextPage` | do it, or ignore it |
 | `.reported` | a missing page, another file, a program or a script | show it, or ignore it |
 | `.dispatched` | the actions plugin took it | see its events |
@@ -115,8 +115,9 @@ The viewer passes on only `http`, `https`, `mailto` and `tel`. It expands the sa
 and `//` prefixes to HTTPS. Other addresses without a scheme give `.reported`.
 The PDF supplied the address, so ask before you open it.
 
-Exactly one side opens an address. With an opener, `activate` returns `.openedUri` and
-``LinkCapability/events`` reports the same, so a handler you have for `.uri` stays quiet. The `address` in it is the
+For a web link the viewer passes to your opener directly, `activate` returns `.openedUri`.
+``LinkCapability/events`` reports the same. A link sent to the actions plugin reports
+`.dispatched` instead. The `address` in `.openedUri` is the
 text of the PDF, to show or to count, never to open. It also doesn't say that the address opened: when your opener throws,
 ``PDFViewer/observeReportedErrors()`` reports `openUri failed` without your error's text. Show a
 useful failure message in your app and keep the address and error text out of logs.
@@ -207,8 +208,8 @@ way: a page change to the stage, an address or an alert to the platform you set 
 what set it off. It doesn't get the document, so keep that in the handler you make for each one. Handlers
 stack: a second ``ActionsCapability/setUIHandler(_:support:)`` goes in front of the first and doesn't replace it, so unregister the
 one you're done with. Passing `nil` takes out all of them, and also turns the viewer's own way off until you unregister what that call
-returned. A platform still gets addresses and alerts then. Your ``ActionSubmitHandler`` is different: there's one, a second replaces it, and `nil` takes
-it away.
+returned. The viewer can still queue addresses and alerts for the platform.
+Your ``ActionSubmitHandler`` is different: there's one, a second replaces it, and `nil` takes it away.
 
 `openUri` accepts only `http`, `https`, `mailto` and `tel`. It receives a complete address,
 with the same prefix rules as the platform opener. Ask before opening it.
@@ -369,6 +370,8 @@ Pause input and finish pending edits before submission. Keep the form unchanged 
 check finishes. For a known form, pass the entries you expect in submission order as `expected`.
 Use the answers the user confirmed, including the selected checkbox's state name. The sample
 refuses any difference, including a change in order.
+The sample uses a fresh ephemeral session without signing in. If the server requires
+authentication, sign in with the document's account in that session before sending.
 Supply `enqueue` from your app to schedule work for that document and return immediately.
 Show missing and invalid answers in the form. Keep answers, addresses and validation
 messages out of logs. Wait for the work to finish before closing the document.
@@ -376,7 +379,8 @@ messages out of logs. Wait for the work to finish before closing the document.
 @Snippet(path: "EmbedPDF/Snippets/LinksAndActions/SubmitAForm")
 
 Returning from `submit` accepts the request. Check the server response separately.
-The sample prints “Submission failed.” for a refused redirect. Show the failure in your app.
+Show delivery failures in your app. For example, the sample prints “Submission failed.”
+for a refused redirect.
 The policy runs first. If it allows the submission
 but the form plugin is missing, the Submit node is `.blocked` with `noSubmitResolver`.
 If the form supplies the values but there's no handler or stream listener, the node is

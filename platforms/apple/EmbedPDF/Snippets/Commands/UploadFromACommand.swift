@@ -18,6 +18,7 @@ private final class RefuseCommandRedirects: NSObject, URLSessionTaskDelegate {
 private struct Uploader: ViewerFileSaver {
   let address: URL
   let documentID: String
+  let network: URLSession
 
   func saveFile(_ file: ViewerFile, context: SaveFileContext) async throws -> SaveOutcome {
     // A snapshot arrives here too, and must not replace the PDF.
@@ -30,7 +31,7 @@ private struct Uploader: ViewerFileSaver {
     var request = URLRequest(url: address)
     request.httpMethod = "PUT"
     request.setValue(file.contentType, forHTTPHeaderField: "Content-Type")
-    let (_, response) = try await URLSession.shared.upload(
+    let (_, response) = try await network.upload(
       for: request, from: file.bytes, delegate: RefuseCommandRedirects())
     guard let status = (response as? HTTPURLResponse)?.statusCode, [200, 201, 204].contains(status) else {
       throw URLError(.badServerResponse)
@@ -45,9 +46,14 @@ final class DocumentUpload {
   private(set) var running = false
   private(set) var message: String?
 
-  init(session: PDFReaderModel.Session, address: URL) throws {
+  init(
+    session: PDFReaderModel.Session, address: URL, network: URLSession
+  ) throws {
+    guard network !== URLSession.shared, network.configuration.identifier == nil
+    else { throw URLError(.unsupportedURL) }
     self.session = session
-    try session.viewer.setPlatform(Uploader(address: address, documentID: session.document.id))
+    try session.viewer.setPlatform(
+      Uploader(address: address, documentID: session.document.id, network: network))
   }
 
   func download() {

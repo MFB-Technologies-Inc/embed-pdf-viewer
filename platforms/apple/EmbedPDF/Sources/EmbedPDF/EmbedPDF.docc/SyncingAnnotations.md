@@ -54,8 +54,8 @@ After signing, start a new exchange on the signed file.
 
 Pass the document's ``ClientDocumentSync`` and a stream that buffers changes your server
 has checked. Await `exchange` before enabling edits so
-``ClientDocumentSync/observeChanges()`` is already listening. It buffers every local change,
-including undo and redo. Monitor both tasks while editing. If either fails or the incoming
+``ClientDocumentSync/observeChanges()`` is already listening. While sync is active, it buffers each local
+annotation change, including undo and redo. Monitor both tasks while editing. If either fails or the incoming
 stream ends unexpectedly, pause editing and reconnect with a full trusted snapshot.
 
 @Snippet(path: "EmbedPDF/Snippets/SyncingAnnotations/ExchangeChanges")

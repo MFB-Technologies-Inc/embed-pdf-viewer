@@ -291,16 +291,21 @@ which certificate you're checking. This example requests answers after
 signing. With `validationRevocation`, a lookup can also happen when a
 document opens.
 
+As with any private request, keep cookies and credentials separate for each account.
 Supply a `SignatureTransport` that accepts only the two configured HTTPS endpoints and refuses
-redirects. Start the returned viewer before opening the PDF. After signing, pass the
+redirects. Implement `post(request:completion:)`. Start the request and return without waiting.
+Enforce `timeoutMs` and `maxReplyBytes` as described below. Answer once with
+`replied(status:body:)`, `timedOut()`, `tooLarge()` or `failed(message:)`. Keep private request
+data out of the failure message.
+
+Start the returned viewer before opening the PDF. After signing, pass the
 completion to `reportEvidence` and check the verdicts before describing
 what the file contains.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TimestampASignature")
 
 Set one transport per viewer with ``PDFViewer/setSignatureTransport(_:)``
-for timestamps and revocation answers. The package supplies
-``URLSessionSignatureTransport``. Without a transport every request fails
+for timestamps and revocation answers. Without a transport every request fails
 with no reply.
 
 The authority and the routes are data. Set them on ``SignatureConfig``, or the authority on one call:
@@ -332,13 +337,12 @@ as `application/timestamp-query` and return its status and reply unchanged. Retu
 on timeout so the viewer can retry.
 
 The RFC 3161 query, retries and what a status means stay in the engine.
-The supplied `URLSessionSignatureTransport` works as follows:
+Make one attempt per call to `post(request:completion:)`.
 
-- It makes one attempt per call.
-- It holds the exchange to the request's `timeoutMs`, from connecting to the last byte.
-- It stops reading a 2xx reply past `maxReplyBytes`.
-- It answers every status as a reply. A status outside 2xx whose body runs long, breaks off or
-  stalls is answered with no body.
+- Apply `timeoutMs` to the whole exchange, from connecting to the last byte.
+- Stop reading a 2xx reply past `maxReplyBytes` and call `tooLarge()`.
+- Return other HTTP responses with `replied(status:body:)`. For a status outside 2xx,
+  pass an empty body if it exceeds `maxReplyBytes`, breaks off or stalls until the deadline.
 
 For an authority with its own SDK instead of an HTTP endpoint, write a
 transport that answers the RFC 3161 request itself.

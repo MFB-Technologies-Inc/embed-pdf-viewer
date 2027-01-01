@@ -75,9 +75,21 @@ decoder together for EU lists only. The provider needs JSON. The package's `trus
 serves raw XML to a browser that reads the list itself.
 
 Have your server give the app the HTTPS POST URL with the exported `version` as a query
-parameter. The sample accepts only `https://app.example.com/api/trust` with that parameter and
-refuses redirects. Use the same URL throughout a check.
-Install the provider with `viewer.setTrust(foreignTrust(ServerListTrust(route: route)))`.
+parameter. For example, return it in your app's configuration. The sample accepts only
+`https://app.example.com/api/trust` with that parameter and
+refuses redirects. Use the same URL throughout a check. Replace the example endpoint in the
+sample with your own. Pass a dedicated session with isolated cookie storage, such as
+`URLSession(configuration: .ephemeral)`. If your route requires authentication, authenticate that
+session for the account making the check.
+
+```swift
+let provider = try ServerListTrust(route: route, network: network)
+viewer.setTrust(foreignTrust(provider))
+```
+
+Use a fresh ephemeral configuration for the document's account to keep its cookies in
+memory apart from the rest of the app. Pass the session as `network`. Your app calls
+`network.finishTasksAndInvalidate()` when the provider has finished its last check.
 
 @Snippet(path: "EmbedPDF/Snippets/Signatures/TrustListsFromYourServer")
 
