@@ -559,13 +559,25 @@ Keep API keys on your server. Authenticate callers, post the request bytes to th
 as `application/timestamp-query` and return its status and reply unchanged. Return HTTP 504
 on timeout so the viewer can retry.
 
-The RFC 3161 query, retries and what a status means stay in the engine.
-Make one attempt per call to `post(request:completion:)`.
+The engine prepares the RFC 3161 query or the revocation request, decides what
+the status means and handles retries. Make one attempt per call to
+`post(request:completion:)`.
 
-* Apply `timeoutMs` to the whole exchange, from connecting to the last byte.
-* Stop reading a 2xx reply past `maxReplyBytes` and call `tooLarge()`.
-* Return other HTTP responses with `replied(status:body:)`. For a status outside 2xx,
-  pass an empty body if it exceeds `maxReplyBytes`, breaks off or stalls until the deadline.
+Check `request.url` against your approved endpoints. Send `request.body` unchanged
+in an HTTP POST. Set `Content-Type` to `request.contentType`, then apply
+`request.headers` in order, setting each header's `name` to its `value`.
+The content type is `application/timestamp-query` for a timestamp and
+`application/json` for a revocation request.
+
+* Apply `request.timeoutMs` milliseconds to the whole exchange. Call `timedOut()`
+  if the deadline passes without a usable reply.
+* Stop reading a 2xx reply past `request.maxReplyBytes` and call `tooLarge()`.
+* For a complete reply, call `replied(status:body:)` with the HTTP status and
+  response bytes. For a status outside 2xx, keep the status and pass an empty
+  body if it exceeds the limit, breaks off or stalls until the deadline.
+* Call `failed(message:)` if you refuse the request, the connection fails before
+  a reply arrives, or a 2xx reply breaks off before its body is complete.
+  For a timeout, call `timedOut()` instead. Keep private data out of the message.
 
 For an authority with its own SDK instead of an HTTP endpoint, write a
 transport that answers the RFC 3161 request itself.

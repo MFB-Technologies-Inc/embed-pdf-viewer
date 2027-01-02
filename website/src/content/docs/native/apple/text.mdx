@@ -151,8 +151,11 @@ pages are scanned: [`SearchCapability/hits(on:)`](/docs/native/apple/reference/e
 | [`SearchCapability/activeHitIndex()`](/docs/native/apple/reference/embedpdf#api-8bc2041dc97b5337a766461e) | The active hit's place, counted from 0, for a "3 of 17" label                  |
 | [`SearchCapability/error()`](/docs/native/apple/reference/embedpdf#api-a3ae1fa12ba13656c2f96eda)          | Why the last search failed, when the status is `.error`                        |
 
-In SwiftUI, `SearchModel` in `EmbedPDFModels`
-mirrors all of it:
+In SwiftUI, `SearchModel` in `EmbedPDFModels` follows the hits, active index,
+progress and status. Read the query and its options from [`SearchCapability/query()`](/docs/native/apple/reference/embedpdf#api-ce0358b52c31d154715809a1).
+Check `model.status` as well as `model.error`. A search the viewer starts after
+an edit can fail and leave partial results. For the reason, call
+[`SearchCapability/error()`](/docs/native/apple/reference/embedpdf#api-a3ae1fa12ba13656c2f96eda) while the session's status is `.error`.
 
 ```swift
 struct SearchResults: View {
@@ -172,8 +175,15 @@ struct SearchResults: View {
       }
     }
     .safeAreaInset(edge: .bottom) {
+      if model.status == .error {
+        Text("Search failed. The results may be incomplete. Try again.")
+      } else if model.status == .cancelled {
+        Text("Search stopped. The results may be incomplete.")
+      } else if model.status == .complete && model.hitCount == 0 && model.hits.isEmpty {
+        Text("No matches.")
+      }
       if model.error != nil {
-        Text("A search or navigation step failed. Check the page and try again.")
+        Text("An earlier search update or jump to a match failed. Check the page before continuing.")
       }
       if model.status == .searching, model.progress.pageCount > 0 {
         ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount)
@@ -210,6 +220,8 @@ Cancelling a scan keeps its hits. The bar cancels its work when it disappears an
 requests a clear when the input changes. Show the results, `SearchHighlightOverlay`
 and any controls over matches only while `options.pendingClear == nil`. Keep the
 find bar available. It retries a failed clear when it reopens or you submit again.
+While a clear is pending and the bar is closed, show “Clear unconfirmed. Reopen Find to retry.”
+in place of the results.
 
 In the `pageOverlay` of `StageReaderView(model: session.reader)`, unwrap
 `session.pageInfo(for: page)` as `info` for
@@ -248,10 +260,18 @@ struct FindBar: View {
       Button("Find") { find(backwards: false) }
       Toggle("Match case", isOn: $options.matchCase)
       Toggle("Whole words", isOn: $options.wholeWord)
-      Text(failure)
+      if !failure.isEmpty {
+        Text("Last failed request: \(failure)")
+      }
     }
     .onAppear {
-      if options.pendingClear != nil { enqueueClear() }
+      if options.pendingClear != nil {
+        failure = ""
+        enqueueClear()
+      }
+    }
+    .onChange(of: model.status) {
+      if model.status == .searching && options.pendingClear == nil { failure = "" }
     }
     .onChange(of: options.text) { invalidateSearch() }
     .onChange(of: options.matchCase) { invalidateSearch() }
@@ -360,17 +380,20 @@ struct FindBar: View {
         }
         let query = SearchQuery(
           text: text, matchCase: matchCase, wholeWord: wholeWord)
-        let result = try await search.search(query)
-        guard currentInput() else { return }
-        if result.status == .cancelled { failure = "Search stopped." }
-        if result.status == .complete && result.hitCount == 0 && !text.isEmpty {
-          failure = "No matches."
+        do {
+          _ = try await search.search(query)
+        } catch {
+          // The list already reports a failed scan. A refusal can leave the session idle.
+          if (try? await search.status()) == .error { return }
+          throw error
         }
+        guard currentInput() else { return }
       } else {
-        let hit = backwards
-          ? try await search.previousHit()
-          : try await search.nextHit()
-        if currentInput(), hit == nil { failure = "No match available." }
+        if backwards {
+          _ = try await search.previousHit()
+        } else {
+          _ = try await search.nextHit()
+        }
       }
     } catch {
       if currentInput() { failure = error.localizedDescription }

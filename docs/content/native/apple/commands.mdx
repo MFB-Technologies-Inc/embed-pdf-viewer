@@ -645,8 +645,9 @@ adds the page number, as in `Report p2.png`. This saver uploads only one documen
 dedicated HTTPS address where a completed PUT confirms storage. Replace the example URL
 with that address. The saver refuses redirects. Pass `network` a dedicated session authenticated
 for the document's owner, with isolated cookie storage. You can start with
-`URLSession(configuration: .ephemeral)`. Keep that session with the account that opened the
-document.
+`URLSession(configuration: .ephemeral)`. Sign in as shown in
+[Fetch documents yourself](https://mfb-technologies-inc.github.io/embed-pdf-viewer/swift/documentation/embedpdf/openingandsaving#Fetch-documents-yourself). Keep that session with the account that opened
+the document.
 
 Serialize uploads to that address so an older copy can't arrive last. Create one `DocumentUpload`
 for the ready session and keep it in the document model. Its initializer installs the saver once.
