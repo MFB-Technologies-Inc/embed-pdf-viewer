@@ -30,8 +30,8 @@ struct SearchResults: View {
       } else if model.status == .complete && model.hitCount == 0 && model.hits.isEmpty {
         Text("No matches.")
       }
-      if let error = model.error {
-        Text("Last model error: \(error.code.rawValue)")
+      if model.error != nil {
+        Text("An earlier search update or jump to a match failed. Check the page before continuing.")
       }
       if model.status == .searching, model.progress.pageCount > 0 {
         ProgressView(value: model.progress.pagesSearched, total: model.progress.pageCount)
@@ -113,7 +113,9 @@ struct FindBar: View {
       Button("Find") { find(backwards: false) }
       Toggle("Match case", isOn: $options.matchCase)
       Toggle("Whole words", isOn: $options.wholeWord)
-      Text(failure)
+      if !failure.isEmpty {
+        Text("Last failed request: \(failure)")
+      }
     }
     .onAppear {
       if options.pendingClear != nil {

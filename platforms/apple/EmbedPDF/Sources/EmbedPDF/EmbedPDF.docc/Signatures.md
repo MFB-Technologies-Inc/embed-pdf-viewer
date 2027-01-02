@@ -352,8 +352,9 @@ The content type is `application/timestamp-query` for a timestamp and
 - For a complete reply, call `replied(status:body:)` with the HTTP status and
   response bytes. For a status outside 2xx, keep the status and pass an empty
   body if it exceeds the limit, breaks off or stalls until the deadline.
-- Call `failed(message:)` if you refuse the request or the connection fails
-  without a reply. Give a reason that contains no private data.
+- Call `failed(message:)` if you refuse the request, the connection fails before
+  a reply arrives, or a 2xx reply breaks off before its body is complete.
+  For a timeout, call `timedOut()` instead. Keep private data out of the message.
 
 For an authority with its own SDK instead of an HTTP endpoint, write a
 transport that answers the RFC 3161 request itself.
