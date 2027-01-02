@@ -26,12 +26,20 @@ struct Doc {
 
 impl Doc {
     fn open(bytes: Vec<u8>) -> Self {
+        Self::open_with(bytes, json!({}))
+    }
+
+    /// Open with the request's `extra` fields added, such as a `scope`.
+    fn open_with(bytes: Vec<u8>, extra: Value) -> Self {
+        let mut request =
+            json!({ "kind": "open.fatMem", "effect": "open", "jobId": 1, "docId": "d" });
+        if let Value::Object(extra) = extra {
+            for (key, value) in extra {
+                request[key] = value;
+            }
+        }
         let mut host = Host::new();
-        let response = host.call_filled(
-            &json!({ "kind": "open.fatMem", "effect": "open", "jobId": 1, "docId": "d" })
-                .to_string(),
-            vec![bytes],
-        );
+        let response = host.call_filled(&request.to_string(), vec![bytes]);
         assert!(!response.json.contains("\"error\""), "{}", response.json);
         Self { host, next: 2 }
     }
@@ -967,6 +975,38 @@ fn rect_moves_and_resizes_a_quarter_turned_widget_and_its_turn_stays() {
     assert_eq!(widget["rotation"], 270);
     close(&widget["rect"], &rect);
     close(&widget["box"], &swapped(&rect));
+}
+
+#[test]
+fn a_designer_with_forms_modify_alone_moves_and_restyles_a_widget() {
+    // `annotationWriteCapability`: a widget is the form's, so `doc.forms.modify`
+    // alone moves and restyles its box. The session has no `doc.annotate.modify`
+    // and no `annotations:…` scope, and the widget write is still allowed.
+    let mut doc = Doc::open_with(
+        test_support::fixture(TOGGLE_FIELDS),
+        json!({ "scope": ["doc.open", "doc.render", "doc.forms.modify"],
+            "identity": { "userId": "lisa", "groupId": "legal" } }),
+    );
+    let created = doc.write(json!({ "kind": "forms.createField", "draft": {
+        "kind": "text", "name": "designed", "widgets": [{ "page": page_ref(PAGE),
+            "rect": { "x": 20, "y": 160, "width": 160, "height": 24 },
+            "fontFamily": "courier", "fontSize": 9 }] } }));
+    let widget = created["field"]["widgets"][0]["ref"].clone();
+
+    // A drag in design mode: the box moves and keeps its look.
+    let dragged = json!({ "x": 140, "y": 200, "width": 160, "height": 24 });
+    let moved = doc.write(json!({ "kind": "forms.updateWidget", "widget": widget,
+        "patch": { "rect": dragged } }))["widget"]
+        .clone();
+    close(&moved["rect"], &dragged);
+    assert_eq!(moved["fontFamily"], json!("courier"));
+
+    // A restyle: the colour changes and the box stays where the drag left it.
+    let restyled = doc.write(json!({ "kind": "forms.updateWidget", "widget": widget,
+        "patch": { "fontColor": "#cc0000" } }))["widget"]
+        .clone();
+    assert_eq!(restyled["fontColor"], json!("#cc0000"));
+    close(&restyled["rect"], &dragged);
 }
 
 #[test]
